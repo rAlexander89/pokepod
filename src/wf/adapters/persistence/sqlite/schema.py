@@ -235,20 +235,20 @@ CORE = Namespace("core", (
 ))
 
 
-def namespaces() -> tuple[Namespace, ...]:
-    """Every namespace this code knows about. The LangGraph import is lazy so the schema does not load it."""
+def namespaces(extra: tuple[Namespace, ...] = ()) -> tuple[Namespace, ...]:
+    """Every namespace this code knows about, plus the enabled plugins' (`extra`). The LangGraph import is lazy."""
     from wf.adapters.workflow.langgraph import NAMESPACE as LANGGRAPH
-    return (CORE, LANGGRAPH)
+    return (CORE, LANGGRAPH) + tuple(extra)
 
 
-def require_current(path: Path) -> None:
+def require_current(path: Path, extra: tuple[Namespace, ...] = ()) -> None:
     """Refuse a missing, out-of-date, or newer database. Never creates or changes the file."""
     path = Path(path)
     if not path.exists():
         raise NotCurrent(f"no database at {path}. Run `wf upgrade` to create it.")
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
-        waiting = migrations.plan(conn, namespaces())
+        waiting = migrations.plan(conn, namespaces(extra))
     finally:
         conn.close()
     if waiting:
@@ -263,13 +263,13 @@ class UpgradeReport:
     backup: Path | None
 
 
-def upgrade(path: Path, *, dry_run: bool = False, clock=time.time) -> UpgradeReport:
+def upgrade(path: Path, *, dry_run: bool = False, clock=time.time, extra: tuple[Namespace, ...] = ()) -> UpgradeReport:
     """Back up the database, then run every waiting step. A dry run only reports what would run."""
     path = Path(path)
     exists = path.exists()
     conn = sqlite3.connect(str(path) if exists or not dry_run else ":memory:", isolation_level=None)
     try:
-        waiting = migrations.plan(conn, namespaces())
+        waiting = migrations.plan(conn, namespaces(extra))
         listing = [(ns.name, step.version, step.name) for ns, step in waiting]
         if dry_run or not waiting:
             return UpgradeReport(path, listing, None)

@@ -124,6 +124,8 @@ class PluginHost:
         self._registry.interceptors.append(Hook(int(interceptor.priority), self._plugin, interceptor))
 
     def migrations(self, namespace: str, steps: Sequence[tuple[int, str, Callable[[Any], None]]]) -> None:
+        if namespace != self._plugin:
+            raise RegistrationError(f"{self._plugin} may migrate only its own namespace, not {namespace!r}")
         versions = [version for version, _, _ in steps]
         if versions != list(range(1, len(versions) + 1)):
             raise RegistrationError(f"{self._plugin}: migration steps must be numbered 1, 2, ..., got {versions}")

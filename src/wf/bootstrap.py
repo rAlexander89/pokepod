@@ -146,6 +146,13 @@ class ClaudeSessionTracker:
         return jira_session.execute_sends(sends, **self._kw)
 
 
+def plugin_namespaces(report: LoadReport) -> tuple:
+    """The migration namespaces of the loaded plugins. Each one is confined to its own tables."""
+    from wf.adapters.persistence.sqlite.migrations import Namespace, Step
+    return tuple(Namespace(m.namespace, tuple(Step(v, n, f) for v, n, f in m.steps), plugin=True)
+                 for m in report.registry.migrations)
+
+
 class NoSourceControl:
     """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
 
@@ -336,7 +343,6 @@ class Container:
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
                  plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
-        require_current(self.db_path)  # refuses an out-of-date or newer database; never changes it
         self.config_path = Path(config_path)
         self.clock = clock
         self.log: ActivityLog = log or NullLog()
@@ -346,6 +352,8 @@ class Container:
         if plugins is None:  # the plugins the config enables; none until the user enables some
             plugins = load_for_config(workspace_config.load(self.config_path))
         self.plugins: LoadReport = plugins
+        # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
+        require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
 

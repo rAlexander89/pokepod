@@ -18,7 +18,7 @@ from wf.application.board.status import board_status
 from wf.application.settings import RepoSettings, Settings
 from wf.bootstrap import (
     CONFIG_FORMAT_VERSION, PLUGIN_API_VERSION, Container, NewerDatabase, NotCurrent, core_version, installed_names,
-    load_for_config,
+    load_for_config, plugin_namespaces,
     upgrade, upgrade_config, workspace_config, write_lock,
 )
 from wf.domain.board.errors import BoardError
@@ -888,7 +888,8 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
 
 def cmd_upgrade(args) -> int:
     path = _db_path(args)
-    report = upgrade(path, dry_run=args.dry_run)
+    extra = plugin_namespaces(load_for_config(workspace_config.load(_cfg_path(args))))
+    report = upgrade(path, dry_run=args.dry_run, extra=extra)
     cfg_path = _cfg_path(args)
     if args.dry_run:
         if cfg_path.exists():

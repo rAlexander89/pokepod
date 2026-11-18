@@ -9,6 +9,7 @@ views whose names start with the namespace prefix. It cannot touch core tables, 
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -23,6 +24,10 @@ create table if not exists schema_migrations (
     primary key (namespace, version)
 );
 """
+
+
+def table_prefix(identity: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", identity.lower()).strip("_") + "__"
 
 
 class NotCurrent(Exception):
@@ -57,7 +62,9 @@ class Namespace:
 
     @property
     def prefix(self) -> str:
-        return self.name.replace("-", "_") + "__"
+        """The prefix a plugin's table names start with: the identity, lower-cased, with every run of characters
+        that is not a letter or digit as one underscore. "rAlexander89/agents" is "ralexander89_agents__"."""
+        return table_prefix(self.name)
 
     @property
     def latest(self) -> int:

@@ -1,0 +1,9 @@
+[
+  {"agent_id": "product", "name": "Product", "role": "product", "file": "product.md"},
+  {"agent_id": "staff", "name": "Staff", "role": "staff", "file": "staff.md"},
+  {"agent_id": "dev", "name": "Dev", "role": "dev", "file": "dev.md"},
+  {"agent_id": "qa", "name": "QA", "role": "qa", "file": "qa.md"},
+  {"agent_id": "perf_review", "name": "Performance review", "role": "perf_review", "file": "perf_review.md"},
+  {"agent_id": "pr_review", "name": "PR review", "role": "pr_review", "file": "pr_review.md"},
+  {"agent_id": "performance", "name": "Performance", "role": "performance", "file": "performance.md"}
+]

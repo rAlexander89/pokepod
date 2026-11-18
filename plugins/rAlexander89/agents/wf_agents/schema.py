@@ -1,0 +1,62 @@
+"""This plugin's tables and its first data. Every table name starts with the plugin's prefix, which the engine enforces.
+
+The table is `definitions`: one row per agent per version. `version` is a column, and `updated_at` says when the
+version was written. The current version of an agent is the row with the highest version.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+PREFIX = "ralexander89_agents__"  # the engine's table_prefix("rAlexander89/agents"); a test checks they agree
+TABLE = PREFIX + "definitions"
+SEEDS = Path(__file__).resolve().parent / "seeds"
+
+# What a task is made of, filled from the ticket. Placeholders are {{name}}; the values are written as they are.
+DEFAULT_TASK_TEMPLATE = """Ticket {{key}}: {{summary}}
+Status in Jira: {{jira_status}}. Internal stage: {{stage}}.
+
+Description:
+{{description}}
+
+Acceptance criteria:
+{{acceptance}}
+
+Comments:
+{{comments}}"""
+
+
+def _create(conn: sqlite3.Connection) -> None:
+    conn.execute(f"""
+        create table {TABLE} (
+            agent_id      text    not null,
+            version       integer not null,
+            name          text    not null,
+            role          text    not null,
+            system_prompt text    not null,
+            personality   text    not null default '',
+            task_template text    not null,
+            model         text    not null default '',
+            tool_grants   text    not null default '[]',
+            bot_email     text    not null default '',
+            updated_at    integer not null,
+            primary key (agent_id, version)
+        )""")
+
+
+def _seed(conn: sqlite3.Connection) -> None:
+    """The standard agents, version 1, from the seed files. Idempotent: an agent that exists is left alone."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        prompt = (SEEDS / seed["file"]).read_text()
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at) values (?, 1, ?, ?, ?, '', ?, '', '[]', '', 0)",
+            (seed["agent_id"], seed["name"], seed["role"], prompt, DEFAULT_TASK_TEMPLATE))
+
+
+STEPS = (
+    (1, "definitions table", _create),
+    (2, "the standard agents, seeded as version 1", _seed),
+)
