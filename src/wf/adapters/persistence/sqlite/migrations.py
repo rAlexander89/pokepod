@@ -111,7 +111,7 @@ def apply(conn: sqlite3.Connection, steps: Plan, clock: Callable[[], float] = ti
         try:
             before = _schema(conn) if ns.plugin else None
             if ns.plugin:
-                conn.set_authorizer(_confine(ns.prefix))
+                conn.set_authorizer(confine(ns.prefix))
             try:
                 step.apply(conn)
             finally:
@@ -155,6 +155,11 @@ _ALWAYS_OK = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_TRA
               sqlite3.SQLITE_SAVEPOINT, sqlite3.SQLITE_RECURSIVE}
 # SQLite's own schema tables: DDL is written here, and SQLite maintains sqlite_sequence for AUTOINCREMENT.
 _SYSTEM = {"sqlite_master", "sqlite_schema", "sqlite_sequence"}
+
+
+def confine(prefix: str) -> Callable[..., int]:
+    """The authorizer for a plugin's connection: see `_confine`."""
+    return _confine(prefix)
 
 
 def _confine(prefix: str) -> Callable[..., int]:

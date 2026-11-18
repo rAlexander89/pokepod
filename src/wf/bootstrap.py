@@ -352,6 +352,8 @@ class Container:
         if plugins is None:  # the plugins the config enables; none until the user enables some
             plugins = load_for_config(workspace_config.load(self.config_path))
         self.plugins: LoadReport = plugins
+        from wf.adapters.persistence.sqlite.schema import open_plugin_store
+        self.plugins.registry.store_factory = lambda identity: open_plugin_store(self.db_path, identity)
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()

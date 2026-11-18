@@ -1,0 +1,88 @@
+"""The agents pages: a list, an edit page with the version history, and the saves. Each save is a new version."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from .repository import AgentError, AgentRepository, Definition
+
+TEMPLATES = Environment(loader=FileSystemLoader(str(Path(__file__).parent / "templates")),
+                        autoescape=select_autoescape(["html"]))
+
+
+def _when(epoch: int) -> str:
+    return "the seed" if epoch == 0 else time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch))
+
+
+@dataclass
+class _View:
+    """A definition as the page shows it: tool grants as text, the time as words."""
+    agent_id: str
+    name: str
+    role: str
+    system_prompt: str
+    personality: str
+    task_template: str
+    model: str
+    tool_grants_text: str
+    bot_email: str
+    version: int
+    updated_at_text: str
+
+    @classmethod
+    def of(cls, d: Definition) -> "_View":
+        return cls(d.agent_id, d.name, d.role, d.system_prompt, d.personality, d.task_template, d.model,
+                   ", ".join(d.tool_grants), d.bot_email, d.version, _when(d.updated_at))
+
+    @classmethod
+    def blank(cls) -> "_View":
+        return cls("", "", "", "", "", "", "", "", "", 0, "")
+
+
+def _fields(form) -> dict:
+    grants = tuple(g.strip() for g in str(form.get("tool_grants", "")).split(",") if g.strip())
+    return {"name": str(form.get("name", "")).strip(), "role": str(form.get("role", "")).strip(),
+            "system_prompt": str(form.get("system_prompt", "")), "personality": str(form.get("personality", "")),
+            "task_template": str(form.get("task_template", "")), "model": str(form.get("model", "")).strip(),
+            "tool_grants": grants, "bot_email": str(form.get("bot_email", "")).strip()}
+
+
+def list_page(repo: AgentRepository) -> str:
+    agents = [_View.of(d) for d in repo.list_current()]
+    return TEMPLATES.get_template("list.html").render(title="Agents", agents=agents, error=None, agent=_View.blank(),
+                                                      action="/agents-admin/create", create=True)
+
+
+def edit_page(repo: AgentRepository, agent_id: str, error: str | None = None) -> str | None:
+    current = repo.current(agent_id)
+    if current is None:
+        return None
+    history = [_View.of(d) for d in repo.history(agent_id)]
+    return TEMPLATES.get_template("edit.html").render(
+        title=current.name, agent=_View.of(current), history=history, error=error,
+        action=f"/agents-admin/{agent_id}", create=False)
+
+
+def save_edit(repo: AgentRepository, agent_id: str, form) -> tuple[int, str]:
+    """Returns (status, location or page). Errors re-show the edit page with the message."""
+    try:
+        repo.update(agent_id, **_fields(form))
+    except AgentError as e:
+        return 400, edit_page(repo, agent_id, error=str(e)) or "no such agent"
+    return 303, f"/agents-admin/{agent_id}"
+
+
+def save_new(repo: AgentRepository, form) -> tuple[int, str]:
+    agent_id = str(form.get("agent_id", "")).strip()
+    try:
+        repo.create(agent_id, **_fields(form))
+    except AgentError as e:
+        page = TEMPLATES.get_template("list.html").render(
+            title="Agents", agents=[_View.of(d) for d in repo.list_current()], error=str(e),
+            agent=_View.blank(), action="/agents-admin/create", create=True)
+        return 400, page
+    return 303, f"/agents-admin/{agent_id}"

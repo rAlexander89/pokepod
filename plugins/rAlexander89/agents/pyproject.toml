@@ -3,7 +3,7 @@ name = "wf-plugin-agents"
 version = "0.1.0"
 description = "The agent definitions for wf: the standard agents, editable, and new ones of your own."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["fastapi>=0.110", "jinja2>=3.1", "python-multipart>=0.0.9"]  # the pages; no other third-party dependency
 
 # The entry point's name is the plugin's identity with "/" written as "." (author.name).
 [project.entry-points."wf.plugins"]
@@ -17,4 +17,4 @@ build-backend = "setuptools.build_meta"
 include = ["wf_agents*"]
 
 [tool.setuptools.package-data]
-wf_agents = ["seeds.json", "seeds/*"]
+wf_agents = ["seeds.json", "seeds/*", "templates/*"]

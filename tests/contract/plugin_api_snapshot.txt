@@ -46,6 +46,8 @@ protocol Host
   def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
   def route(self, path: 'str', handler: 'Callable[..., Any]', methods: 'Sequence[str]' = ('GET',)) -> 'None'
+  def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str') -> 'None'
+  def store(self) -> 'Any'
   def subscribe(self, event_name: 'str', handler: 'Callable[[Any], None]', priority: 'int' = 0) -> 'None'
   def transition_guard(self, guard: "'TransitionGuard'") -> 'None'
   def wake(self) -> 'None'

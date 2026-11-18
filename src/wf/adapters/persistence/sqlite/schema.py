@@ -289,6 +289,16 @@ def upgrade(path: Path, *, dry_run: bool = False, clock=time.time, extra: tuple[
         conn.close()
 
 
+def open_plugin_store(path: Path, identity: str) -> sqlite3.Connection:
+    """A connection for one plugin. It reads and writes only tables named with the plugin's prefix; anything else is
+    refused by the engine, not by the plugin's good behaviour."""
+    from wf.adapters.persistence.sqlite.migrations import table_prefix, confine
+    conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.set_authorizer(confine(table_prefix(identity)))
+    return conn
+
+
 def connect(path: Path) -> sqlite3.Connection:
     """Open a current database. Refuses one that needs an upgrade; never changes it."""
     require_current(path)

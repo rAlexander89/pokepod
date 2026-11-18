@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ agent.name }} <span class="muted">version {{ agent.version }}</span></h1>
+<p><a href="/agents-admin">All agents</a></p>
+{% include "form.html" %}
+<h2>Versions</h2>
+<table>
+  <tr><th>Version</th><th>Name</th><th>Saved</th></tr>
+  {% for v in history %}
+  <tr><td>{{ v.version }}</td><td>{{ v.name }}</td><td>{{ v.updated_at_text }}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Agents</h1>
+<p class="muted">The standard agents, and any you add. Each change is saved as a new version.</p>
+<table>
+  <tr><th>Agent</th><th>Version</th><th>Last changed</th></tr>
+  {% for a in agents %}
+  <tr><td><a href="/agents-admin/{{ a.agent_id }}">{{ a.name }}</a> <span class="muted">{{ a.agent_id }}</span></td>
+      <td>{{ a.version }}</td><td>{{ a.updated_at_text }}</td></tr>
+  {% endfor %}
+</table>
+<h2>New agent</h2>
+{% include "form.html" %}
+{% endblock %}

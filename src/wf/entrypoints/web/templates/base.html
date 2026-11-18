@@ -59,6 +59,8 @@
       <a href="/board/outbox" class="{% if active == 'outbox' %}on{% endif %}">Jira queue</a>
       <a href="/runs" class="{% if active == 'runs' %}on{% endif %}">Runs</a>
       <a href="/links" class="{% if active == 'links' %}on{% endif %}">Links</a>
+      {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}">{{ label }}</a>
+      {% endfor %}
     </nav>
   </header>
   <main>{% block content %}{% endblock %}</main>

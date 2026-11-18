@@ -41,6 +41,14 @@ class Route:
     plugin: str
 
 
+@dataclass(frozen=True)
+class Screen:
+    path: str
+    handler: Callable[..., Any]
+    tab: str
+    plugin: str
+
+
 @dataclass
 class Registry:
     providers: dict[str, dict[str, tuple[str, Callable[[], Any]]]] = field(default_factory=dict)  # port -> name -> (plugin, factory)
@@ -52,6 +60,8 @@ class Registry:
     routes: list[Route] = field(default_factory=list)
     cycle_steps: list[Hook] = field(default_factory=list)
     wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
+    screens: list[Screen] = field(default_factory=list)
+    store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
 
     def cycle_step_functions(self) -> list[Callable[[], None]]:
         return [h.item for h in sorted(self.cycle_steps, key=lambda h: (h.priority, h.plugin))]
@@ -116,6 +126,18 @@ class PluginHost:
 
     def wake(self) -> None:
         self._registry.wake_handler()
+
+    def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
+        if not path.startswith("/"):
+            raise RegistrationError(f"{self._plugin}: a screen path starts with /, got {path!r}")
+        if any(s.path == path for s in self._registry.screens):
+            raise RegistrationError(f"{self._plugin} cannot serve the screen {path}: it is taken")
+        self._registry.screens.append(Screen(path, handler, tab, self._plugin))
+
+    def store(self) -> Any:
+        if self._registry.store_factory is None:
+            raise RegistrationError(f"{self._plugin}: no database is open for plugins")
+        return self._registry.store_factory(self._plugin)
 
     def transition_guard(self, guard: Any) -> None:
         self._registry.guards.append(Hook(int(guard.priority), self._plugin, guard))

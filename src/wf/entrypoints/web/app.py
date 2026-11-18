@@ -127,14 +127,35 @@ def create_app(
 
     mount_api(app, container, api_token if api_token is not None else os.environ.get("WF_API_TOKEN") or None)
     mount_plugin_routes(app, container.plugins.registry.routes)  # last: the core's paths are taken first
+    mount_plugin_screens(app, container.plugins.registry.screens)
     return app
+
+
+def mount_plugin_screens(app: FastAPI, screens) -> None:
+    """Each plugin screen is a page at its path, with a navigation tab. The core's own paths are taken first."""
+    from fastapi.responses import HTMLResponse
+    from wf.entrypoints.web.rendering import templates
+    served = {getattr(r, "path", None) for r in app.routes}
+    tabs = []
+    for screen in screens:
+        if screen.path in served:
+            raise RegistrationError(f"{screen.plugin} cannot serve {screen.path}: the core already serves it")
+
+        def page(request: Request, _handler=screen.handler):
+            return HTMLResponse(_handler(request))
+
+        app.add_api_route(screen.path, page, methods=["GET"], response_class=HTMLResponse)
+        served.add(screen.path)
+        tabs.append((screen.tab, screen.path))
+    templates.env.globals["plugin_tabs"] = tabs
 
 
 def mount_plugin_routes(app: FastAPI, routes) -> None:
     """Serve the paths the plugins registered. A path the core already serves is an error, not an overwrite."""
-    served = {getattr(r, "path", None) for r in app.routes}
+    served = {(getattr(r, "path", None), m) for r in app.routes for m in (getattr(r, "methods", None) or ())}
     for route in routes:
-        if route.path in served:
-            raise RegistrationError(f"{route.plugin} cannot serve {route.path}: the core already serves it")
+        taken = [m for m in route.methods if (route.path, m) in served]
+        if taken:
+            raise RegistrationError(f"{route.plugin} cannot serve {route.path} {taken}: the core already serves it")
         app.add_api_route(route.path, route.handler, methods=list(route.methods))
-        served.add(route.path)
+        served.update((route.path, m) for m in route.methods)

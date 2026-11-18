@@ -1,0 +1,13 @@
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<form method="post" action="{{ action }}">
+  {% if create %}<label>Agent id <span class="muted">(lowercase, _ or -)</span></label><input name="agent_id" value="{{ agent.agent_id }}" required>{% endif %}
+  <label>Name</label><input name="name" value="{{ agent.name }}" required>
+  <label>Role <span class="muted">(the role this agent plays in the workflow)</span></label><input name="role" value="{{ agent.role }}" required>
+  <label>System prompt <span class="muted">(how the agent works)</span></label><textarea name="system_prompt" required>{{ agent.system_prompt }}</textarea>
+  <label>Personality <span class="muted">(tone, background, what it cares about)</span></label><textarea name="personality">{{ agent.personality }}</textarea>
+  <label>Task template <span class="muted">(filled from the ticket: {{ '{{key}}' }}, {{ '{{summary}}' }}, {{ '{{description}}' }}, {{ '{{acceptance}}' }}, {{ '{{comments}}' }}, {{ '{{stage}}' }}, {{ '{{jira_status}}' }})</span></label><textarea name="task_template" required>{{ agent.task_template }}</textarea>
+  <label>Model <span class="muted">(empty for the default)</span></label><input name="model" value="{{ agent.model }}">
+  <label>Tool grants <span class="muted">(comma-separated operations, for example item.comment)</span></label><input name="tool_grants" value="{{ agent.tool_grants_text }}">
+  <label>Bot account email <span class="muted">(optional)</span></label><input name="bot_email" value="{{ agent.bot_email }}">
+  <p><button type="submit">Save</button></p>
+</form>

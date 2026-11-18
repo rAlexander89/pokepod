@@ -31,6 +31,14 @@ class Host(Protocol):
         """Serve a path from the web app. The path must not be one the core already serves."""
         ...
 
+    def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
+        """A page of its own, with a tab in the navigation. The handler returns the page's HTML."""
+        ...
+
+    def store(self) -> Any:
+        """A database connection that can reach only this plugin's tables. The engine enforces it."""
+        ...
+
     def wake(self) -> None:
         """Ask the auto loop to check now, rather than at its next scheduled pass. A webhook uses this."""
         ...
