@@ -253,7 +253,15 @@ Each phase ends with the full suite green and a PR.
   running plugin code:
 
 ```toml
-author = "rAlexander89"
+author = "rAlexander89"       # the author slug: the first half of the plugin's identity
+
+[author]                      # who wrote it; shown on the install screen. Everything but name is optional.
+name = "<your name>"
+twitter = "<handle without @>"
+source_control = "github"     # github, gitlab, or another forge
+source_control_username = "rAlexander89"
+website = "<https://...>"
+org = "<organization, if any>"
 name = "github"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
@@ -266,6 +274,9 @@ source = "https://github.com/rAlexander89/wf-plugin-github"
 [settings]                    # the settings the plugin reads; validated against this at load
 repo_default_branch = { type = "string", default = "main" }
 ```
+
+**Author details.** The `[author]` table is optional beyond the name. It is shown on the install screen and is not
+used by the host to make any decision.
 
 **Install.** A plugin is installed from a repository link or an uploaded folder. The install screen reads the
 descriptor, shows the capabilities and the source, and asks for consent. The commit is pinned in `wf.lock`. There is
