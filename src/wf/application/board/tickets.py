@@ -27,7 +27,7 @@ class TicketCommands:
         self._uow = unit_of_work
         self._clock = clock
         self._events = events or EventBus()
-        self._guards = guards  # transition.guard: bundles may refuse a move after the core's own rules pass
+        self._guards = guards  # transition.guard: plugins may refuse a move after the core's own rules pass
         self._publish = publish_after_commit  # named events, delivered once the transaction has committed
 
     def _save(self, uow: BoardUnitOfWork, ticket: Ticket) -> None:

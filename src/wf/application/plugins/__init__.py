@@ -1,1 +1,1 @@
-"""The plugin host: records what each bundle registers, and loads bundles in dependency order after checking them."""
+"""The plugin host: records what each plugin registers, and loads plugins in dependency order after checking them."""

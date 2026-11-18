@@ -59,9 +59,9 @@ MAP = [
      "takes the domain's request, which needs a prompt library, a model name and a run folder the contract does "
      "not carry; tool grants are not enforced until the engine's dispatch exists"),
 
-    ("ToolLifecycle", "setup", None, None, NEW, "no bundle lifecycle yet"),
-    ("ToolLifecycle", "health", None, None, NEW, "no bundle lifecycle yet"),
-    ("ToolLifecycle", "teardown", None, None, NEW, "no bundle lifecycle yet"),
+    ("ToolLifecycle", "setup", None, None, NEW, "no plugin lifecycle yet"),
+    ("ToolLifecycle", "health", None, None, NEW, "no plugin lifecycle yet"),
+    ("ToolLifecycle", "teardown", None, None, NEW, "no plugin lifecycle yet"),
 ]
 
 

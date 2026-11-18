@@ -16,12 +16,12 @@ class Signals:
 
 
 def run_cycle_steps(steps, log=activity.log) -> None:
-    """Run each bundle's cycle step. A failing step is logged; the rest still run."""
+    """Run each plugin's cycle step. A failing step is logged; the rest still run."""
     for step in steps:
         try:
             step()
         except Exception as e:
-            log(f"a bundle's cycle step failed: {e}")
+            log(f"a plugin's cycle step failed: {e}")
 
 
 def start(container: Container, signals: Signals, interval: float = 15.0) -> threading.Thread:

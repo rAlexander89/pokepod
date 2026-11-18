@@ -9,7 +9,7 @@ from .manifest import Manifest
 
 
 class Host(Protocol):
-    """The registration surface. One host is handed to one bundle; registrations are recorded under its name."""
+    """The registration surface. One host is handed to one plugin; registrations are recorded under its name."""
 
     def provide(self, port: str, name: str, factory: Callable[[], Any]) -> None:
         """Offer an implementation of a port under a name. Config picks which name serves the port."""
@@ -20,11 +20,11 @@ class Host(Protocol):
         ...
 
     def subscribe(self, event_name: str, handler: Callable[[Any], None], priority: int = 0) -> None:
-        """React to an event after it commits. Lower priority runs first; ties break by bundle name."""
+        """React to an event after it commits. Lower priority runs first; ties break by plugin name."""
         ...
 
     def migrations(self, namespace: str, steps: Sequence[tuple[int, str, Callable[[Any], None]]]) -> None:
-        """Numbered steps for this bundle's own tables: (version, name, apply)."""
+        """Numbered steps for this plugin's own tables: (version, name, apply)."""
         ...
 
     def route(self, path: str, handler: Callable[..., Any], methods: Sequence[str] = ("GET",)) -> None:
@@ -46,7 +46,7 @@ class Host(Protocol):
 
 @runtime_checkable
 class Plugin(Protocol):
-    """A bundle's entry point resolves to an object with this shape."""
+    """A plugin's entry point resolves to an object with this shape."""
     manifest: Manifest
 
     def register(self, host: Host) -> None: ...

@@ -16,7 +16,7 @@ class FakeEntryPoint:
         return self._target
 
 
-class Bundle:
+class Plugin:
     manifest = api.Manifest(name="wf-jira", version="0.1.0", api=">=0.1,<0.2")
 
     def register(self, host):
@@ -24,7 +24,7 @@ class Bundle:
 
 
 def test_discovery_loads_each_entry_point_and_keeps_the_broken_ones_apart(monkeypatch):
-    eps = [FakeEntryPoint("wf-jira", Bundle()), FakeEntryPoint("wf-broken", error=ImportError("no module"))]
+    eps = [FakeEntryPoint("wf-jira", Plugin()), FakeEntryPoint("wf-broken", error=ImportError("no module"))]
     monkeypatch.setattr(discovery, "entry_points", lambda group: eps if group == "wf.plugins" else [])
     candidates, broken = discovery.discover()
     assert [name for name, _ in candidates] == ["wf-jira"]
@@ -32,7 +32,7 @@ def test_discovery_loads_each_entry_point_and_keeps_the_broken_ones_apart(monkey
 
 
 def test_load_installed_enables_only_what_is_listed(monkeypatch):
-    eps = [FakeEntryPoint("wf-jira", Bundle()), FakeEntryPoint("wf-other", Bundle())]
+    eps = [FakeEntryPoint("wf-jira", Plugin()), FakeEntryPoint("wf-other", Plugin())]
     monkeypatch.setattr(discovery, "entry_points", lambda group: eps)
     report = discovery.load_installed(enabled=["wf-jira"])
     assert report.loaded == ["wf-jira"] and "wf-other" not in report.rejected

@@ -1,6 +1,6 @@
-"""An example bundle. It imports only wf.plugin_api, and uses each extension point once.
+"""An example plugin. It imports only wf.plugin_api, and uses each extension point once.
 
-Read it as a template: the manifest declares what the bundle is, and register() declares what it adds.
+Read it as a template: the manifest declares what the plugin is, and register() declares what it adds.
 """
 
 from __future__ import annotations

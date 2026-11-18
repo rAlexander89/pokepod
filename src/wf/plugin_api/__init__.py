@@ -1,4 +1,4 @@
-"""The plugin API: the only part of `wf` a bundle may import.
+"""The plugin API: the only part of `wf` a plugin may import.
 
 It holds generic contracts only. It names no vendor and no stage, and it imports only the standard library, so it can
 ship as its own distribution. Its version is separate from the core's; see `API_VERSION`.

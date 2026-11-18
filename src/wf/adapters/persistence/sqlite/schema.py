@@ -200,7 +200,7 @@ def _step_5(conn: sqlite3.Connection) -> None:
 
 
 # Tables whose rows belong to one workflow. Each gets a workflow_id that defaults to 'default'.
-# The kind the default workflow was created from. It becomes the workflow bundle's name when that bundle is extracted.
+# The kind the default workflow was created from. It becomes the workflow plugin's name when that plugin is extracted.
 DEFAULT_WORKFLOW_KIND = "kanban"
 WORKFLOW_SCOPED = ("ticket", "sprint", "outbox", "runs", "agent_run", "llm_calls", "lifecycle")
 

@@ -283,7 +283,7 @@ class Container:
         self.runner_secret = os.environ.get("WF_RUNNER_SECRET", "") if runner_secret is None else runner_secret
         self.claude_bin = claude_bin or (lambda: shutil.which(claude_code.CLAUDE_BIN))
         self.overrides = overrides or Overrides()
-        if plugins is None:  # the bundles the config enables; none until the user enables some
+        if plugins is None:  # the plugins the config enables; none until the user enables some
             plugins = load_for_config(workspace_config.load(self.config_path))
         self.plugins: LoadReport = plugins
         self.events = build_event_bus()

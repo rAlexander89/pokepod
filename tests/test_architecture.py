@@ -32,7 +32,7 @@ ALLOWED_WF = {
     "application": ("wf.domain", "wf.application", "wf.plugin_api"),  # the host implements the plugin contracts
     "adapters": ("wf.domain", "wf.application", "wf.adapters", "wf.plugin_api"),
     "entrypoints": ("wf.domain", "wf.application", "wf.bootstrap", "wf.entrypoints"),
-    "plugin_api": (),  # the contracts a bundle imports: standard library only, so it can ship on its own
+    "plugin_api": (),  # the contracts a plugin imports: standard library only, so it can ship on its own
 }
 
 

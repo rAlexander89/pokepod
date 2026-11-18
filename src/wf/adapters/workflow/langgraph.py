@@ -73,7 +73,7 @@ def _checkpointer_tables(conn: sqlite3.Connection) -> None:
 
 
 # Not confined like a plugin: the checkpointer's tables are named by the library, not by this package.
-# Revisit when the workflow bundle owns this namespace.
+# Revisit when the workflow plugin owns this namespace.
 NAMESPACE = Namespace("workflow-langgraph", (Step(1, "checkpoint tables", _checkpointer_tables),))
 
 

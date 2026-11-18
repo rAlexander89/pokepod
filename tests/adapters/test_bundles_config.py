@@ -1,4 +1,4 @@
-"""The config's bundles and providers, the config format upgrade, wf.lock, and the bundle commands in the CLI."""
+"""The config's plugins and providers, the config format upgrade, wf.lock, and the plugin commands in the CLI."""
 
 import json
 
@@ -23,12 +23,12 @@ def test_a_newer_file_is_refused_with_a_message():
         Config.from_dict({"schema_version": CONFIG_FORMAT_VERSION + 1})
 
 
-def test_bundles_and_providers_round_trip():
-    cfg = Config.from_dict({"schema_version": 2, "bundles": {"wf-jira": {"enabled": True, "settings": {"x": 1}}},
+def test_plugins_and_providers_round_trip():
+    cfg = Config.from_dict({"schema_version": 2, "plugins": {"wf-jira": {"enabled": True, "settings": {"x": 1}}},
                             "providers": {"item-source": "jira"}})
     again = Config.from_dict(cfg.to_dict())
-    assert again.enabled_bundles() == ["wf-jira"]
-    assert again.bundles["wf-jira"].settings == {"x": 1}
+    assert again.enabled_plugins() == ["wf-jira"]
+    assert again.plugins["wf-jira"].settings == {"x": 1}
     assert again.providers == {"item-source": "jira"}
 
 
@@ -60,11 +60,11 @@ def test_upgrading_a_missing_file_is_a_no_op(tmp_path):
 
 def test_the_lock_records_versions_and_no_settings(tmp_path):
     path = tmp_path / "wf.lock"
-    lockfile.write_lock(path, core="0.1.0", plugin_api=api.API_VERSION, bundles={"wf-jira": ("1.2.0", ">=0.1,<0.2")})
+    lockfile.write_lock(path, core="0.1.0", plugin_api=api.API_VERSION, plugins={"wf-jira": ("1.2.0", ">=0.1,<0.2")})
     data = lockfile.read_lock(path)
     assert data["core"] == {"version": "0.1.0", "plugin_api": api.API_VERSION}
-    assert data["bundles"] == {"wf-jira": {"version": "1.2.0", "api": ">=0.1,<0.2"}}
-    assert set(data) == {"lock_format", "core", "bundles"}
+    assert data["plugins"] == {"wf-jira": {"version": "1.2.0", "api": ">=0.1,<0.2"}}
+    assert set(data) == {"lock_format", "core", "plugins"}
 
 
 def test_a_lock_in_another_format_is_refused(tmp_path):
@@ -89,7 +89,7 @@ class FakeEntryPoint:
         return self._target
 
 
-class Bundle:
+class Plugin:
     def __init__(self, name, version="1.0.0", on_register=None):
         self.manifest = api.Manifest(name=name, version=version, api=">=0.1,<0.2")
         self._on_register = on_register
@@ -101,9 +101,9 @@ class Bundle:
 
 @pytest.fixture
 def installed(monkeypatch):
-    """Patch discovery: the bundles 'installed' for this test. Returns a function to set them."""
-    def install(*bundles):
-        eps = [FakeEntryPoint(b.manifest.name, b) for b in bundles]
+    """Patch discovery: the plugins 'installed' for this test. Returns a function to set them."""
+    def install(*plugins):
+        eps = [FakeEntryPoint(b.manifest.name, b) for b in plugins]
         monkeypatch.setattr(discovery, "entry_points", lambda group: eps)
     install()
     return install
@@ -115,40 +115,40 @@ def write_config(path, **sections):
     return path
 
 
-def test_only_enabled_bundles_load(tmp_path, installed):
-    installed(Bundle("wf-jira"), Bundle("wf-github"))
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-jira": {"enabled": True}})
+def test_only_enabled_plugins_load(tmp_path, installed):
+    installed(Plugin("wf-jira"), Plugin("wf-github"))
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-jira": {"enabled": True}})
     report = discovery.load_for_config(cfgio.load(path))
     assert report.loaded == ["wf-jira"]
 
 
-def test_a_bundle_that_is_enabled_but_not_installed_is_refused(tmp_path, installed):
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-jira": {"enabled": True}})
+def test_a_plugin_that_is_enabled_but_not_installed_is_refused(tmp_path, installed):
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-jira": {"enabled": True}})
     report = discovery.load_for_config(cfgio.load(path))
     assert report.loaded == [] and report.rejected == {"wf-jira": "enabled in the config but not installed"}
 
 
 # --- the commands ----------------------------------------------------------------------------------
 
-def test_wf_lock_writes_the_loaded_bundles_and_refuses_when_one_is_refused(tmp_path, installed, capsys):
-    installed(Bundle("wf-jira", version="1.2.0"))
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-jira": {"enabled": True}})
+def test_wf_lock_writes_the_loaded_plugins_and_refuses_when_one_is_refused(tmp_path, installed, capsys):
+    installed(Plugin("wf-jira", version="1.2.0"))
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-jira": {"enabled": True}})
     assert cli.main(["--config", str(path), "lock"]) == 0
-    assert lockfile.read_lock(tmp_path / "wf.lock")["bundles"]["wf-jira"]["version"] == "1.2.0"
+    assert lockfile.read_lock(tmp_path / "wf.lock")["plugins"]["wf-jira"]["version"] == "1.2.0"
 
 
-def test_wf_lock_writes_nothing_when_a_bundle_is_refused(tmp_path, installed, capsys):
-    installed(Bundle("wf-jira"))
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-jira": {"enabled": True},
+def test_wf_lock_writes_nothing_when_a_plugin_is_refused(tmp_path, installed, capsys):
+    installed(Plugin("wf-jira"))
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-jira": {"enabled": True},
                                                              "wf-github": {"enabled": True}})
     assert cli.main(["--config", str(path), "lock"]) == 1
     assert not (tmp_path / "wf.lock").exists()
     assert "wf-github" in capsys.readouterr().err
 
 
-def test_plugins_list_shows_each_bundles_status(tmp_path, installed, capsys):
-    installed(Bundle("wf-jira"), Bundle("wf-slack"))
-    path = write_config(tmp_path / "workflow.json", bundles={
+def test_plugins_list_shows_each_plugins_status(tmp_path, installed, capsys):
+    installed(Plugin("wf-jira"), Plugin("wf-slack"))
+    path = write_config(tmp_path / "workflow.json", plugins={
         "wf-jira": {"enabled": True}, "wf-slack": {"enabled": False}, "wf-old": {"enabled": True}})
     assert cli.main(["--config", str(path), "plugins", "list"]) == 0
     out = capsys.readouterr().out
@@ -157,24 +157,24 @@ def test_plugins_list_shows_each_bundles_status(tmp_path, installed, capsys):
     assert "wf-old" in out and "not installed" in out
 
 
-def test_a_bundle_command_is_available_once_its_bundle_is_enabled(tmp_path, installed, capsys):
+def test_a_plugin_command_is_available_once_its_plugin_is_enabled(tmp_path, installed, capsys):
     seen = []
 
     def register(host):
         host.command("hello", lambda p: p.add_argument("who"), lambda args: seen.append(args.who) or 0)
 
-    installed(Bundle("wf-hello", on_register=register))
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-hello": {"enabled": True}})
+    installed(Plugin("wf-hello", on_register=register))
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-hello": {"enabled": True}})
     assert cli.main(["--config", str(path), "hello", "world"]) == 0
     assert seen == ["world"]
 
 
-def test_a_bundle_command_cannot_shadow_a_core_command(tmp_path, installed, capsys):
+def test_a_plugin_command_cannot_shadow_a_core_command(tmp_path, installed, capsys):
     def register(host):
         host.command("lock", lambda p: None, lambda args: 0)
 
-    installed(Bundle("wf-clash", on_register=register))
-    path = write_config(tmp_path / "workflow.json", bundles={"wf-clash": {"enabled": True}})
+    installed(Plugin("wf-clash", on_register=register))
+    path = write_config(tmp_path / "workflow.json", plugins={"wf-clash": {"enabled": True}})
     assert cli.main(["--config", str(path), "status"]) == 2
     assert "already has it" in capsys.readouterr().err
 

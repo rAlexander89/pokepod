@@ -1,4 +1,4 @@
-"""Find installed bundles through the `wf.plugins` entry point group. Nothing is imported until it is discovered."""
+"""Find installed plugins through the `wf.plugins` entry point group. Nothing is imported until it is discovered."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def discover(group: str = GROUP) -> tuple[list[tuple[str, object]], dict[str, st
 
 
 def load_installed(enabled: list[str]) -> LoadReport:
-    """Discover installed bundles and load the enabled ones. An enabled bundle that is not installed is refused,
+    """Discover installed plugins and load the enabled ones. An enabled plugin that is not installed is refused,
     so a lock or a status never quietly leaves out something the config asked for."""
     candidates, broken = discover()
     present = {name for name, _ in candidates} | set(broken)
@@ -31,8 +31,8 @@ def load_installed(enabled: list[str]) -> LoadReport:
 
 
 def load_for_config(cfg) -> LoadReport:
-    """Load what the config enables. The bundles the config names come from the config alone."""
-    return load_installed(cfg.enabled_bundles())
+    """Load what the config enables. The plugins the config names come from the config alone."""
+    return load_installed(cfg.enabled_plugins())
 
 
 def installed_names(group: str = GROUP) -> list[str]:

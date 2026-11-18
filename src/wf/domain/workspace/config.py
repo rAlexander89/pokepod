@@ -13,8 +13,8 @@ from typing import Any
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 BOARD_PROVIDERS = ("jira",)
 
-# The config file's own format. 1 is the file as it was before bundles; a file without schema_version is 1.
-# 2 adds `bundles` and `providers`. Each step is applied by `wf upgrade`, and a newer file is refused.
+# The config file's own format. 1 is the file as it was before plugins; a file without schema_version is 1.
+# 2 adds `plugins` and `providers`. Each step is applied by `wf upgrade`, and a newer file is refused.
 CONFIG_FORMAT_VERSION = 2
 
 
@@ -69,8 +69,8 @@ class BotsConfig:
 
 
 @dataclass
-class BundleConfig:
-    """A bundle the user has installed or not, and the settings it reads. Enabled bundles load; the rest are
+class PluginConfig:
+    """A plugin the user has installed or not, and the settings it reads. Enabled plugins load; the rest are
     listed but not loaded."""
     enabled: bool = False
     settings: dict = field(default_factory=dict)
@@ -84,11 +84,11 @@ class Config:
     model: ModelConfig = field(default_factory=ModelConfig)
     agents: AgentsConfig = field(default_factory=AgentsConfig)
     bots: BotsConfig = field(default_factory=BotsConfig)
-    bundles: dict[str, BundleConfig] = field(default_factory=dict)  # bundle name -> its config
+    plugins: dict[str, PluginConfig] = field(default_factory=dict)  # plugin name -> its config
     providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
 
-    def enabled_bundles(self) -> list[str]:
-        return [name for name, b in self.bundles.items() if b.enabled]
+    def enabled_plugins(self) -> list[str]:
+        return [name for name, b in self.plugins.items() if b.enabled]
 
     # --- repos -------------------------------------------------------------
 
@@ -145,7 +145,7 @@ class Config:
             "model": asdict(self.model),
             "agents": asdict(self.agents),
             "bots": asdict(self.bots),
-            "bundles": {name: asdict(b) for name, b in self.bundles.items()},
+            "plugins": {name: asdict(b) for name, b in self.plugins.items()},
             "providers": dict(self.providers),
         }
 
@@ -169,8 +169,8 @@ class Config:
             cfg.agents = AgentsConfig(**data["agents"])
         if "bots" in data:
             cfg.bots = BotsConfig(**data["bots"])
-        for name, raw in (data.get("bundles") or {}).items():
-            cfg.bundles[name] = BundleConfig(enabled=bool(raw.get("enabled", False)),
+        for name, raw in (data.get("plugins") or {}).items():
+            cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))
         cfg.providers = {str(port): str(name) for port, name in (data.get("providers") or {}).items()}
         return cfg

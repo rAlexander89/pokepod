@@ -1,1 +1,1 @@
-"""Plugin discovery: finds bundles through their package entry points."""
+"""Plugin discovery: finds plugins through their package entry points."""

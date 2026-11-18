@@ -1,6 +1,6 @@
 """One migration runner for every SQLite namespace.
 
-A namespace is the core, or a bundle. Each has numbered steps, applied in order and recorded in one table,
+A namespace is the core, or a plugin. Each has numbered steps, applied in order and recorded in one table,
 `schema_migrations`. Opening a database never changes it: only `apply` does, and `wf upgrade` calls that.
 
 A plugin namespace (`plugin=True`) runs its steps under an authorizer that allows changes only to tables and

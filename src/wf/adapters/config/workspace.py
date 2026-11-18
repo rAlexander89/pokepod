@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from wf.domain.workspace.config import (  # noqa: F401
-    BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, BundleConfig, Config,
+    BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, PluginConfig, Config,
     ConfigError, ModelConfig, RepoLink,
 )
 

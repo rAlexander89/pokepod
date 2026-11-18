@@ -38,4 +38,4 @@ class EventDelivery:
             try:
                 subscription.handler(event)
             except Exception as e:  # recorded, and the other subscribers still run
-                self._log(f"{subscription.bundle} failed on {event.name}: {e}")
+                self._log(f"{subscription.plugin} failed on {event.name}: {e}")

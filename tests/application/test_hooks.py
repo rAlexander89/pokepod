@@ -1,4 +1,4 @@
-"""The hook points and the example bundle, end to end: guards on a real stage move, events after commit,
+"""The hook points and the example plugin, end to end: guards on a real stage move, events after commit,
 and the model call chain."""
 
 import sys
@@ -114,8 +114,8 @@ def test_a_subscriber_that_fails_is_logged_and_the_others_still_run():
     seen, logged = [], []
 
     class Sub:
-        def __init__(self, bundle, fn):
-            self.bundle, self.handler = bundle, fn
+        def __init__(self, plugin, fn):
+            self.plugin, self.handler = plugin, fn
 
     def boom(event):
         raise RuntimeError("slack is down")
@@ -169,17 +169,17 @@ def test_an_interceptor_can_answer_without_calling_the_model():
     assert runner.seen == []
 
 
-# --- the example bundle uses every extension point --------------------------------------------
+# --- the example plugin uses every extension point --------------------------------------------
 
-def test_the_example_bundle_registers_everything_it_declares(example):
+def test_the_example_plugin_registers_everything_it_declares(example):
     report = register(example.Example())
     reg = report.registry
     assert reg.provider("Greeter", "polite")().greet("x") == "hello, x"
     assert "example" in reg.commands
-    assert reg.subscribers("item.transitioned")[0].bundle == "wf-example"
+    assert reg.subscribers("item.transitioned")[0].plugin == "wf-example"
     assert reg.migrations[0].namespace == "wf-example"
-    assert [h.bundle for h in reg.guards] == ["wf-example"]
-    assert [h.bundle for h in reg.interceptors] == ["wf-example"]
+    assert [h.plugin for h in reg.guards] == ["wf-example"]
+    assert [h.plugin for h in reg.interceptors] == ["wf-example"]
 
 
 def test_the_example_guard_refuses_its_bot_and_allows_people(example):

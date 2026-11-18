@@ -131,10 +131,10 @@ def create_app(
 
 
 def mount_plugin_routes(app: FastAPI, routes) -> None:
-    """Serve the paths the bundles registered. A path the core already serves is an error, not an overwrite."""
+    """Serve the paths the plugins registered. A path the core already serves is an error, not an overwrite."""
     served = {getattr(r, "path", None) for r in app.routes}
     for route in routes:
         if route.path in served:
-            raise RegistrationError(f"{route.bundle} cannot serve {route.path}: the core already serves it")
+            raise RegistrationError(f"{route.plugin} cannot serve {route.path}: the core already serves it")
         app.add_api_route(route.path, route.handler, methods=list(route.methods))
         served.add(route.path)

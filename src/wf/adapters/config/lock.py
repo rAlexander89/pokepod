@@ -1,6 +1,6 @@
-"""wf.lock: the exact core and bundle versions an install ran with, so the same install can be reproduced.
+"""wf.lock: the exact core and plugin versions an install ran with, so the same install can be reproduced.
 
-Written by `wf lock` from the bundles that actually loaded. It holds versions only; no settings, no credentials.
+Written by `wf lock` from the plugins that actually loaded. It holds versions only; no settings, no credentials.
 """
 
 from __future__ import annotations
@@ -21,12 +21,12 @@ def core_version() -> str:
         return "0+unknown"
 
 
-def write_lock(path: Path, *, core: str, plugin_api: str, bundles: Mapping[str, tuple[str, str]]) -> None:
-    """`bundles` maps each loaded bundle to (its version, the plugin API range it declared)."""
+def write_lock(path: Path, *, core: str, plugin_api: str, plugins: Mapping[str, tuple[str, str]]) -> None:
+    """`plugins` maps each loaded plugin to (its version, the plugin API range it declared)."""
     data = {
         "lock_format": LOCK_FORMAT_VERSION,
         "core": {"version": core, "plugin_api": plugin_api},
-        "bundles": {name: {"version": v, "api": api} for name, (v, api) in sorted(bundles.items())},
+        "plugins": {name: {"version": v, "api": api} for name, (v, api) in sorted(plugins.items())},
     }
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")

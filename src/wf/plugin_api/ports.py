@@ -72,10 +72,10 @@ class AgentRunner(Protocol):
 
 @runtime_checkable
 class ToolLifecycle(Protocol):
-    """Optional. A bundle that provides tools may implement these to manage its own resources. Nothing else."""
+    """Optional. A plugin that provides tools may implement these to manage its own resources. Nothing else."""
 
     def setup(self, settings: Mapping[str, object]) -> None:
-        """Runs once when the engine loads the bundle. Raise ContractError to disable it, with the reason shown."""
+        """Runs once when the engine loads the plugin. Raise ContractError to disable it, with the reason shown."""
         ...
 
     def health(self) -> Health: ...

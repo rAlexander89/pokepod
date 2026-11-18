@@ -1,6 +1,6 @@
-"""Load bundles: check each manifest, order by requirements, register in that order, and report what was refused and why.
+"""Load plugins: check each manifest, order by requirements, register in that order, and report what was refused and why.
 
-A bundle that fails a check is not loaded; the others still load. Nothing here imports a bundle or reads a file:
+A plugin that fails a check is not loaded; the others still load. Nothing here imports a plugin or reads a file:
 discovery hands over candidates, and the caller decides which are enabled.
 """
 
@@ -10,14 +10,14 @@ from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
 from wf import plugin_api as api
-from wf.application.plugins.registry import BundleHost, Registry
+from wf.application.plugins.registry import PluginHost, Registry
 
 
 @dataclass
 class LoadReport:
     loaded: list[str] = field(default_factory=list)              # in the order they were registered
-    manifests: dict = field(default_factory=dict)                # bundle name -> its manifest, once loaded
-    rejected: dict[str, str] = field(default_factory=dict)       # bundle name -> reason
+    manifests: dict = field(default_factory=dict)                # plugin name -> its manifest, once loaded
+    rejected: dict[str, str] = field(default_factory=dict)       # plugin name -> reason
     registry: Registry = field(default_factory=Registry)
 
 
@@ -50,7 +50,7 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
             continue
         plugins[name] = obj
 
-    for name in list(plugins):  # a bundle whose requirement is missing or out of range cannot load
+    for name in list(plugins):  # a plugin whose requirement is missing or out of range cannot load
         problem = _requirement_problem(plugins[name], plugins)
         if problem:
             report.rejected[name] = problem
@@ -59,8 +59,8 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
     for name in _dependency_order(plugins, report):
         obj = plugins[name]
         try:
-            obj.register(BundleHost(name, report.registry))
-        except Exception as e:  # a bundle that fails to register is reported, and the others still load
+            obj.register(PluginHost(name, report.registry))
+        except Exception as e:  # a plugin that fails to register is reported, and the others still load
             report.rejected[name] = f"failed to register: {e}"
             continue
         report.loaded.append(name)
@@ -81,7 +81,7 @@ def _requirement_problem(plugin: api.Plugin, plugins: Mapping[str, api.Plugin]) 
 
 
 def _dependency_order(plugins: Mapping[str, api.Plugin], report: LoadReport) -> list[str]:
-    """Requirements before the bundles that need them. A cycle rejects every bundle in it."""
+    """Requirements before the plugins that need them. A cycle rejects every plugin in it."""
     order: list[str] = []
     remaining = dict(plugins)
     while remaining:

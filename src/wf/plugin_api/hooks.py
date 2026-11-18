@@ -1,4 +1,4 @@
-"""The two hook points. Handlers run in priority order, lowest first; ties break by bundle name."""
+"""The two hook points. Handlers run in priority order, lowest first; ties break by plugin name."""
 
 from __future__ import annotations
 
