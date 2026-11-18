@@ -18,7 +18,7 @@ class Change
   field url: str | None = None
 class ChangeStatus
   field state: str
-  field approved: bool = False
+  field approved: bool | None = None
   field checks_passed: bool | None = None
 class ContractError
 const EVENT_CHANGE_OPENED = 'change.opened'

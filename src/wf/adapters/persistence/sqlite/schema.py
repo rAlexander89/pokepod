@@ -198,12 +198,35 @@ def _step_5(conn: sqlite3.Connection) -> None:
         conn.execute("alter table ticket_link add column synced integer not null default 1")
 
 
+# Tables whose rows belong to one workflow. Each gets a workflow_id that defaults to 'default'.
+WORKFLOW_SCOPED = ("ticket", "sprint", "outbox", "runs", "agent_run", "llm_calls", "lifecycle")
+
+
+def _step_6(conn: sqlite3.Connection) -> None:
+    """Workflow scoping: a workflow table with the implicit 'default' workflow, and a workflow_id on each scoped
+    table. Existing rows get 'default', so a single-workflow install sees no change.
+
+    No foreign key: SQLite does not allow one on a column added with ALTER when its default is not NULL. The
+    engine checks workflow ids in code instead. Primary keys stay as they are; a second workflow will need the
+    ticket key to be unique per workflow, which is a later step.
+    """
+    conn.execute(
+        "create table if not exists workflow (id text primary key, kind text not null, "
+        "settings text not null default '{}', created_at integer not null)")
+    conn.execute("insert or ignore into workflow (id, kind, settings, created_at) values ('default', 'kanban', '{}', 0)")
+    for table in WORKFLOW_SCOPED:
+        cols = [r[1] for r in conn.execute(f"pragma table_info({table})")]
+        if "workflow_id" not in cols:
+            conn.execute(f"alter table {table} add column workflow_id text not null default 'default'")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
     Step(3, "ticket.sort_order", _step_3),
     Step(4, "move needs_refinement to in_refinement", _step_4),
     Step(5, "ticket_link.synced", _step_5),
+    Step(6, "workflow table and workflow_id on scoped tables", _step_6),
 ))
 
 

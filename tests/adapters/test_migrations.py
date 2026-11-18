@@ -13,7 +13,8 @@ from wf.adapters.persistence.sqlite import migrations
 from wf.adapters.persistence.sqlite.migrations import Confinement, Namespace, NewerDatabase, NotCurrent, Step
 from wf.adapters.persistence.sqlite.schema import CORE, connect, namespaces, require_current, upgrade
 
-FIXTURE = Path(__file__).with_name("fixtures") / "schema_main.json"
+# The schema after the newest step. Regenerate it on purpose when a step changes the schema.
+FIXTURE = Path(__file__).with_name("fixtures") / "schema_current.json"
 
 
 def dump(path: Path) -> dict:
@@ -43,7 +44,7 @@ def history(path: Path) -> list:
     return rows
 
 
-def test_a_fresh_database_matches_the_schema_main_ran_with(tmp_path):
+def test_a_fresh_database_matches_the_committed_schema(tmp_path):
     p = tmp_path / "wf.sqlite"
     upgrade(p)
     assert dump(p) == json.loads(FIXTURE.read_text())
@@ -57,7 +58,7 @@ def test_an_old_database_converges_to_the_same_schema(tmp_path):
     c.close()
     report = upgrade(p)
     assert [(ns, v) for ns, v, _ in report.steps] == [("core", 2), ("core", 3), ("core", 4), ("core", 5),
-                                                      ("workflow-langgraph", 1)]
+                                                      ("core", 6), ("workflow-langgraph", 1)]
     assert dump(p) == json.loads(FIXTURE.read_text())
 
 
@@ -135,7 +136,7 @@ def test_a_dry_run_reports_and_changes_nothing(tmp_path):
     before = dump(p)
     report = upgrade(p, dry_run=True)
     assert [(ns, v) for ns, v, _ in report.steps] == [("core", 2), ("core", 3), ("core", 4), ("core", 5),
-                                                      ("workflow-langgraph", 1)]
+                                                      ("core", 6), ("workflow-langgraph", 1)]
     assert dump(p) == before and report.backup is None
 
 
@@ -229,3 +230,34 @@ def test_a_command_on_an_unmigrated_database_says_to_upgrade(tmp_path, capsys):
     sqlite3.connect(str(p)).close()
     assert main(["--config", str(tmp_path / "workflow.json"), "board", "--db", str(p)]) == 3
     assert "wf upgrade" in capsys.readouterr().err
+
+
+def test_existing_rows_belong_to_the_default_workflow(tmp_path):
+    """A database from before workflow scoping: its rows get workflow_id 'default' and nothing else changes."""
+    p = tmp_path / "wf.sqlite"
+    c = sqlite3.connect(str(p), isolation_level=None)
+    migrations.apply(c, [(CORE, CORE.steps[0])])  # step 1 only: no workflow table yet
+    c.execute("insert into sprint (id, board_id, name, state, synced_at) values ('s1', 'b', 'Sprint 1', 'active', 0)")
+    c.close()
+    upgrade(p)
+    c = sqlite3.connect(str(p))
+    assert c.execute("select workflow_id from sprint where id = 's1'").fetchone() == ("default",)
+    assert c.execute("select id, kind from workflow").fetchall() == [("default", "kanban")]
+    c.close()
+
+
+def test_a_second_workflow_can_be_added_by_its_own_row(tmp_path):
+    p = migrated_db(tmp_path)
+    c = sqlite3.connect(str(p))
+    c.execute("insert into workflow (id, kind, settings, created_at) values ('payments', 'kanban', '{}', 1)")
+    c.execute("insert into sprint (id, board_id, name, state, synced_at, workflow_id) "
+              "values ('p1', 'b', 'Payments 1', 'active', 0, 'payments')")
+    c.commit()
+    assert c.execute("select count(*) from sprint where workflow_id = 'default'").fetchone() == (0,)
+    c.close()
+
+
+def migrated_db(tmp_path):
+    p = tmp_path / "wf.sqlite"
+    upgrade(p)
+    return p

@@ -1,25 +1,26 @@
-"""Each plugin-API contract method is mapped to the existing code that does the same job, and the mapping is checked.
+"""Each plugin-API contract method is checked against the class that implements it.
 
 Status for each method:
-  same  the existing method has the contract's parameter names and the contract's parameter and return types
-  gap   the existing method exists but differs; the reason is in the note. Phase 3 closes each gap, and the
-        test then fails until the status is changed to "same", so the table cannot drift from the code
-  new   no existing equivalent (impl is None)
+  same  the implementing method has the contract's parameter names and the contract's parameter and return types
+  gap   the implementing method differs; the note says why. The test fails if a gap starts to match, so the
+        table is updated when the gap closes
+  new   no implementation yet (impl is None)
 
-Nothing here changes behavior. It records what must change, and proves the record is accurate.
+The implementations live in wf.adapters.contracts. Each wraps existing code: the board, the forge, the git
+workspace, the model port. Nothing here changes behavior.
 """
+
 import inspect
 import typing
 
 import pytest
 
 from wf import plugin_api as api
-from wf.adapters.forge.forge import GitHub
-from wf.adapters.model.claude_code import ClaudeCodeModel
-from wf.adapters.persistence.sqlite.board import SqliteTicketRepository
-from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
+from wf.adapters.contracts.items import BoardItemSource
+from wf.adapters.contracts.models import ModelPortRunner
+from wf.adapters.contracts.source_control import ForgeSourceControl
+from wf.adapters.contracts.workspace import GitWorkspaceAdapter
 from wf.adapters.runner.claude_code import ClaudeCodeRunner
-from wf.adapters.workspace.git import GitWorkspace
 
 SAME, GAP, NEW = "same", "gap", "new"
 
@@ -32,48 +33,35 @@ PROTOCOLS = {
     "ToolLifecycle": api.ToolLifecycle,
 }
 
-# (protocol, contract method, existing class, existing method, status, note)
+# (protocol, contract method, implementing class, method name, status, note)
 MAP = [
-    ("ItemSource", "list_items", SqliteBoardQueries, "active_board", GAP,
-     "no workflow argument; returns dicts, not Item records"),
-    ("ItemSource", "get_item", SqliteTicketRepository, "get", GAP,
-     "takes key, not ItemRef; returns the domain Ticket"),
-    ("ItemSource", "set_state", SqliteTicketRepository, "set_jira_status", GAP,
-     "writes a tracker status name, not a workflow state; takes key, not ItemRef"),
-    ("ItemSource", "comment", SqliteTicketRepository, "add_comment", GAP,
-     "extra arguments origin, author and at; takes key, not ItemRef; returns an int id"),
-    ("ItemSource", "link", SqliteTicketRepository, "link_blocks", GAP,
-     "parameters are prerequisite and dependent, as keys, not ItemRefs"),
+    ("ItemSource", "list_items", BoardItemSource, "list_items", SAME, "board queries"),
+    ("ItemSource", "get_item", BoardItemSource, "get_item", SAME, "ticket repository"),
+    ("ItemSource", "set_state", BoardItemSource, "set_state", SAME, "writes through the outbox"),
+    ("ItemSource", "comment", BoardItemSource, "comment", SAME, "ticket comments"),
+    ("ItemSource", "link", BoardItemSource, "link", SAME, "blocking links, synced to the tracker later"),
 
-    ("SourceControl", "open_change", GitHub, "open_pr", GAP,
-     "takes a branch name, not head and base; returns a URL string, not Change"),
-    ("SourceControl", "change_status", GitHub, "pr_status", GAP,
-     "takes a URL, not Change; returns a dict, not ChangeStatus"),
-    ("SourceControl", "merge", GitHub, "merge_pr", GAP,
-     "takes a URL, not Change"),
-    ("SourceControl", "runs", GitHub, "runs", GAP,
-     "parameter is branch, not ref; returns dicts, not RunRecord"),
+    ("SourceControl", "open_change", ForgeSourceControl, "open_change", SAME, "forge open_pr with a base"),
+    ("SourceControl", "change_status", ForgeSourceControl, "change_status", SAME,
+     "forge pr_status; approvals are not known, so approved is None"),
+    ("SourceControl", "merge", ForgeSourceControl, "merge", SAME, "forge merge_pr"),
+    ("SourceControl", "runs", ForgeSourceControl, "runs", SAME, "forge runs"),
 
-    ("Workspace", "prepare", GitWorkspace, "ensure_worktree", GAP,
-     "takes key, not ItemRef"),
-    ("Workspace", "release", None, None, NEW,
-     "no release step exists; worktrees are kept between runs"),
-    ("Workspace", "head", GitWorkspace, "worktree_head", GAP,
-     "takes key, not ItemRef"),
-    ("Workspace", "diff", GitWorkspace, "diff_text", GAP,
-     "takes key, not ItemRef"),
-    ("Workspace", "push", GitWorkspace, "push_branch", GAP,
-     "returns a (bool, str) tuple, not PushResult"),
+    ("Workspace", "prepare", GitWorkspaceAdapter, "prepare", SAME, "git worktree"),
+    ("Workspace", "release", None, None, NEW, "no release step: worktrees are kept between runs"),
+    ("Workspace", "head", GitWorkspaceAdapter, "head", SAME, "git worktree head"),
+    ("Workspace", "diff", GitWorkspaceAdapter, "diff", SAME, "git worktree diff"),
+    ("Workspace", "push", GitWorkspaceAdapter, "push", SAME, "push returns PushResult"),
 
-    ("ModelRunner", "complete", ClaudeCodeModel, "complete", GAP,
-     "same names; takes and returns the domain's ModelRequest and ModelResponse"),
+    ("ModelRunner", "complete", ModelPortRunner, "complete", SAME, "the model port; per-request model not supported"),
 
     ("AgentRunner", "run", ClaudeCodeRunner, "run", GAP,
-     "same names; takes the domain's AgentRunRequest and returns RunResult, not AgentRunResult"),
+     "takes the domain's request, which needs a prompt library, a model name and a run folder the contract does "
+     "not carry; tool grants are not enforced until the engine's dispatch exists"),
 
-    ("ToolLifecycle", "setup", None, None, NEW, "no bundle lifecycle exists yet"),
-    ("ToolLifecycle", "health", None, None, NEW, "no bundle lifecycle exists yet"),
-    ("ToolLifecycle", "teardown", None, None, NEW, "no bundle lifecycle exists yet"),
+    ("ToolLifecycle", "setup", None, None, NEW, "no bundle lifecycle yet"),
+    ("ToolLifecycle", "health", None, None, NEW, "no bundle lifecycle yet"),
+    ("ToolLifecycle", "teardown", None, None, NEW, "no bundle lifecycle yet"),
 ]
 
 

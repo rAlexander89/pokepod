@@ -46,8 +46,8 @@ class GitHub:
             "merge_sha": (data.get("mergeCommit") or {}).get("oid", ""),
         }
 
-    def open_pr(self, repo: str, branch: str, title: str, body: str) -> str:
-        proc = self.runner(["gh", "pr", "create", "--repo", repo, "--base", "main", "--head", branch,
+    def open_pr(self, repo: str, branch: str, title: str, body: str, base: str = "main") -> str:
+        proc = self.runner(["gh", "pr", "create", "--repo", repo, "--base", base, "--head", branch,
                             "--title", title, "--body", body], Path("."))
         if proc.returncode != 0:
             raise RuntimeError(proc.stderr.strip()[-300:])
@@ -130,9 +130,9 @@ class GitLab:
             "merge_sha": mr.get("merge_commit_sha") or mr.get("squash_commit_sha") or "",
         }
 
-    def open_pr(self, repo: str, branch: str, title: str, body: str) -> str:
+    def open_pr(self, repo: str, branch: str, title: str, body: str, base: str = "main") -> str:
         mr = self._api(f"/projects/{self._project(repo)}/merge_requests", "POST",
-                       {"source_branch": branch, "target_branch": "main", "title": title, "description": body})
+                       {"source_branch": branch, "target_branch": base, "title": title, "description": body})
         return (mr or {}).get("web_url", "")
 
     def merge_pr(self, url: str) -> bool:

@@ -197,20 +197,25 @@ Bundles are ordinary Python with the same access as `wf`. The core never downloa
 
 Each phase ends with the full suite green and a PR.
 
-0. **Contracts on paper.** (In progress: `src/wf/plugin_api/`, snapshot in `tests/contract/`.) Write the contracts as Protocols and dataclasses in `wf-plugin-api`, plus the snapshot test.
-   No behavior change.
+0. **Contracts on paper.** The contracts as Protocols and dataclasses in `wf.plugin_api`, plus the snapshot test and the
+   port mapping test. No behavior change. Done.
 1. **Migrations.** One runner, the core namespace, `wf upgrade` with backup, dry run, and the newer-database guard.
    Done when a database from `main` and a fresh one migrate to the same schema, running twice changes nothing, and a
-   saved database from each release migrates in the tests.
-2. **Config and lock.** `schema_version`, the `bundles` and `providers` sections, `wf.lock`, and migration of an old
-   `workflow.json`.
-3. **Core records and rename.** Generic `ItemRef`, `Event`, and the workflow id on scoped tables, with an implicit
-   `default`. Ports renamed to generic names, with current adapters kept working behind them.
-4. **Host, part one.** Discovery, `requires` checks, `provide`, `subscribe` (after commit), the outbox, the two hook
+   saved database from each release migrates in the tests. Done.
+2. **Core records and rename.** Generic `ItemRef`, `Event`, and the workflow id on scoped tables, with an implicit
+   `default`. Ports renamed to generic names, with current adapters kept working behind them. Done: workflow scoping
+   is migration step 6; the board, forge, workspace, and model port each have a contract adapter in
+   `wf.adapters.contracts`, checked by the mapping test. Left: `AgentRunner` (needs tool grants, phase 3),
+   `Workspace.release`, and `ToolLifecycle`. The core still uses its own record types internally; that changes when a
+   bundle needs it.
+3. **Host, part one.** Discovery, `requires` checks, `provide`, `subscribe` (after commit), the outbox, the two hook
    points, `command`, `migrations`. The contract test kit and the example bundle.
-5. **Host, part two.** `screen`, `route`, `cycle_step`. The example bundle gains a screen and a step. The UI API (above)
+4. **Host, part two.** `screen`, `route`, `cycle_step`. The example bundle gains a screen and a step. The UI API (above)
    ships in this phase, and the built-in web app is rebuilt as its first client. Anything the built-in UI needs that
    the API lacks is added to the API, not worked around.
+5. **Config and lock.** `schema_version` for `workflow.json`, the `bundles` and `providers` sections, `wf.lock`, and
+   migration of an old `workflow.json`. Moved here from phase 2 so the lock and the bundle section track real bundles
+   from the start.
 6. **Extract the four bundles**, one PR each: `wf-github`, `wf-jira`, `wf-claude-code`, `wf-workflow`. Each moves its
    code, tests, and migrations, and passes the contract tests.
 7. **Instance upgrades.** `wf workflow upgrade` with dry run, mappings, and the active-run guard.

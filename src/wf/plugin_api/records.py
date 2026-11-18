@@ -47,8 +47,8 @@ class PushResult:
 @dataclass(frozen=True)
 class ChangeStatus:
     state: str                 # "open", "merged", "closed"
-    approved: bool = False
-    checks_passed: bool | None = None   # None when no checks have run yet
+    approved: bool | None = None        # None when the provider cannot say
+    checks_passed: bool | None = None   # None when no checks have run, or they are still pending
 
 
 @dataclass(frozen=True)

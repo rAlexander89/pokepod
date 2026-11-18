@@ -79,7 +79,8 @@
    "(4, 'started_at', 'INTEGER', 1, None, 0)",
    "(5, 'exit_code', 'INTEGER', 0, None, 0)",
    "(6, 'timed_out', 'INTEGER', 1, '0', 0)",
-   "(7, 'output_path', 'TEXT', 1, None, 0)"
+   "(7, 'output_path', 'TEXT', 1, None, 0)",
+   "(8, 'workflow_id', 'TEXT', 1, \"'default'\", 0)"
   ],
   "foreign_keys": []
  },
@@ -105,7 +106,8 @@
    "(5, 'action', 'TEXT', 1, None, 0)",
    "(6, 'owner', 'TEXT', 0, None, 0)",
    "(7, 'reason', 'TEXT', 1, None, 0)",
-   "(8, 'dispatched', 'INTEGER', 1, None, 0)"
+   "(8, 'dispatched', 'INTEGER', 1, None, 0)",
+   "(9, 'workflow_id', 'TEXT', 1, \"'default'\", 0)"
   ],
   "foreign_keys": []
  },
@@ -115,6 +117,7 @@
    "(1, 'created_at', 'INTEGER', 1, None, 0)",
    "(10, 'duration_ms', 'INTEGER', 0, None, 0)",
    "(11, 'note', 'TEXT', 0, None, 0)",
+   "(12, 'workflow_id', 'TEXT', 1, \"'default'\", 0)",
    "(2, 'agent', 'TEXT', 1, None, 0)",
    "(3, 'run_id', 'TEXT', 0, None, 0)",
    "(4, 'ticket', 'TEXT', 0, None, 0)",
@@ -138,6 +141,7 @@
    "(0, 'id', 'INTEGER', 0, None, 1)",
    "(1, 'created_at', 'INTEGER', 1, None, 0)",
    "(10, 'updated_at', 'INTEGER', 0, None, 0)",
+   "(11, 'workflow_id', 'TEXT', 1, \"'default'\", 0)",
    "(2, 'ticket_key', 'TEXT', 1, None, 0)",
    "(3, 'kind', 'TEXT', 1, None, 0)",
    "(4, 'target_stage', 'TEXT', 1, None, 0)",
@@ -186,7 +190,8 @@
    "(0, 'id', 'TEXT', 0, None, 1)",
    "(1, 'request', 'TEXT', 1, None, 0)",
    "(2, 'status', 'TEXT', 1, None, 0)",
-   "(3, 'created_at', 'INTEGER', 1, None, 0)"
+   "(3, 'created_at', 'INTEGER', 1, None, 0)",
+   "(4, 'workflow_id', 'TEXT', 1, \"'default'\", 0)"
   ],
   "foreign_keys": []
  },
@@ -200,7 +205,8 @@
    "(5, 'start_date', 'INTEGER', 0, None, 0)",
    "(6, 'end_date', 'INTEGER', 0, None, 0)",
    "(7, 'complete_date', 'INTEGER', 0, None, 0)",
-   "(8, 'synced_at', 'INTEGER', 1, None, 0)"
+   "(8, 'synced_at', 'INTEGER', 1, None, 0)",
+   "(9, 'workflow_id', 'TEXT', 1, \"'default'\", 0)"
   ],
   "foreign_keys": []
  },
@@ -258,6 +264,7 @@
    "(19, 'assignee_name', 'TEXT', 0, None, 0)",
    "(2, 'jira_id', 'TEXT', 1, None, 0)",
    "(20, 'sort_order', 'INTEGER', 0, None, 0)",
+   "(21, 'workflow_id', 'TEXT', 1, \"'default'\", 0)",
    "(3, 'summary', 'TEXT', 1, None, 0)",
    "(4, 'description', 'TEXT', 0, None, 0)",
    "(5, 'acceptance', 'TEXT', 0, None, 0)",
@@ -321,6 +328,15 @@
    "(2, 'paused_at', 'INTEGER', 0, None, 0)",
    "(3, 'resumed_at', 'INTEGER', 0, None, 0)",
    "(4, 'reason', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table workflow": {
+  "columns": [
+   "(0, 'id', 'TEXT', 0, None, 1)",
+   "(1, 'kind', 'TEXT', 1, None, 0)",
+   "(2, 'settings', 'TEXT', 1, \"'{}'\", 0)",
+   "(3, 'created_at', 'INTEGER', 1, None, 0)"
   ],
   "foreign_keys": []
  },

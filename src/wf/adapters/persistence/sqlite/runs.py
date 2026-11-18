@@ -19,6 +19,10 @@ create table if not exists runs (
 """
 
 
+# The columns a Run is built from. Named, not "*", so a column added to the table later does not break this.
+_COLUMNS = "id, request, status, created_at"
+
+
 class SqliteRunRegistry:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -43,10 +47,10 @@ class SqliteRunRegistry:
 
     def get(self, run_id: str) -> Run | None:
         with closing(self._connect()) as conn:
-            row = conn.execute("select * from runs where id = ?", (run_id,)).fetchone()
+            row = conn.execute(f"select {_COLUMNS} from runs where id = ?", (run_id,)).fetchone()
         return Run(**dict(row)) if row else None
 
     def list(self) -> list[Run]:
         with closing(self._connect()) as conn:
-            rows = conn.execute("select * from runs order by created_at desc").fetchall()
+            rows = conn.execute(f"select {_COLUMNS} from runs order by created_at desc").fetchall()
         return [Run(**dict(r)) for r in rows]
