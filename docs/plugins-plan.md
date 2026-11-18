@@ -278,6 +278,27 @@ used by the host to make any decision.
 descriptor, shows the capabilities and the source, and asks for consent. The commit is pinned in `wf.lock`. There is
 no resolver: with no dependencies between plugins, the install is one plugin at a time.
 
+## Architecture for the agent runs, the tool server, and Jira
+
+These are decided. They keep the public contracts generic, so no plugin needs another plugin.
+
+- **Agent runs.** The agent-run contract carries everything a run needs: the agent's name, its system prompt, its task,
+  its model, the tool operations it is granted, the item and worktree it works on, its run folder, and its timeout. The
+  result carries the exit code, whether it timed out, and where the output was written. Any runner that implements the
+  contract can run an agent. Claude Code is one such runner.
+- **The tool server is a core transport, not workflow logic.** The core runs it. It serves the contract operations an
+  agent has been granted, to whichever runner connects. It knows nothing about Jira, GitHub, or the stage set. An
+  operation is provided by the plugin that implements its port, and the core enforces the grant on every call. The
+  agent's prompt cannot grant a tool. The workflow plugin decides which agent gets which grant, through the agent's
+  definition.
+- **A plugin asks for capabilities through the contracts, never for another plugin by name.** Jira's sync needs to read
+  an issue list. How it does that is Jira's business: through the Atlassian connector, through the REST API, or by asking
+  an agent runner through the `AgentRunner` port, which the core fills with whichever runner the user has configured.
+  If something is missing, such as the Atlassian connector not being installed, the plugin reports it, and the core
+  shows the message to the user. The plugin does not decide how to recover.
+- **The Jira plugin's storage.** The Jira tables belong to the Jira plugin. The core keeps a generic table of items,
+  each with a workflow id, a key, a title, and a state name. The Jira plugin maps its own statuses onto the state names.
+
 ## Phase 6 plan: moving the integrations out of the core
 
 Each extraction is one commit, and the suite stays green after each one. Plugins are developed inside this repo under

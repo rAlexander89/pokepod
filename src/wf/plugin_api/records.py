@@ -100,19 +100,26 @@ class ModelResponse:
 
 @dataclass(frozen=True)
 class AgentRunRequest:
-    """One agent run. `tools` are the tool names this agent is granted; the engine checks each call against them."""
-    agent: str
-    prompt: str
-    tools: tuple[str, ...] = ()
-    item: ItemRef | None = None
-    workdir: str | None = None
+    """One agent run. The system prompt says how the agent works; the prompt is the task. `tools` are the operations
+    this agent is granted; the engine checks each call against them, and the prompt cannot grant more."""
+    agent: str                              # the agent's id, for the record
+    prompt: str                             # the task
+    system_prompt: str = ""                 # how the agent works; it is added to the runner's own system prompt
+    model: str = ""                         # empty means the runner's default
+    tools: tuple[str, ...] = ()             # granted contract operations, e.g. "item.comment"
+    item: ItemRef | None = None             # the item the run is about, if any
+    workdir: str | None = None              # where the run works, e.g. the item's worktree
+    run_dir: str | None = None              # where the run writes its output
+    timeout_seconds: float = 3600.0         # the run is stopped after this long
 
 
 @dataclass(frozen=True)
 class AgentRunResult:
-    status: str                # "completed", "failed", "stopped"
-    output: str = ""
+    status: str                             # "completed", "failed", "timed_out", "stopped"
+    output: str = ""                        # the agent's final answer, if it gave one
     usage: Usage | None = None
+    exit_code: int | None = None            # the runner's exit code; None when it was stopped before it exited
+    output_path: str | None = None          # where the run's full output was written, if it was
 
 
 @dataclass(frozen=True)

@@ -3,13 +3,19 @@ const API_VERSION = '0.1'
 class AgentRunRequest
   field agent: str
   field prompt: str
+  field system_prompt: str = ''
+  field model: str = ''
   field tools: tuple[str, ...] = ()
   field item: ItemRef | None = None
   field workdir: str | None = None
+  field run_dir: str | None = None
+  field timeout_seconds: float = 3600.0
 class AgentRunResult
   field status: str
   field output: str = ''
   field usage: Usage | None = None
+  field exit_code: int | None = None
+  field output_path: str | None = None
 protocol AgentRunner
   def run(self, request: 'AgentRunRequest') -> 'AgentRunResult'
 class Change
