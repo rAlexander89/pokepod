@@ -240,6 +240,55 @@ Each phase ends with the full suite green and a PR.
    installable package. `wf plugins list` and `wf plugins check` ship here.
 9. **Later plugins**, in their own plans.
 
+## Phase 6 plan: moving the integrations out of the core
+
+Each extraction is one commit, and the suite stays green after each one. Plugins are developed inside this repo under
+`plugins/<name>/`, each with its own `pyproject.toml`, entry point, and tests. They move to their own repositories only
+once their interfaces have settled (phase 8).
+
+**What the core has today, by integration** (from the import trace):
+
+| Integration | Code | Coupling to the core |
+|---|---|---|
+| GitHub | `adapters/forge/forge.py` (GitHub), `forge/github_status.py`, `domain/delivery/github_webhook.py` | Low. Imported by `bootstrap.py` and `github_status`. One helper from `domain/delivery/checks.py`. |
+| Claude Code | `adapters/model/claude_code.py`, `adapters/runner/claude_code.py`, `entrypoints/gateway.py` (the agent tool server) | Medium. The gateway calls `RunTools`, which is in the application layer. |
+| Jira | `adapters/tracker/*`, `application/harness/jira.py`, `domain/tracker/jira_webhook.py`, the Jira tables and `board_sync.py` | High. Sync writes the core's board tables, and status mapping depends on the stage set. |
+| Workflow | `application/harness/*`, `domain/delivery/pipeline.py`, `merge_gate.py`, `routing.py`, `domain/board/stages.py`, `domain/shared/roles.py`, `prompts/` | Very high. The board, the CLI, and the web app all import the stages and roles. |
+
+**Steps, in order:**
+
+1. **GitHub** (`plugins/wf-github`). Move the GitHub forge and its status and webhook code. The core selects a
+   `source-control` provider through the registry and config instead of constructing `GitHub` directly. GitLab stays in
+   the core for now, since it is a separate vendor and moves in its own step.
+2. **Claude Code** (`plugins/wf-claude-code`). Move the model adapter, the agent runner, and the gateway. The gateway
+   becomes a route the plugin registers, and calls the core's `RunTools` through the contracts.
+3. **Jira** (`plugins/wf-jira`). Needs a design decision first: whether Jira's tables are plugin-owned (with the core
+   holding a generic item table), or stay in the core as the board's storage. See the questions below.
+4. **Workflow** (`plugins/wf-workflow`). Last, because it is the most entangled. The stage set and roles become
+   the workflow plugin's definition, and the core's board code refers to states by name, not by the stage enum.
+
+**Rules that apply throughout:**
+
+- A plugin imports only `wf.plugin_api`. Anything else it needs from the core is either moved into the plugin or
+  added to the contracts first. An import-lint test enforces this, the same way the architecture test enforces the
+  core's layers.
+- The core keeps no vendor names after each step. The architecture test gets a check for the vendor names that
+  must leave `src/wf` for each plugin.
+- Each plugin's tests move with it. The core's contract adapters that the plugin replaces are deleted, and the mapping
+  test is updated to point at the plugin's implementation.
+- Each step is reversible until the next one starts: the commit can be reverted without touching the other steps.
+- The live config (`workflow.json`) is changed only with your approval, since it holds your real repositories.
+
+**Questions before step 1:**
+
+1. Layout: `plugins/<name>/` inside this repo, as proposed?
+2. The import rule: plugins may import `wf.plugin_api` only. Shared helpers, such as `pairs_state` in
+   `domain/delivery/checks.py`, move into the plugin that uses them, or into `plugin_api` if more than one plugin needs
+   them. Agreed?
+3. The live `workflow.json` will need a `plugins` section that enables `wf-github` once it moves. I'll propose that
+   change to you before editing your config.
+4. Jira's storage (step 3) is the biggest open design question. I'll bring options to you when we get there.
+
 ## Decisions
 
 Answered:
