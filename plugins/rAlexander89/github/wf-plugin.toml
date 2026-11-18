@@ -1,4 +1,3 @@
-author = "rAlexander89"       # the author slug: the first half of the plugin's identity
 name = "github"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
@@ -9,6 +8,7 @@ description = "Pull requests, merges, CI status, and the GitHub webhook, through
 source = "https://github.com/rAlexander89/wf-plugin-github"
 
 [author]
+slug = "rAlexander89"       # the first half of the plugin's identity
 name = "<your name>"
 twitter = "lda_trb"
 linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"

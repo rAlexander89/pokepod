@@ -11,7 +11,7 @@ DESCRIPTOR = Path(__file__).resolve().parents[2] / "wf-plugin.toml"
 def test_the_descriptor_matches_the_manifest():
     d = tomllib.loads(DESCRIPTOR.read_text())
     m = Plugin.manifest
-    assert f"{d['author']}/{d['name']}" == m.name
+    assert f"{d['author']['slug']}/{d['name']}" == m.name
     assert d["version"] == m.version and d["api"] == m.api
     assert tuple(d["provides"]) == m.provides
     assert d["source"] == m.source

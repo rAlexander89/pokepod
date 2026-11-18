@@ -253,27 +253,22 @@ Each phase ends with the full suite green and a PR.
   running plugin code:
 
 ```toml
-author = "rAlexander89"       # the author slug: the first half of the plugin's identity
-
-[author]                      # who wrote it; shown on the install screen. Everything but name is optional.
-name = "<your name>"
-twitter = "lda_trb"           # without the @
-linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"
-source_control = "github"     # github, gitlab, or another forge
-source_control_username = "rAlexander89"
-website = "<https://...>"     # not provided yet
-org = "<organization, if any>"  # not provided yet
 name = "github"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
 provides = ["SourceControl"]  # ports it implements
-capabilities = ["network"]    # declared for the consent prompt; not enforced in v1
+capabilities = ["network", "subprocess"]  # declared for the consent prompt; not enforced in v1
 display_name = "GitHub"
-description = "Pull requests, CI status, and deploys on GitHub."
+description = "Pull requests, merges, CI status, and the GitHub webhook, through the gh CLI."
 source = "https://github.com/rAlexander89/wf-plugin-github"
 
-[settings]                    # the settings the plugin reads; validated against this at load
-repo_default_branch = { type = "string", default = "main" }
+[author]
+slug = "rAlexander89"       # the first half of the plugin's identity
+name = "<your name>"
+twitter = "lda_trb"
+linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"
+source_control = "github"
+source_control_username = "rAlexander89"
 ```
 
 **Author details.** The `[author]` table is optional beyond the name. It is shown on the install screen and is not
