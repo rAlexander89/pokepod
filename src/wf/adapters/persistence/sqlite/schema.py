@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from wf import plugin_api as api
 from wf.adapters.persistence.sqlite import agent_runs, changes, lifecycle, migrations, pause, runs, usage
 from wf.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
@@ -199,6 +200,8 @@ def _step_5(conn: sqlite3.Connection) -> None:
 
 
 # Tables whose rows belong to one workflow. Each gets a workflow_id that defaults to 'default'.
+# The kind the default workflow was created from. It becomes the workflow bundle's name when that bundle is extracted.
+DEFAULT_WORKFLOW_KIND = "kanban"
 WORKFLOW_SCOPED = ("ticket", "sprint", "outbox", "runs", "agent_run", "llm_calls", "lifecycle")
 
 
@@ -210,14 +213,16 @@ def _step_6(conn: sqlite3.Connection) -> None:
     engine checks workflow ids in code instead. Primary keys stay as they are; a second workflow will need the
     ticket key to be unique per workflow, which is a later step.
     """
+    default_id = api.DEFAULT_WORKFLOW_ID
     conn.execute(
         "create table if not exists workflow (id text primary key, kind text not null, "
         "settings text not null default '{}', created_at integer not null)")
-    conn.execute("insert or ignore into workflow (id, kind, settings, created_at) values ('default', 'kanban', '{}', 0)")
+    conn.execute("insert or ignore into workflow (id, kind, settings, created_at) values (?, ?, '{}', 0)",
+                 (default_id, DEFAULT_WORKFLOW_KIND))
     for table in WORKFLOW_SCOPED:
         cols = [r[1] for r in conn.execute(f"pragma table_info({table})")]
         if "workflow_id" not in cols:
-            conn.execute(f"alter table {table} add column workflow_id text not null default 'default'")
+            conn.execute(f"alter table {table} add column workflow_id text not null default '{default_id}'")
 
 
 CORE = Namespace("core", (

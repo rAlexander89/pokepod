@@ -209,7 +209,13 @@ Each phase ends with the full suite green and a PR.
    `Workspace.release`, and `ToolLifecycle`. The core still uses its own record types internally; that changes when a
    bundle needs it.
 3. **Host, part one.** Discovery, `requires` checks, `provide`, `subscribe` (after commit), the outbox, the two hook
-   points, `command`, `migrations`. The contract test kit and the example bundle.
+   points, `command`, `migrations`. The contract test kit and the example bundle. Done: `wf.plugin_api.Host`,
+   `application/plugins` (registry, loader with checks and ordering, hook runners), `adapters/plugins` (entry-point
+   discovery), `transition.guard` checked in `TicketCommands.move_stage` (lowest priority first, fails closed),
+   `item.transitioned` delivered after commit, `model.around` as a chain over the contract model runner, the example
+   bundle in `examples/wf-example`, and `application/plugins/testing.py`. Left for the next slice: the CLI does not yet
+   add bundle commands (needs the config's `bundles` section, phase 5); `model.around` is not on the live model path
+   until phase 6 moves the model calls onto the contract; no bundle is loaded by default.
 4. **Host, part two.** `screen`, `route`, `cycle_step`. The example bundle gains a screen and a step. The UI API (above)
    ships in this phase, and the built-in web app is rebuilt as its first client. Anything the built-in UI needs that
    the API lacks is added to the API, not worked around.

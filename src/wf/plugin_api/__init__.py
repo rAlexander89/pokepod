@@ -8,12 +8,15 @@ records each change.
 """
 
 from .errors import ContractError
+from .host import Host, Plugin
 from .hooks import GuardDecision, ModelInterceptor, TransitionGuard, TransitionProposal
 from .manifest import Manifest, ToolSpec
+from .versions import satisfies
 from .ports import (
     AgentRunner, ItemSource, ModelRunner, SourceControl, ToolLifecycle, Workspace,
 )
 from .records import (
+    DEFAULT_WORKFLOW_ID,
     AgentRunRequest, AgentRunResult, Change, ChangeStatus, Event, Health, Item, ItemRef, Message, ModelRequest,
     ModelResponse, PushResult, RunRecord, ToolGrant, Usage, WorkflowRef,
 )
@@ -27,7 +30,8 @@ EVENT_RUN_FINISHED = "run.finished"
 EVENT_PROVIDER_FAILED = "provider.failed"
 
 __all__ = [
-    "API_VERSION",
+    "API_VERSION", "DEFAULT_WORKFLOW_ID",
+    "Host", "Plugin", "satisfies",
     "AgentRunRequest", "AgentRunResult", "AgentRunner",
     "Change", "ChangeStatus", "ContractError",
     "EVENT_CHANGE_OPENED", "EVENT_ITEM_TRANSITIONED", "EVENT_MODEL_CALLED", "EVENT_PROVIDER_FAILED",

@@ -1,0 +1,47 @@
+"""What a plugin is given when it loads. A plugin declares what it adds, through the host, and nothing else."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+
+from .hooks import ModelInterceptor, TransitionGuard
+from .manifest import Manifest
+
+
+class Host(Protocol):
+    """The registration surface. One host is handed to one bundle; registrations are recorded under its name."""
+
+    def provide(self, port: str, name: str, factory: Callable[[], Any]) -> None:
+        """Offer an implementation of a port under a name. Config picks which name serves the port."""
+        ...
+
+    def command(self, name: str, add_parser: Callable[[Any], None], run: Callable[[Any], int]) -> None:
+        """Add `wf <name>`. `add_parser` receives the subparser; `run` receives the parsed arguments."""
+        ...
+
+    def subscribe(self, event_name: str, handler: Callable[[Any], None], priority: int = 0) -> None:
+        """React to an event after it commits. Lower priority runs first; ties break by bundle name."""
+        ...
+
+    def migrations(self, namespace: str, steps: Sequence[tuple[int, str, Callable[[Any], None]]]) -> None:
+        """Numbered steps for this bundle's own tables: (version, name, apply)."""
+        ...
+
+    def transition_guard(self, guard: "TransitionGuard") -> None:
+        """Add a guard to `transition.guard`: it may refuse a stage move after the core's own rules pass."""
+        ...
+
+    def model_interceptor(self, interceptor: "ModelInterceptor") -> None:
+        """Add an interceptor to `model.around`: it wraps every model call."""
+        ...
+
+
+@runtime_checkable
+class Plugin(Protocol):
+    """A bundle's entry point resolves to an object with this shape."""
+    manifest: Manifest
+
+    def register(self, host: Host) -> None: ...
+
+
+Settings = Mapping[str, Any]

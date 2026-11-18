@@ -6,6 +6,9 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 
+DEFAULT_WORKFLOW_ID = "default"  # the workflow every install has until a user creates another
+
+
 @dataclass(frozen=True)
 class WorkflowRef:
     """One workflow instance: the id a user or the config gave it, and the workflow kind it was created from."""

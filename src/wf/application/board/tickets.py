@@ -5,8 +5,9 @@ The clock and the unit of work are injected. The rules live in `wf.domain.board.
 
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, Sequence
 
+from wf import plugin_api as api
 from wf.application.events import EventBus
 from wf.application.ports.board import BoardUnitOfWork
 from wf.application.tracker.handlers import queue_transition
@@ -20,10 +21,14 @@ from wf.domain.board.ticket import (
 
 class TicketCommands:
     def __init__(self, unit_of_work: Callable[[], BoardUnitOfWork], clock: Callable[[], float],
-                 events: EventBus | None = None):
+                 events: EventBus | None = None, *,
+                 guards: Callable[[], Sequence[api.TransitionGuard]] = lambda: (),
+                 publish_after_commit: Callable[[api.Event], None] = lambda event: None):
         self._uow = unit_of_work
         self._clock = clock
         self._events = events or EventBus()
+        self._guards = guards  # transition.guard: bundles may refuse a move after the core's own rules pass
+        self._publish = publish_after_commit  # named events, delivered once the transaction has committed
 
     def _save(self, uow: BoardUnitOfWork, ticket: Ticket) -> None:
         """Save the ticket and its recorded events, then publish them inside the same transaction."""
@@ -40,13 +45,37 @@ class TicketCommands:
         return ticket
 
     def move_stage(self, key: str, stage: str, actor: str, reason: str) -> None:
-        """Move a ticket to an internal stage and queue the matching Jira move, if the stage has one."""
+        """Move a ticket to an internal stage and queue the matching Jira move, if the stage has one.
+
+        The core's rules run first. Then each guard, lowest priority first, may refuse the move. A guard that
+        raises refuses it too. Only after the commit is `item.transitioned` published.
+        """
         check_stage(stage)
         now = self._now()
+        previous = None
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            if ticket.move_to(stage, actor, reason, now):
+            previous = ticket.stage
+            if previous != stage:
+                self._check_guards(ticket, previous, stage, actor)
+            moved = ticket.move_to(stage, actor, reason, now)
+            if moved:
                 self._save(uow, ticket)
+        if moved:
+            self._publish(api.Event(name=api.EVENT_ITEM_TRANSITIONED, version=1, occurred_at=now,
+                                    workflow_id=api.DEFAULT_WORKFLOW_ID,
+                                    payload={"key": key, "from": previous, "to": stage, "actor": actor}))
+
+    def _check_guards(self, ticket: Ticket, previous: str | None, stage: str, actor: str) -> None:
+        proposal = api.TransitionProposal(item=api.ItemRef(api.DEFAULT_WORKFLOW_ID, ticket.key), from_state=previous or "",
+                                          to_state=stage, actor=actor)
+        for guard in sorted(self._guards(), key=lambda g: g.priority):  # lowest priority first, always
+            try:
+                decision = guard.check(proposal)
+            except Exception as e:  # fails closed: a guard that cannot decide refuses the move
+                raise BoardError(f"a guard could not check {ticket.key}: {e}") from e
+            if not decision.allowed:
+                raise BoardError(f"{ticket.key} cannot move to {stage!r}: {decision.reason or 'refused by a guard'}")
 
     def queue_transition(self, key: str, stage: str, actor: str) -> int | None:
         """Queue a move of the real Jira ticket to the status mapped to `stage`. None if the stage has none."""

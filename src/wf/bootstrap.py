@@ -32,6 +32,8 @@ from wf.adapters.persistence.sqlite.pause import SqlitePauseState
 from wf.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
 from wf.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
+from wf.application.plugins.hooks import EventDelivery
+from wf.application.plugins.loader import LoadReport
 from wf.adapters.persistence.sqlite.schema import connect, require_current, upgrade
 from wf.adapters import model as models
 from wf.adapters.model.recording import record_call
@@ -138,7 +140,10 @@ class Session:
     def __init__(self, container: "Container", conn: sqlite3.Connection):
         self._c = container
         self.conn = conn
-        self.tickets = TicketCommands(lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events)
+        registry = container.plugins.registry
+        self.tickets = TicketCommands(
+            lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events,
+            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish)
         self.queries = SqliteBoardQueries(conn)
         self.pause = SqlitePauseState(conn)
         self.agent_runs = SqliteAgentRuns(conn)
@@ -252,7 +257,8 @@ class _PullRequests:
 class Container:
     def __init__(self, db_path: Path, config_path: Path, *, clock: Callable[[], float] = time.time,
                  log: ActivityLog | None = None, runner_secret: str | None = None,
-                 claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None):
+                 claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
+                 plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
         require_current(self.db_path)  # refuses an out-of-date or newer database; never changes it
         self.config_path = Path(config_path)
@@ -261,6 +267,7 @@ class Container:
         self.runner_secret = os.environ.get("WF_RUNNER_SECRET", "") if runner_secret is None else runner_secret
         self.claude_bin = claude_bin or (lambda: shutil.which(claude_code.CLAUDE_BIN))
         self.overrides = overrides or Overrides()
+        self.plugins: LoadReport = plugins or LoadReport()  # the bundles loaded for this install; empty until config selects some
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
 

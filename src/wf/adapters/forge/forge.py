@@ -86,7 +86,7 @@ class GitHub:
 
 @dataclass
 class GitLab:
-    host: str = "gitlab.local"
+    host: str  # the GitLab server this install uses; set per link in the config, never assumed
     runner: Runner = _run
     name: str = "gitlab"
 
@@ -186,5 +186,9 @@ def for_url(url: str, *, runner: Runner = _run) -> Forge:
     return GitLab(host=host, runner=runner)
 
 
-def for_repo(forge_name: str, *, host: str = "gitlab.local") -> Forge:
-    return GitHub() if forge_name == "github" else GitLab(host=host)
+def for_repo(forge_name: str, *, host: str | None = None) -> Forge:
+    if forge_name == "github":
+        return GitHub()
+    if not host:
+        raise ValueError("a GitLab forge needs its host from the config")
+    return GitLab(host=host)

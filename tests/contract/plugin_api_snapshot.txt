@@ -21,6 +21,7 @@ class ChangeStatus
   field approved: bool | None = None
   field checks_passed: bool | None = None
 class ContractError
+const DEFAULT_WORKFLOW_ID = 'default'
 const EVENT_CHANGE_OPENED = 'change.opened'
 const EVENT_ITEM_TRANSITIONED = 'item.transitioned'
 const EVENT_MODEL_CALLED = 'model.called'
@@ -38,6 +39,13 @@ class GuardDecision
 class Health
   field status: str
   field message: str = ''
+protocol Host
+  def command(self, name: 'str', add_parser: 'Callable[[Any], None]', run: 'Callable[[Any], int]') -> 'None'
+  def migrations(self, namespace: 'str', steps: 'Sequence[tuple[int, str, Callable[[Any], None]]]') -> 'None'
+  def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
+  def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
+  def subscribe(self, event_name: 'str', handler: 'Callable[[Any], None]', priority: 'int' = 0) -> 'None'
+  def transition_guard(self, guard: "'TransitionGuard'") -> 'None'
 class Item
   field ref: ItemRef
   field title: str
@@ -75,6 +83,8 @@ class ModelResponse
   field usage: Usage | None = None
 protocol ModelRunner
   def complete(self, request: 'ModelRequest') -> 'ModelResponse'
+protocol Plugin
+  def register(self, host: 'Host') -> 'None'
 class PushResult
   field ok: bool
   field message: str = ''
@@ -125,3 +135,4 @@ protocol Workspace
   def prepare(self, ref: 'ItemRef') -> 'Path'
   def push(self, ref: 'ItemRef') -> 'PushResult'
   def release(self, ref: 'ItemRef') -> 'None'
+def satisfies(version: 'str', spec: 'str') -> 'bool'

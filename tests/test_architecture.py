@@ -29,7 +29,7 @@ IMPURE_ATTRS = {("time", "time"), ("time", "monotonic"), ("time", "sleep"), ("os
 # What each layer may import from within wf.
 ALLOWED_WF = {
     "domain": ("wf.domain",),
-    "application": ("wf.domain", "wf.application"),
+    "application": ("wf.domain", "wf.application", "wf.plugin_api"),  # the host implements the plugin contracts
     "adapters": ("wf.domain", "wf.application", "wf.adapters", "wf.plugin_api"),
     "entrypoints": ("wf.domain", "wf.application", "wf.bootstrap", "wf.entrypoints"),
     "plugin_api": (),  # the contracts a bundle imports: standard library only, so it can ship on its own

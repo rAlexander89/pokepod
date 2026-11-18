@@ -8,7 +8,7 @@ from typing import Callable, Mapping
 from wf import plugin_api as api
 from wf.application.ports.board import BoardQueries, OutboxQueue, TicketRepository
 
-DEFAULT_WORKFLOW = "default"  # the only workflow until workflow scoping reaches the commands
+DEFAULT_WORKFLOW = api.DEFAULT_WORKFLOW_ID  # the only workflow until workflow scoping reaches the commands
 
 
 class BoardItemSource:
