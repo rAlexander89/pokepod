@@ -14,7 +14,6 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 
 from wf.bootstrap import Container
-from wf.domain.delivery import github_webhook
 from wf.domain.shared.ticket_key import TicketKey
 from wf.domain.tracker import jira_webhook
 from wf.entrypoints.web import activity, auto_loop
@@ -32,6 +31,7 @@ _start = activity.start
 
 
 def mount_agents(app: FastAPI, container: Container) -> None:
+    container.plugins.registry.wake_handler = signals.wake.set  # a plugin's webhook can wake the auto loop
     commands = PipelineCommands(container)
 
     @app.get("/agents", response_class=HTMLResponse)
@@ -175,18 +175,6 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         if tunneled and not request.url.path.startswith("/webhooks/"):
             return PlainTextResponse("not found", status_code=404)
         return await call_next(request)
-
-    @app.post("/webhooks/github")
-    async def github_hook(request: Request):
-        """GitHub tells us something changed: CI finished, a PR moved. We check the forge now."""
-        secret = os.environ.get("WF_GITHUB_WEBHOOK_SECRET", "")
-        body = await request.body()
-        if not github_webhook.signature_ok(secret, body, request.headers.get("X-Hub-Signature-256")):
-            raise HTTPException(403, "bad signature")
-        event = request.headers.get("X-GitHub-Event", "")
-        if github_webhook.is_relevant(event):
-            _wake.set()
-        return {"ok": True, "event": event}
 
     @app.post("/webhooks/jira/{token}")
     async def jira_hook(token: str, request: Request):

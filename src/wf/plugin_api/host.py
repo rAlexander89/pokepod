@@ -31,6 +31,10 @@ class Host(Protocol):
         """Serve a path from the web app. The path must not be one the core already serves."""
         ...
 
+    def wake(self) -> None:
+        """Ask the auto loop to check now, rather than at its next scheduled pass. A webhook uses this."""
+        ...
+
     def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
         """Run on each pass of the auto loop, after the core's own work. A step that raises is logged; the loop goes on."""
         ...

@@ -29,5 +29,5 @@ where = ["src"]
 "wf.entrypoints.web" = ["templates/*.html"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "plugins"]
 pythonpath = ["src"]

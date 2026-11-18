@@ -11,7 +11,7 @@ from wf.adapters.contracts.items import BoardItemSource
 from wf.adapters.contracts.models import ModelPortRunner
 from wf.adapters.contracts.source_control import ForgeSourceControl
 from wf.adapters.contracts.workspace import GitWorkspaceAdapter
-from wf.adapters.forge.forge import GitHub
+from wf_github.forge import GitHub
 from wf.adapters.persistence.sqlite.board import SqliteOutboxQueue, SqliteTicketRepository
 from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
 from wf.domain.execution.model import ModelError

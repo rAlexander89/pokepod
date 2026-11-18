@@ -74,9 +74,9 @@ def test_init_lists_repos_then_links_the_picked_ones(tmp_path, capsys, monkeypat
     assert "choose a source control" in capsys.readouterr().err
 
     assert cli.main(["--config", str(cfg), "init", "--mcp-connected", "--root", str(root), "--pick", "1",
-                     "--forge", "github"]) == 0
+                     "--forge", "local"]) == 0
     repos = cfgmod.load(cfg).repos
-    assert [(r.name, r.remote, r.forge) for r in repos] == [("api", "acme/api", "github")]
+    assert [(r.name, r.remote, r.forge) for r in repos] == [("api", "", "local")]
     assert repos[0].path.endswith("api")
 
 

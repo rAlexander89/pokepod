@@ -51,6 +51,7 @@ class Registry:
     interceptors: list[Hook] = field(default_factory=list)
     routes: list[Route] = field(default_factory=list)
     cycle_steps: list[Hook] = field(default_factory=list)
+    wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
 
     def cycle_step_functions(self) -> list[Callable[[], None]]:
         return [h.item for h in sorted(self.cycle_steps, key=lambda h: (h.priority, h.plugin))]
@@ -112,6 +113,9 @@ class PluginHost:
 
     def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
         self._registry.cycle_steps.append(Hook(int(priority), self._plugin, step))
+
+    def wake(self) -> None:
+        self._registry.wake_handler()
 
     def transition_guard(self, guard: Any) -> None:
         self._registry.guards.append(Hook(int(guard.priority), self._plugin, guard))

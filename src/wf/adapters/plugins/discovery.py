@@ -9,15 +9,24 @@ from wf.application.plugins.loader import LoadReport, load
 GROUP = "wf.plugins"
 
 
+def identity_of(entry_name: str) -> str:
+    """An entry point's name written as the plugin's identity: "rAlexander89.github" is "rAlexander89/github".
+    The author's name cannot contain a dot, so only the first dot is the separator. Names with no dot, such as
+    "wf-example", are their own identity."""
+    return entry_name.replace(".", "/", 1)
+
+
 def discover(group: str = GROUP) -> tuple[list[tuple[str, object]], dict[str, str]]:
-    """(candidates, broken): each installed entry point that loads, and the reason for each that does not."""
+    """(candidates, broken), keyed by identity: each installed entry point that loads, and the reason for each that
+    does not."""
     found: list[tuple[str, object]] = []
     broken: dict[str, str] = {}
     for ep in entry_points(group=group):
+        identity = identity_of(ep.name)
         try:
-            found.append((ep.name, ep.load()))
+            found.append((identity, ep.load()))
         except Exception as e:  # a broken installed package must not stop the others
-            broken[ep.name] = f"could not load: {e}"
+            broken[identity] = f"could not load: {e}"
     return found, broken
 
 
@@ -36,4 +45,4 @@ def load_for_config(cfg) -> LoadReport:
 
 
 def installed_names(group: str = GROUP) -> list[str]:
-    return sorted(ep.name for ep in entry_points(group=group))
+    return sorted(identity_of(ep.name) for ep in entry_points(group=group))

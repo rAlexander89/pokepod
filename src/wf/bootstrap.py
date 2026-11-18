@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import sys
 import time
+from urllib.parse import urlparse
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +31,6 @@ ItemRef = _plugin_api.ItemRef
 from wf.adapters.credentials.bots import FileBotAccounts
 from wf.adapters.env.local_app import LocalAppEnvironment
 from wf.adapters.forge import forge as forges
-from wf.adapters.forge import github_status
 from wf.adapters.persistence.sqlite.agent_runs import SqliteAgentRuns
 from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork, SqliteOutboxQueue, SqliteTicketRepository
 from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
@@ -208,15 +208,12 @@ class Session:
             if link.forge in self._built_in_forges():
                 return self._built_in_forges()[link.forge](link, runner)
             return NoSourceControl(f"source control {link.forge!r} is not installed; install its plugin or choose another")
-        return factory()
+        return factory(**runner)
 
     @staticmethod
     def _built_in_forges() -> dict:
         """Forges still in the core until their plugins are written. Only chosen by name, never by default."""
-        return {
-            "github": lambda link, runner: forges.GitHub(**runner),
-            "gitlab": lambda link, runner: forges.GitLab(host=link.host, **runner),
-        }
+        return {"gitlab": lambda link, runner: forges.GitLab(host=link.host, **runner)}
 
     def observer(self, s: Settings) -> DeployObserverService:
         return DeployObserverService(commands=self.tickets, forge=self.forge(s), forge_for_url=self.forge_for_url)
@@ -229,7 +226,21 @@ class Session:
         """A pull request link names its own forge."""
         if self._c.overrides.forge is not None:
             return self._c.overrides.forge
+        host = urlparse(url).hostname or ""
+        if host in ("", "github.com"):  # the link names GitHub: its plugin is the source control for it
+            return self._named_forge("github", link=None)
         return forges.for_url(url, **({"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}))
+
+    def _named_forge(self, name: str, link) -> Forge:
+        runner = {"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}
+        try:
+            factory = self._c.plugins.registry.provider("SourceControl", name)
+        except RegistrationError:
+            built_in = self._built_in_forges()
+            if name in built_in:
+                return built_in[name](link, runner)
+            return NoSourceControl(f"source control {name!r} is not installed; install its plugin or choose another")
+        return factory(**runner)
 
     def agents(self, s: Settings) -> AgentRunService:
         return AgentRunService(
@@ -265,7 +276,7 @@ class Session:
 
     @property
     def pull_requests(self) -> PullRequests:
-        return self._c.overrides.pull_requests or _PullRequests(github_status.pr_status)
+        return self._c.overrides.pull_requests or _PullRequests(_cached_status(lambda url: self.forge_for_url(url).pr_status(url)))
 
     def deploy_graph(self, s: Settings) -> DeployGraphService:
         link = s.link()
@@ -300,6 +311,23 @@ class Session:
 class _PullRequests:
     def __init__(self, status: Callable[[str], dict]):
         self.status = status
+
+
+def _cached_status(read: Callable[[str], dict], seconds: float = 30.0,
+                   now: Callable[[], float] = time.time) -> Callable[[str], dict]:
+    """A pull request's status, read from its forge at most once per `seconds`. A page load does not call the forge
+    every time."""
+    cache: dict[str, tuple[float, dict]] = {}
+
+    def status(url: str) -> dict:
+        hit = cache.get(url)
+        if hit and now() - hit[0] < seconds:
+            return hit[1]
+        result = read(url)
+        cache[url] = (now(), result)
+        return result
+
+    return status
 
 
 class Container:

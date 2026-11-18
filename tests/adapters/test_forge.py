@@ -1,3 +1,4 @@
+import pytest
 import json
 import subprocess
 
@@ -44,9 +45,10 @@ def test_gitlab_merge_request_is_opened_and_merged():
     assert any("-X" in c and "POST" in c for c in calls)
 
 
-def test_a_gitlab_link_is_routed_to_gitlab_and_a_github_link_to_github():
+def test_a_gitlab_link_is_routed_to_gitlab_and_a_github_link_is_refused_by_the_core():
     assert forge.for_url(URL).name == "gitlab"
-    assert forge.for_url("https://github.com/o/r/pull/1").name == "github"
+    with pytest.raises(ValueError, match="GitHub source-control plugin"):
+        forge.for_url("https://github.com/o/r/pull/1")
 
 
 def test_check_states_for_both_forges():

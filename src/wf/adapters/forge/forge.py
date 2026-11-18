@@ -1,9 +1,6 @@
-"""Where the code lives: GitHub or GitLab, behind one interface.
+"""The GitLab forge, built into the core until its own plugin exists. GitHub is a plugin.
 
-Each linked repo names its forge in the config ("github" or "gitlab"). A PR or merge request
-link picks its forge from its host. Calls go through the `gh` CLI for GitHub and the `glab`
-CLI for GitLab, so both use the logins already set up on this machine. Nothing here is
-forge-specific outside this module.
+Calls go through the `glab` CLI, so it uses the login already set up on this machine.
 """
 
 from __future__ import annotations
@@ -24,64 +21,6 @@ Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
 def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
-
-
-@dataclass
-class GitHub:
-    runner: Runner = _run
-    name: str = "github"
-
-    def pr_status(self, url: str) -> dict:
-        proc = self.runner(["gh", "pr", "view", url, "--json",
-                            "state,mergedAt,mergeStateStatus,statusCheckRollup,headRefOid,commits,mergeCommit"], Path("."))
-        if proc.returncode != 0:
-            return {"ok": False, "error": (proc.stderr or "gh failed").strip()[-200:]}
-        data = json.loads(proc.stdout or "{}")
-        rollup = data.get("statusCheckRollup") or []
-        return {
-            "ok": True, "state": data.get("state", ""), "merged": bool(data.get("mergedAt")),
-            "checks": checks_state([(c.get("status", ""), c.get("conclusion", "")) for c in rollup]),
-            "merge_state": data.get("mergeStateStatus", ""), "head": data.get("headRefOid", ""),
-            "commit_subjects": [c.get("messageHeadline", "") for c in data.get("commits") or []],
-            "merge_sha": (data.get("mergeCommit") or {}).get("oid", ""),
-        }
-
-    def open_pr(self, repo: str, branch: str, title: str, body: str, base: str = "main") -> str:
-        proc = self.runner(["gh", "pr", "create", "--repo", repo, "--base", base, "--head", branch,
-                            "--title", title, "--body", body], Path("."))
-        if proc.returncode != 0:
-            raise RuntimeError(proc.stderr.strip()[-300:])
-        return proc.stdout.strip().splitlines()[-1]
-
-    def merge_pr(self, url: str) -> bool:
-        return self.runner(["gh", "pr", "merge", url, "--merge"], Path(".")).returncode == 0
-
-    def runs(self, repo: str, branch: str) -> list[dict]:
-        proc = self.runner(["gh", "run", "list", "--repo", repo, "--branch", branch, "--limit", "50",
-                            "--json", "databaseId,headSha,name,status,conclusion,url"], Path("."))
-        if proc.returncode != 0:
-            return []
-        out = []
-        for r in json.loads(proc.stdout or "[]"):
-            out.append({"id": str(r.get("databaseId", "")), "sha": r.get("headSha", ""), "name": r.get("name", ""),
-                        "status": (r.get("status") or "").lower(),
-                        "conclusion": (r.get("conclusion") or "").lower(), "url": r.get("url", "")})
-        return out
-
-    def jobs(self, repo: str, run_id: str) -> list[dict]:
-        proc = self.runner(["gh", "run", "view", run_id, "--repo", repo, "--json", "jobs"], Path("."))
-        return [{"id": str(j.get("databaseId", "")), "name": j.get("name", ""),
-                 "status": (j.get("status") or "").lower(), "started": j.get("startedAt") or "",
-                 "conclusion": (j.get("conclusion") or "").lower(), "url": j.get("url", "")}
-                for j in json.loads(proc.stdout or "{}").get("jobs", [])]
-
-    def job_messages(self, repo: str, job_id: str) -> list[str]:
-        proc = self.runner(["gh", "api", f"repos/{repo}/check-runs/{job_id}/annotations"], Path("."))
-        return [a.get("message", "") for a in json.loads(proc.stdout or "[]")]
-
-    def dispatch_prod(self, repo: str, sha: str) -> bool:
-        proc = self.runner(["gh", "workflow", "run", "deploy-prod.yml", "--repo", repo, "-f", f"commit={sha}"], Path("."))
-        return proc.returncode == 0
 
 
 @dataclass
@@ -179,16 +118,16 @@ class GitLab:
 
 
 def for_url(url: str, *, runner: Runner = _run) -> Forge:
-    """Pick the forge from a PR or merge request link."""
+    """The GitLab forge for a merge request link. GitHub links are read by the GitHub plugin, not here."""
     host = urllib.parse.urlparse(url).hostname or ""
     if host in ("", "github.com"):
-        return GitHub(runner=runner)
+        raise ValueError("GitHub pull requests are read by the GitHub source-control plugin, not the core")
     return GitLab(host=host, runner=runner)
 
 
 def for_repo(forge_name: str, *, host: str | None = None) -> Forge:
-    if forge_name == "github":
-        return GitHub()
+    if forge_name != "gitlab":
+        raise ValueError(f"{forge_name!r} is not a forge the core builds; its plugin provides it")
     if not host:
         raise ValueError("a GitLab forge needs its host from the config")
     return GitLab(host=host)

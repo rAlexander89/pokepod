@@ -300,7 +300,21 @@ once their interfaces have settled (phase 8).
 
 **Steps, in order:**
 
-1. **GitHub** (`plugins/wf-github`). Prepared: the engine has no default
+1. **GitHub** (`plugins/wf-github`). Done in the code: the GitHub
+   forge, its status reader, its check summaries, and the webhook route are in `plugins/rAlexander89/github/`
+   (identity `rAlexander89/github`, entry point `rAlexander89.github`). The core no longer contains GitHub code;
+   GitLab remains a core forge until its plugin exists. A repo that names `github` gets the plugin when it is
+   enabled, and a clear refusal when it is not. Decisions made along the way:
+   - **Identity and entry points.** The entry point name is the identity with "/" written as ".". The first dot is the
+     separator, and author names cannot contain dots. Verified: the packaging tool accepts the dotted name.
+   - **Waking the loop.** The host has `wake()`. The web app points it at the auto loop's signal, so a plugin's webhook
+     never reaches into core internals.
+   - **Imports.** A plugin imports only `wf.plugin_api` from `wf`. An import-lint test enforces this for every plugin's
+     code (its tests may use the core).
+   - **Install for development.** `.venv/bin/pip install -e plugins/rAlexander89/github`. Plugin tests run with
+     `pytest`, which includes `plugins/`.
+   - **Still to do before this step is complete:** enable the plugin in the live `workflow.json`, and restart the
+     servers. Both wait on your go-ahead for the config. Prepared: the engine has no default
    source control. A repo's `forge` is the name the user chose at onboarding (`wf init --forge NAME` without a
    terminal). The built-in `github` and `gitlab` forges are still in the core, chosen by name only, until their
    plugins exist. `local` means plain git with no hosted remote. A repo with no choice, or a local repo, gets a forge

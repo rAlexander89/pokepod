@@ -1,9 +1,7 @@
 import hashlib
 import hmac
-import threading
 
-from tests.builders import migrated
-from wf.domain.delivery import github_webhook as gw
+from wf_github import webhook as gw
 
 SECRET = "s3cret-for-tests"
 
@@ -36,16 +34,18 @@ def test_only_state_changing_events_wake_the_loop():
 
 def test_the_route_refuses_a_bad_signature_and_wakes_on_a_good_one(tmp_path, monkeypatch):
     import json
+    import threading
+    from types import SimpleNamespace
     from fastapi.testclient import TestClient
-    from wf.adapters.persistence.sqlite.schema import connect
-    from wf.adapters.config import workspace as cfgmod
+    from tests.builders import migrated
+    from wf import plugin_api as api
+    from wf.application.plugins.loader import load
     from wf.entrypoints.web import agents_views
     from wf.entrypoints.web.app import create_app
+    from wf_github import Plugin
     monkeypatch.setenv("WF_GITHUB_WEBHOOK_SECRET", SECRET)
-    db = migrated(tmp_path); connect(db).close()
-    cfg = tmp_path / "workflow.json"; cfgmod.save(cfgmod.Config(), cfg)
-    client = TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t"))
-    body = json.dumps({"action": "completed"}).encode()
+    report = load([("rAlexander89/github", Plugin())], enabled=["rAlexander89/github"])
+
     class Spy(threading.Event):
         def __init__(self):
             super().__init__()
@@ -56,7 +56,11 @@ def test_the_route_refuses_a_bad_signature_and_wakes_on_a_good_one(tmp_path, mon
             super().set()
 
     spy = Spy()
-    monkeypatch.setattr(agents_views, "_wake", spy)  # the auto loop only reads the name, so the spy sees every set
+    # the web app wakes the loop through the agents views' signal; the spy stands in for it
+    monkeypatch.setattr(agents_views, "signals", SimpleNamespace(wake=spy, jira_changed=threading.Event()))
+    client = TestClient(create_app(config_path=tmp_path / "workflow.json", db_path=migrated(tmp_path),
+                                   plugins=report))
+    body = json.dumps({"action": "completed"}).encode()
     bad = client.post("/webhooks/github", content=body, headers={"X-GitHub-Event": "workflow_run",
                                                               "X-Hub-Signature-256": sign(body, "nope")})
     assert bad.status_code == 403 and spy.sets == 0

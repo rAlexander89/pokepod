@@ -74,8 +74,13 @@ def make_repo(path: Path) -> Path:
 def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overrides | None = None,
                    test_cmd: str = "true", access: bool = True, remote: str = "acme/app", forge: str = "github",
                    regression_url: str = "", app_url: str = "", bots_domain: str = "", bots_credentials: str = "",
-                   clock=clock, **agents) -> Container:
-    """A container over a fresh database and a config that links `repo` (if given)."""
+                   clock=clock, plugins=None, **agents) -> Container:
+    """A container over a fresh database and a config that links `repo` (if given). A test that asks for GitHub
+    gets the GitHub plugin, as an install that enabled it would."""
+    if plugins is None and forge == "github":
+        from wf.application.plugins.loader import load
+        from wf_github import Plugin
+        plugins = load([("rAlexander89/github", Plugin())], enabled=["rAlexander89/github"])
     cfg = cfgmod.Config()
     if repo is not None:
         cfg.add_repo("app", str(repo), remote=remote, forge=forge)
@@ -91,7 +96,7 @@ def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overr
     config_path = tmp_path / "workflow.json"
     cfgmod.save(cfg, config_path)
     upgrade(tmp_path / "wf.sqlite")
-    return Container(tmp_path / "wf.sqlite", config_path, clock=clock, runner_secret="",
+    return Container(tmp_path / "wf.sqlite", config_path, clock=clock, runner_secret="", plugins=plugins,
                      claude_bin=lambda: "/bin/echo", overrides=overrides)
 
 

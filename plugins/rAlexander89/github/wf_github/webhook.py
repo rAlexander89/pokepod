@@ -1,12 +1,10 @@
 """GitHub webhooks: verify that a delivery really came from GitHub, and decide whether it matters.
 
-GitHub signs each delivery with the webhook's secret (HMAC-SHA256, sent as X-Hub-Signature-256).
-A delivery with a missing or wrong signature is refused. With no secret configured, every
-delivery is refused.
+GitHub signs each delivery with the webhook's secret (HMAC-SHA256, sent as X-Hub-Signature-256). A delivery with a
+missing or wrong signature is refused. With no secret configured, every delivery is refused.
 
-The events that matter are the ones that change a ticket's state: a CI run finishing, a PR
-changing, or a check suite finishing. Each one wakes the auto loop, which then reads the forge
-as it always does. The webhook only says "look now"; the state still comes from the forge.
+The events that matter change a ticket's state. Each one wakes the auto loop, which reads the forge as it always
+does. The webhook only says "look now"; the state still comes from the forge.
 """
 
 from __future__ import annotations
