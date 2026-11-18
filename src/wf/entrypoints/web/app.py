@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from wf.application.plugins.registry import RegistrationError
 from wf.application.ports.tracker import IssueReader, TrackerError
 from wf.bootstrap import Container
 from wf.domain.tracker.changelog import issue_key_from_webhook
@@ -26,10 +27,12 @@ def create_app(
     db_path: Path | None = None,
     jira: IssueReader | None = None,
     webhook_token: str | None = None,
+    plugins=None,
+    api_token: str | None = None,
 ) -> FastAPI:
     config_path = Path(config_path or Container.default_config_path())
     db_path = Path(db_path or os.environ.get("WF_DB", "wf.sqlite"))
-    container = Container(db_path, config_path, log=activity.Activity())
+    container = Container(db_path, config_path, log=activity.Activity(), plugins=plugins)
     jr = jira or container.issue_reader()
     pipeline = container.trigger_pipeline(
         fetch_changelog=lambda key: jr.get_issue_changelog(key),
@@ -120,4 +123,18 @@ def create_app(
     from wf.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)
+    from wf.entrypoints.web.api import mount_api
+
+    mount_api(app, container, api_token if api_token is not None else os.environ.get("WF_API_TOKEN") or None)
+    mount_plugin_routes(app, container.plugins.registry.routes)  # last: the core's paths are taken first
     return app
+
+
+def mount_plugin_routes(app: FastAPI, routes) -> None:
+    """Serve the paths the bundles registered. A path the core already serves is an error, not an overwrite."""
+    served = {getattr(r, "path", None) for r in app.routes}
+    for route in routes:
+        if route.path in served:
+            raise RegistrationError(f"{route.bundle} cannot serve {route.path}: the core already serves it")
+        app.add_api_route(route.path, route.handler, methods=list(route.methods))
+        served.add(route.path)

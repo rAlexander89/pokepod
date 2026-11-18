@@ -27,6 +27,14 @@ class Host(Protocol):
         """Numbered steps for this bundle's own tables: (version, name, apply)."""
         ...
 
+    def route(self, path: str, handler: Callable[..., Any], methods: Sequence[str] = ("GET",)) -> None:
+        """Serve a path from the web app. The path must not be one the core already serves."""
+        ...
+
+    def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
+        """Run on each pass of the auto loop, after the core's own work. A step that raises is logged; the loop goes on."""
+        ...
+
     def transition_guard(self, guard: "TransitionGuard") -> None:
         """Add a guard to `transition.guard`: it may refuse a stage move after the core's own rules pass."""
         ...

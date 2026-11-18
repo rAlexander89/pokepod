@@ -15,6 +15,15 @@ class Signals:
     jira_changed: threading.Event = field(default_factory=threading.Event)  # a Jira webhook: read Jira now
 
 
+def run_cycle_steps(steps, log=activity.log) -> None:
+    """Run each bundle's cycle step. A failing step is logged; the rest still run."""
+    for step in steps:
+        try:
+            step()
+        except Exception as e:
+            log(f"a bundle's cycle step failed: {e}")
+
+
 def start(container: Container, signals: Signals, interval: float = 15.0) -> threading.Thread:
     """Run the harness cycle in a background thread: start the next pass by itself when a ticket is ready,
     for example right after its flag clears."""
@@ -32,6 +41,7 @@ def start(container: Container, signals: Signals, interval: float = 15.0) -> thr
                     signals.jira_changed.clear()  # the sync started; otherwise it stays set for the next cycle
             except Exception as e:  # never let the loop die
                 activity.log(f"auto pass check failed: {e}")
+            run_cycle_steps(container.plugins.registry.cycle_step_functions())
 
     thread = threading.Thread(target=loop, daemon=True)
     thread.start()

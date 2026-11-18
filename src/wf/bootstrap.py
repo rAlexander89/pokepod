@@ -21,13 +21,18 @@ from wf.adapters.config import workspace as workspace_config
 from wf.adapters.config.lock import core_version, write_lock
 from wf.adapters.config.workspace import upgrade_config
 from wf.domain.workspace.config import CONFIG_FORMAT_VERSION
+from wf import plugin_api as _plugin_api
 from wf.plugin_api import API_VERSION as PLUGIN_API_VERSION
+from wf.domain.shared.roles import Actor
+DEFAULT_WORKFLOW_ID = _plugin_api.DEFAULT_WORKFLOW_ID
+Item = _plugin_api.Item
+ItemRef = _plugin_api.ItemRef
 from wf.adapters.credentials.bots import FileBotAccounts
 from wf.adapters.env.local_app import LocalAppEnvironment
 from wf.adapters.forge import forge as forges
 from wf.adapters.forge import github_status
 from wf.adapters.persistence.sqlite.agent_runs import SqliteAgentRuns
-from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork
+from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork, SqliteOutboxQueue, SqliteTicketRepository
 from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
 from wf.adapters.persistence.sqlite.board_sync import SqliteBoardSync
 from wf.adapters.persistence.sqlite.changes import SqliteChangeLog
@@ -36,6 +41,7 @@ from wf.adapters.persistence.sqlite.pause import SqlitePauseState
 from wf.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
 from wf.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
+from wf.adapters.contracts.items import BoardItemSource
 from wf.application.plugins.hooks import EventDelivery
 from wf.adapters.plugins.discovery import installed_names, load_for_config
 from wf.application.plugins.loader import LoadReport
@@ -157,6 +163,11 @@ class Session:
 
     # --- what depends on the linked repo -----------------------------------------------------------
 
+
+    def items(self, actor: str = "api") -> BoardItemSource:
+        """The board as the ItemSource contract. Writes it makes go through the outbox, as the board's own do."""
+        return BoardItemSource(SqliteTicketRepository(self.conn), self.queries, SqliteOutboxQueue(self.conn),
+                               clock=self._c.clock, actor=actor, origin="user")
     def workspace(self, s: Settings) -> GitWorkspace:
         if not s.repos:
             return _NoRepoWorkspace()

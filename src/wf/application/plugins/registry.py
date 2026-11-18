@@ -33,6 +33,14 @@ class Hook:
     item: Any
 
 
+@dataclass(frozen=True)
+class Route:
+    path: str
+    handler: Callable[..., Any]
+    methods: tuple[str, ...]
+    bundle: str
+
+
 @dataclass
 class Registry:
     providers: dict[str, dict[str, tuple[str, Callable[[], Any]]]] = field(default_factory=dict)  # port -> name -> (bundle, factory)
@@ -41,6 +49,11 @@ class Registry:
     migrations: list[MigrationSet] = field(default_factory=list)
     guards: list[Hook] = field(default_factory=list)
     interceptors: list[Hook] = field(default_factory=list)
+    routes: list[Route] = field(default_factory=list)
+    cycle_steps: list[Hook] = field(default_factory=list)
+
+    def cycle_step_functions(self) -> list[Callable[[], None]]:
+        return [h.item for h in sorted(self.cycle_steps, key=lambda h: (h.priority, h.bundle))]
 
     def transition_guards(self) -> list[Any]:
         return [h.item for h in sorted(self.guards, key=lambda h: (h.priority, h.bundle))]
@@ -88,6 +101,17 @@ class BundleHost:
 
     def subscribe(self, event_name: str, handler: Callable[[Any], None], priority: int = 0) -> None:
         self._registry.subscriptions.append(Subscription(event_name, handler, priority, self._bundle))
+
+    def route(self, path: str, handler: Callable[..., Any], methods: Sequence[str] = ("GET",)) -> None:
+        if not path.startswith("/"):
+            raise RegistrationError(f"{self._bundle}: a route path starts with /, got {path!r}")
+        if any(r.path == path and set(r.methods) & set(methods) for r in self._registry.routes):
+            owner = next(r.bundle for r in self._registry.routes if r.path == path)
+            raise RegistrationError(f"{self._bundle} cannot serve {path}: {owner} already does")
+        self._registry.routes.append(Route(path, handler, tuple(methods), self._bundle))
+
+    def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
+        self._registry.cycle_steps.append(Hook(int(priority), self._bundle, step))
 
     def transition_guard(self, guard: Any) -> None:
         self._registry.guards.append(Hook(int(guard.priority), self._bundle, guard))

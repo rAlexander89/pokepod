@@ -218,7 +218,12 @@ Each phase ends with the full suite green and a PR.
    until phase 6 moves the model calls onto the contract; no bundle is loaded by default.
 4. **Host, part two.** `screen`, `route`, `cycle_step`. The example bundle gains a screen and a step. The UI API (above)
    ships in this phase, and the built-in web app is rebuilt as its first client. Anything the built-in UI needs that
-   the API lacks is added to the API, not worked around.
+   the API lacks is added to the API, not worked around. Partly done: `route`
+   and `cycle_step` are in the host, mounted by the web app and the auto loop (a bundle cannot take a core path). The UI
+   API v1 is in `entrypoints/web/api.py`: version, item reads, a guarded transition behind a bearer token that is off
+   until configured, and an OpenAPI document at /openapi.json. Writes act as the user actor. Left: `screen` (templates),
+   the event stream, the static UI mount with its content security policy, and rebuilding the built-in web app on the
+   API.
 5. **Config and lock.** `schema_version` for `workflow.json`, the `bundles` and `providers` sections, `wf.lock`, and
    migration of an old `workflow.json`. Moved here from phase 2 so the lock and the bundle section track real bundles
    from the start. Done: config format 2 adds
