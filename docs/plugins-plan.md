@@ -243,6 +243,8 @@ Each phase ends with the full suite green and a PR.
 ## Layout, identity, and the descriptor
 
 - **Layout.** `plugins/<author>/<name>/`, each with its own `pyproject.toml`, `wf-plugin.toml`, package, and tests.
+  The first-party plugins are authored by `rAlexander89`, so GitHub is `plugins/rAlexander89/github/`, with identity
+  `rAlexander89/github`.
 - **Identity.** A plugin is `author/name`. The config key, the lock file, and the CLI use that form.
 - **No plugin dependencies.** A plugin cannot name another plugin. It depends only on `wf.plugin_api` and on its own
   Python libraries (declared in `pyproject.toml`). Two plugins work together through the ports the user configures and
@@ -251,7 +253,7 @@ Each phase ends with the full suite green and a PR.
   running plugin code:
 
 ```toml
-author = "ryan"
+author = "rAlexander89"
 name = "github"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
@@ -259,7 +261,7 @@ provides = ["SourceControl"]  # ports it implements
 capabilities = ["network"]    # declared for the consent prompt; not enforced in v1
 display_name = "GitHub"
 description = "Pull requests, CI status, and deploys on GitHub."
-source = "https://github.com/ryan/wf-plugin-github"
+source = "https://github.com/rAlexander89/wf-plugin-github"
 
 [settings]                    # the settings the plugin reads; validated against this at load
 repo_default_branch = { type = "string", default = "main" }
