@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from tests.builders import GIT_ENV
+from tests.builders import migrated, GIT_ENV
 from tests.builders import PROJECT, payload, sync, ticket
 from wf.adapters.config import workspace as cfgmod
 from wf.application.settings import Settings
@@ -42,7 +42,7 @@ def container(tmp_path):
     cfg.model = cfgmod.ModelConfig(claude_code_access=True)
     cfgmod.save(cfg, tmp_path / "workflow.json")
     log = Log()
-    c = Container(tmp_path / "wf.sqlite", tmp_path / "workflow.json", clock=lambda: 1000.0, log=log,
+    c = Container(migrated(tmp_path), tmp_path / "workflow.json", clock=lambda: 1000.0, log=log,
                   runner_secret="", claude_bin=lambda: "/bin/echo")
     c.test_log = log
     return c
@@ -56,7 +56,7 @@ def test_the_settings_come_from_the_config(container, tmp_path):
 
 
 def test_settings_without_a_repo_say_so(tmp_path):
-    s = Container(tmp_path / "wf.sqlite", tmp_path / "none.json").settings()
+    s = Container(migrated(tmp_path), tmp_path / "none.json").settings()
     with pytest.raises(BoardError, match="no internal repo is linked"):
         s.repo_path()
     with pytest.raises(BoardError, match="no GitHub remote"):

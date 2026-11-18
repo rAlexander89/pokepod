@@ -1,7 +1,7 @@
 """View models: what each screen shows and can do, tested without HTTP."""
 import pytest
 
-from tests.builders import backlog_ticket, board_over, make_container, payload, sprint, sync, ticket
+from tests.builders import migrated, backlog_ticket, board_over, make_container, payload, sprint, sync, ticket
 from wf.entrypoints.web.rendering import render_to_string
 from wf.entrypoints.web.viewmodels.base import ViewModel
 from wf.entrypoints.web.viewmodels.board import (
@@ -17,7 +17,7 @@ from wf.entrypoints.web.viewmodels.ticket import TicketViewModel
 def seeded(tmp_path, repo):
     """A container over a board with two sprint tickets (one flagged) and one backlog ticket."""
     container = make_container(tmp_path, repo=repo)
-    with board_over(tmp_path / "wf.sqlite") as b:
+    with board_over(migrated(tmp_path)) as b:
         b.apply(payload(tickets=[ticket("ABC-1"), ticket("ABC-2", status="Dev in progress")],
                         comments=[{"ticket_key": "ABC-1", "jira_comment_id": "c1", "author": "Ana",
                                    "body": "Keep the old endpoint.", "created": 1}]))

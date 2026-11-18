@@ -19,6 +19,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from wf.adapters.persistence.sqlite.migrations import Namespace, Step
+
 
 class WorkflowState(TypedDict):
     request: str
@@ -63,6 +65,16 @@ def build(checkpointer) -> Any:
     g.add_edge("dev", "qa")
     g.add_edge("qa", END)
     return g.compile(checkpointer=checkpointer)
+
+
+def _checkpointer_tables(conn: sqlite3.Connection) -> None:
+    """LangGraph creates and owns its checkpoint tables. Its own setup runs as a migration step."""
+    SqliteSaver(conn).setup()
+
+
+# Not confined like a plugin: the checkpointer's tables are named by the library, not by this package.
+# Revisit when the workflow bundle owns this namespace.
+NAMESPACE = Namespace("workflow-langgraph", (Step(1, "checkpoint tables", _checkpointer_tables),))
 
 
 def open_checkpointer(db_path: Path) -> tuple[SqliteSaver, sqlite3.Connection]:

@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from tests.builders import (
+from tests.builders import (migrated, 
     GIT_ENV, PROJECT_WITH_MERGED, git, insert_ticket, make_container, payload, set_stage, sync, ticket, ticket_row,
 )
 from wf.adapters.runner.claude_code import ClaudeCodeRunner
@@ -474,7 +474,7 @@ def test_diff_range_uses_the_merge_commit_once_merged(world):
 def gateway_for(world, role, worktree):
     from wf.entrypoints import gateway
     return gateway.Gateway(gateway.Scope({"WF_ROLE": role, "WF_KEY": "ABC-1",
-                                          "WF_DB": str(world.tmp_path / "wf.sqlite"), "WF_WORKTREE": str(worktree)}))
+                                          "WF_DB": str(migrated(world.tmp_path)), "WF_WORKTREE": str(worktree)}))
 
 
 def test_pr_review_approval_moves_the_ticket_to_perf_review(world):

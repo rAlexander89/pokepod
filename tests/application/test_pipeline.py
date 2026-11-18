@@ -1,6 +1,7 @@
 import json
 import urllib.parse
 
+from tests.builders import migrated
 from wf.adapters.persistence.sqlite.changes import SqliteChangeLog
 from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from wf.adapters.tracker.integrations import JiraClient
@@ -27,8 +28,8 @@ MAPPING = {"Ready for dev": "ready_for_dev", "Dev in progress": "in_dev"}
 
 def make(tmp_path, clock=lambda: 0.0, search=lambda: []):
     """The trigger pipeline over the SQLite change and lifecycle logs, with a fixed stage mapping."""
-    changes = SqliteChangeLog(tmp_path / "wf.sqlite", clock=clock)
-    log = SqliteLifecycleLog(tmp_path / "wf.sqlite", clock=clock)
+    changes = SqliteChangeLog(migrated(tmp_path), clock=clock)
+    log = SqliteLifecycleLog(migrated(tmp_path), clock=clock)
     return TriggerPipeline(
         changes=changes, intake=Intake(changes, lambda k: BODY, clock),
         supervisor=Supervisor(log, lambda: MAPPING, no_agents_wired), search_keys=search, clock=clock)

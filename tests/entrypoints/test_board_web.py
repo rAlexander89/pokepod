@@ -3,7 +3,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.builders import board_over
+from tests.builders import migrated, board_over
+from wf.adapters.persistence.sqlite.migrations import NotCurrent
 from wf.entrypoints.web.app import create_app
 
 STATUSES = [
@@ -22,7 +23,7 @@ def ticket(key, status="Ready for dev", sprint_id="101", **extra):
 
 @pytest.fixture
 def setup(tmp_path):
-    db = tmp_path / "wf.sqlite"
+    db = migrated(tmp_path)
     b = board_over(db)
     b.apply({
         "kind": "active",
@@ -105,9 +106,15 @@ def test_outbox_page_and_retry(setup):
 
 
 def test_empty_board_says_never_synced(tmp_path):
-    app = create_app(config_path=tmp_path / "workflow.json", db_path=tmp_path / "empty.sqlite")
+    app = create_app(config_path=tmp_path / "workflow.json", db_path=migrated(tmp_path, "empty.sqlite"))
     r = TestClient(app).get("/board")
     assert r.status_code == 200 and "Never synced" in r.text
+
+
+def test_the_app_refuses_to_start_on_a_missing_database(tmp_path):
+    with pytest.raises(NotCurrent, match="wf upgrade"):
+        create_app(config_path=tmp_path / "workflow.json", db_path=tmp_path / "missing.sqlite")
+    assert not (tmp_path / "missing.sqlite").exists()
 
 
 def test_answer_records_the_human_reply_and_clears_the_flag(setup):

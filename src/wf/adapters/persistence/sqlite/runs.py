@@ -22,8 +22,6 @@ create table if not exists runs (
 class SqliteRunRegistry:
     def __init__(self, path: Path):
         self.path = Path(path)
-        with closing(self._connect()) as conn, conn:
-            conn.execute(SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), check_same_thread=False)

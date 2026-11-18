@@ -1,3 +1,4 @@
+from tests.builders import migrated
 import http.server
 import json
 import threading
@@ -63,34 +64,39 @@ def api():
 
 
 @pytest.fixture
+def db(tmp_path):
+    return migrated(tmp_path)
+
+
+@pytest.fixture
 def creds(tmp_path):
     p = tmp_path / "credentials.env"
     p.write_text(f"qa_PASSWORD={PASSWORD}\ndev_PASSWORD=other-pw-1!\n")
     return p
 
 
-def gw(api, creds, role="qa", email="qa@example.com"):
+def gw(api, creds, db, role="qa", email="qa@example.com"):
     return gateway_server.Gateway(gateway_server.Scope({
-        "WF_ROLE": role, "WF_KEY": "ABC-1", "WF_DB": "x.sqlite", "WF_BOT_EMAIL": email,
+        "WF_ROLE": role, "WF_KEY": "ABC-1", "WF_DB": str(db), "WF_BOT_EMAIL": email,
         "WF_BOT_CREDENTIALS": str(creds), "WF_BOT_APP": api}))
 
 
-def test_bot_logs_in_and_the_password_is_never_returned(api, creds):
-    g = gw(api, creds)
+def test_bot_logs_in_and_the_password_is_never_returned(api, creds, db):
+    g = gw(api, creds, db)
     out = g.bot_login({})
     assert out == {"logged_in": True, "email": "qa@example.com"}
     assert PASSWORD not in json.dumps(out)
     assert g.bot_logout({})["logged_out"] is True
 
 
-def test_wrong_bot_password_is_refused_without_leaking_it(api, creds):
-    g = gw(api, creds, role="dev", email="dev@example.com")
+def test_wrong_bot_password_is_refused_without_leaking_it(api, creds, db):
+    g = gw(api, creds, db, role="dev", email="dev@example.com")
     with pytest.raises(PermissionError, match="login failed"):
         g.bot_login({})
 
 
-def test_a_run_without_a_bot_account_cannot_log_in(api, creds):
-    g = gateway_server.Gateway(gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_DB": "x.sqlite"}))
+def test_a_run_without_a_bot_account_cannot_log_in(api, creds, db):
+    g = gateway_server.Gateway(gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_DB": str(db)}))
     with pytest.raises(ValueError, match="no bot account"):
         g.bot_login({})
 

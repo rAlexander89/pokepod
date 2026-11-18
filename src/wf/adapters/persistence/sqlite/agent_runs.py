@@ -24,7 +24,6 @@ create index if not exists agent_run_key on agent_run (key, stage);
 class SqliteAgentRuns:
     def __init__(self, conn: sqlite3.Connection):
         self._conn = conn
-        conn.executescript(SCHEMA)
 
     def record(self, run: AgentRunRecord) -> None:
         self._conn.execute(

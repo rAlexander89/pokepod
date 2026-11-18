@@ -3,10 +3,10 @@ import sqlite3
 
 import pytest
 
-from tests.builders import (  # noqa: F401
+from tests.builders import (migrated,   # noqa: F401
     NOW, PROJECT, STATUSES, backlog_ticket, clock, payload, sprint, sync, ticket, ticket_row,
 )
-from wf.adapters.persistence.sqlite.schema import SCHEMA_VERSION, connect
+from wf.adapters.persistence.sqlite.schema import CORE, connect, upgrade
 from wf.application.board.status import board_status
 from wf.domain.board.errors import BoardError
 from wf.entrypoints import cli
@@ -15,7 +15,7 @@ from wf.entrypoints import cli
 # --- schema -----------------------------------------------------------------------
 
 def test_schema_version_and_foreign_keys(conn):
-    assert conn.execute("pragma user_version").fetchone()[0] == SCHEMA_VERSION
+    assert conn.execute("select max(version) from schema_migrations where namespace = 'core'").fetchone()[0] == CORE.latest
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("insert into ticket (key, project_key, jira_id, summary, jira_status, synced_at) "
                      "values ('X-1', 'NOPE', '1', 's', 'st', 0)")
@@ -385,13 +385,19 @@ def test_a_status_named_open_is_the_to_do_stage(conn):
     assert _stage_for(conn, "ABC", "PR open") == "pr_open"
 
 
-def test_connect_moves_tickets_from_the_removed_refinement_stage(tmp_path):
-    p = tmp_path / "wf.sqlite"
+def test_upgrade_moves_tickets_from_the_removed_refinement_stage(tmp_path):
+    p = migrated(tmp_path)
     c = connect(p)
     sync(c, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     c.execute("update ticket set stage = 'needs_refinement' where key = 'ABC-1'")
     c.commit()
     c.close()
+    raw = sqlite3.connect(str(p))  # pretend step 4 never ran
+    raw.execute("delete from schema_migrations where namespace = 'core' and version = 4")
+    raw.commit()
+    raw.close()
+    report = upgrade(p)
+    assert [version for _, version, _ in report.steps] == [4]
     again = connect(p)
     assert again.execute("select stage from ticket where key = 'ABC-1'").fetchone()[0] == "in_refinement"
     again.close()

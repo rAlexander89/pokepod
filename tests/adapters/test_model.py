@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from tests.builders import migrated
 from wf.adapters.config.workspace import Config, ModelConfig
 from wf.adapters.model import build_model, known_providers
 from wf.domain.execution.model import Message, ModelError, ModelRequest, ProviderNotAllowed
@@ -93,7 +94,7 @@ def test_call_is_recorded_in_ledger(tmp_path):
 
     cfg = ModelConfig(provider="anthropic-api", model="claude-sonnet-5-5", api_key_env="K")
     model = build_model(cfg, env={"K": "k"}, transport=fake)
-    ledger = UsageLedger(tmp_path / "wf.sqlite")
+    ledger = UsageLedger(migrated(tmp_path))
     record_call(ledger, "staff", model.complete(REQ), ticket="ABC-1", provider=model.name)
 
     row = ledger.largest_calls(1)[0]
@@ -118,6 +119,7 @@ def test_config_never_stores_the_key_itself():
 
 
 def test_cli_ask_routes_through_engine_and_records(tmp_path, monkeypatch, capsys):
+    migrated(tmp_path)
     from wf.entrypoints import cli
     from wf.adapters.model import anthropic_api
 
@@ -135,7 +137,7 @@ def test_cli_ask_routes_through_engine_and_records(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(anthropic_api, "post_json", fake_post)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-xyz")
     capsys.readouterr()  # drop the output of `model set`
-    db = tmp_path / "wf.sqlite"
+    db = migrated(tmp_path)
     assert cli.main(["--config", str(cfg_path), "ask", "ping", "--agent", "staff",
                      "--ticket", "ABC-9", "--db", str(db)]) == 0
 
@@ -147,6 +149,7 @@ def test_cli_ask_routes_through_engine_and_records(tmp_path, monkeypatch, capsys
 
 
 def test_cli_status_never_prints_the_key(tmp_path, monkeypatch, capsys):
+    migrated(tmp_path)
     from wf.entrypoints import cli
 
     cfg_path = tmp_path / "workflow.json"

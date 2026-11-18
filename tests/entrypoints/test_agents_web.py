@@ -3,12 +3,12 @@ from fastapi.testclient import TestClient
 
 from wf.adapters.config import workspace as cfgmod
 from wf.entrypoints.web.app import create_app
-from tests.builders import board_over, payload, sync, ticket
+from tests.builders import migrated, board_over, payload, sync, ticket
 
 
 @pytest.fixture
 def client(tmp_path):
-    db = tmp_path / "wf.sqlite"
+    db = migrated(tmp_path)
     with board_over(db) as b:
         sync(b.conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     cfg = tmp_path / "workflow.json"
@@ -115,7 +115,7 @@ def test_board_events_send_only_what_changed():
 
 
 def test_a_flagged_ticket_shows_its_flag_and_the_reason_on_the_page(tmp_path):
-    db = tmp_path / "wf.sqlite"
+    db = migrated(tmp_path)
     with board_over(db) as b:
         sync(b.conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
         b.tickets.set_flag("ABC-1", "needs-human", "qa", "the acceptance criteria are unclear")

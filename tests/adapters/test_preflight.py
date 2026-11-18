@@ -1,6 +1,7 @@
 import subprocess
 from pathlib import Path
 
+from tests.builders import migrated
 from wf.adapters.runner import claude_code as claude_run
 from wf.adapters.system import preflight as preflight
 
@@ -98,6 +99,7 @@ def test_access_not_enabled_fails():
 
 
 def test_doctor_exit_code_follows_required_checks(tmp_path, monkeypatch, capsys):
+    migrated(tmp_path)
     path = tmp_path / "workflow.json"
     monkeypatch.setattr(preflight, "run_checks",
                         lambda **kw: [preflight.Check("claude cli", "fail", "missing")])

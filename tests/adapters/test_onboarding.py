@@ -2,6 +2,7 @@ import subprocess
 
 import pytest
 
+from tests.builders import migrated
 from wf.adapters.workspace import onboarding as onboarding
 from wf.entrypoints import cli
 from wf.adapters.config import workspace as cfgmod
@@ -51,12 +52,14 @@ def test_nested_repos_inside_a_repo_are_not_listed_twice(tmp_path):
 
 
 def test_init_refuses_without_an_interactive_terminal(tmp_path, capsys):
+    migrated(tmp_path)
     cfg = tmp_path / "workflow.json"
     assert cli.main(["--config", str(cfg), "init"]) == 2
     assert "--mcp-connected" in capsys.readouterr().err
 
 
 def test_init_lists_repos_then_links_the_picked_ones(tmp_path, capsys, monkeypatch):
+    migrated(tmp_path)
     root = tmp_path / "code"
     make_repo(root / "api", "me@example.com", commits=2, origin="git@github.com:acme/api.git")
     make_repo(root / "web", "someone@else.com", commits=1, origin="https://github.com/acme/web.git")
@@ -74,6 +77,7 @@ def test_init_lists_repos_then_links_the_picked_ones(tmp_path, capsys, monkeypat
 
 
 def test_init_rejects_a_pick_that_is_not_in_the_list(tmp_path, capsys, monkeypatch):
+    migrated(tmp_path)
     root = tmp_path / "code"
     make_repo(root / "api", "me@example.com", origin="https://github.com/acme/api.git")
     monkeypatch.setattr(onboarding, "user_email", lambda: "me@example.com")

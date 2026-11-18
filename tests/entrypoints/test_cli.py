@@ -1,3 +1,4 @@
+from tests.builders import migrated
 from wf.entrypoints import cli
 
 
@@ -6,6 +7,7 @@ def run(tmp_path, *args):
 
 
 def test_link_list_unlink(tmp_path, capsys):
+    migrated(tmp_path)
     assert run(tmp_path, "link", "repo", "api", "/srv/wf/api.git") == 0
     assert run(tmp_path, "link", "board", "jira", "12", "--label", "Platform") == 0
     capsys.readouterr()
@@ -19,11 +21,13 @@ def test_link_list_unlink(tmp_path, capsys):
 
 
 def test_bad_input_returns_error_code(tmp_path, capsys):
+    migrated(tmp_path)
     assert run(tmp_path, "link", "repo", "Bad Name", "/srv/x") == 2
     assert "lowercase" in capsys.readouterr().err
 
 
 def test_relinking_is_idempotent(tmp_path, capsys):
+    migrated(tmp_path)
     run(tmp_path, "link", "repo", "api", "/srv/wf/api.git")
     capsys.readouterr()
     assert run(tmp_path, "link", "repo", "api", "/srv/wf/api.git") == 0
@@ -31,7 +35,7 @@ def test_relinking_is_idempotent(tmp_path, capsys):
 
 
 def test_run_and_resume_through_cli(tmp_path, capsys):
-    db = str(tmp_path / "runs.sqlite")
+    db = str(migrated(tmp_path, "runs.sqlite"))
     assert cli.main(["run", "add search", "--thread", "t1", "--db", db]) == 0
     assert "waiting_for_approval" in capsys.readouterr().out
     assert cli.main(["resume", "t1", "--db", db, "--approve"]) == 0

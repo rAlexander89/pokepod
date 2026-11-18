@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from wf.adapters.config import workspace as cfgmod
+from wf.adapters.persistence.sqlite.schema import upgrade
 from wf.bootstrap import Container, Overrides
 
 NOW = 1000.0
@@ -89,6 +90,7 @@ def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overr
         cfg.bots = cfgmod.BotsConfig(enabled=True, domain=bots_domain, credentials_file=bots_credentials)
     config_path = tmp_path / "workflow.json"
     cfgmod.save(cfg, config_path)
+    upgrade(tmp_path / "wf.sqlite")
     return Container(tmp_path / "wf.sqlite", config_path, clock=clock, runner_secret="",
                      claude_bin=lambda: "/bin/echo", overrides=overrides)
 
@@ -111,10 +113,11 @@ class BoardOver:
         from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork
         from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
         from wf.adapters.persistence.sqlite.board_sync import SqliteBoardSync
-        from wf.adapters.persistence.sqlite.schema import connect
+        from wf.adapters.persistence.sqlite.schema import connect, upgrade
         from wf.application.board.tickets import TicketCommands
         from wf.application.tracker.outbox import OutboxService
         from wf.bootstrap import build_event_bus
+        upgrade(db)
         self.conn = connect(db)
         uow = lambda: SqliteBoardUnitOfWork(self.conn)  # noqa: E731
         self.tickets = TicketCommands(uow, clock, build_event_bus())
@@ -148,3 +151,10 @@ def insert_ticket(conn, key, stage, sort_order=None):
                  "sprint_id, stage, flags, removed_at, synced_at, sort_order) values (?, 'ABC', ?, 'x', 'me', "
                  "'Ready for dev', '[]', '101', ?, '[]', null, 0, ?)", (key, key, stage, sort_order))
     conn.commit()
+
+
+def migrated(tmp_path: Path, name: str = "wf.sqlite") -> Path:
+    """A database under tmp_path that has been upgraded to the current schema."""
+    path = tmp_path / name
+    upgrade(path)
+    return path

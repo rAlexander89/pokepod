@@ -3,6 +3,7 @@ import threading
 
 import pytest
 
+from tests.builders import migrated
 from wf.adapters.env import local_app as envs
 from wf.entrypoints import gateway as gateway_server
 
@@ -45,7 +46,7 @@ def test_env_up_without_a_running_app_or_command_says_so(tmp_path):
 
 
 def test_agent_gateway_uses_the_running_app(tmp_path, running_app):
-    scope = gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_DB": str(tmp_path / "w.sqlite"),
+    scope = gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_DB": str(migrated(tmp_path, "w.sqlite")),
                                   "WF_APP_URL": running_app})
     g = gateway_server.Gateway(scope)
     out = g.start_app({})

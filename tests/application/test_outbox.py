@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from tests.builders import STATUSES, payload, sync, ticket
+from tests.builders import migrated, STATUSES, payload, sync, ticket
 from wf.domain.board.errors import BoardError
 from wf.entrypoints import cli
 
@@ -117,7 +117,7 @@ def test_failed_send_can_be_retried_but_a_sent_one_cannot(conn, tickets, outbox_
 
 
 def test_cli_outbox_pending_and_plan(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "sync.json"
     f.write_text(json.dumps({
         "kind": "active",

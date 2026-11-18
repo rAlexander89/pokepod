@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from tests.builders import migrated
 from wf.adapters.runner import claude_code as claude_run
 
 from wf.entrypoints import cli
@@ -183,6 +184,7 @@ def test_access_flag_round_trips_and_old_configs_default_to_off(tmp_path):
 
 
 def test_cli_enable_and_status(tmp_path, capsys):
+    migrated(tmp_path)
     path = tmp_path / "workflow.json"
     assert cli.main(["--config", str(path), "model", "set", "--provider", "claude-code",
                      "--model", "claude-sonnet-5-5", "--enable-claude-code"]) == 0
@@ -198,6 +200,7 @@ def test_cli_enable_and_status(tmp_path, capsys):
 
 
 def test_cli_run_claude_refuses_when_not_enabled(tmp_path, capsys):
+    migrated(tmp_path)
     path = tmp_path / "workflow.json"
     cli.main(["--config", str(path), "model", "set", "--provider", "claude-code"])
     prompt = tmp_path / "p.md"
@@ -210,6 +213,7 @@ def test_cli_run_claude_refuses_when_not_enabled(tmp_path, capsys):
 
 
 def test_cli_run_claude_runs_when_enabled(tmp_path, capsys, monkeypatch):
+    migrated(tmp_path)
     path = tmp_path / "workflow.json"
     cli.main(["--config", str(path), "model", "set", "--provider", "claude-code",
               "--model", "claude-sonnet-5-5", "--enable-claude-code"])

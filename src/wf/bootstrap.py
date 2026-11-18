@@ -31,7 +31,8 @@ from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from wf.adapters.persistence.sqlite.pause import SqlitePauseState
 from wf.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
-from wf.adapters.persistence.sqlite.schema import connect
+from wf.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
+from wf.adapters.persistence.sqlite.schema import connect, require_current, upgrade
 from wf.adapters import model as models
 from wf.adapters.model.recording import record_call
 from wf.adapters.runner import claude_code
@@ -253,6 +254,7 @@ class Container:
                  log: ActivityLog | None = None, runner_secret: str | None = None,
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None):
         self.db_path = Path(db_path)
+        require_current(self.db_path)  # refuses an out-of-date or newer database; never changes it
         self.config_path = Path(config_path)
         self.clock = clock
         self.log: ActivityLog = log or NullLog()

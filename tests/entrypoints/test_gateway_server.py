@@ -4,7 +4,7 @@ import json
 import pytest
 
 from wf.entrypoints import gateway as gateway_server
-from tests.builders import board_over, payload, sync, ticket
+from tests.builders import migrated, board_over, payload, sync, ticket
 
 
 def rpc(gw, method, params=None, mid=1):
@@ -13,7 +13,7 @@ def rpc(gw, method, params=None, mid=1):
 
 @pytest.fixture
 def db(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = migrated(tmp_path)
     with board_over(p) as b:
         sync(b.conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     return p

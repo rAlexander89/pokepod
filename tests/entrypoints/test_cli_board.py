@@ -1,14 +1,14 @@
 """The board commands of the CLI: sync, backlog, status, move, and flag."""
 import json
 
-from tests.builders import NOW, STATUSES, backlog_ticket, clock, payload, sprint, sync, ticket  # noqa: F401
+from tests.builders import migrated, NOW, STATUSES, backlog_ticket, clock, payload, sprint, sync, ticket  # noqa: F401
 from wf.adapters.persistence.sqlite.schema import connect
 from wf.entrypoints.cli import main  # noqa: F401
 from wf.entrypoints import cli
 
 
 def test_cli_sync_board_and_sprints(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "sync.json"
     f.write_text(json.dumps(payload(tickets=[ticket("ABC-1")])))
     assert cli.main(["sync", str(f), "--db", db]) == 0
@@ -23,7 +23,7 @@ def test_cli_sync_board_and_sprints(tmp_path, capsys):
 
 
 def test_cli_sync_reports_a_bad_file(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "bad.json"
     f.write_text("{not json")
     assert cli.main(["sync", str(f), "--db", db]) == 2
@@ -31,7 +31,7 @@ def test_cli_sync_reports_a_bad_file(tmp_path, capsys):
 
 
 def test_cli_backlog_lists_tickets(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "backlog.json"
     f.write_text(json.dumps(payload(kind="backlog", tickets=[backlog_ticket("ABC-5")])))
     assert cli.main(["sync", str(f), "--db", db]) == 0
@@ -42,7 +42,7 @@ def test_cli_backlog_lists_tickets(tmp_path, capsys):
 
 
 def test_cli_status_flags_a_stale_board(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "sync.json"
     f.write_text(json.dumps(payload(tickets=[ticket("ABC-1")])))
     cli.main(["sync", str(f), "--db", db])
@@ -52,7 +52,7 @@ def test_cli_status_flags_a_stale_board(tmp_path, capsys):
 
 
 def test_cli_move_and_flag(tmp_path, capsys):
-    db = str(tmp_path / "wf.sqlite")
+    db = str(migrated(tmp_path))
     f = tmp_path / "sync.json"
     f.write_text(json.dumps(payload(tickets=[ticket("ABC-1", status="Ready for dev")])))
     cli.main(["sync", str(f), "--db", db])

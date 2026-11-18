@@ -18,7 +18,6 @@ create table if not exists work_pause (
 class SqlitePauseState:
     def __init__(self, conn: sqlite3.Connection):
         self._conn = conn
-        conn.executescript(SCHEMA)
 
     def is_paused(self) -> bool:
         row = self._conn.execute("select paused from work_pause where id = 1").fetchone()

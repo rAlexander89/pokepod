@@ -17,22 +17,22 @@ from wf.domain.tracker.changelog import StatusChange
 
 @pytest.fixture(params=["sqlite", "memory"])
 def runs(request, tmp_path):
-    return SqliteRunRegistry(tmp_path / "wf.sqlite") if request.param == "sqlite" else fakes.MemoryRunRegistry()
+    return SqliteRunRegistry(migrated(tmp_path)) if request.param == "sqlite" else fakes.MemoryRunRegistry()
 
 
 @pytest.fixture(params=["sqlite", "memory"])
 def usage(request, tmp_path):
-    return SqliteUsageLog(tmp_path / "wf.sqlite") if request.param == "sqlite" else fakes.MemoryUsageLog()
+    return SqliteUsageLog(migrated(tmp_path)) if request.param == "sqlite" else fakes.MemoryUsageLog()
 
 
 @pytest.fixture(params=["sqlite", "memory"])
 def changes(request, tmp_path):
-    return SqliteChangeLog(tmp_path / "wf.sqlite") if request.param == "sqlite" else fakes.MemoryChangeLog()
+    return SqliteChangeLog(migrated(tmp_path)) if request.param == "sqlite" else fakes.MemoryChangeLog()
 
 
 @pytest.fixture(params=["sqlite", "memory"])
 def lifecycle(request, tmp_path):
-    return SqliteLifecycleLog(tmp_path / "wf.sqlite") if request.param == "sqlite" else fakes.MemoryLifecycleLog()
+    return SqliteLifecycleLog(migrated(tmp_path)) if request.param == "sqlite" else fakes.MemoryLifecycleLog()
 
 
 def change(key="K-1", hid="1", a="A", b="B"):
@@ -98,14 +98,14 @@ def test_the_kill_switch_defaults_off(lifecycle):
 @pytest.fixture(params=["sqlite", "memory"])
 def pause_state(request, tmp_path):
     if request.param == "sqlite":
-        return SqlitePauseState(connect(tmp_path / "wf.sqlite"))
+        return SqlitePauseState(connect(migrated(tmp_path)))
     return fakes.MemoryPauseState()
 
 
 @pytest.fixture(params=["sqlite", "memory"])
 def agent_runs(request, tmp_path):
     if request.param == "sqlite":
-        return SqliteAgentRuns(connect(tmp_path / "wf.sqlite"))
+        return SqliteAgentRuns(connect(migrated(tmp_path)))
     return fakes.MemoryAgentRuns()
 
 
@@ -142,14 +142,14 @@ def test_a_timed_out_run_has_no_exit_code_and_is_kept(agent_runs):
 
 # --- the ticket repository -----------------------------------------------------------------
 
-from tests.builders import PROJECT, payload, sync, ticket  # noqa: E402
+from tests.builders import migrated, PROJECT, payload, sync, ticket  # noqa: E402
 from wf.adapters.persistence.sqlite.board import SqliteTicketRepository  # noqa: E402
 
 
 @pytest.fixture(params=["sqlite", "memory"])
 def tickets(request, tmp_path):
     if request.param == "sqlite":
-        conn = connect(tmp_path / "wf.sqlite")
+        conn = connect(migrated(tmp_path))
         sync(conn, payload(projects=[PROJECT], tickets=[ticket("ABC-1", status="Ready for dev"),
                                                         ticket("ABC-2", status="Ready for dev")]))
         return SqliteTicketRepository(conn)

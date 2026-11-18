@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import threading
 
+from tests.builders import migrated
 from wf.domain.delivery import github_webhook as gw
 
 SECRET = "s3cret-for-tests"
@@ -41,7 +42,7 @@ def test_the_route_refuses_a_bad_signature_and_wakes_on_a_good_one(tmp_path, mon
     from wf.entrypoints.web import agents_views
     from wf.entrypoints.web.app import create_app
     monkeypatch.setenv("WF_GITHUB_WEBHOOK_SECRET", SECRET)
-    db = tmp_path / "wf.sqlite"; connect(db).close()
+    db = migrated(tmp_path); connect(db).close()
     cfg = tmp_path / "workflow.json"; cfgmod.save(cfgmod.Config(), cfg)
     client = TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t"))
     body = json.dumps({"action": "completed"}).encode()

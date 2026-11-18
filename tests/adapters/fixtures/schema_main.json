@@ -1,0 +1,344 @@
+{
+ "index agent_run_key": {
+  "columns": [
+   "key",
+   "stage"
+  ],
+  "table": "agent_run"
+ },
+ "index lifecycle_issue": {
+  "columns": [
+   "issue_key",
+   "to_status"
+  ],
+  "table": "lifecycle"
+ },
+ "index llm_calls_agent": {
+  "columns": [
+   "agent"
+  ],
+  "table": "llm_calls"
+ },
+ "index outbox_status": {
+  "columns": [
+   "status"
+  ],
+  "table": "outbox"
+ },
+ "index outbox_ticket": {
+  "columns": [
+   "ticket_key",
+   "status"
+  ],
+  "table": "outbox"
+ },
+ "index sprint_state": {
+  "columns": [
+   "state"
+  ],
+  "table": "sprint"
+ },
+ "index ticket_comment_key": {
+  "columns": [
+   "ticket_key",
+   "created_at"
+  ],
+  "table": "ticket_comment"
+ },
+ "index ticket_event_key": {
+  "columns": [
+   "ticket_key",
+   "at"
+  ],
+  "table": "ticket_event"
+ },
+ "index ticket_project": {
+  "columns": [
+   "project_key"
+  ],
+  "table": "ticket"
+ },
+ "index ticket_sprint_id": {
+  "columns": [
+   "sprint_id"
+  ],
+  "table": "ticket"
+ },
+ "index ticket_stage": {
+  "columns": [
+   "stage"
+  ],
+  "table": "ticket"
+ },
+ "table agent_run": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'key', 'TEXT', 1, None, 0)",
+   "(2, 'stage', 'TEXT', 1, None, 0)",
+   "(3, 'role', 'TEXT', 1, None, 0)",
+   "(4, 'started_at', 'INTEGER', 1, None, 0)",
+   "(5, 'exit_code', 'INTEGER', 0, None, 0)",
+   "(6, 'timed_out', 'INTEGER', 1, '0', 0)",
+   "(7, 'output_path', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table checkpoints": {
+  "columns": [
+   "(0, 'thread_id', 'TEXT', 1, None, 1)",
+   "(1, 'checkpoint_ns', 'TEXT', 1, \"''\", 2)",
+   "(2, 'checkpoint_id', 'TEXT', 1, None, 3)",
+   "(3, 'parent_checkpoint_id', 'TEXT', 0, None, 0)",
+   "(4, 'type', 'TEXT', 0, None, 0)",
+   "(5, 'checkpoint', 'BLOB', 0, None, 0)",
+   "(6, 'metadata', 'BLOB', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table lifecycle": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'created_at', 'INTEGER', 1, None, 0)",
+   "(2, 'issue_key', 'TEXT', 1, None, 0)",
+   "(3, 'from_status', 'TEXT', 1, None, 0)",
+   "(4, 'to_status', 'TEXT', 1, None, 0)",
+   "(5, 'action', 'TEXT', 1, None, 0)",
+   "(6, 'owner', 'TEXT', 0, None, 0)",
+   "(7, 'reason', 'TEXT', 1, None, 0)",
+   "(8, 'dispatched', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table llm_calls": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'created_at', 'INTEGER', 1, None, 0)",
+   "(10, 'duration_ms', 'INTEGER', 0, None, 0)",
+   "(11, 'note', 'TEXT', 0, None, 0)",
+   "(2, 'agent', 'TEXT', 1, None, 0)",
+   "(3, 'run_id', 'TEXT', 0, None, 0)",
+   "(4, 'ticket', 'TEXT', 0, None, 0)",
+   "(5, 'model', 'TEXT', 1, None, 0)",
+   "(6, 'input_tokens', 'INTEGER', 1, None, 0)",
+   "(7, 'output_tokens', 'INTEGER', 1, None, 0)",
+   "(8, 'cache_read_tokens', 'INTEGER', 1, '0', 0)",
+   "(9, 'cache_write_tokens', 'INTEGER', 1, '0', 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table meta": {
+  "columns": [
+   "(0, 'key', 'TEXT', 0, None, 1)",
+   "(1, 'value', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table outbox": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'created_at', 'INTEGER', 1, None, 0)",
+   "(10, 'updated_at', 'INTEGER', 0, None, 0)",
+   "(2, 'ticket_key', 'TEXT', 1, None, 0)",
+   "(3, 'kind', 'TEXT', 1, None, 0)",
+   "(4, 'target_stage', 'TEXT', 1, None, 0)",
+   "(5, 'actor', 'TEXT', 1, None, 0)",
+   "(6, 'status', 'TEXT', 1, None, 0)",
+   "(7, 'attempts', 'INTEGER', 1, '0', 0)",
+   "(8, 'detail', 'TEXT', 0, None, 0)",
+   "(9, 'jira_response', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'ticket', 'ticket_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table processed_changes": {
+  "columns": [
+   "(0, 'issue_key', 'TEXT', 1, None, 1)",
+   "(1, 'history_id', 'TEXT', 1, None, 2)",
+   "(2, 'from_status', 'TEXT', 1, None, 0)",
+   "(3, 'to_status', 'TEXT', 1, None, 0)",
+   "(4, 'created', 'TEXT', 1, None, 0)",
+   "(5, 'seen_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table project": {
+  "columns": [
+   "(0, 'key', 'TEXT', 0, None, 1)",
+   "(1, 'name', 'TEXT', 1, None, 0)",
+   "(2, 'discovered_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table project_status": {
+  "columns": [
+   "(0, 'project_key', 'TEXT', 1, None, 1)",
+   "(1, 'name', 'TEXT', 1, None, 2)",
+   "(2, 'category', 'TEXT', 1, None, 0)",
+   "(3, 'source', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'project', 'project_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table runs": {
+  "columns": [
+   "(0, 'id', 'TEXT', 0, None, 1)",
+   "(1, 'request', 'TEXT', 1, None, 0)",
+   "(2, 'status', 'TEXT', 1, None, 0)",
+   "(3, 'created_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table sprint": {
+  "columns": [
+   "(0, 'id', 'TEXT', 0, None, 1)",
+   "(1, 'board_id', 'TEXT', 1, None, 0)",
+   "(2, 'name', 'TEXT', 1, None, 0)",
+   "(3, 'state', 'TEXT', 1, None, 0)",
+   "(4, 'goal', 'TEXT', 0, None, 0)",
+   "(5, 'start_date', 'INTEGER', 0, None, 0)",
+   "(6, 'end_date', 'INTEGER', 0, None, 0)",
+   "(7, 'complete_date', 'INTEGER', 0, None, 0)",
+   "(8, 'synced_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table sprint_event": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'sprint_id', 'TEXT', 1, None, 0)",
+   "(2, 'at', 'INTEGER', 1, None, 0)",
+   "(3, 'from_state', 'TEXT', 0, None, 0)",
+   "(4, 'to_state', 'TEXT', 1, None, 0)",
+   "(5, 'source', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'sprint', 'sprint_id', 'id', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table stage_mapping": {
+  "columns": [
+   "(0, 'project_key', 'TEXT', 1, None, 1)",
+   "(1, 'stage', 'TEXT', 1, None, 2)",
+   "(2, 'status_name', 'TEXT', 0, None, 0)",
+   "(3, 'reason', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'project_status', 'project_key', 'project_key', 'NO ACTION', 'NO ACTION', 'NONE')",
+   "(0, 1, 'project_status', 'status_name', 'name', 'NO ACTION', 'NO ACTION', 'NONE')",
+   "(1, 0, 'project', 'project_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table sync_run": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'started_at', 'INTEGER', 1, None, 0)",
+   "(2, 'finished_at', 'INTEGER', 0, None, 0)",
+   "(3, 'kind', 'TEXT', 1, None, 0)",
+   "(4, 'status', 'TEXT', 1, None, 0)",
+   "(5, 'counts', 'TEXT', 0, None, 0)",
+   "(6, 'error', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table ticket": {
+  "columns": [
+   "(0, 'key', 'TEXT', 0, None, 1)",
+   "(1, 'project_key', 'TEXT', 1, None, 0)",
+   "(10, 'jira_status', 'TEXT', 1, None, 0)",
+   "(11, 'jira_status_category', 'TEXT', 0, None, 0)",
+   "(12, 'labels', 'TEXT', 1, \"'[]'\", 0)",
+   "(13, 'sprint_id', 'TEXT', 0, None, 0)",
+   "(14, 'stage', 'TEXT', 0, None, 0)",
+   "(15, 'flags', 'TEXT', 1, \"'[]'\", 0)",
+   "(16, 'jira_updated', 'INTEGER', 0, None, 0)",
+   "(17, 'synced_at', 'INTEGER', 1, None, 0)",
+   "(18, 'removed_at', 'INTEGER', 0, None, 0)",
+   "(19, 'assignee_name', 'TEXT', 0, None, 0)",
+   "(2, 'jira_id', 'TEXT', 1, None, 0)",
+   "(20, 'sort_order', 'INTEGER', 0, None, 0)",
+   "(3, 'summary', 'TEXT', 1, None, 0)",
+   "(4, 'description', 'TEXT', 0, None, 0)",
+   "(5, 'acceptance', 'TEXT', 0, None, 0)",
+   "(6, 'issue_type', 'TEXT', 0, None, 0)",
+   "(7, 'priority', 'TEXT', 0, None, 0)",
+   "(8, 'points', 'REAL', 0, None, 0)",
+   "(9, 'assignee_id', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'sprint', 'sprint_id', 'id', 'NO ACTION', 'NO ACTION', 'NONE')",
+   "(1, 0, 'project', 'project_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table ticket_comment": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'ticket_key', 'TEXT', 1, None, 0)",
+   "(2, 'origin', 'TEXT', 1, None, 0)",
+   "(3, 'jira_comment_id', 'TEXT', 0, None, 0)",
+   "(4, 'author', 'TEXT', 1, None, 0)",
+   "(5, 'body', 'TEXT', 1, None, 0)",
+   "(6, 'created_at', 'INTEGER', 1, None, 0)",
+   "(7, 'updated_at', 'INTEGER', 0, None, 0)",
+   "(8, 'synced_at', 'INTEGER', 0, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'ticket', 'ticket_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table ticket_event": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'ticket_key', 'TEXT', 1, None, 0)",
+   "(2, 'at', 'INTEGER', 1, None, 0)",
+   "(3, 'actor', 'TEXT', 1, None, 0)",
+   "(4, 'kind', 'TEXT', 1, None, 0)",
+   "(5, 'from_value', 'TEXT', 0, None, 0)",
+   "(6, 'to_value', 'TEXT', 0, None, 0)",
+   "(7, 'detail', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'ticket', 'ticket_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table ticket_link": {
+  "columns": [
+   "(0, 'ticket_key', 'TEXT', 1, None, 1)",
+   "(1, 'other_key', 'TEXT', 1, None, 2)",
+   "(2, 'link_type', 'TEXT', 1, None, 3)",
+   "(3, 'direction', 'TEXT', 1, None, 0)",
+   "(4, 'other_summary', 'TEXT', 0, None, 0)",
+   "(5, 'other_status', 'TEXT', 0, None, 0)",
+   "(6, 'synced', 'INTEGER', 1, '1', 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table work_pause": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'paused', 'INTEGER', 1, '0', 0)",
+   "(2, 'paused_at', 'INTEGER', 0, None, 0)",
+   "(3, 'resumed_at', 'INTEGER', 0, None, 0)",
+   "(4, 'reason', 'TEXT', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table writes": {
+  "columns": [
+   "(0, 'thread_id', 'TEXT', 1, None, 1)",
+   "(1, 'checkpoint_ns', 'TEXT', 1, \"''\", 2)",
+   "(2, 'checkpoint_id', 'TEXT', 1, None, 3)",
+   "(3, 'task_id', 'TEXT', 1, None, 4)",
+   "(4, 'task_path', 'TEXT', 1, \"''\", 0)",
+   "(5, 'idx', 'INTEGER', 1, None, 5)",
+   "(6, 'channel', 'TEXT', 1, None, 0)",
+   "(7, 'type', 'TEXT', 0, None, 0)",
+   "(8, 'value', 'BLOB', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "view active_sprint_tickets": {},
+ "view backlog_tickets": {},
+ "view past_sprints": {}
+}

@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.builders import migrated
 from wf.adapters.persistence.sqlite.changes import SqliteChangeLog as ChangeStore
 from wf.application.tracker.intake import Intake
 from wf.domain.tracker.changelog import issue_key_from_webhook, parse_changelog, poll_due
@@ -38,14 +39,14 @@ def test_parse_keeps_only_status_items_with_history_ids():
 
 
 def test_store_records_each_change_once(tmp_path):
-    store = ChangeStore(tmp_path / "wf.sqlite")
+    store = ChangeStore(migrated(tmp_path))
     changes = parse_changelog("ENG-7", BODY)
     assert len(store.record_new(changes)) == 2
     assert store.record_new(changes) == []
 
 
 def test_webhook_and_poll_for_same_change_count_once(tmp_path):
-    store = ChangeStore(tmp_path / "wf.sqlite")
+    store = ChangeStore(migrated(tmp_path))
     intake = Intake(store, lambda key: BODY, lambda: 0.0)
     assert len(intake.handle("ENG-7")) == 2  # the webhook trigger
     # the hourly poll reads the same issue again later
@@ -61,14 +62,14 @@ def test_poll_runs_only_after_two_quiet_hours():
 
 
 def test_poll_skipped_when_webhook_recent(tmp_path):
-    store = ChangeStore(tmp_path / "wf.sqlite", clock=lambda: 1000.0)
+    store = ChangeStore(migrated(tmp_path), clock=lambda: 1000.0)
     store.mark_webhook(1000.0)
     intake = Intake(store, lambda key: BODY, lambda: 0.0)
     assert intake.poll(lambda: ["ENG-7"], now=1000.0 + 60) == []
 
 
 def test_poll_fetches_when_quiet(tmp_path):
-    store = ChangeStore(tmp_path / "wf.sqlite", clock=lambda: 0.0)
+    store = ChangeStore(migrated(tmp_path), clock=lambda: 0.0)
     intake = Intake(store, lambda key: BODY, lambda: 0.0)
     found = intake.poll(lambda: ["ENG-7"], now=5 * 60 * 60)
     assert len(found) == 2
@@ -91,7 +92,7 @@ class FakeJira:
 def client(tmp_path):
     app = create_app(
         config_path=tmp_path / "workflow.json",
-        db_path=tmp_path / "wf.sqlite",
+        db_path=migrated(tmp_path),
         jira=FakeJira(),
         webhook_token="s3cret",
     )
@@ -110,7 +111,7 @@ def test_webhook_refused_without_token(client):
 def test_webhook_fails_closed_when_no_token_configured(tmp_path):
     app = create_app(
         config_path=tmp_path / "workflow.json",
-        db_path=tmp_path / "wf.sqlite",
+        db_path=migrated(tmp_path),
         jira=FakeJira(),
         webhook_token="",
     )

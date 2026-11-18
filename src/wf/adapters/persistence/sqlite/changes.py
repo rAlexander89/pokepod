@@ -31,8 +31,6 @@ class SqliteChangeLog:
     def __init__(self, path: Path, clock: Callable[[], float] = time.time):
         self.path = Path(path)
         self._clock = clock
-        with closing(self._connect()) as conn, conn:
-            conn.executescript(SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(str(self.path), check_same_thread=False)

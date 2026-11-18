@@ -1,5 +1,6 @@
 import pytest
 
+from tests.builders import migrated
 from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog as LifecycleStore
 from wf.application.tracker.supervisor import Supervisor as _Supervisor, no_agents_wired
 from wf.domain.delivery.routing import route
@@ -76,7 +77,7 @@ def test_non_hotfix_labels_do_not_change_routing():
 
 
 def test_supervisor_records_and_dispatches(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     calls = []
 
     def dispatch(owner, key, status):
@@ -92,13 +93,13 @@ def test_supervisor_records_and_dispatches(tmp_path):
 
 
 def test_default_supervisor_records_handoff_but_dispatches_nothing(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     Supervisor(store).handle(change("Ready for dev"))
     assert store.history("ENG-1")[0]["dispatched"] == 0
 
 
 def test_merge_is_a_harness_action(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     seen = []
     Supervisor(store, lambda o, k, s: seen.append(o) or True, status_to_stage=lambda: MAPPING).handle(
         change("QA approved"))
@@ -106,7 +107,7 @@ def test_merge_is_a_harness_action(tmp_path):
 
 
 def test_kill_switch_halts_everything(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     seen = []
     sup = Supervisor(store, lambda o, k, s: seen.append(o) or True, status_to_stage=lambda: MAPPING)
     store.set_kill(True)
@@ -117,14 +118,14 @@ def test_kill_switch_halts_everything(tmp_path):
 
 
 def test_loop_guard_escalates_a_bouncing_ticket(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     sup = Supervisor(store, lambda o, k, s: True, max_dispatches_per_status=3, status_to_stage=lambda: MAPPING)
     actions = [sup.handle(change("Dev in progress")).action for _ in range(4)]
     assert actions == ["dispatch", "dispatch", "dispatch", "escalate"]
 
 
 def test_loop_guard_is_per_ticket(tmp_path):
-    store = LifecycleStore(tmp_path / "wf.sqlite")
+    store = LifecycleStore(migrated(tmp_path))
     sup = Supervisor(store, lambda o, k, s: True, max_dispatches_per_status=1, status_to_stage=lambda: MAPPING)
     assert sup.handle(change("Dev in progress", key="A-1")).action == "dispatch"
     assert sup.handle(change("Dev in progress", key="B-1")).action == "dispatch"
@@ -134,7 +135,7 @@ def test_cli_route_and_kill(tmp_path, capsys):
     from wf.entrypoints import cli
     import json
 
-    db = tmp_path / "wf.sqlite"
+    db = migrated(tmp_path)
     payload = tmp_path / "sync.json"
     payload.write_text(json.dumps({
         "kind": "active",

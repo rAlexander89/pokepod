@@ -1,12 +1,21 @@
 import pytest
 
 from tests.builders import make_container, make_repo
-from wf.adapters.persistence.sqlite.schema import connect
+from wf.adapters.persistence.sqlite.schema import connect, upgrade
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_the_real_database(tmp_path, monkeypatch):
+    """Every test runs in its own temp folder, with WF_DB pointing there. A default path such as ./wf.sqlite
+    then resolves inside tmp_path, never to the user's database in the repository."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WF_DB", str(tmp_path / "wf.sqlite"))
 
 
 @pytest.fixture
 def conn(tmp_path):
     """A connection to a fresh board database, for tests of the SQLite adapters."""
+    upgrade(tmp_path / "wf.sqlite")
     c = connect(tmp_path / "wf.sqlite")
     yield c
     c.close()

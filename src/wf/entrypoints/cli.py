@@ -16,7 +16,7 @@ from pathlib import Path
 
 from wf.application.board.status import board_status
 from wf.application.settings import RepoSettings, Settings
-from wf.bootstrap import Container
+from wf.bootstrap import Container, NewerDatabase, NotCurrent, upgrade
 from wf.domain.board.errors import BoardError
 from wf.domain.delivery.merge_gate import MergeBlocked
 from wf.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
@@ -696,6 +696,10 @@ def build_parser() -> argparse.ArgumentParser:
     bl.add_argument("--db", default=None, help="SQLite file (default: $WF_DB or ./wf.sqlite)")
     bl.set_defaults(func=cmd_backlog)
 
+    up = sub.add_parser("upgrade", help="back up the database, then apply pending schema steps")
+    up.add_argument("--db", default=None, help="SQLite file (default: $WF_DB or ./wf.sqlite)")
+    up.add_argument("--dry-run", action="store_true", help="list the steps that would run; change nothing")
+    up.set_defaults(func=cmd_upgrade)
     ini = sub.add_parser("init", help="set up this machine: connect the MCP, then pick the repos you work on")
     ini.add_argument("--mcp-connected", action="store_true", help="say the Atlassian MCP is already connected")
     ini.add_argument("--root", action="append", default=[], metavar="FOLDER",
@@ -852,6 +856,23 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def cmd_upgrade(args) -> int:
+    path = _db_path(args)
+    report = upgrade(path, dry_run=args.dry_run)
+    if not report.steps:
+        print(f"{path}: up to date")
+        return 0
+    for namespace, version, name in report.steps:
+        print(f"  {namespace} {version}: {name}")
+    if args.dry_run:
+        print(f"dry run: {len(report.steps)} step(s) would run. Nothing changed.")
+    else:
+        if report.backup:
+            print(f"backup: {report.backup}")
+        print(f"{len(report.steps)} step(s) applied to {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
@@ -859,3 +880,6 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    except (NotCurrent, NewerDatabase) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3

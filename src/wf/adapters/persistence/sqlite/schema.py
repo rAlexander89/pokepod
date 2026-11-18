@@ -1,11 +1,14 @@
-"""The board's SQLite schema, migrations, and connection."""
+"""The core schema: its numbered steps, the gate that refuses an out-of-date database, and `upgrade`."""
 
 from __future__ import annotations
 
 import sqlite3
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+from wf.adapters.persistence.sqlite import agent_runs, changes, lifecycle, migrations, pause, runs, usage
+from wf.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
 pragma foreign_keys = on;
@@ -160,23 +163,108 @@ create table if not exists ticket_link (
 """
 
 
+def _ticket_columns(conn: sqlite3.Connection) -> list[str]:
+    return [r[1] for r in conn.execute("pragma table_info(ticket)")]
+
+
+def _step_1(conn: sqlite3.Connection) -> None:
+    """The whole schema as it is today, every statement `if not exists`. A database from before the migration
+    runner already has these tables, so running this on it changes nothing."""
+    parts = [SCHEMA, LINK_SCHEMA, runs.SCHEMA, usage.SCHEMA, lifecycle.SCHEMA, changes.SCHEMA, pause.SCHEMA,
+             agent_runs.SCHEMA]
+    conn.executescript("\n".join(part.strip().rstrip(";") + ";" for part in parts))
+
+
+def _step_2(conn: sqlite3.Connection) -> None:
+    if "assignee_name" not in _ticket_columns(conn):
+        conn.execute("alter table ticket add column assignee_name text")
+
+
+def _step_3(conn: sqlite3.Connection) -> None:
+    if "sort_order" not in _ticket_columns(conn):
+        conn.execute("alter table ticket add column sort_order integer")
+
+
+def _step_4(conn: sqlite3.Connection) -> None:
+    """The needs_refinement stage was removed: its tickets and mapping rows move to in_refinement."""
+    conn.execute("update ticket set stage = 'in_refinement' where stage = 'needs_refinement'")
+    conn.execute("delete from stage_mapping where stage = 'needs_refinement'")
+
+
+def _step_5(conn: sqlite3.Connection) -> None:
+    """Links from Jira are synced already; new local links are not."""
+    link_cols = [r[1] for r in conn.execute("pragma table_info(ticket_link)")]
+    if "synced" not in link_cols:
+        conn.execute("alter table ticket_link add column synced integer not null default 1")
+
+
+CORE = Namespace("core", (
+    Step(1, "initial schema", _step_1),
+    Step(2, "ticket.assignee_name", _step_2),
+    Step(3, "ticket.sort_order", _step_3),
+    Step(4, "move needs_refinement to in_refinement", _step_4),
+    Step(5, "ticket_link.synced", _step_5),
+))
+
+
+def namespaces() -> tuple[Namespace, ...]:
+    """Every namespace this code knows about. The LangGraph import is lazy so the schema does not load it."""
+    from wf.adapters.workflow.langgraph import NAMESPACE as LANGGRAPH
+    return (CORE, LANGGRAPH)
+
+
+def require_current(path: Path) -> None:
+    """Refuse a missing, out-of-date, or newer database. Never creates or changes the file."""
+    path = Path(path)
+    if not path.exists():
+        raise NotCurrent(f"no database at {path}. Run `wf upgrade` to create it.")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        waiting = migrations.plan(conn, namespaces())
+    finally:
+        conn.close()
+    if waiting:
+        names = ", ".join(f"{ns.name} {step.version} ({step.name})" for ns, step in waiting)
+        raise NotCurrent(f"{path} needs an upgrade: {names}. Run `wf upgrade`.", waiting)
+
+
+@dataclass(frozen=True)
+class UpgradeReport:
+    path: Path
+    steps: list          # (namespace name, version, step name) that ran, or would run on a dry run
+    backup: Path | None
+
+
+def upgrade(path: Path, *, dry_run: bool = False, clock=time.time) -> UpgradeReport:
+    """Back up the database, then run every waiting step. A dry run only reports what would run."""
+    path = Path(path)
+    exists = path.exists()
+    conn = sqlite3.connect(str(path) if exists or not dry_run else ":memory:", isolation_level=None)
+    try:
+        waiting = migrations.plan(conn, namespaces())
+        listing = [(ns.name, step.version, step.name) for ns, step in waiting]
+        if dry_run or not waiting:
+            return UpgradeReport(path, listing, None)
+        backup = None
+        if exists:
+            stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(clock()))
+            backup = path.with_name(f"{path.name}.bak-{stamp}")
+            target = sqlite3.connect(str(backup))
+            try:
+                conn.backup(target)
+            finally:
+                target.close()
+        conn.execute("pragma foreign_keys = on")
+        migrations.apply(conn, waiting, clock)
+        return UpgradeReport(path, listing, backup)
+    finally:
+        conn.close()
+
+
 def connect(path: Path) -> sqlite3.Connection:
+    """Open a current database. Refuses one that needs an upgrade; never changes it."""
+    require_current(path)
     conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("pragma foreign_keys = on")
-    conn.executescript(SCHEMA)
-    cols = [r[1] for r in conn.execute("pragma table_info(ticket)")]
-    if "assignee_name" not in cols:
-        conn.execute("alter table ticket add column assignee_name text")
-    if "sort_order" not in cols:
-        conn.execute("alter table ticket add column sort_order integer")
-    # The needs_refinement stage was removed: its tickets and mapping rows move to in_refinement.
-    conn.execute("update ticket set stage = 'in_refinement' where stage = 'needs_refinement'")
-    conn.execute("delete from stage_mapping where stage = 'needs_refinement'")
-    conn.commit()
-    conn.executescript(LINK_SCHEMA)
-    link_cols = [r[1] for r in conn.execute("pragma table_info(ticket_link)")]
-    if "synced" not in link_cols:  # links from Jira are synced already; new local ones are not
-        conn.execute("alter table ticket_link add column synced integer not null default 1")
-    conn.execute(f"pragma user_version = {SCHEMA_VERSION}")
     return conn

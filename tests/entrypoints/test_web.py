@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.builders import migrated
 from wf.adapters.config import workspace as cfgmod
 from wf.adapters.tracker.integrations import Check
 from wf.entrypoints.web.app import create_app
@@ -15,7 +16,7 @@ class FakeJira:
 def client(tmp_path):
     app = create_app(
         config_path=tmp_path / "workflow.json",
-        db_path=tmp_path / "wf.sqlite",
+        db_path=migrated(tmp_path),
         jira=FakeJira(),
     )
     return TestClient(app, follow_redirects=False)
