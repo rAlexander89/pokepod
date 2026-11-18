@@ -1,4 +1,4 @@
-"""Load plugins: check each manifest, order by requirements, register in that order, and report what was refused and why.
+"""Load plugins: check each manifest, register each one, and report what was refused and why.
 
 A plugin that fails a check is not loaded; the others still load. Nothing here imports a plugin or reads a file:
 discovery hands over candidates, and the caller decides which are enabled.
@@ -50,13 +50,7 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
             continue
         plugins[name] = obj
 
-    for name in list(plugins):  # a plugin whose requirement is missing or out of range cannot load
-        problem = _requirement_problem(plugins[name], plugins)
-        if problem:
-            report.rejected[name] = problem
-            del plugins[name]
-
-    for name in _dependency_order(plugins, report):
+    for name in sorted(plugins):  # plugins are independent: no requirements, so no order beyond a stable one
         obj = plugins[name]
         try:
             obj.register(PluginHost(name, report.registry))
@@ -66,32 +60,3 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
         report.loaded.append(name)
         report.manifests[name] = obj.manifest
     return report
-
-
-def _requirement_problem(plugin: api.Plugin, plugins: Mapping[str, api.Plugin]) -> str | None:
-    for dep, spec in plugin.manifest.requires.items():
-        if dep not in plugins:
-            return f"requires {dep}, which is not installed and enabled"
-        try:
-            if not api.satisfies(plugins[dep].manifest.version, spec):
-                return f"requires {dep} {spec}, but {plugins[dep].manifest.version} is installed"
-        except ValueError as e:
-            return str(e)
-    return None
-
-
-def _dependency_order(plugins: Mapping[str, api.Plugin], report: LoadReport) -> list[str]:
-    """Requirements before the plugins that need them. A cycle rejects every plugin in it."""
-    order: list[str] = []
-    remaining = dict(plugins)
-    while remaining:
-        ready = sorted(name for name, p in remaining.items()
-                       if all(dep in order for dep in p.manifest.requires))
-        if not ready:
-            for name in sorted(remaining):
-                report.rejected[name] = "is part of a requirement cycle"
-            break
-        order.extend(ready)
-        for name in ready:
-            del remaining[name]
-    return order

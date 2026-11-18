@@ -67,7 +67,6 @@ class Manifest
   field version: str
   field api: str
   field provides: tuple[str, ...] = ()
-  field requires: Mapping[str, str]
   field settings_version: int = 1
   field tools: tuple[ToolSpec, ...] = ()
 class Message

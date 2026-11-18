@@ -25,6 +25,5 @@ class Manifest:
     version: str                    # the plugin's own semver
     api: str                        # a version range of the plugin API, e.g. ">=0.1,<0.2"
     provides: tuple[str, ...] = ()  # ports it implements, e.g. ("ItemSource", "ToolLifecycle")
-    requires: Mapping[str, str] = field(default_factory=dict)   # other plugin name -> version range
     settings_version: int = 1
     tools: tuple[ToolSpec, ...] = ()

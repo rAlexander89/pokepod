@@ -1,4 +1,4 @@
-"""The loader checks each plugin, orders them by requirements, registers them, and reports every refusal."""
+"""The loader checks each plugin, registers it, and reports every refusal."""
 
 import pytest
 
@@ -10,8 +10,8 @@ from wf.application.plugins.registry import RegistrationError
 class Plugin:
     """A stand-in for an installed plugin: a manifest and a register method."""
 
-    def __init__(self, name, version="0.1.0", api_range=">=0.1,<0.2", requires=None, on_register=None):
-        self.manifest = api.Manifest(name=name, version=version, api=api_range, requires=requires or {})
+    def __init__(self, name, version="0.1.0", api_range=">=0.1,<0.2", on_register=None):
+        self.manifest = api.Manifest(name=name, version=version, api=api_range)
         self._on_register = on_register
         self.registered = False
 
@@ -47,32 +47,12 @@ def test_a_bad_version_range_is_refused_not_crashed_on():
     assert "bad version range" in report.rejected["bad"]
 
 
-def test_a_missing_requirement_refuses_the_plugin():
-    report = load([("wf-github", Plugin("wf-github", requires={"wf-workflow": ">=1,<2"}))], enabled=["wf-github"])
-    assert "requires wf-workflow, which is not installed" in report.rejected["wf-github"]
-
-
-def test_a_requirement_out_of_range_refuses_the_plugin_and_says_which_version():
-    wf = Plugin("wf-workflow", version="2.0.0")
-    gh = Plugin("wf-github", requires={"wf-workflow": ">=1,<2"})
-    report = load([("wf-workflow", wf), ("wf-github", gh)], enabled=["wf-workflow", "wf-github"])
-    assert report.loaded == ["wf-workflow"]
-    assert "2.0.0 is installed" in report.rejected["wf-github"]
-
-
-def test_requirements_register_before_the_plugins_that_need_them():
-    order = []
-    wf = Plugin("wf-workflow", version="1.0.0", on_register=lambda h: order.append("wf-workflow"))
-    gh = Plugin("wf-github", requires={"wf-workflow": ">=1,<2"}, on_register=lambda h: order.append("wf-github"))
-    report = load([("wf-github", gh), ("wf-workflow", wf)], enabled=["wf-github", "wf-workflow"])
-    assert order == ["wf-workflow", "wf-github"] and report.loaded == ["wf-workflow", "wf-github"]
-
-
-def test_a_requirement_cycle_refuses_every_plugin_in_it():
-    a = Plugin("a", requires={"b": ">=0"})
-    b = Plugin("b", requires={"a": ">=0"})
+def test_plugins_do_not_depend_on_each_other():
+    """A plugin cannot name another plugin: it depends only on the plugin API and its own libraries."""
+    a = Plugin("a")
+    b = Plugin("b")
     report = load([("a", a), ("b", b)], enabled=["a", "b"])
-    assert report.loaded == [] and "cycle" in report.rejected["a"] and "cycle" in report.rejected["b"]
+    assert report.loaded == ["a", "b"] and report.rejected == {}
 
 
 def test_a_plugin_whose_name_differs_from_its_entry_point_is_refused():
