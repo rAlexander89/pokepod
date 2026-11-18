@@ -54,6 +54,7 @@ def _create_notes(conn) -> None:
 class Example:
     manifest = api.Manifest(
         name="wf-example", version="0.1.0", api=">=0.1,<0.2",
+        source="https://github.com/rAlexander89/wf-example",
         provides=("Greeter",), settings_version=1)
 
     def register(self, host: api.Host) -> None:

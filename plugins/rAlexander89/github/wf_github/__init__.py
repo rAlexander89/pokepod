@@ -30,6 +30,7 @@ def _forge(**kwargs: Any) -> GitHub:
 class Plugin:
     manifest = api.Manifest(
         name="rAlexander89/github", version="0.1.0", api=">=0.1,<0.2",
+        source="https://github.com/rAlexander89/wf-plugin-github",
         provides=("SourceControl",), settings_version=1)
 
     def register(self, host: api.Host) -> None:

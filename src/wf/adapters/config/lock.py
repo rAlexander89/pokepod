@@ -21,12 +21,13 @@ def core_version() -> str:
         return "0+unknown"
 
 
-def write_lock(path: Path, *, core: str, plugin_api: str, plugins: Mapping[str, tuple[str, str]]) -> None:
-    """`plugins` maps each loaded plugin to (its version, the plugin API range it declared)."""
+def write_lock(path: Path, *, core: str, plugin_api: str, plugins: Mapping[str, tuple[str, str, str]]) -> None:
+    """`plugins` maps each loaded plugin to (its version, the plugin API range it declared, its source URL)."""
     data = {
         "lock_format": LOCK_FORMAT_VERSION,
         "core": {"version": core, "plugin_api": plugin_api},
-        "plugins": {name: {"version": v, "api": api} for name, (v, api) in sorted(plugins.items())},
+        "plugins": {name: {"version": v, "api": api, "source": src}
+                    for name, (v, api, src) in sorted(plugins.items())},
     }
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")

@@ -17,7 +17,7 @@ class FakeEntryPoint:
 
 
 class Plugin:
-    manifest = api.Manifest(name="wf-jira", version="0.1.0", api=">=0.1,<0.2")
+    manifest = api.Manifest(name="wf-jira", version="0.1.0", api=">=0.1,<0.2", source="https://example.test/p")
 
     def register(self, host):
         pass

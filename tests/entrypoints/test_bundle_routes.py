@@ -13,7 +13,7 @@ from wf.entrypoints.web.app import create_app
 
 class Plugin:
     def __init__(self, name, on_register):
-        self.manifest = api.Manifest(name=name, version="1.0.0", api=">=0.1,<0.2")
+        self.manifest = api.Manifest(name=name, version="1.0.0", api=">=0.1,<0.2", source="https://example.test/p")
         self._on_register = on_register
 
     def register(self, host):

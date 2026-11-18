@@ -38,6 +38,9 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
             report.rejected[name] = "entry point is not a plugin (needs a manifest and a register method)"
             continue
         m = obj.manifest
+        if not m.source.startswith("https://"):
+            report.rejected[name] = "declares no source repository URL (an https:// URL is required)"
+            continue
         if m.name != name:
             report.rejected[name] = f"entry point is named {name!r} but its manifest says {m.name!r}"
             continue

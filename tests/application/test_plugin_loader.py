@@ -11,7 +11,7 @@ class Plugin:
     """A stand-in for an installed plugin: a manifest and a register method."""
 
     def __init__(self, name, version="0.1.0", api_range=">=0.1,<0.2", on_register=None):
-        self.manifest = api.Manifest(name=name, version=version, api=api_range)
+        self.manifest = api.Manifest(name=name, version=version, api=api_range, source="https://example.test/p")
         self._on_register = on_register
         self.registered = False
 

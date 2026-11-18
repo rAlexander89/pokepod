@@ -60,10 +60,12 @@ def test_upgrading_a_missing_file_is_a_no_op(tmp_path):
 
 def test_the_lock_records_versions_and_no_settings(tmp_path):
     path = tmp_path / "wf.lock"
-    lockfile.write_lock(path, core="0.1.0", plugin_api=api.API_VERSION, plugins={"wf-jira": ("1.2.0", ">=0.1,<0.2")})
+    url = "https://github.com/rAlexander89/wf-plugin-github"
+    lockfile.write_lock(path, core="0.1.0", plugin_api=api.API_VERSION,
+                        plugins={"rAlexander89/github": ("1.2.0", ">=0.1,<0.2", url)})
     data = lockfile.read_lock(path)
     assert data["core"] == {"version": "0.1.0", "plugin_api": api.API_VERSION}
-    assert data["plugins"] == {"wf-jira": {"version": "1.2.0", "api": ">=0.1,<0.2"}}
+    assert data["plugins"] == {"rAlexander89/github": {"version": "1.2.0", "api": ">=0.1,<0.2", "source": url}}
     assert set(data) == {"lock_format", "core", "plugins"}
 
 
@@ -91,7 +93,7 @@ class FakeEntryPoint:
 
 class Plugin:
     def __init__(self, name, version="1.0.0", on_register=None):
-        self.manifest = api.Manifest(name=name, version=version, api=">=0.1,<0.2")
+        self.manifest = api.Manifest(name=name, version=version, api=">=0.1,<0.2", source="https://example.test/p")
         self._on_register = on_register
 
     def register(self, host):

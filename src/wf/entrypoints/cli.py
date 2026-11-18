@@ -922,7 +922,7 @@ def cmd_lock(args) -> int:
         return 1
     lock_path = cfg_path.with_name("wf.lock")
     write_lock(lock_path, core=core_version(), plugin_api=PLUGIN_API_VERSION,
-               plugins={name: (m.version, m.api) for name, m in report.manifests.items()})
+               plugins={name: (m.version, m.api, m.source) for name, m in report.manifests.items()})
     print(f"wrote {lock_path}: {len(report.loaded)} plugin(s) locked")
     return 0
 

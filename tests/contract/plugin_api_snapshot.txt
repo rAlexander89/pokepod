@@ -65,6 +65,7 @@ protocol ItemSource
   def set_state(self, ref: 'ItemRef', state: 'str') -> 'None'
 class Manifest
   field name: str
+  field source: str
   field version: str
   field api: str
   field provides: tuple[str, ...] = ()
