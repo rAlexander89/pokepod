@@ -1,0 +1,127 @@
+API_VERSION 0.1
+const API_VERSION = '0.1'
+class AgentRunRequest
+  field agent: str
+  field prompt: str
+  field tools: tuple[str, ...] = ()
+  field item: ItemRef | None = None
+  field workdir: str | None = None
+class AgentRunResult
+  field status: str
+  field output: str = ''
+  field usage: Usage | None = None
+protocol AgentRunner
+  def run(self, request: 'AgentRunRequest') -> 'AgentRunResult'
+class Change
+  field repo: str
+  field ref: str
+  field url: str | None = None
+class ChangeStatus
+  field state: str
+  field approved: bool = False
+  field checks_passed: bool | None = None
+class ContractError
+const EVENT_CHANGE_OPENED = 'change.opened'
+const EVENT_ITEM_TRANSITIONED = 'item.transitioned'
+const EVENT_MODEL_CALLED = 'model.called'
+const EVENT_PROVIDER_FAILED = 'provider.failed'
+const EVENT_RUN_FINISHED = 'run.finished'
+class Event
+  field name: str
+  field version: int
+  field occurred_at: int
+  field payload: Mapping[str, Any]
+  field workflow_id: str | None = None
+class GuardDecision
+  field allowed: bool
+  field reason: str = ''
+class Health
+  field status: str
+  field message: str = ''
+class Item
+  field ref: ItemRef
+  field title: str
+  field state: str
+  field fields: Mapping[str, Any]
+class ItemRef
+  field workflow_id: str
+  field key: str
+protocol ItemSource
+  def comment(self, ref: 'ItemRef', body: 'str') -> 'str'
+  def get_item(self, ref: 'ItemRef') -> 'Item | None'
+  def link(self, blocker: 'ItemRef', dependent: 'ItemRef') -> 'None'
+  def list_items(self, workflow_id: 'str', query: 'Mapping[str, object]') -> 'list[Item]'
+  def set_state(self, ref: 'ItemRef', state: 'str') -> 'None'
+class Manifest
+  field name: str
+  field version: str
+  field api: str
+  field provides: tuple[str, ...] = ()
+  field requires: Mapping[str, str]
+  field settings_version: int = 1
+  field tools: tuple[ToolSpec, ...] = ()
+class Message
+  field role: str
+  field content: str
+protocol ModelInterceptor
+  def around(self, request: 'ModelRequest', proceed: 'Callable[[ModelRequest], ModelResponse]') -> 'ModelResponse'
+class ModelRequest
+  field system: str
+  field messages: tuple[Message, ...]
+  field model: str | None = None
+  field max_tokens: int | None = None
+class ModelResponse
+  field text: str
+  field usage: Usage | None = None
+protocol ModelRunner
+  def complete(self, request: 'ModelRequest') -> 'ModelResponse'
+class PushResult
+  field ok: bool
+  field message: str = ''
+class RunRecord
+  field id: str
+  field name: str
+  field status: str
+  field conclusion: str | None
+  field url: str | None = None
+protocol SourceControl
+  def change_status(self, change: 'Change') -> 'ChangeStatus'
+  def merge(self, change: 'Change') -> 'bool'
+  def open_change(self, repo: 'str', head: 'str', base: 'str', title: 'str', body: 'str') -> 'Change'
+  def runs(self, repo: 'str', ref: 'str') -> 'list[RunRecord]'
+class ToolGrant
+  field agent: str
+  field tool: str
+protocol ToolLifecycle
+  def health(self) -> 'Health'
+  def setup(self, settings: 'Mapping[str, object]') -> 'None'
+  def teardown(self) -> 'None'
+class ToolSpec
+  field name: str
+  field operation: str
+  field timeout_seconds: float = 30.0
+  field retries: int = 0
+  field idempotent: bool = False
+  field writes_external: bool = False
+  field description: str = ''
+protocol TransitionGuard
+  def check(self, proposal: 'TransitionProposal') -> 'GuardDecision'
+class TransitionProposal
+  field item: ItemRef
+  field from_state: str
+  field to_state: str
+  field actor: str
+class Usage
+  field provider: str
+  field model: str
+  field input_tokens: int = 0
+  field output_tokens: int = 0
+class WorkflowRef
+  field id: str
+  field kind: str
+protocol Workspace
+  def diff(self, ref: 'ItemRef') -> 'str'
+  def head(self, ref: 'ItemRef') -> 'str'
+  def prepare(self, ref: 'ItemRef') -> 'Path'
+  def push(self, ref: 'ItemRef') -> 'PushResult'
+  def release(self, ref: 'ItemRef') -> 'None'

@@ -1,0 +1,129 @@
+"""Plain data that crosses the contract. Every field is a value a plugin can serialize to JSON."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping
+
+
+@dataclass(frozen=True)
+class WorkflowRef:
+    """One workflow instance: the id a user or the config gave it, and the workflow kind it was created from."""
+    id: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class ItemRef:
+    """A unit of work, by its key within one workflow. `key` is stable: the provider's own id, such as an issue key."""
+    workflow_id: str
+    key: str
+
+
+@dataclass(frozen=True)
+class Item:
+    """An item as a provider reports it. `state` is a name the workflow defines; the provider only reports it."""
+    ref: ItemRef
+    title: str
+    state: str
+    fields: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Change:
+    """A proposed change to a repository (a pull request or merge request), by repository and number or url."""
+    repo: str
+    ref: str
+    url: str | None = None
+
+
+@dataclass(frozen=True)
+class PushResult:
+    """Whether a push reached the remote. On failure, `message` says why, so a failed push is never a silent success."""
+    ok: bool
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class ChangeStatus:
+    state: str                 # "open", "merged", "closed"
+    approved: bool = False
+    checks_passed: bool | None = None   # None when no checks have run yet
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """One automated run on a repository (a CI pipeline or a workflow run)."""
+    id: str
+    name: str
+    status: str                # "queued", "running", "completed"
+    conclusion: str | None     # "success", "failure", ..., None until completed
+    url: str | None = None
+
+
+@dataclass(frozen=True)
+class Health:
+    status: str                # "ok", "degraded", "down"
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class Usage:
+    provider: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+@dataclass(frozen=True)
+class Message:
+    role: str                  # "user", "assistant"
+    content: str
+
+
+@dataclass(frozen=True)
+class ModelRequest:
+    system: str
+    messages: tuple[Message, ...]
+    model: str | None = None
+    max_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    text: str
+    usage: Usage | None = None
+
+
+@dataclass(frozen=True)
+class AgentRunRequest:
+    """One agent run. `tools` are the tool names this agent is granted; the engine checks each call against them."""
+    agent: str
+    prompt: str
+    tools: tuple[str, ...] = ()
+    item: ItemRef | None = None
+    workdir: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentRunResult:
+    status: str                # "completed", "failed", "stopped"
+    output: str = ""
+    usage: Usage | None = None
+
+
+@dataclass(frozen=True)
+class ToolGrant:
+    """The engine's record that an agent may call a tool. Enforced at dispatch, never by the prompt."""
+    agent: str
+    tool: str
+
+
+@dataclass(frozen=True)
+class Event:
+    """A fact that happened. Delivered to subscribers after the change commits. `payload` is versioned by `name`."""
+    name: str
+    version: int
+    occurred_at: int           # unix seconds
+    payload: Mapping[str, Any] = field(default_factory=dict)
+    workflow_id: str | None = None

@@ -1,0 +1,83 @@
+"""The ports a provider implements. The engine asks for a port by name; config picks the provider."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Mapping, Protocol, runtime_checkable
+
+from .records import (
+    AgentRunRequest, AgentRunResult, Change, ChangeStatus, Health, Item, ItemRef, ModelRequest, ModelResponse,
+    PushResult, RunRecord,
+)
+
+
+@runtime_checkable
+class ItemSource(Protocol):
+    """Where items live: a tracker, an issue list, a board."""
+
+    def list_items(self, workflow_id: str, query: Mapping[str, object]) -> list[Item]: ...
+
+    def get_item(self, ref: ItemRef) -> Item | None: ...
+
+    def set_state(self, ref: ItemRef, state: str) -> None: ...
+
+    def comment(self, ref: ItemRef, body: str) -> str:
+        """Add a comment; returns the provider's id for it."""
+        ...
+
+    def link(self, blocker: ItemRef, dependent: ItemRef) -> None: ...
+
+
+@runtime_checkable
+class SourceControl(Protocol):
+    """Where code lives and changes are proposed: a forge."""
+
+    def open_change(self, repo: str, head: str, base: str, title: str, body: str) -> Change: ...
+
+    def change_status(self, change: Change) -> ChangeStatus: ...
+
+    def merge(self, change: Change) -> bool: ...
+
+    def runs(self, repo: str, ref: str) -> list[RunRecord]: ...
+
+
+@runtime_checkable
+class Workspace(Protocol):
+    """Where an item's work happens on disk: one isolated checkout per item."""
+
+    def prepare(self, ref: ItemRef) -> Path: ...
+
+    def release(self, ref: ItemRef) -> None: ...
+
+    def head(self, ref: ItemRef) -> str: ...
+
+    def diff(self, ref: ItemRef) -> str: ...
+
+    def push(self, ref: ItemRef) -> PushResult: ...
+
+
+@runtime_checkable
+class ModelRunner(Protocol):
+    """A language model, used for one completion at a time."""
+
+    def complete(self, request: ModelRequest) -> ModelResponse: ...
+
+
+@runtime_checkable
+class AgentRunner(Protocol):
+    """Runs one agent that may call granted tools until it finishes."""
+
+    def run(self, request: AgentRunRequest) -> AgentRunResult: ...
+
+
+@runtime_checkable
+class ToolLifecycle(Protocol):
+    """Optional. A bundle that provides tools may implement these to manage its own resources. Nothing else."""
+
+    def setup(self, settings: Mapping[str, object]) -> None:
+        """Runs once when the engine loads the bundle. Raise ContractError to disable it, with the reason shown."""
+        ...
+
+    def health(self) -> Health: ...
+
+    def teardown(self) -> None: ...

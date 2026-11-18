@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "wf"
-LAYERS = ("domain", "application", "adapters", "entrypoints")
+LAYERS = ("domain", "application", "adapters", "entrypoints", "plugin_api")
 
 # Libraries that do I/O. The domain and application layers must not import them.
 IO_MODULES = {"sqlite3", "subprocess", "socket", "http", "httpx", "requests", "fastapi", "starlette",
@@ -32,6 +32,7 @@ ALLOWED_WF = {
     "application": ("wf.domain", "wf.application"),
     "adapters": ("wf.domain", "wf.application", "wf.adapters"),
     "entrypoints": ("wf.domain", "wf.application", "wf.bootstrap", "wf.entrypoints"),
+    "plugin_api": (),  # the contracts a bundle imports: standard library only, so it can ship on its own
 }
 
 
@@ -56,7 +57,7 @@ def violations(layer: str, source: str) -> list[str]:
     """The rule breaches in one module's source, as short messages."""
     tree = ast.parse(source)
     found = []
-    pure = layer in ("domain", "application")
+    pure = layer in ("domain", "application", "plugin_api")
     for name in _imports(tree):
         top = name.split(".")[0]
         if pure and (top in IO_MODULES or any(name == m or name.startswith(m + ".") for m in IO_SUBMODULES)):

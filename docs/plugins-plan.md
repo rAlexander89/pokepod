@@ -1,147 +1,249 @@
-# Plan: a plugin system
+# Plan: a core engine and bundled plugins
 
 Status: proposal, nothing built. Branch: `plugins`.
 
 ## Goal
 
-New features ship as versioned plugins on top of a core that changes slowly. Someone running `wf` for a single
-workflow upgrades the core without anything changing for them, and adds a feature (for example, orchestrating
-several workflows) by installing and enabling its plugin. The same plugin version behaves the same everywhere.
-
-Not goals: hot reloading, a marketplace, running untrusted code in a sandbox, or plugins that replace the core's
-domain rules.
+The core is a small engine. It hosts bundles, owns the store and the config, moves events and data between them, and
+runs the auto loop. Everything a user might want is a bundle: each integration, and the workflow itself. A bundle
+ships as its own public repository and package. A user installs the bundles they need and enables them in config.
 
 ## Terms
 
 | Term | Meaning |
 |---|---|
-| **Core** | This package: the domain, the use cases, the adapters, the entrypoints. |
-| **Plugin** | A separate Python package that adds behavior through the plugin API. |
-| **Plugin API** | `wf.plugin_api`, the only part of `wf` a plugin may import. Versioned on its own (API 1.x). |
-| **Extension point** | One place the core lets plugins add something: an adapter, an event handler, a command, a screen. |
-| **Host** | The object the core hands a plugin when it registers. The plugin tells the host what it adds. |
-| **Manifest** | What a plugin says about itself: name, version, the API versions it supports, what it needs and conflicts with. |
+| **Core** | The engine: host, contracts, event bus, outbox, store, config, scheduler, CLI and web shells. |
+| **Bundle** | One installable package that provides everything for one integration or one feature (for example, all the Jira pieces). |
+| **Contract** | A typed interface the core defines: a port, an event type, or a record. Names no vendor. |
+| **Port** | A capability the core asks for by name (`ItemSource`, `SourceControl`, `ModelRunner`). Config picks the provider. |
+| **Event** | A fact that happened, announced after commit. Many bundles may subscribe. Handlers return nothing. |
+| **Hook point** | A named place in a core flow where handlers run in order and may veto or wrap. Only two in v1. |
+| **Outbox** | A table written in the same transaction as a change and drained by the bundle that owns the external effect. |
+| **Agent** | A named role: a prompt, a model provider, the tools it may use, and what it may do. Defined by the workflow bundle. |
+| **Workflow** | A graph of agent steps and states, defined by the workflow bundle. An instance of a workflow belongs to one user's config. |
 
-## What a plugin looks like
+## Bundles
 
-```python
-# wf_multiflow/__init__.py, in a package named wf-plugin-multiflow
-from wf.plugin_api import Plugin, Manifest
+**Shipped in v1 (first users):**
 
-class Multiflow(Plugin):
-    manifest = Manifest(
-        name="multiflow", version="0.1.0", api=">=1,<2",
-        requires=[], conflicts=[], settings=MultiflowSettings)
+| Bundle | Provides |
+|---|---|
+| `wf-jira` | Jira as an `ItemSource`: the REST client, the optional Claude-session transport, the webhook route, the sync payload, the write outbox. |
+| `wf-github` | GitHub as a `SourceControl`: the `gh`-based forge, PR status, the webhook route, deploy status reads. |
+| `wf-claude-code` | Claude Code as a `ModelRunner` and `AgentRunner`: the CLI runner, the MCP gateway the agents call, the usage events. |
+| `wf-workflow` | The agent and workflow definitions: agents, workflows, the transition guard, the default workflow (today's five-step pipeline), and instance upgrades. |
 
-    def register(self, host):
-        host.migrations("multiflow", MIGRATIONS)          # its own tables, its own numbered steps
-        host.subscribe(TicketMoved, on_ticket_moved)      # react to core events
-        host.command("workflows", add_parser, run)        # `wf workflows ...`
-        host.screen("/workflows", WorkflowsViewModel, templates=HERE / "templates", tab="Workflows")
-        host.cycle_step(orchestrate)                      # runs on each wake of the auto loop
+**Later (not in v1):** `wf-slack`, `wf-webhooks` (generic inbound and outbound), `wf-usage` (token accounting; the
+usage events are in `wf-claude-code` for now), `wf-orchestrator` (several workflows at once), `wf-gitlab`,
+`wf-ollama`, `wf-anthropic` (Anthropic API).
+
+**Rules for every bundle:**
+
+- One distribution per integration. A bundle holds all of that integration's pieces.
+- A bundle never imports another bundle's code. It uses ports, events, and its declared requirements.
+- A bundle declares what it requires with a version range, for example `requires: {"wf-workflow": ">=1,<2"}`.
+  Discovery refuses to load it when a range fails, and says why.
+- A bundle's settings live in its own namespace in `workflow.json`. Secrets come from the environment or the OS
+  keychain, never from config.
+- A bundle owns its tables through its own numbered migrations.
+
+## Mechanisms for moving data
+
+1. **Ports (pull).** The core asks for a capability. Exactly one provider per port is chosen in config.
+2. **Events (push, after commit).** The core announces facts such as `item.transitioned`, `change.opened`, and
+   `run.finished`. Handlers run after the transaction commits. A failing handler is logged to the activity log and
+   skipped; it does not undo the change.
+3. **Outbox (external effects).** A change that must reach an outside system (a Jira status, a Slack post) writes an
+   outbox row in its own transaction. The owning bundle drains the outbox. This gives at-least-once delivery without
+   holding a transaction open across a network call.
+4. **Hook points (chain).** Two only in v1:
+   - `transition.guard`: may refuse a state change, with a reason. A guard that raises refuses the change (fails closed).
+   - `model.around`: wraps a model call. Used by usage accounting.
+
+   Handlers run in priority order, with bundle name as the tiebreak. Nothing depends on import order.
+
+**Loop guard.** An event emitted while handling an event is counted. Past a fixed depth the engine stops and logs it.
+
+**Payloads.** Events and outbox rows carry plain, JSON-serializable data, versioned by name. No ORM objects and no
+runtime handles cross a bundle boundary.
+
+## Example: a Jira change through the system
+
+1. `wf-jira`'s webhook route receives an update and normalizes it to the core's `ItemSnapshot` type.
+2. The core proposes a transition. `transition.guard` handlers run; `wf-workflow` checks the move against its states
+   and agent rules. A refusal stops the move and returns the reason.
+3. The core commits the transition and its outbox rows in one transaction.
+4. The core emits `item.transitioned` after the commit.
+5. `wf-jira` drains its outbox and writes the status back to Jira. `wf-slack`, when installed, posts from the same event.
+
+## Compatibility and dependencies
+
+- **Core and API.** `wf-plugin-api` follows semantic versioning. Within a major version it only grows. A removal takes
+  one minor release of deprecation warnings first.
+- **Bundles.** Each bundle follows semantic versioning. A change its dependents cannot absorb is a major bump. Dependents
+  then update their declared range on their own schedule.
+- **Bundles are not forced to stay compatible forever.** A bundle may break at a major version. What is guaranteed is
+  that the break is declared: a dependent with a range that excludes the new version is refused at load, with the
+  reason shown, and never fails silently.
+- **Lock file.** `wf.lock` records the exact core and bundle versions. An install can be reproduced.
+- **No automatic installs.** `wf update --check` (opt-in) shows what is newer. Nothing installs by itself.
+
+## The workflow bundle
+
+This bundle defines what agents exist and how they work together. It is the largest bundle in v1.
+
+**Agents.** An agent definition has a name, a prompt, a model provider (by port name, resolved through config), the
+tools it may use, and the actions it may take (for example, move an item to these states). The default bundle ships
+the five current roles (product, staff, dev, qa, and the reviewers) with their prompts from `prompts/`.
+
+**Workflows.** A workflow definition has:
+- states and transitions for items, and which agent acts in each state;
+- steps, each naming an agent and its inputs and outputs;
+- the approval points where a person must decide.
+
+The default workflow reproduces today's five-step pipeline (product, staff, gate, dev, qa). The existing LangGraph
+code is replaced by this definition; its tests become tests of the default definition.
+
+**Versions and runs.** Each workflow definition has a version. A run pins the version it started with, so a change to a
+definition never reinterprets a run in progress.
+
+**Instance upgrades.** A user's workflow instance stores the definition version it was created with, and its settings.
+Upgrading is explicit:
+
+- `wf workflow upgrade <id> --to <version>` always runs a dry run first, listing which items move where.
+- Each definition version declares an upgrade step from the previous one: a state mapping and a settings migration.
+- An item in a state the new version removes needs a mapping. Without one, the upgrade stops.
+- The upgrade runs in one transaction, after a database backup, and is recorded in the activity log.
+- The upgrade is refused while any run on the instance is active.
+
+Schema migrations (the core's job) and instance upgrades (this bundle's job) are separate commands. A database
+migration never changes how a workflow behaves.
+
+## Versions of the Jira and GitHub bundles
+
+Each bundle with settings follows the same pattern as the workflow bundle: a settings version, and a migration per
+version applied by `wf upgrade`. Jira's status mapping is the main example.
+
+## Config
+
+`workflow.json`:
+
+```json
+{
+  "schema_version": 2,
+  "bundles": {
+    "wf-workflow":    {"enabled": true, "settings": {"definition": "default", "instance": "main"}},
+    "wf-jira":        {"enabled": true, "settings": {"transport": "rest", "site": "<set by user>"}},
+    "wf-github":      {"enabled": true, "settings": {}},
+    "wf-claude-code": {"enabled": true, "settings": {}}
+  },
+  "providers": {"item-source": "jira", "source-control": "github", "model": "claude-code"}
+}
 ```
 
-It declares itself in its `pyproject.toml`:
+## The UI API
 
-```toml
-[project.entry-points."wf.plugins"]
-multiflow = "wf_multiflow:Multiflow"
-```
+The engine exposes a versioned JSON API and an event stream. Every UI is a client of it: the built-in web app, a user's
+Go/templ/htmx server, a plain HTML, JS, and CSS folder, or anything else. A UI never reads the store or imports engine code.
 
-## Extension points in API v1
+- **Document.** An OpenAPI description covers every endpoint and is versioned like `wf-plugin-api`. Clients are generated
+  from it.
+- **Reads.** Board, item, run, activity, and usage queries, returning view-ready JSON.
+- **Commands.** Transition an item, comment, start or stop a run, approve a step. Each command passes the same guards
+  as the CLI.
+- **Events.** `GET /api/v1/events` as server-sent events. Each event has a name, a version, and a payload schema
+  documented alongside the OpenAPI. A client resumes from the last event id it saw.
+- **Access.** Two modes. An external UI server holds the API token and calls the engine server to server, so the token
+  never reaches a browser. A browser-direct client exchanges the token for a short-lived session cookie; write calls
+  require a CSRF token.
+- **Binding and origins.** The API binds to 127.0.0.1. CORS is off by default; origins listed in config are allowed.
+- **Static UIs.** The engine can serve a user's folder at `/ui/<name>` under a strict content security policy: no inline
+  scripts unless the user opts in, and the API as the only connection out.
+- **Theming.** The core defines design tokens (CSS variables). A theme is a token file plus an optional user stylesheet.
+  Themes never run scripts.
+- **Stability.** The API is declared stable together with `wf-plugin-api` at 1.0. Before then it changes only in the
+  phase that adds the change.
 
-| Extension point | Host call | Used for |
-|---|---|---|
-| Adapters for ports | `host.provide(Port, name, factory)` | Another tracker, forge, model, agent runner. The config picks which one by name. |
-| Event handlers | `host.subscribe(EventType, handler)` | Reacting to `TicketMoved`, `ApprovalRecorded`, ... inside the same transaction. |
-| Use-case access | `host.context` | A plugin's own use cases get a small, stable view of the core: ticket commands, board queries, settings, the clock, the activity log. |
-| CLI commands | `host.command(name, add_parser, run)` | `wf <name> ...` |
-| Web screens | `host.screen(path, view_model, templates, tab)` | A page with its own view model and templates, and a navigation tab. |
-| Loop steps | `host.cycle_step(fn)` | Work done on each wake of the auto loop, after the core's own steps. |
-| Migrations | `host.migrations(namespace, steps)` | The plugin's own tables, created and changed by numbered steps. |
+## Browser testing behind Cloudflare Access (later)
 
-Kept for a later API version, when a real plugin needs them: gateway tools for agents, new stages or roles, and named
-policy points where a plugin may extend a rule (for example, extra allowed moves).
+Agents run regression logins in a headless browser against a staging host the owner controls. The engine gets a
+`wf-browser` bundle (a browser port, Playwright or similar). No Cloudflare or Terraform bundle exists.
 
-A plugin may add; it may not change what the core does. Core rules stay in the core.
-
-## What the core needs first
-
-1. **Numbered migrations.** Today the schema is built by `create table if not exists` in seven places and by
-   `alter table` checks in `schema.connect()`, every time a database opens. Replace that with one migration runner:
-   a `schema_migrations(namespace, version, applied_at)` table, the core's steps as namespace `core` (today's schema
-   is step 1, the existing `alter table` fixes are steps 2 and on), and the same runner for each plugin's namespace.
-   Opening a database no longer changes it. `wf upgrade` backs up `wf.sqlite`, runs what is missing, and reports it;
-   `wf upgrade --dry-run` shows the plan. A database newer than the installed code is refused.
-2. **Versioned config.** `workflow.json` gets `schema_version` and a `plugins` section: which plugins are enabled,
-   and their settings. A `wf.lock` file records the exact core and plugin versions, so an install can be reproduced.
-3. **Workflow scoping.** Orchestrating several workflows needs the core to know which workflow a ticket, sprint, run,
-   or outbox item belongs to. Adding that after API 1.0 would break every plugin, so it goes in now: a `workflow`
-   table and a `workflow_id` on the scoped tables, defaulting to `default`. A single-workflow user never sees it.
-4. **A plugin host in the composition root.** `Container` discovers plugins, checks their manifests, and collects what
-   each registers. The event bus, the adapter choice, the CLI parser, the web app, and the auto loop read from it.
-5. **Extensible entrypoints.** The CLI builds its subcommands from the core plus the plugins. The web app mounts
-   plugin routes, adds their tabs, and finds their templates through a Jinja loader chain.
-6. **The plugin API module.** `wf.plugin_api` re-exports exactly what plugins may use, and has its own version.
-   A test snapshots its public names and signatures, so a change to it is always deliberate and versioned.
-7. **A test kit.** `wf.plugin_testing` gives plugin authors a fake host, the port contract tests to run against their
-   adapters, and a fixture that runs their migrations against a temporary database.
-
-## Lifecycle
-
-1. **Discover:** read the `wf.plugins` entry points.
-2. **Check:** the manifest's API range matches this core; what it requires is present and enabled; nothing it
-   conflicts with is enabled. A plugin that fails a check is not loaded, and the reason is shown.
-3. **Configure:** only plugins enabled in `workflow.json` go further. Their settings are validated.
-4. **Migrate:** only on `wf upgrade`. If an enabled plugin has migrations waiting, `wf` says so and does not start.
-5. **Register:** each plugin tells the host what it adds.
-6. **Run:** the core uses the registered additions. A plugin that raises while handling something is reported in the
-   activity log, and the core keeps running.
-
-## Versions, compatibility, and updates
-
-- The core follows semantic versioning. The plugin API has its own version and stays compatible within a major
-  version. Removing or changing anything in it takes a deprecation warning for one minor release first.
-- `wf plugins list` shows what is installed, enabled, and compatible. `wf plugins check` says, before a core upgrade,
-  which installed plugins support the new version.
-- `wf update --check` (opt-in) shows newer core and plugin releases and what changed. Nothing installs by itself.
-- First-party plugins live in this repo under `plugins/`, each its own package with its own version.
+- **Access tokens are created outside the engine.** A Cloudflare Access service token, scoped to the staging host
+  only, is created and rotated by Terraform in the owner's infrastructure repository. A person reviews and runs each change.
+- **The engine only reads the token.** `wf-browser` takes the two header values (`CF-Access-Client-Id`,
+  `CF-Access-Client-Secret`) from the system keychain through the `keyring` library (macOS Keychain, Windows Credential
+  Manager, or Linux Secret Service), with environment variables as a fallback, and attaches them to the session. It never calls Cloudflare.
+- **Agents never manage access.** They cannot create, rotate, or revoke tokens, or change Access policies.
+- **Terraform state holds the secret.** State lives in an encrypted remote backend with restricted access and stays
+  out of git.
+- **Test accounts are separate from real users.**
 
 ## Trust
 
-A plugin is ordinary Python code with the same access as `wf` itself. The core never downloads or installs one; a
-person installs it on purpose. The README says so plainly.
+Bundles are ordinary Python with the same access as `wf`. The core never downloads or installs one. The README says so.
 
 ## Proving it
 
-- **`plugins/example`**: a small plugin that uses every v1 extension point (a migration, an event handler, a command,
-  a screen, a loop step). It doubles as the template for plugin authors and as an end-to-end test.
-- **`plugins/gitlab`**: move the GitLab forge adapter out of the core into a first-party plugin, to prove the adapter
-  extension point on something real. GitHub stays in the core.
-- **Multi-workflow orchestration**: the first new feature built as a plugin, with its own plan once the API exists.
+- **Contract tests.** Each port has a test suite that every provider must pass. The first-party providers pass them,
+  and so does a fake provider in `wf.plugin_testing`.
+- **Import lint.** Bundles may import only `wf.plugin_api` from `wf`. A test enforces it, and bundles may not import
+  each other.
+- **Default-behavior test.** A fresh install with the shipped bundles runs the same flows as today's `main`.
+- **Example bundle.** `examples/wf-example`: a small bundle that uses every hook point and mechanism. It is the author
+  template and an end-to-end test.
 
 ## Phases
 
 Each phase ends with the full suite green and a PR.
 
-1. **Migrations.** The runner, the core's steps, `wf upgrade` with backup and dry run, the newer-database guard.
-   Done when a database from the current `main` and a fresh one both migrate to the same schema, running twice
-   changes nothing, and a saved database from each release is migrated in the tests.
-2. **Config.** `schema_version`, the `plugins` section, `wf.lock`, and migration of an old config file.
-3. **Plugin host and API v1, part one.** `wf.plugin_api`, manifests, discovery, compatibility checks, and the adapter,
-   event, use-case access, command, and migration extension points. `plugins/example` with those parts. The test kit.
-4. **Plugin API v1, part two.** Web screens, tabs, and templates, and loop steps. `plugins/example` gains a screen.
-5. **Workflow scoping.** The `workflow` table and `workflow_id` with an implicit `default`, through the domain, the
-   use cases, and the queries. No visible change for a single workflow.
-6. **First-party plugin and tooling.** `plugins/gitlab`, `wf plugins list` and `check`, `wf update --check`, the plugin
-   authoring guide, and the README section on plugins. The plugin API is declared 1.0.
-7. **Multi-workflow orchestration**, as a plugin, planned separately.
+0. **Contracts on paper.** (In progress: `src/wf/plugin_api/`, snapshot in `tests/contract/`.) Write the contracts as Protocols and dataclasses in `wf-plugin-api`, plus the snapshot test.
+   No behavior change.
+1. **Migrations.** One runner, the core namespace, `wf upgrade` with backup, dry run, and the newer-database guard.
+   Done when a database from `main` and a fresh one migrate to the same schema, running twice changes nothing, and a
+   saved database from each release migrates in the tests.
+2. **Config and lock.** `schema_version`, the `bundles` and `providers` sections, `wf.lock`, and migration of an old
+   `workflow.json`.
+3. **Core records and rename.** Generic `ItemRef`, `Event`, and the workflow id on scoped tables, with an implicit
+   `default`. Ports renamed to generic names, with current adapters kept working behind them.
+4. **Host, part one.** Discovery, `requires` checks, `provide`, `subscribe` (after commit), the outbox, the two hook
+   points, `command`, `migrations`. The contract test kit and the example bundle.
+5. **Host, part two.** `screen`, `route`, `cycle_step`. The example bundle gains a screen and a step. The UI API (above)
+   ships in this phase, and the built-in web app is rebuilt as its first client. Anything the built-in UI needs that
+   the API lacks is added to the API, not worked around.
+6. **Extract the four bundles**, one PR each: `wf-github`, `wf-jira`, `wf-claude-code`, `wf-workflow`. Each moves its
+   code, tests, and migrations, and passes the contract tests.
+7. **Instance upgrades.** `wf workflow upgrade` with dry run, mappings, and the active-run guard.
+8. **Publish.** Each bundle moves to its own public repository with its own version. Before publishing: remove sample
+   keys and internal hostnames (for example, `gitlab.local` and `ABC`/`FKST-29` in docs and tests), keep `runs/`, the
+   databases, `workflow.json`, and credential files out of every repository, and make `wf-plugin-api` its own
+   installable package. `wf plugins list` and `wf plugins check` ship here.
+9. **Later bundles**, in their own plans.
 
-## Decisions needed
+## Decisions
 
-1. **How plugins are found.** Recommended: pip packages declared through entry points, the standard Python way.
-   Optionally also a local `plugins/` folder for development.
-2. **Workflow scoping in the core now.** Recommended: yes, before the API is frozen at 1.0 (phase 5).
-3. **New stages or roles from plugins.** Recommended: not in v1. The stage set is part of the core's language.
-4. **Where first-party plugins live.** Recommended: this repo, under `plugins/`, each its own package and version.
-5. **The update check.** Recommended: opt-in.
+Answered:
+
+1. **Discovery:** pip entry points, plus a local folder for development.
+2. **Workflow scoping:** in the core now, as a generic workflow id.
+3. **Stages and roles:** owned by the workflow bundle. Agents and workflows are plugin-defined.
+4. **Bundles, not one plugin per feature.** One distribution per integration or feature.
+5. **Update check:** opt-in.
+6. **Event handlers:** run after commit, not inside the transaction.
+7. **Hook points:** two in v1 (`transition.guard`, `model.around`).
+8. **Dependencies:** declared with version ranges. Bundles may break at a major version and must say so.
+9. **Shipped bundles for v1:** `wf-jira`, `wf-github`, `wf-claude-code`, and `wf-workflow`.
+10. **UI:** a versioned JSON API and event stream. Any UI stack is a client. Browser-only UIs are served as static
+    folders under a strict content security policy. Theming uses design tokens.
+11. **Tools are contract operations.** Agents call operations such as `item.comment` or `change.open`, so workflow
+    definitions name no vendor. Bundles implement them; config picks the provider. A bundle may add its own tools under
+    its own name (for example, `github.request_review`). The engine checks each call against the agent's grants at dispatch.
+12. **Tool lifecycle.** A bundle may implement `setup`, `health`, and `teardown` to manage its own resources. Retries,
+    timeouts, and idempotency are declared as data in the manifest. Lifecycle callbacks never change engine decisions.
+
+Open:
+
+- **Jira transport.** REST by default. The Claude-session transport (through the Atlassian MCP) stays as an option
+  only if it still works after the MCP endpoint change scheduled for 2027-03-01.
+- **Tool lifecycle, later.** `refresh_auth` (renewing tokens before they expire) is deferred until a v1 bundle needs it.
+  The v1 lifecycle is `setup`, `health`, and `teardown`.
