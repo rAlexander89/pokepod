@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+FORGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 BOARD_PROVIDERS = ("jira",)
 
 # The config file's own format. 1 is the file as it was before plugins; a file without schema_version is 1.
@@ -27,7 +28,7 @@ class RepoLink:
     name: str  # the internal repo's name, e.g. "api"
     path: str  # where the repo lives on this machine
     remote: str = ""  # the org/repo it pushes to later, e.g. "acme/api"; empty if unknown
-    forge: str = "github"  # "github" or "gitlab"
+    forge: str = ""  # the source control this repo uses, chosen by the user; "" means not chosen yet
     host: str = ""  # the GitLab host, e.g. "git.example.com"; unused for GitHub
 
 
@@ -92,13 +93,15 @@ class Config:
 
     # --- repos -------------------------------------------------------------
 
-    def add_repo(self, name: str, path: str, remote: str = "", forge: str = "github", host: str = "") -> bool:
+    def add_repo(self, name: str, path: str, remote: str = "", forge: str = "", host: str = "") -> bool:
         """Returns False if a repo with this name is already linked.
 
-        forge: "github", "gitlab" (hosted or on this network, see host), or "local" (plain git, no PR host).
+        forge: the name of the source control the user chose ("local" for plain git with no hosted remote).
+        Empty means not chosen yet. The engine has no default: onboarding asks the user, and the name must be
+        one of the installed source-control plugins, or "local".
         """
-        if forge not in ("github", "gitlab", "local"):
-            raise ConfigError(f"forge must be github, gitlab, or local, got {forge!r}")
+        if forge and not FORGE_NAME_RE.match(forge):
+            raise ConfigError(f"the source control name must be lowercase letters, digits, - or _, got {forge!r}")
         name = name.strip()
         path = path.strip()
         if not REPO_NAME_RE.match(name):
@@ -159,7 +162,7 @@ class Config:
                               "Use the newer wf.")
         cfg = cls(schema_version=version)
         for r in data.get("repos", []):
-            cfg.add_repo(r["name"], r["path"], r.get("remote", ""), forge=r.get("forge", "github"),
+            cfg.add_repo(r["name"], r["path"], r.get("remote", ""), forge=r.get("forge", ""),
                          host=r.get("host", ""))
         for b in data.get("boards", []):
             cfg.add_board(b["provider"], b["ref"], b.get("label", ""))

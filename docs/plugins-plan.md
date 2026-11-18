@@ -300,7 +300,11 @@ once their interfaces have settled (phase 8).
 
 **Steps, in order:**
 
-1. **GitHub** (`plugins/wf-github`). Move the GitHub forge and its status and webhook code. The core selects a
+1. **GitHub** (`plugins/wf-github`). Prepared: the engine has no default
+   source control. A repo's `forge` is the name the user chose at onboarding (`wf init --forge NAME` without a
+   terminal). The built-in `github` and `gitlab` forges are still in the core, chosen by name only, until their
+   plugins exist. `local` means plain git with no hosted remote. A repo with no choice, or a local repo, gets a forge
+   whose calls say why they cannot be made. Move the GitHub forge and its status and webhook code. The core selects a
    `source-control` provider through the registry and config instead of constructing `GitHub` directly. GitLab stays in
    the core for now, since it is a separate vendor and moves in its own step.
 2. **Claude Code** (`plugins/wf-claude-code`). Move the model adapter, the agent runner, and the gateway. The gateway

@@ -45,6 +45,7 @@ from wf.adapters.contracts.items import BoardItemSource
 from wf.application.plugins.hooks import EventDelivery
 from wf.adapters.plugins.discovery import installed_names, load_for_config
 from wf.application.plugins.loader import LoadReport
+from wf.application.plugins.registry import RegistrationError
 from wf.adapters.persistence.sqlite.schema import connect, require_current, upgrade
 from wf.adapters import model as models
 from wf.adapters.model.recording import record_call
@@ -145,6 +146,20 @@ class ClaudeSessionTracker:
         return jira_session.execute_sends(sends, **self._kw)
 
 
+class NoSourceControl:
+    """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
+
+    name = ""
+
+    def __init__(self, reason: str):
+        self._reason = reason
+
+    def __getattr__(self, method: str):
+        def refuse(*args, **kwargs):
+            raise BoardError(self._reason)
+        return refuse
+
+
 class Session:
     """One board connection and the use cases over it. Close it (or leave its `with` block) when done."""
 
@@ -177,14 +192,31 @@ class Session:
     _workspace = workspace
 
     def forge(self, s: Settings) -> Forge:
-        """The forge the linked repo is hosted on: GitHub, or GitLab at its host (GitHub for a local repo)."""
+        """The source control the linked repo uses, as the user chose it. There is no default: a repo with no choice,
+        or a local repo, gets a forge whose calls say why they cannot be made."""
         if self._c.overrides.forge is not None:
             return self._c.overrides.forge
-        runner = {"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}
         link = s.link()
-        if link is not None and link.forge == "gitlab":
-            return forges.GitLab(host=link.host, **runner)
-        return forges.GitHub(**runner)
+        if link is None or not link.forge:
+            return NoSourceControl("this repo has no source control chosen yet; choose one when you link it")
+        if link.forge == "local":
+            return NoSourceControl("this repo is local only, with no hosted source control")
+        runner = {"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}
+        try:
+            factory = self._c.plugins.registry.provider("SourceControl", link.forge)
+        except RegistrationError:
+            if link.forge in self._built_in_forges():
+                return self._built_in_forges()[link.forge](link, runner)
+            return NoSourceControl(f"source control {link.forge!r} is not installed; install its plugin or choose another")
+        return factory()
+
+    @staticmethod
+    def _built_in_forges() -> dict:
+        """Forges still in the core until their plugins are written. Only chosen by name, never by default."""
+        return {
+            "github": lambda link, runner: forges.GitHub(**runner),
+            "gitlab": lambda link, runner: forges.GitLab(host=link.host, **runner),
+        }
 
     def observer(self, s: Settings) -> DeployObserverService:
         return DeployObserverService(commands=self.tickets, forge=self.forge(s), forge_for_url=self.forge_for_url)

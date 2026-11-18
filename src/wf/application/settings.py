@@ -13,7 +13,7 @@ class RepoSettings:
     name: str
     path: str
     remote: str = ""  # org/repo it pushes to
-    forge: str = "github"  # github, gitlab, or local (plain git, no PR host)
+    forge: str = ""  # the source control the user chose; "local" for plain git; "" means not chosen yet
     host: str = ""  # the GitLab host
 
 

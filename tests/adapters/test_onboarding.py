@@ -70,9 +70,13 @@ def test_init_lists_repos_then_links_the_picked_ones(tmp_path, capsys, monkeypat
     out = capsys.readouterr().out
     assert "acme/api" in out and "Re-run with --pick" in out
 
-    assert cli.main(["--config", str(cfg), "init", "--mcp-connected", "--root", str(root), "--pick", "1"]) == 0
+    assert cli.main(["--config", str(cfg), "init", "--mcp-connected", "--root", str(root), "--pick", "1"]) == 2
+    assert "choose a source control" in capsys.readouterr().err
+
+    assert cli.main(["--config", str(cfg), "init", "--mcp-connected", "--root", str(root), "--pick", "1",
+                     "--forge", "github"]) == 0
     repos = cfgmod.load(cfg).repos
-    assert [(r.name, r.remote) for r in repos] == [("api", "acme/api")]
+    assert [(r.name, r.remote, r.forge) for r in repos] == [("api", "acme/api", "github")]
     assert repos[0].path.endswith("api")
 
 
@@ -86,23 +90,44 @@ def test_init_rejects_a_pick_that_is_not_in_the_list(tmp_path, capsys, monkeypat
     assert "not one of the numbers" in capsys.readouterr().err
 
 
-def test_source_control_non_interactive_infers_the_forge():
-    from wf.adapters.workspace import onboarding as onboarding
-    from wf.entrypoints import cli
-    gh = onboarding.RepoCandidate(path="/x", name="a", remote="o/a", last_commit=0, my_commits=0,
-                                  remote_url="git@github.com:o/a.git")
-    gl = onboarding.RepoCandidate(path="/y", name="b", remote="g/b", last_commit=0, my_commits=0,
-                                  remote_url="git@git.example.com:g/b.git")
-    local = onboarding.RepoCandidate(path="/z", name="c", remote="", last_commit=0, my_commits=0, remote_url="")
-    assert cli._source_control(gh, interactive=False) == ("github", "", "o/a")
-    assert cli._source_control(gl, interactive=False) == ("gitlab", "", "g/b")
-    assert cli._source_control(local, interactive=False) == ("local", "", "")
+def _candidate(name, remote="", remote_url=""):
+    return onboarding.RepoCandidate(path=f"/{name}", name=name, remote=remote, last_commit=0, my_commits=0,
+                                    remote_url=remote_url)
 
 
-def test_source_control_interactive_asks_the_four_options(monkeypatch):
-    from wf.adapters.workspace import onboarding as onboarding
-    from wf.entrypoints import cli
+def test_source_control_is_never_inferred_from_the_remote():
+    """The user chooses. A remote URL that names github.com does not choose GitHub."""
+    gh = _candidate("a", remote="o/a", remote_url="git@github.com:o/a.git")
+    options = ["github", "gitlab", "local"]
+    with pytest.raises(cfgmod.ConfigError, match="choose a source control"):
+        cli._source_control(gh, interactive=False, options=options, forge=None, host=None)
+
+
+def test_source_control_non_interactive_takes_the_named_choice():
+    options = ["github", "gitlab", "local"]
+    gh = _candidate("a", remote="o/a")
+    assert cli._source_control(gh, False, options, "github", None) == ("github", "", "o/a")
+    local = _candidate("c")
+    assert cli._source_control(local, False, options, "local", None) == ("local", "", "")
+    with pytest.raises(cfgmod.ConfigError, match="not an option"):
+        cli._source_control(gh, False, options, "bitbucket", None)
+
+
+def test_gitlab_needs_its_host_and_a_remote_needs_a_name():
+    options = ["gitlab", "github", "local"]
+    gl = _candidate("b", remote="g/b")
+    with pytest.raises(cfgmod.ConfigError, match="needs its host"):
+        cli._source_control(gl, False, options, "gitlab", None)
+    no_remote = _candidate("d")
+    with pytest.raises(cfgmod.ConfigError, match="has no remote"):
+        cli._source_control(no_remote, False, options, "github", None)
+
+
+def test_source_control_interactive_offers_only_what_is_installed(monkeypatch, capsys):
     answers = iter(["2", "git.example.com", "g/b"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    c = onboarding.RepoCandidate(path="/y", name="b", remote="", last_commit=0, my_commits=0, remote_url="")
-    assert cli._source_control(c, interactive=True) == ("gitlab", "git.example.com", "g/b")
+    options = ["github", "gitlab", "local"]
+    c = _candidate("b")
+    assert cli._source_control(c, True, options, None, None) == ("gitlab", "git.example.com", "g/b")
+    shown = capsys.readouterr().out
+    assert "1. github" in shown and "2. gitlab" in shown and "3. local" in shown
