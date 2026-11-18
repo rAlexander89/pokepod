@@ -22,6 +22,18 @@ def discover(group: str = GROUP) -> tuple[list[tuple[str, object]], dict[str, st
 
 
 def load_installed(enabled: list[str]) -> LoadReport:
-    """Discover installed bundles and load the enabled ones."""
+    """Discover installed bundles and load the enabled ones. An enabled bundle that is not installed is refused,
+    so a lock or a status never quietly leaves out something the config asked for."""
     candidates, broken = discover()
-    return load(candidates, enabled=enabled, broken=broken)
+    present = {name for name, _ in candidates} | set(broken)
+    missing = {name: "enabled in the config but not installed" for name in enabled if name not in present}
+    return load(candidates, enabled=enabled, broken={**broken, **missing})
+
+
+def load_for_config(cfg) -> LoadReport:
+    """Load what the config enables. The bundles the config names come from the config alone."""
+    return load_installed(cfg.enabled_bundles())
+
+
+def installed_names(group: str = GROUP) -> list[str]:
+    return sorted(ep.name for ep in entry_points(group=group))

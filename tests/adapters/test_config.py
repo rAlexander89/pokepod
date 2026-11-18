@@ -42,6 +42,9 @@ def test_save_and_load_roundtrip(tmp_path):
 
 def test_load_missing_file_is_empty(tmp_path):
     assert c.load(tmp_path / "nope.json").to_dict() == {
+        "schema_version": 2,
+        "bundles": {},
+        "providers": {},
         "repos": [],
         "boards": [],
         "model": {

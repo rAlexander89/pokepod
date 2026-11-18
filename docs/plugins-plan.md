@@ -221,7 +221,11 @@ Each phase ends with the full suite green and a PR.
    the API lacks is added to the API, not worked around.
 5. **Config and lock.** `schema_version` for `workflow.json`, the `bundles` and `providers` sections, `wf.lock`, and
    migration of an old `workflow.json`. Moved here from phase 2 so the lock and the bundle section track real bundles
-   from the start.
+   from the start. Done: config format 2 adds
+   `bundles` (enabled, settings) and `providers`; a format 1 file loads unchanged and `wf upgrade` rewrites it with a
+   backup; `wf.lock` is written by `wf lock` from the loaded bundles and refuses if any enabled bundle is refused; an
+   enabled bundle that is not installed is refused; `wf plugins list` shows each bundle's status; a bundle's commands
+   appear in the CLI once it is enabled, and cannot shadow a core command. The Container loads what the config enables.
 6. **Extract the four bundles**, one PR each: `wf-github`, `wf-jira`, `wf-claude-code`, `wf-workflow`. Each moves its
    code, tests, and migrations, and passes the contract tests.
 7. **Instance upgrades.** `wf workflow upgrade` with dry run, mappings, and the active-run guard.

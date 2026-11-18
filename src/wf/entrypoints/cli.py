@@ -16,7 +16,11 @@ from pathlib import Path
 
 from wf.application.board.status import board_status
 from wf.application.settings import RepoSettings, Settings
-from wf.bootstrap import Container, NewerDatabase, NotCurrent, upgrade
+from wf.bootstrap import (
+    CONFIG_FORMAT_VERSION, PLUGIN_API_VERSION, Container, NewerDatabase, NotCurrent, core_version, installed_names,
+    load_for_config,
+    upgrade, upgrade_config, workspace_config, write_lock,
+)
 from wf.domain.board.errors import BoardError
 from wf.domain.delivery.merge_gate import MergeBlocked
 from wf.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
@@ -639,7 +643,7 @@ def cmd_doctor(args) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(bundle_commands: dict | None = None) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="wf", description="Agentic workflow shell")
     p.add_argument("--config", help="path to workflow.json (default: $WF_CONFIG or ./workflow.json)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -853,12 +857,32 @@ def build_parser() -> argparse.ArgumentParser:
 
     doc = sub.add_parser("doctor", help="check that this Mac is ready to run the Claude Code flow")
     doc.set_defaults(func=cmd_doctor)
+    lk = sub.add_parser("lock", help="write wf.lock: the core and bundle versions this config loads")
+    lk.set_defaults(func=cmd_lock)
+    pl = sub.add_parser("plugins", help="see the bundles: loaded, refused, disabled, or not installed")
+    pl_sub = pl.add_subparsers(dest="plugins_cmd", required=True)
+    pl_sub.add_parser("list", help="list the bundles and their status").set_defaults(func=cmd_plugins_list)
+    for name, (bundle, add_parser, run) in (bundle_commands or {}).items():
+        if name in sub.choices:
+            raise ConfigError(f"bundle {bundle} cannot add the command {name!r}: wf already has it")
+        bp = sub.add_parser(name, help=f"added by the {bundle} bundle")
+        add_parser(bp)
+        bp.set_defaults(func=lambda args, run=run: run(args))
     return p
 
 
 def cmd_upgrade(args) -> int:
     path = _db_path(args)
     report = upgrade(path, dry_run=args.dry_run)
+    cfg_path = _cfg_path(args)
+    if args.dry_run:
+        if cfg_path.exists():
+            print(f"config {cfg_path}: format {workspace_config.load(cfg_path).schema_version} "
+                  f"(the current format is {CONFIG_FORMAT_VERSION})")
+    else:
+        cu = upgrade_config(cfg_path)
+        if cu.backup:
+            print(f"config {cfg_path}: format {cu.from_version} -> {cu.to_version}; backup: {cu.backup}")
     if not report.steps:
         print(f"{path}: up to date")
         return 0
@@ -873,9 +897,62 @@ def cmd_upgrade(args) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def cmd_lock(args) -> int:
+    cfg_path = _cfg_path(args)
+    report = load_for_config(workspace_config.load(cfg_path))
+    if report.rejected:
+        for name, reason in sorted(report.rejected.items()):
+            print(f"refused {name}: {reason}", file=sys.stderr)
+        print("wf.lock not written: fix the bundles above first", file=sys.stderr)
+        return 1
+    lock_path = cfg_path.with_name("wf.lock")
+    write_lock(lock_path, core=core_version(), plugin_api=PLUGIN_API_VERSION,
+               bundles={name: (m.version, m.api) for name, m in report.manifests.items()})
+    print(f"wrote {lock_path}: {len(report.loaded)} bundle(s) locked")
+    return 0
+
+
+def cmd_plugins_list(args) -> int:
+    cfg_path = _cfg_path(args)
+    cfg = workspace_config.load(cfg_path)
+    report = load_for_config(cfg)
+    installed = set(installed_names())
+    names = sorted(set(cfg.bundles) | installed | set(report.rejected))
+    if not names:
+        print("no bundles installed or configured")
+        return 0
+    for name in names:
+        if name in report.loaded:
+            status = f"loaded {report.manifests[name].version}"
+        elif name in report.rejected:
+            status = f"refused: {report.rejected[name]}"
+        elif name in cfg.bundles and not cfg.bundles[name].enabled:
+            status = "disabled in the config"
+        elif name not in installed:
+            status = "configured but not installed"
+        else:
+            status = "installed, not enabled in the config"
+        print(f"{name:24} {status}")
+    return 0
+
+
+def _bundle_commands(argv: list[str]) -> dict:
+    """The commands the enabled bundles add. Read before parsing, so `wf <bundle command>` is known. An unreadable
+    config adds none here; the command that needs it reports the error."""
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config")
+    known, _ = pre.parse_known_args(argv)
     try:
+        report = load_for_config(workspace_config.load(Path(known.config) if known.config else Container.default_config_path()))
+    except ConfigError:
+        return {}
+    return dict(report.registry.commands)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    try:
+        args = build_parser(_bundle_commands(argv)).parse_args(argv)
         return args.func(args)
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)

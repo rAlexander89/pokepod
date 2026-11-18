@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from wf.adapters.config import workspace as workspace_config
+from wf.adapters.config.lock import core_version, write_lock
+from wf.adapters.config.workspace import upgrade_config
+from wf.domain.workspace.config import CONFIG_FORMAT_VERSION
+from wf.plugin_api import API_VERSION as PLUGIN_API_VERSION
 from wf.adapters.credentials.bots import FileBotAccounts
 from wf.adapters.env.local_app import LocalAppEnvironment
 from wf.adapters.forge import forge as forges
@@ -33,6 +37,7 @@ from wf.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
 from wf.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from wf.application.plugins.hooks import EventDelivery
+from wf.adapters.plugins.discovery import installed_names, load_for_config
 from wf.application.plugins.loader import LoadReport
 from wf.adapters.persistence.sqlite.schema import connect, require_current, upgrade
 from wf.adapters import model as models
@@ -267,7 +272,9 @@ class Container:
         self.runner_secret = os.environ.get("WF_RUNNER_SECRET", "") if runner_secret is None else runner_secret
         self.claude_bin = claude_bin or (lambda: shutil.which(claude_code.CLAUDE_BIN))
         self.overrides = overrides or Overrides()
-        self.plugins: LoadReport = plugins or LoadReport()  # the bundles loaded for this install; empty until config selects some
+        if plugins is None:  # the bundles the config enables; none until the user enables some
+            plugins = load_for_config(workspace_config.load(self.config_path))
+        self.plugins: LoadReport = plugins
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
 

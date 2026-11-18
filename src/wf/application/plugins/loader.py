@@ -16,6 +16,7 @@ from wf.application.plugins.registry import BundleHost, Registry
 @dataclass
 class LoadReport:
     loaded: list[str] = field(default_factory=list)              # in the order they were registered
+    manifests: dict = field(default_factory=dict)                # bundle name -> its manifest, once loaded
     rejected: dict[str, str] = field(default_factory=dict)       # bundle name -> reason
     registry: Registry = field(default_factory=Registry)
 
@@ -63,6 +64,7 @@ def load(candidates: Iterable[tuple[str, object]], *, enabled: Iterable[str], ap
             report.rejected[name] = f"failed to register: {e}"
             continue
         report.loaded.append(name)
+        report.manifests[name] = obj.manifest
     return report
 
 

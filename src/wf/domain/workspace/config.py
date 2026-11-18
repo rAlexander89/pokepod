@@ -13,6 +13,10 @@ from typing import Any
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 BOARD_PROVIDERS = ("jira",)
 
+# The config file's own format. 1 is the file as it was before bundles; a file without schema_version is 1.
+# 2 adds `bundles` and `providers`. Each step is applied by `wf upgrade`, and a newer file is refused.
+CONFIG_FORMAT_VERSION = 2
+
 
 class ConfigError(ValueError):
     pass
@@ -65,12 +69,26 @@ class BotsConfig:
 
 
 @dataclass
+class BundleConfig:
+    """A bundle the user has installed or not, and the settings it reads. Enabled bundles load; the rest are
+    listed but not loaded."""
+    enabled: bool = False
+    settings: dict = field(default_factory=dict)
+
+
+@dataclass
 class Config:
+    schema_version: int = CONFIG_FORMAT_VERSION
     repos: list[RepoLink] = field(default_factory=list)
     boards: list[BoardLink] = field(default_factory=list)
     model: ModelConfig = field(default_factory=ModelConfig)
     agents: AgentsConfig = field(default_factory=AgentsConfig)
     bots: BotsConfig = field(default_factory=BotsConfig)
+    bundles: dict[str, BundleConfig] = field(default_factory=dict)  # bundle name -> its config
+    providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
+
+    def enabled_bundles(self) -> list[str]:
+        return [name for name, b in self.bundles.items() if b.enabled]
 
     # --- repos -------------------------------------------------------------
 
@@ -120,17 +138,26 @@ class Config:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
             "repos": [{"name": r.name, "path": r.path, "remote": r.remote, "forge": r.forge, "host": r.host}
                       for r in self.repos],
             "boards": [{"provider": b.provider, "ref": b.ref, "label": b.label} for b in self.boards],
             "model": asdict(self.model),
             "agents": asdict(self.agents),
             "bots": asdict(self.bots),
+            "bundles": {name: asdict(b) for name, b in self.bundles.items()},
+            "providers": dict(self.providers),
         }
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Config":
-        cfg = cls()
+        version = data.get("schema_version", 1)
+        if not isinstance(version, int) or version < 1:
+            raise ConfigError(f"schema_version must be a positive whole number, got {version!r}")
+        if version > CONFIG_FORMAT_VERSION:
+            raise ConfigError(f"the config is format {version}; this wf reads up to {CONFIG_FORMAT_VERSION}. "
+                              "Use the newer wf.")
+        cfg = cls(schema_version=version)
         for r in data.get("repos", []):
             cfg.add_repo(r["name"], r["path"], r.get("remote", ""), forge=r.get("forge", "github"),
                          host=r.get("host", ""))
@@ -142,4 +169,8 @@ class Config:
             cfg.agents = AgentsConfig(**data["agents"])
         if "bots" in data:
             cfg.bots = BotsConfig(**data["bots"])
+        for name, raw in (data.get("bundles") or {}).items():
+            cfg.bundles[name] = BundleConfig(enabled=bool(raw.get("enabled", False)),
+                                             settings=dict(raw.get("settings") or {}))
+        cfg.providers = {str(port): str(name) for port, name in (data.get("providers") or {}).items()}
         return cfg
