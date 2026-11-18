@@ -257,11 +257,12 @@ author = "rAlexander89"       # the author slug: the first half of the plugin's 
 
 [author]                      # who wrote it; shown on the install screen. Everything but name is optional.
 name = "<your name>"
-twitter = "<handle without @>"
+twitter = "lda_trb"           # without the @
+linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"
 source_control = "github"     # github, gitlab, or another forge
 source_control_username = "rAlexander89"
-website = "<https://...>"
-org = "<organization, if any>"
+website = "<https://...>"     # not provided yet
+org = "<organization, if any>"  # not provided yet
 name = "github"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
