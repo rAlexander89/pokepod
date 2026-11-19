@@ -26,7 +26,7 @@ class Plugin:
 
     def register(self, host: api.Host) -> None:
         host.migrations(IDENTITY, STEPS)
-
+        host.provide("AgentDefinitions", "table", lambda: _Definitions(host))
         def repo() -> tuple[AgentRepository, object]:
             conn = host.store()
             return AgentRepository(conn), conn
@@ -70,3 +70,23 @@ class Plugin:
         host.route("/agents-admin/create", create, methods=("POST",))
         host.route("/agents-admin/{agent_id}", edit_screen, methods=("GET",))
         host.route("/agents-admin/{agent_id}", save_edit, methods=("POST",))
+
+
+class _Definitions:
+    """The agents' instructions, read from the table at the time of the run: the current version's system prompt,
+    followed by its personality when it has one."""
+
+    def __init__(self, host: api.Host):
+        self._host = host
+
+    def system_prompt(self, agent_id: str) -> str:
+        conn = self._host.store()
+        try:
+            current = AgentRepository(conn).current(agent_id)
+        finally:
+            conn.close()
+        if current is None:
+            raise api.ContractError(f"no agent called {agent_id!r}", retryable=False)
+        if not current.personality.strip():
+            return current.system_prompt
+        return current.system_prompt.rstrip() + "\n\n## Your personality\n" + current.personality.strip() + "\n"

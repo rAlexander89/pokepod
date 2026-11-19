@@ -71,6 +71,15 @@ class AgentRunner(Protocol):
 
 
 @runtime_checkable
+class AgentDefinitions(Protocol):
+    """Where an agent's instructions come from: its system prompt, with its personality, as the runs use it."""
+
+    def system_prompt(self, agent_id: str) -> str:
+        """The agent's system prompt. Raises ContractError if there is no such agent."""
+        ...
+
+
+@runtime_checkable
 class ToolLifecycle(Protocol):
     """Optional. A plugin that provides tools may implement these to manage its own resources. Nothing else."""
 

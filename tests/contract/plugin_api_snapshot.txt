@@ -1,5 +1,7 @@
 API_VERSION 0.1
 const API_VERSION = '0.1'
+protocol AgentDefinitions
+  def system_prompt(self, agent_id: 'str') -> 'str'
 class AgentRunRequest
   field agent: str
   field prompt: str

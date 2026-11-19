@@ -13,7 +13,7 @@ from .hooks import GuardDecision, ModelInterceptor, TransitionGuard, TransitionP
 from .manifest import Manifest, ToolSpec
 from .versions import satisfies
 from .ports import (
-    AgentRunner, ItemSource, ModelRunner, SourceControl, ToolLifecycle, Workspace,
+    AgentDefinitions, AgentRunner, ItemSource, ModelRunner, SourceControl, ToolLifecycle, Workspace,
 )
 from .records import (
     DEFAULT_WORKFLOW_ID,
@@ -33,7 +33,7 @@ __all__ = [
     "API_VERSION", "DEFAULT_WORKFLOW_ID",
     "Host", "Plugin", "satisfies",
     "AgentRunRequest", "AgentRunResult", "AgentRunner",
-    "Change", "ChangeStatus", "ContractError",
+    "AgentDefinitions", "Change", "ChangeStatus", "ContractError",
     "EVENT_CHANGE_OPENED", "EVENT_ITEM_TRANSITIONED", "EVENT_MODEL_CALLED", "EVENT_PROVIDER_FAILED",
     "EVENT_RUN_FINISHED",
     "Event", "GuardDecision", "Health", "Item", "ItemRef", "ItemSource",

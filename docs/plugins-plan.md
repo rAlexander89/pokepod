@@ -299,6 +299,21 @@ These are decided. They keep the public contracts generic, so no plugin needs an
 - **The Jira plugin's storage.** The Jira tables belong to the Jira plugin. The core keeps a generic table of items,
   each with a workflow id, a key, a title, and a state name. The Jira plugin maps its own statuses onto the state names.
 
+## v0 decisions (what is in, what is deferred)
+
+- **Claude Code is the v0 agent engine.** Its plugin runs the agents and the Jira sync.
+- **Jira runs through Claude Code**, asking for the Atlassian connector tools it needs (`external_tools`). The core
+  reports a missing connector as a plain message. The detection of that message is a heuristic until a live run
+  confirms it.
+- **Agent instructions come from the agents table** when the agents plugin is enabled. The core falls back to
+  `prompts/` when it is not. The fallback goes when the workflow reads the table itself.
+- **The workflow stays in the core for v0**: the stage set, roles, routing, and merge gate. Moving it into a plugin is
+  after v0.
+- **The old gateway still serves the workflow's own tools** (approve, move, flag, run tests, commit, app control). The
+  tool server serves contract operations and is not wired into runs for v0: the workflow's tools are not contract
+  operations yet.
+- **Jira's storage stays in the core's board tables** for v0. The webhook stays in the core.
+
 ## Phase 6 plan: moving the integrations out of the core
 
 Each extraction is one commit, and the suite stays green after each one. Plugins are developed inside this repo under

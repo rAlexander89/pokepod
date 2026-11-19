@@ -95,7 +95,8 @@ def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overr
         cfg.bots = cfgmod.BotsConfig(enabled=True, domain=bots_domain, credentials_file=bots_credentials)
     config_path = tmp_path / "workflow.json"
     cfgmod.save(cfg, config_path)
-    upgrade(tmp_path / "wf.sqlite")
+    from wf.bootstrap import plugin_namespaces
+    upgrade(tmp_path / "wf.sqlite", extra=plugin_namespaces(plugins) if plugins is not None else ())
     return Container(tmp_path / "wf.sqlite", config_path, clock=clock, runner_secret="", plugins=plugins,
                      claude_bin=lambda: "/bin/echo", overrides=overrides)
 

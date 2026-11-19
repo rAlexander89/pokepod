@@ -52,6 +52,7 @@ from wf.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from wf.adapters.contracts.models import PluginModel
 from wf.adapters.model.recording import record_call
 from wf.adapters.runner.prompts import FilePromptLibrary
+from wf import plugin_api as api
 from wf.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from wf.adapters.tracker import integrations, jira_session
 from wf.adapters.system import claude_cli
@@ -160,6 +161,20 @@ def plugin_namespaces(report: LoadReport) -> tuple:
                  for m in report.registry.migrations)
 
 
+class _DefinitionPrompts:
+    """The domain's PromptLibrary over a plugin's AgentDefinitions. An agent that does not exist is a missing file,
+    as it is for the prompts folder."""
+
+    def __init__(self, definitions):
+        self._definitions = definitions
+
+    def role_prompt(self, role: str) -> str:
+        try:
+            return self._definitions.system_prompt(role)
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
+
 class NoSourceControl:
     """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
 
@@ -241,6 +256,15 @@ class Session:
         """Forges still in the core until their plugins are written. Only chosen by name, never by default."""
         return {"gitlab": lambda link, runner: forges.GitLab(host=link.host, **runner)}
 
+    def prompt_library(self):
+        """The role instructions. From the agents plugin's table when it is enabled; from the prompts folder until the
+        workflow reads the table itself (see the plan's v0 notes)."""
+        try:
+            provider = self._c.plugins.registry.provider("AgentDefinitions")
+        except RegistrationError:
+            return FilePromptLibrary(PROMPTS_DIR)
+        return _DefinitionPrompts(provider())
+
     def observer(self, s: Settings) -> DeployObserverService:
         return DeployObserverService(commands=self.tickets, forge=self.forge(s), forge_for_url=self.forge_for_url)
 
@@ -272,7 +296,7 @@ class Session:
         return AgentRunService(
             commands=self.tickets, queries=self.queries, runs=self.agent_runs, workspace=self._workspace(s),
             runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
-            prompts=FilePromptLibrary(PROMPTS_DIR), runs_dir=s.runs_dir, clock=self._c.clock)
+            prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock)
 
     def passes(self, s: Settings) -> PassService:
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
