@@ -49,10 +49,14 @@ class Outbox(Protocol):
     def enqueue_transition(self, ticket_key: str, stage: str, actor: str, now: int) -> int: ...
 
 
+SYNC_ACTION = "jira.sync"  # what the Jira notices offer to try again
+
+
 class JiraItemSource:
     def __init__(self, *, agent_runner: api.AgentRunner, tickets: Tickets, outbox: Outbox, sync: BoardSync,
                  scratch_dir: str, model: str = "", actor: str = "api", origin: str = "user",
-                 clock: Callable[[], float] = time.time, notify: Callable[[str, str], None] = lambda kind, message: None):
+                 clock: Callable[[], float] = time.time,
+                 notify: Callable[..., None] = lambda kind, message, action="": None):
         self._runner = agent_runner
         self._notify = notify  # raises a notice to the user when a sync fails
         self._tickets = tickets
@@ -75,13 +79,13 @@ class JiraItemSource:
         try:
             payload = self._sync.carry_workflow_statuses(self._read())
         except api.ContractError as e:
-            self._notify("error", f"Jira sync: {e.message}")
+            self._notify("error", f"Jira sync: {e.message}", action=SYNC_ACTION)
             raise
         try:
             self._sync.apply(payload, self._clock)
         except Exception as e:  # the board's sync raises its own error type; the contract asks for ContractError
             message = f"the Jira sync could not be applied to the board: {e}"
-            self._notify("error", f"Jira sync: {message}")
+            self._notify("error", f"Jira sync: {message}", action=SYNC_ACTION)
             raise api.ContractError(message, retryable=False) from e
         items = [self.get_item(api.ItemRef(workflow_id, t["key"])) for t in payload["tickets"]]
         return [item for item in items if item is not None]

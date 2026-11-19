@@ -119,5 +119,28 @@
   };
 })();
 </script>
+
+<div id="toast-stack" aria-live="polite">
+  {% for n in toast_notices or [] %}
+  <div class="toast {{ n.kind }}">
+    <div class="t-head">{{ n.kind }} &middot; {{ n.source }}</div>
+    <div class="t-msg">{{ n.message }}</div>
+    <div class="t-actions">
+      {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}
+      <button type="button" data-message="{{ n.message }}" onclick="navigator.clipboard && navigator.clipboard.writeText(this.dataset.message)">Copy</button>
+      {% if n.kind == 'success' %}<form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<style>
+  #toast-stack { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 10px; max-width: 380px; z-index: 1000; }
+  .toast { background: var(--bg, #fff); color: var(--fg, #111); border: 1px solid var(--line, #ccc); border-left: 4px solid #6e6e73; border-radius: 8px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15); }
+  .toast.error { border-left-color: #b3261e; } .toast.warning { border-left-color: #b26a00; } .toast.success { border-left-color: #1e7b34; }
+  .toast .t-head { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #6e6e73; }
+  .toast .t-msg { margin: 4px 0 8px; white-space: pre-wrap; word-break: break-word; }
+  .toast .t-actions { display: flex; gap: 8px; } .toast form { margin: 0; }
+  .toast button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid #aaa; background: transparent; cursor: pointer; }
+</style>
 </body>
 </html>

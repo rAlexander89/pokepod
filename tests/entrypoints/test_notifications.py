@@ -49,3 +49,56 @@ def test_an_unknown_kind_is_refused(app):
     _, db = app
     with pytest.raises(ValueError, match="one of"):
         NotificationLog(db).raise_notice("panic", "engine", "x")
+
+
+def test_an_error_with_an_action_shows_try_again_and_copy_on_the_toast(app):
+    application, db = app
+    NotificationLog(db).raise_notice("error", "jira", "Jira sync failed", action="jira.sync")
+    page = TestClient(application).get("/runs").text
+    assert "toast-stack" in page and "Try again" in page and "Copy" in page
+    assert "Jira sync failed" in page and "/notices/" in page
+
+
+def test_an_error_without_an_action_has_no_try_again(app):
+    application, db = app
+    NotificationLog(db).raise_notice("error", "engine", "something broke")
+    page = TestClient(application).get("/runs").text
+    assert "something broke" in page and "Try again" not in page
+
+
+def test_a_successful_retry_clears_its_errors_and_leaves_a_success(app, monkeypatch):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice("error", "jira", "not connected", action="jira.sync")
+    client = TestClient(application)
+    notice_id = log.open_notices()[0]["id"]
+    monkeypatch.setitem(application.state.__dict__, "_none", None)
+    from wf.bootstrap import Container
+    monkeypatch.setattr(Container, "retry_actions", lambda self: {"jira.sync": lambda: None})
+    client.post(f"/notices/{notice_id}/retry", follow_redirects=False)
+    kinds = [n["kind"] for n in log.open_notices()]
+    assert kinds == ["success"]
+
+
+def test_a_failed_retry_replaces_the_error_with_the_new_one(app, monkeypatch):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice("error", "jira", "not connected", action="jira.sync")
+    from wf.bootstrap import Container
+
+    def boom():
+        raise RuntimeError("still not connected")
+    monkeypatch.setattr(Container, "retry_actions", lambda self: {"jira.sync": boom})
+    notice_id = log.open_notices()[0]["id"]
+    TestClient(application).post(f"/notices/{notice_id}/retry", follow_redirects=False)
+    open_now = log.open_notices()
+    assert [(n["kind"], n["message"]) for n in open_now] == [("error", "still not connected")]
+
+
+def test_a_success_is_dismissed_by_the_user(app):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice("success", "jira", "done")
+    notice_id = log.open_notices()[0]["id"]
+    TestClient(application).post(f"/notices/{notice_id}/dismiss", follow_redirects=False)
+    assert log.open_notices() == []

@@ -8,13 +8,16 @@ from __future__ import annotations
 
 from typing import Protocol
 
-NOTICE_KINDS = ("error", "warning", "info")
+NOTICE_KINDS = ("error", "warning", "info", "success")
+RETRYABLE_KINDS = ("error", "warning")  # a success clears these when the action that raised them succeeds
 
 
 class NoticeSink(Protocol):
     """Records a notice. The engine, and every plugin through the host, raise notices through this."""
 
-    def raise_notice(self, kind: str, source: str, message: str) -> None: ...
+    def raise_notice(self, kind: str, source: str, message: str, action: str = "") -> None:
+        """`action` names what the user can try again, for example "jira.sync"; empty when there is nothing to retry."""
+        ...
 
 
 class NoticeQueries(Protocol):
@@ -23,3 +26,7 @@ class NoticeQueries(Protocol):
     def open_notices(self) -> list[dict]: ...
 
     def acknowledge(self, notice_id: int) -> bool: ...
+
+    def resolve_action(self, action: str) -> int:
+        """Acknowledge the open errors and warnings raised by an action, after that action has succeeded."""
+        ...

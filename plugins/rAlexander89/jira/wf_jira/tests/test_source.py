@@ -206,7 +206,7 @@ def test_a_failed_sync_raises_an_error_notice_and_the_error_to_the_caller(tmp_pa
 
     src = JiraItemSource(agent_runner=Failing(), tickets=FakeTickets(), outbox=FakeOutbox(), sync=FakeSync(),
                          scratch_dir=str(tmp_path / "jira"), model="m", clock=lambda: 1000.0,
-                         notify=lambda kind, message: notices.append((kind, message)))
+                         notify=lambda kind, message, action="": notices.append((kind, message)))
     with pytest.raises(api.ContractError, match="not connected"):
         src.list_items("default", {})
     assert notices and notices[0][0] == "error" and "not connected" in notices[0][1]

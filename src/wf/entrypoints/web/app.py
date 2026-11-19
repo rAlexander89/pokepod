@@ -92,6 +92,28 @@ def create_app(
 
     # --- runs ----------------------------------------------------------------
 
+    @app.post("/notices/{notice_id}/retry")
+    def retry_notice(notice_id: int, request: Request):
+        notices = container.notices()
+        notice = next((n for n in notices.open_notices() if n["id"] == notice_id), None)
+        retry = container.retry_actions().get(notice["action"]) if notice and notice["action"] else None
+        if notice is not None and retry is not None:
+            try:
+                retry()
+            except Exception as e:  # the failure becomes the open notice; the old one is resolved below
+                notices.resolve_action(notice["action"])
+                notices.raise_notice("error", notice["source"], str(e), action=notice["action"])
+            else:
+                notices.resolve_action(notice["action"])
+                notices.raise_notice("success", notice["source"], f"{notice['source']}: try again succeeded",
+                                     action=notice["action"])
+        return redirect(request.headers.get("referer") or "/runs")
+
+    @app.post("/notices/{notice_id}/dismiss")
+    def dismiss_notice(notice_id: int, request: Request):
+        container.notices().acknowledge(notice_id)
+        return redirect(request.headers.get("referer") or "/runs")
+
     @app.get("/notifications", response_class=HTMLResponse)
     def notifications_page(request: Request):
         from wf.entrypoints.web.viewmodels.notifications import NotificationsViewModel

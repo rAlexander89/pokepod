@@ -537,6 +537,14 @@ class Container:
             changes=changes, intake=Intake(changes, fetch_changelog, self.clock),
             supervisor=Supervisor(log, status_to_stage, no_agents_wired), search_keys=search_keys, clock=self.clock)
 
+    def retry_actions(self) -> dict:
+        """What a notice can try again, by name. Each is a plain call; it raises on failure."""
+        return {"jira.sync": self._sync_jira_now}
+
+    def _sync_jira_now(self) -> None:
+        with self.session() as s:
+            s.jira(self.settings()).sync()
+
     def notices(self) -> "NoticeQueries":
         """The notices the user has not acknowledged, through the port."""
         return self._notice_log

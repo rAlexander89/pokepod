@@ -12,9 +12,10 @@ from wf.entrypoints.web.viewmodels.base import ViewModel
 
 HERE = Path(__file__).parent
 def _shared_context(request: Request) -> dict:
-    """What every page shows: how many notices are still open, from the notice port the app was built with."""
+    """What every page shows: the open notices, from the notice port the app was built with, for the toast."""
     notices = getattr(request.app.state, "notices", None)
-    return {"open_notice_count": len(notices.open_notices()) if notices is not None else 0}
+    open_now = notices.open_notices() if notices is not None else []
+    return {"open_notice_count": len(open_now), "toast_notices": open_now}
 
 
 templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])

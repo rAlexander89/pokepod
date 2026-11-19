@@ -237,6 +237,28 @@ def _step_7(conn: sqlite3.Connection) -> None:
     )""")
 
 
+def _step_8(conn: sqlite3.Connection) -> None:
+    """Notices can offer to retry an action, and can be of kind success. SQLite cannot change a check constraint, so
+    the table is rebuilt with the new definition and its rows are kept."""
+    cols = [r[1] for r in conn.execute("pragma table_info(notification)")]
+    if "action" in cols and "success" in (conn.execute(
+            "select sql from sqlite_master where type = 'table' and name = 'notification'").fetchone()[0] or ""):
+        return
+    conn.execute("""create table notification_new (
+        id integer primary key autoincrement,
+        created_at integer not null,
+        kind text not null check (kind in ('error', 'warning', 'info', 'success')),
+        source text not null,
+        message text not null,
+        acknowledged_at integer,
+        action text not null default ''
+    )""")
+    old_cols = ", ".join(c for c in ("id", "created_at", "kind", "source", "message", "acknowledged_at") if c in cols)
+    conn.execute(f"insert into notification_new ({old_cols}) select {old_cols} from notification")
+    conn.execute("drop table notification")
+    conn.execute("alter table notification_new rename to notification")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -245,6 +267,7 @@ CORE = Namespace("core", (
     Step(5, "ticket_link.synced", _step_5),
     Step(6, "workflow table and workflow_id on scoped tables", _step_6),
     Step(7, "notification table", _step_7),
+    Step(8, "notification.action: what a notice can try again", _step_8),
 ))
 
 

@@ -15,21 +15,21 @@ class NotificationLog(NoticeSink, NoticeQueries):
         self._db = Path(db_path)
         self._clock = clock
 
-    def raise_notice(self, kind: str, source: str, message: str) -> None:
+    def raise_notice(self, kind: str, source: str, message: str, action: str = "") -> None:
         if kind not in NOTICE_KINDS:
             raise ValueError(f"a notice is one of {NOTICE_KINDS}, not {kind!r}")
         conn = connect(self._db)
         try:
             with conn:
-                conn.execute("insert into notification (created_at, kind, source, message) values (?, ?, ?, ?)",
-                             (int(self._clock()), kind, source, message))
+                conn.execute("insert into notification (created_at, kind, source, message, action) values (?, ?, ?, ?, ?)",
+                             (int(self._clock()), kind, source, message, action))
         finally:
             conn.close()
 
     def open_notices(self) -> list[dict]:
         conn = connect(self._db)
         try:
-            rows = conn.execute("select id, created_at, kind, source, message from notification "
+            rows = conn.execute("select id, created_at, kind, source, message, action from notification "
                                 "where acknowledged_at is null order by id desc").fetchall()
             return [dict(r) for r in rows]
         finally:
@@ -44,3 +44,17 @@ class NotificationLog(NoticeSink, NoticeQueries):
             return cur.rowcount == 1
         finally:
             conn.close()
+
+    def resolve_action(self, action: str) -> int:
+        if not action:
+            return 0
+        conn = connect(self._db)
+        try:
+            with conn:
+                cur = conn.execute(
+                    "update notification set acknowledged_at = ? where action = ? and acknowledged_at is null "
+                    "and kind in ('error', 'warning')", (int(self._clock()), action))
+            return cur.rowcount
+        finally:
+            conn.close()
+
