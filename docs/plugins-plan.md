@@ -309,8 +309,8 @@ once their interfaces have settled (phase 8).
 
 | Integration | Code | Coupling to the core |
 |---|---|---|
-| GitHub | `adapters/forge/forge.py` (GitHub), `forge/github_status.py`, `domain/delivery/github_webhook.py` | Low. Imported by `bootstrap.py` and `github_status`. One helper from `domain/delivery/checks.py`. |
-| Claude Code | `adapters/model/claude_code.py`, `adapters/runner/claude_code.py`, `entrypoints/gateway.py` (the agent tool server) | Medium. The gateway calls `RunTools`, which is in the application layer. |
+| GitHub (moved: `plugins/rAlexander89/github`) | was `adapters/forge/forge.py` (GitHub), `forge/github_status.py`, `domain/delivery/github_webhook.py` | Low. Imported by `bootstrap.py` and `github_status`. One helper from `domain/delivery/checks.py`. |
+| Claude Code (moved: `plugins/rAlexander89/claude-code`) | was `adapters/model/claude_code.py`, `adapters/runner/claude_code.py`; the tool server is now the generic `adapters/tools` | Medium. The gateway calls `RunTools`, which is in the application layer. |
 | Jira | `adapters/tracker/*`, `application/harness/jira.py`, `domain/tracker/jira_webhook.py`, the Jira tables and `board_sync.py` | High. Sync writes the core's board tables, and status mapping depends on the stage set. |
 | Workflow | `application/harness/*`, `domain/delivery/pipeline.py`, `merge_gate.py`, `routing.py`, `domain/board/stages.py`, `domain/shared/roles.py`, `prompts/` | Very high. The board, the CLI, and the web app all import the stages and roles. |
 

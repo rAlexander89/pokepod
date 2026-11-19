@@ -1,11 +1,10 @@
 """An agent runner as the domain's AgentRunner, over a plugin's AgentRunner. Translates between the plugin API's
 records and the domain's, the way the other contract adapters do.
 
-The plugin contract carries less than a domain run needed. Two things do not cross it:
-- the gateway's scope (`gateway_env`: role, key, database, worktree, test and app commands, bot account). A run
-  cannot start the gateway without it, so a run with a scope is refused, not started with a gateway that has none;
-- the access flag. The core checks it here, before the plugin is called.
-The role travels as the request's `agent`; the item is not known at this layer, so it is not sent.
+The gateway's scope (`gateway_env`: role, key, database, worktree, test and app commands, bot account) travels as
+the request's `env`: the runner hands it to the tool server without reading it. The access flag does not cross; the
+core checks it here, before the plugin is called. The role travels as the request's `agent`; the item is not known at
+this layer, so it is not sent.
 """
 
 from __future__ import annotations
@@ -25,13 +24,10 @@ class PluginAgentRunner:
     def run(self, request: AgentRunRequest) -> RunResult:
         if not request.access:
             raise ProviderNotAllowed(self._not_enabled)
-        if request.gateway_env:
-            raise ProviderNotAllowed(
-                "agent runs cannot pass the gateway's scope yet: the plugin contract has no field for it. "
-                "The run is refused rather than started with a gateway that has no role or key.")
         plugin_request = api.AgentRunRequest(
             agent=request.role, prompt=request.prompt, system_prompt=request.system_prompt, model=request.model,
-            workdir=str(request.worktree), run_dir=str(request.run_dir), timeout_seconds=request.timeout)
+            workdir=str(request.worktree), run_dir=str(request.run_dir), timeout_seconds=request.timeout,
+            env=dict(request.gateway_env))
         try:
             result = self._runner.run(plugin_request)
         except api.ContractError as e:

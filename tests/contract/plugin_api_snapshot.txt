@@ -10,6 +10,7 @@ class AgentRunRequest
   field workdir: str | None = None
   field run_dir: str | None = None
   field timeout_seconds: float = 3600.0
+  field env: Mapping[str, str]
 class AgentRunResult
   field status: str
   field output: str = ''

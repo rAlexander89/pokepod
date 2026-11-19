@@ -119,17 +119,17 @@ def test_the_agent_runner_refuses_before_the_plugin_when_access_is_off(tmp_path)
     assert calls == []
 
 
-def test_a_run_with_a_gateway_scope_is_refused_because_the_contract_cannot_carry_it(tmp_path):
+def test_the_gateway_scope_reaches_the_plugin_as_its_env(tmp_path):
     calls = []
 
     class Spy:
         def run(self, request):
             calls.append(request)
+            return api.AgentRunResult(status="completed", output="done", exit_code=0)
 
     runner = PluginAgentRunner(Spy(), not_enabled="no")
-    with pytest.raises(ProviderNotAllowed, match="gateway's scope"):
-        runner.run(_run_request(tmp_path, gateway_env={"WF_ROLE": "dev", "WF_KEY": "ABC-1"}))
-    assert calls == []
+    runner.run(_run_request(tmp_path, gateway_env={"WF_ROLE": "dev", "WF_KEY": "ABC-1"}))
+    assert calls[0].env == {"WF_ROLE": "dev", "WF_KEY": "ABC-1"}
 
 
 def test_the_domain_request_maps_onto_the_plugin_request_and_back(tmp_path):

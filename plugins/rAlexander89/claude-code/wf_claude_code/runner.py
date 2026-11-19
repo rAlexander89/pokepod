@@ -111,8 +111,7 @@ def build_argv(
 def write_mcp_config(run_dir: Path, gateway_command: list[str], env: dict[str, str] | None = None) -> Path:
     """Write the MCP config that connects the run to the gateway only. Readable by the owner alone.
 
-    `env` carries the run's scope into the gateway process. The plugin contract has no field for it yet, so the
-    runner passes none; see the host's contract adapter.
+    `env` carries the run's scope into the gateway process. It arrives as the request's `env`, unread.
     """
     if not gateway_command:
         raise api.ContractError("gateway command is empty")
@@ -165,7 +164,7 @@ class ClaudeCodeRunner:
         run_dir = Path(request.run_dir)
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        mcp_config = write_mcp_config(run_dir, self._gateway_command)
+        mcp_config = write_mcp_config(run_dir, self._gateway_command, dict(request.env))
         spec = PROFILES[profile]
         argv = build_argv(
             claude_bin=self._claude_bin,

@@ -111,6 +111,8 @@ class AgentRunRequest:
     workdir: str | None = None              # where the run works, e.g. the item's worktree
     run_dir: str | None = None              # where the run writes its output
     timeout_seconds: float = 3600.0         # the run is stopped after this long
+    env: Mapping[str, str] = field(default_factory=dict)  # environment for the run's tool server; the runner passes
+                                                          # it through without reading it, the core fills it
 
 
 @dataclass(frozen=True)
