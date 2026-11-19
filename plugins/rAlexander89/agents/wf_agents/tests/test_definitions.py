@@ -53,3 +53,22 @@ def test_an_edit_changes_what_the_next_run_reads(host):
 def test_an_unknown_agent_is_a_contract_error(host):
     with pytest.raises(api.ContractError, match="no agent called"):
         _Definitions(host).system_prompt("nobody")
+
+
+def test_the_seeded_agents_have_no_grants_until_they_are_set(host):
+    assert _Definitions(host).tool_grants("dev") == ()
+
+
+def test_the_grants_are_the_current_versions(host):
+    conn = host.store()
+    repo = AgentRepository(conn)
+    repo.update("qa", tool_grants=("get_ticket", "fetch_local"))
+    repo.update("qa", tool_grants=("get_ticket", "approve_ticket"))
+    conn.close()
+    assert _Definitions(host).tool_grants("qa") == ("get_ticket", "approve_ticket")
+    assert isinstance(_Definitions(host).tool_grants("qa"), tuple)
+
+
+def test_an_unknown_agent_has_no_grants_and_says_so(host):
+    with pytest.raises(api.ContractError, match="no agent called"):
+        _Definitions(host).tool_grants("nobody")

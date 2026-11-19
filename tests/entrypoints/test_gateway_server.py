@@ -206,3 +206,31 @@ def test_fetch_local_returns_a_whole_stylesheet_not_just_the_first_4000_bytes(db
         assert out["status"] == 200 and "max-width: 768px" in out["body"]
     finally:
         call(g, "stop_app")
+
+
+def gw_granted(db, tools, role="dev", key="ABC-1"):
+    return gateway_server.Gateway(gateway_server.Scope({
+        "WF_ROLE": role, "WF_KEY": key, "WF_DB": str(db), "WF_TOOLS": tools}))
+
+
+def test_with_grants_the_gateway_lists_only_the_granted_tools(db):
+    names = {t["name"] for t in rpc(gw_granted(db, "get_ticket,commit"), "tools/list")["result"]["tools"]}
+    assert names == {"get_ticket", "commit"}
+
+
+def test_a_tool_that_is_not_granted_is_refused_like_any_refusal(db):
+    res = call(gw_granted(db, "get_ticket"), "move_ticket", {"stage": "in_dev", "reason": "start"})
+    assert res["isError"] is True
+    assert "not granted to this agent" in res["content"][0]["text"]
+    assert call(gw_granted(db, "get_ticket"), "get_ticket")["isError"] is False
+
+
+def test_an_empty_grant_list_means_every_tool_as_before(db):
+    names = {t["name"] for t in rpc(gw_granted(db, ""), "tools/list")["result"]["tools"]}
+    assert {"get_ticket", "move_ticket", "open_pr"} <= names
+    assert call(gw_granted(db, ""), "get_ticket")["isError"] is False
+
+
+def test_without_wf_tools_nothing_changes(db):
+    names = {t["name"] for t in rpc(gw(db), "tools/list")["result"]["tools"]}
+    assert {"get_ticket", "move_ticket", "open_pr"} <= names

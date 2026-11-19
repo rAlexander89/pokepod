@@ -68,7 +68,11 @@ class Runner:
 
 
 class Prompts:
+    def __init__(self, grants=None): self._grants = grants
+
     def role_prompt(self, role): return f"you are {role}"
+
+    def tool_grants(self, role): return None if self._grants is None else self._grants.get(role, ())
 
 
 class Queries:
@@ -117,3 +121,36 @@ def test_an_unknown_ticket_is_refused(parts):
     svc._queries = Queries(None)
     with pytest.raises(BoardError, match="no ticket K-1"):
         svc.run("qa", "K-1", access=True, model="m")
+
+
+GRANTS = {
+    "dev": ("get_ticket", "move_ticket", "commit", "run_tests"),
+    "qa": ("get_ticket", "start_app", "fetch_local", "approve_ticket"),
+    "pr_review": ("get_ticket", "approve_ticket", "request_changes"),
+}
+
+
+@pytest.mark.parametrize("role", ["dev", "qa", "pr_review"])
+def test_a_run_gets_the_tools_its_definition_grants(parts, role):
+    state, svc, runs, runner, ws = parts
+    svc._prompts = Prompts(GRANTS)
+    svc.run(role, "K-1", access=True, model="m", regression_url="https://dev.test")
+    req = runner.requests[-1]
+    assert req.tools == GRANTS[role]
+    assert req.gateway_env["WF_TOOLS"] == ",".join(GRANTS[role])
+
+
+def test_a_role_with_no_grants_known_gets_no_tools_and_no_gateway_list(parts):
+    state, svc, runs, runner, ws = parts
+    svc._prompts = Prompts(grants=None)
+    svc.run("qa", "K-1", access=True, model="m")
+    req = runner.requests[-1]
+    assert req.tools == () and "WF_TOOLS" not in req.gateway_env
+
+
+def test_a_definition_with_no_grants_keeps_the_runners_profile(parts):
+    state, svc, runs, runner, ws = parts
+    svc._prompts = Prompts({})
+    svc.run("qa", "K-1", access=True, model="m")
+    req = runner.requests[-1]
+    assert req.tools == () and "WF_TOOLS" not in req.gateway_env

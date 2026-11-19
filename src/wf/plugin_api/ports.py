@@ -72,10 +72,16 @@ class AgentRunner(Protocol):
 
 @runtime_checkable
 class AgentDefinitions(Protocol):
-    """Where an agent's instructions come from: its system prompt, with its personality, as the runs use it."""
+    """Where an agent's instructions come from: its system prompt, with its personality, as the runs use it, and the
+    tools it is granted."""
 
     def system_prompt(self, agent_id: str) -> str:
         """The agent's system prompt. Raises ContractError if there is no such agent."""
+        ...
+
+    def tool_grants(self, agent_id: str) -> tuple[str, ...]:
+        """The names of the tools the agent is granted, from its current version. Raises ContractError if there is no
+        such agent."""
         ...
 
 

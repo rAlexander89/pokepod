@@ -12,6 +12,10 @@ class PromptLibrary(Protocol):
         """The role's system prompt. Raises FileNotFoundError if the role has none."""
         ...
 
+    def tool_grants(self, role: str) -> tuple[str, ...] | None:
+        """The gateway tools the role is granted. None when no grants are known: the runner then uses its own profile."""
+        ...
+
 
 class AgentRunner(Protocol):
     """Runs one agent in a ticket's worktree, connected to the gateway with the request's scope."""

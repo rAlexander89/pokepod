@@ -210,6 +210,12 @@ class ClaudeCodeRunner:
             spec = CONNECTOR_ONLY
         else:
             raise api.ContractError(f"unknown profile {profile!r}; choose one of {sorted(PROFILES)}")
+        # The granted gateway tools come from the request; the built-in tools always come from the profile. With no
+        # grants the profile's own list stands, as it did before grants existed.
+        if spec is CONNECTOR_ONLY or not request.tools:
+            allowed = list(spec["allowed_tools"])
+        else:
+            allowed = list(spec["builtin_tools"]) + _tools(*request.tools)
         if request.workdir is not None and not _is_worktree(Path(request.workdir)):
             raise api.ContractError(f"{request.workdir} is not a git worktree")
         if not self._claude_bin:
@@ -228,7 +234,7 @@ class ClaudeCodeRunner:
             model=request.model,
             mcp_config=mcp_config,
             builtin_tools=spec["builtin_tools"],
-            allowed_tools=spec["allowed_tools"] + list(request.external_tools),
+            allowed_tools=allowed + list(request.external_tools),
             add_dir=worktree,
         )
 

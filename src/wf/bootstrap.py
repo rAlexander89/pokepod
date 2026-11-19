@@ -175,6 +175,12 @@ class _DefinitionPrompts:
         except api.ContractError as e:
             raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
 
+    def tool_grants(self, role: str) -> tuple[str, ...]:
+        try:
+            return tuple(self._definitions.tool_grants(role))
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
 
 class NoSourceControl:
     """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
