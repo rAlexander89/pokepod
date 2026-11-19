@@ -8,7 +8,7 @@ import pytest
 
 from wf import plugin_api as api
 from wf.adapters.tools import CATALOGUE, ToolServer, build_table, serve
-from wf.adapters.tools.server import INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, NOT_GRANTED, PARSE_ERROR
+from wf.adapters.tools.server import wire_name, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, NOT_GRANTED, PARSE_ERROR
 
 
 def drive(server, *messages):
@@ -21,7 +21,7 @@ def drive(server, *messages):
 
 def call(name, arguments=None, mid=1):
     return {"jsonrpc": "2.0", "id": mid, "method": "tools/call",
-            "params": {"name": name, "arguments": arguments or {}}}
+            "params": {"name": wire_name(name), "arguments": arguments or {}}}
 
 
 def recorder(result=None, raises=None):
@@ -48,10 +48,11 @@ def test_tools_list_returns_exactly_the_granted_operations_with_their_schemas():
     (reply,) = drive(server, {"jsonrpc": "2.0", "id": 7, "method": "tools/list"})
 
     tools = reply["result"]["tools"]
-    assert [t["name"] for t in tools] == ["item.comment", "item.get"]
+    assert [t["name"] for t in tools] == ["item_comment", "item_get"]
+    by_wire = {wire_name(entry.name): entry for entry in CATALOGUE.values()}
     for tool in tools:
-        assert tool["inputSchema"] == CATALOGUE[tool["name"]].input_schema
-        assert tool["description"] == CATALOGUE[tool["name"]].description
+        assert tool["inputSchema"] == by_wire[tool["name"]].input_schema
+        assert tool["description"] == by_wire[tool["name"]].description
 
 
 def test_a_granted_operation_without_a_provider_is_not_offered_or_callable():
@@ -60,7 +61,7 @@ def test_a_granted_operation_without_a_provider_is_not_offered_or_callable():
 
     listed, called = drive(server, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, call("change.open", {}))
 
-    assert [t["name"] for t in listed["result"]["tools"]] == ["item.comment"]
+    assert [t["name"] for t in listed["result"]["tools"]] == ["item_comment"]
     assert called["error"]["code"] == NOT_GRANTED
 
 
@@ -96,7 +97,7 @@ def test_a_call_for_an_operation_not_granted_is_refused_and_the_handler_never_ru
     assert seen == []
     assert "error" in reply and "result" not in reply
     assert reply["error"]["code"] == NOT_GRANTED
-    assert "item.comment" in reply["error"]["message"]
+    assert "item_comment" in reply["error"]["message"]
 
 
 def test_a_granted_name_is_still_checked_against_the_grants_when_called():
@@ -220,3 +221,11 @@ def test_the_catalogue_maps_every_operation_to_a_real_port_method():
 def test_build_table_refuses_a_name_that_is_not_a_contract_operation():
     with pytest.raises(ValueError, match="item.commnet"):
         build_table({"item.commnet": recorder()[0]})
+
+
+def test_every_catalogue_name_is_a_valid_tool_name_for_mcp():
+    import re
+    from wf.adapters.tools.server import WIRE_NAME
+    for spec in CATALOGUE.values():
+        assert WIRE_NAME.match(wire_name(spec.name)), spec.name
+        assert "." not in wire_name(spec.name)

@@ -76,6 +76,8 @@ class Usage:
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0    # tokens served from the provider's prompt cache
+    cache_write_tokens: int = 0   # tokens written to the provider's prompt cache
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Mapping, TextIO
 
@@ -28,6 +29,17 @@ INVALID_PARAMS = -32602
 NOT_GRANTED = -32001       # the run was not granted this operation, or no provider offers it
 
 Handler = Callable[[dict[str, Any]], Any]
+
+WIRE_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def wire_name(contract_name: str) -> str:
+    """The name an agent sees for a contract operation. MCP tool names must match WIRE_NAME, so dots become
+    underscores: `item.comment` is `item_comment`. Grants and the catalogue keep the contract name."""
+    name = contract_name.replace(".", "_")
+    if not WIRE_NAME.match(name):
+        raise ValueError(f"operation {contract_name!r} has no valid tool name")
+    return name
 
 
 @dataclass(frozen=True)
@@ -51,12 +63,14 @@ class ToolServer:
     """Serves the granted operations that have a provider. Anything else is neither listed nor callable."""
 
     def __init__(self, granted: Iterable[str], operations: Mapping[str, Operation]):
-        self._granted = frozenset(granted)
-        self._operations = {name: op for name, op in operations.items() if name in self._granted}
+        granted = frozenset(granted)
+        # Only a granted operation that has a provider is served. Keyed by the name the agent calls.
+        self._by_wire: dict[str, Operation] = {
+            wire_name(op.name): op for name, op in operations.items() if name in granted}
 
     def tools(self) -> list[dict[str, Any]]:
-        return [{"name": op.name, "description": op.description, "inputSchema": dict(op.input_schema)}
-                for op in sorted(self._operations.values(), key=lambda op: op.name)]
+        return [{"name": wire, "description": op.description, "inputSchema": dict(op.input_schema)}
+                for wire, op in sorted(self._by_wire.items())]
 
     def handle(self, message: Any) -> dict[str, Any] | None:
         """Answer one JSON-RPC message. Returns None for notifications, which get no reply."""
@@ -92,12 +106,11 @@ class ToolServer:
         name = params.get("name")
         if not isinstance(name, str):
             raise _RpcError(INVALID_PARAMS, "tools/call needs an operation name")
-        # The grant check happens here, at dispatch, before any handler runs.
-        if name not in self._granted:
-            raise _RpcError(NOT_GRANTED, f"operation not granted: {name}")
-        op = self._operations.get(name)
+        # The grant check happens here, at dispatch, before any handler runs: an operation is served only if it
+        # was granted and has a provider, and that is the only table a call can reach.
+        op = self._by_wire.get(name)
         if op is None:
-            raise _RpcError(NOT_GRANTED, f"operation not available: {name}")
+            raise _RpcError(NOT_GRANTED, f"operation not granted or not available: {name}")
         args = params.get("arguments") or {}
         if not isinstance(args, dict):
             raise _RpcError(INVALID_PARAMS, f"arguments for {name} must be an object")

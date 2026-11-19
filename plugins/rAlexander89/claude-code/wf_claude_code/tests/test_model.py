@@ -45,7 +45,7 @@ def test_a_completion_uses_no_tools_and_reads_the_result():
     assert argv[argv.index("--system-prompt") + 1] == "be brief"
     assert resp.text == "pong"
     assert resp.usage == api.Usage(provider="claude-code", model="claude-sonnet-5-5",
-                                   input_tokens=12, output_tokens=3)
+                                   input_tokens=12, output_tokens=3, cache_read_tokens=40, cache_write_tokens=5)
 
 
 def test_a_completion_with_several_messages_is_rendered_as_a_transcript():

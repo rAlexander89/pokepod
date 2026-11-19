@@ -194,7 +194,9 @@ class ClaudeCodeRunner:
             u = final["usage"]
             usage = api.Usage(provider=PROVIDER, model=request.model,
                               input_tokens=int(u.get("input_tokens", 0)),
-                              output_tokens=int(u.get("output_tokens", 0)))
+                              output_tokens=int(u.get("output_tokens", 0)),
+                              cache_read_tokens=int(u.get("cache_read_input_tokens", 0)),
+                              cache_write_tokens=int(u.get("cache_creation_input_tokens", 0)))
         if timed_out:
             status = "timed_out"
         else:

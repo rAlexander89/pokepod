@@ -38,6 +38,8 @@ class PluginModel:
         return DomainResponse(
             text=response.text, model=self._model,
             input_tokens=usage.input_tokens if usage else 0, output_tokens=usage.output_tokens if usage else 0,
+            cache_read_tokens=usage.cache_read_tokens if usage else 0,
+            cache_write_tokens=usage.cache_write_tokens if usage else 0,
             duration_ms=int((time.monotonic() - started) * 1000))
 
 
@@ -59,4 +61,5 @@ class ModelPortRunner:
             raise api.ContractError(str(e), retryable=False) from e
         return api.ModelResponse(text=response.text, usage=api.Usage(
             provider=self._provider, model=response.model,
-            input_tokens=response.input_tokens, output_tokens=response.output_tokens))
+            input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+            cache_read_tokens=response.cache_read_tokens, cache_write_tokens=response.cache_write_tokens))

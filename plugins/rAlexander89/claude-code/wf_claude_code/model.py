@@ -69,4 +69,6 @@ class ClaudeCodeModel:
             text=str(data.get("result", "")),
             usage=api.Usage(provider=PROVIDER, model=request.model,
                             input_tokens=int(usage.get("input_tokens", 0)),
-                            output_tokens=int(usage.get("output_tokens", 0))))
+                            output_tokens=int(usage.get("output_tokens", 0)),
+                            cache_read_tokens=int(usage.get("cache_read_input_tokens", 0)),
+                            cache_write_tokens=int(usage.get("cache_creation_input_tokens", 0))))
