@@ -11,6 +11,7 @@ class AgentRunRequest
   field run_dir: str | None = None
   field timeout_seconds: float = 3600.0
   field env: Mapping[str, str]
+  field external_tools: tuple[str, ...] = ()
 class AgentRunResult
   field status: str
   field output: str = ''
