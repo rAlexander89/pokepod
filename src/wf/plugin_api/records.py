@@ -115,6 +115,9 @@ class AgentRunRequest:
     timeout_seconds: float = 3600.0         # the run is stopped after this long
     env: Mapping[str, str] = field(default_factory=dict)  # environment for the run's tool server; the runner passes
                                                           # it through without reading it, the core fills it
+    external_tools: tuple[str, ...] = ()   # connector tools the run may use that the engine does not serve, by the
+                                           # runner's full name (for Claude Code: mcp__<server>__<tool>). The plugin
+                                           # declares them in its descriptor; the user's install consents to them.
 
 
 @dataclass(frozen=True)
