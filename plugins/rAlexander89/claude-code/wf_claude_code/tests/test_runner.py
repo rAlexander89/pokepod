@@ -173,3 +173,30 @@ def test_run_time_limit_stops_the_run_and_keeps_partial_output(tmp_path):
     assert result.status == "timed_out" and result.exit_code is None
     assert "assistant" in Path(result.output_path).read_text()
     assert result.output == ""
+
+
+def test_granted_gateway_tools_are_the_only_gateway_tools_allowed(tmp_path):
+    seen = {}
+
+    def fake(argv, cwd, timeout):
+        seen["argv"] = argv
+        return _proc("")
+
+    _runner(fake).run(_request(tmp_path, agent="qa", tools=("get_ticket", "approve_ticket")))
+    argv = seen["argv"]
+    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--add-dir")]
+    assert allowed == ["Read", "Glob", "Grep", "mcp__gateway__get_ticket", "mcp__gateway__approve_ticket"]
+    assert argv[argv.index("--tools") + 1: argv.index("--allowedTools")] == ["Read", "Glob", "Grep"]
+
+
+def test_no_granted_tools_keeps_the_profile(tmp_path):
+    seen = {}
+
+    def fake(argv, cwd, timeout):
+        seen["argv"] = argv
+        return _proc("")
+
+    _runner(fake).run(_request(tmp_path, agent="qa"))
+    argv = seen["argv"]
+    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--add-dir")]
+    assert "mcp__gateway__start_app" in allowed and "mcp__gateway__bot_login" in allowed

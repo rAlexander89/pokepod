@@ -27,3 +27,20 @@ def test_without_the_plugin_the_runs_read_the_prompts_folder(tmp_path, repo):
     c = make_container(tmp_path, repo=repo, plugins=LoadReport())
     with c.session() as s:
         assert isinstance(s.prompt_library(), FilePromptLibrary)
+
+
+def test_the_definitions_grants_are_the_roles_grants(tmp_path, repo):
+    import pytest
+    report = load([(IDENTITY, Plugin())], enabled=[IDENTITY])
+    c = make_container(tmp_path, repo=repo, plugins=report)
+    with c.session() as s:
+        lib = s.prompt_library()
+        assert lib.tool_grants("dev") == ()  # the seeds grant nothing until they are set
+        with pytest.raises(FileNotFoundError, match="no prompt for role 'nobody'"):
+            lib.tool_grants("nobody")
+
+
+def test_without_the_plugin_no_grants_are_known(tmp_path, repo):
+    c = make_container(tmp_path, repo=repo, plugins=LoadReport())
+    with c.session() as s:
+        assert s.prompt_library().tool_grants("dev") is None

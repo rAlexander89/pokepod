@@ -79,7 +79,7 @@ class _Definitions:
     def __init__(self, host: api.Host):
         self._host = host
 
-    def system_prompt(self, agent_id: str) -> str:
+    def _current(self, agent_id: str):
         conn = self._host.store()
         try:
             current = AgentRepository(conn).current(agent_id)
@@ -87,6 +87,13 @@ class _Definitions:
             conn.close()
         if current is None:
             raise api.ContractError(f"no agent called {agent_id!r}", retryable=False)
+        return current
+
+    def system_prompt(self, agent_id: str) -> str:
+        current = self._current(agent_id)
         if not current.personality.strip():
             return current.system_prompt
         return current.system_prompt.rstrip() + "\n\n## Your personality\n" + current.personality.strip() + "\n"
+
+    def tool_grants(self, agent_id: str) -> tuple[str, ...]:
+        return tuple(self._current(agent_id).tool_grants)

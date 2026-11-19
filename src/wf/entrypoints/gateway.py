@@ -92,6 +92,9 @@ class Scope:
         self.bot_app = env.get("WF_BOT_APP", "http://127.0.0.1:3002")  # the local app; bots sign in through its login form
         self.runner_secret = env.get("WF_RUNNER_SECRET", "")  # sent to runner_secret_host only; see runner_headers
         self.runner_secret_host = env.get("WF_RUNNER_SECRET_HOST", "")  # the dev deploy's hostname, nothing else
+        # the tools this agent is granted, comma-separated; unset or empty means every tool, as before grants
+        granted = [n.strip() for n in env.get("WF_TOOLS", "").split(",") if n.strip()]
+        self.tools: frozenset[str] | None = frozenset(granted) or None
         if not self.role or not self.key:
             raise ValueError("WF_ROLE and WF_KEY are required")
 
@@ -169,10 +172,18 @@ class Gateway:
                               "after the internal pipeline passes")
 
     # --- protocol ----------------------------------------------------------------
+    def offered(self) -> list[dict[str, Any]]:
+        """The tools this run may use: all of them, or only the granted ones."""
+        if self.scope.tools is None:
+            return TOOLS
+        return [t for t in TOOLS if t["name"] in self.scope.tools]
+
     def call(self, name: str, args: dict) -> dict:
         handler = {t["name"]: getattr(self, t["name"]) for t in TOOLS}.get(name)
         if handler is None:
             raise KeyError(f"unknown tool {name!r}")
+        if self.scope.tools is not None and name not in self.scope.tools:
+            raise PermissionError(f"tool {name!r} is not granted to this agent")
         return handler(args)
 
     def handle(self, msg: dict) -> dict | None:
@@ -181,7 +192,7 @@ class Gateway:
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
                       "serverInfo": {"name": "wf-gateway", "version": "0.1"}}
         elif method == "tools/list":
-            result = {"tools": TOOLS}
+            result = {"tools": self.offered()}
         elif method == "tools/call":
             params = msg.get("params", {})
             try:

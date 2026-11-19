@@ -14,3 +14,6 @@ class FilePromptLibrary:
         if not path.exists():
             raise FileNotFoundError(f"no prompt for role {role!r} at {path}")
         return path.read_text()
+
+    def tool_grants(self, role: str) -> tuple[str, ...] | None:
+        return None  # the prompts folder carries no grants; the runner's profile decides

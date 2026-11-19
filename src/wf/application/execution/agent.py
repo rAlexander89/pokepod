@@ -53,14 +53,16 @@ class AgentRunService:
                 self._commands.set_flag(key, "blocked", "harness", str(e))
                 return AgentResult(key, stage, role, None)
         now = int(self._clock())
+        tools = tuple(self._prompts.tool_grants(role) or ())
         result = self._runner.run(AgentRunRequest(
             worktree=worktree, prompt=agent_run.brief(detail),
             system_prompt=self.system_prompt(role, bot_email, cred_path), model=model,
             run_dir=self._runs_dir / "runs" / key / f"{role}-{now}", role=role, access=access, timeout=timeout,
+            tools=tools,
             gateway_env=agent_run.gateway_env(
                 role=role, key=key, db_path=self._queries.database_path(), worktree=worktree, test_cmd=test_cmd,
                 app_cmd=app_cmd, app_url=app_url, bot_email=bot_email, credentials_path=cred_path,
-                regression_url=regression_url, on_dev=on_dev, runner_secret=runner_secret)))
+                regression_url=regression_url, on_dev=on_dev, runner_secret=runner_secret, tools=tools)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
         return AgentResult(key, stage, role, result)

@@ -40,6 +40,7 @@ class AgentRunRequest:
     model: str
     run_dir: Path
     role: str
+    tools: tuple[str, ...] = ()  # the gateway tools the agent is granted; empty means the runner's own profile
     gateway_env: dict[str, str] = field(default_factory=dict)
     access: bool = False
     timeout: float = 3600.0
@@ -81,16 +82,19 @@ def compose_system_prompt(base: str, bot_email: str = "", credentials_path: str 
 
 def gateway_env(*, role: str, key: str, db_path: str, worktree: Path, test_cmd: str, app_cmd: str, app_url: str,
                 bot_email: str, credentials_path: str, regression_url: str, on_dev: bool,
-                runner_secret: str = "") -> dict[str, str]:
+                runner_secret: str = "", tools: tuple[str, ...] = ()) -> dict[str, str]:
     """The scope the gateway gets from the environment: who the agent is, and what it may reach.
 
-    The runner secret goes to the dev deploy's hostname only. Prod is never configured here.
+    The runner secret goes to the dev deploy's hostname only. Prod is never configured here. The granted tools go
+    in WF_TOOLS; with no grants the gateway offers all its tools, as it did before grants existed.
     """
     env = {
         "WF_ROLE": role, "WF_KEY": key, "WF_DB": db_path, "WF_WORKTREE": str(worktree),
         "WF_TEST_CMD": test_cmd, "WF_APP_CMD": app_cmd, "WF_APP_URL": app_url,
         "WF_BOT_EMAIL": bot_email, "WF_BOT_CREDENTIALS": credentials_path,
     }
+    if tools:
+        env["WF_TOOLS"] = ",".join(tools)
     if runner_secret and regression_url:
         env["WF_RUNNER_SECRET"] = runner_secret
         env["WF_RUNNER_SECRET_HOST"] = urlsplit(regression_url).hostname or ""
