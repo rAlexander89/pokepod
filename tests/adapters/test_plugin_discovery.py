@@ -36,3 +36,13 @@ def test_load_installed_enables_only_what_is_listed(monkeypatch):
     monkeypatch.setattr(discovery, "entry_points", lambda group: eps)
     report = discovery.load_installed(enabled=["wf-jira"])
     assert report.loaded == ["wf-jira"] and "wf-other" not in report.rejected
+
+
+def test_an_entry_point_that_names_a_class_is_instantiated(monkeypatch):
+    """Entry points name a plugin class, as the packages do. Discovery makes the instance the loader registers."""
+    eps = [FakeEntryPoint("wf-jira", Plugin)]
+    monkeypatch.setattr(discovery, "entry_points", lambda group: eps)
+    candidates, broken = discovery.discover()
+    assert broken == {}
+    (name, obj), = candidates
+    assert name == "wf-jira" and isinstance(obj, Plugin)

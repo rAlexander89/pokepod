@@ -24,7 +24,8 @@ def discover(group: str = GROUP) -> tuple[list[tuple[str, object]], dict[str, st
     for ep in entry_points(group=group):
         identity = identity_of(ep.name)
         try:
-            found.append((identity, ep.load()))
+            target = ep.load()
+            found.append((identity, target() if isinstance(target, type) else target))  # an entry point names the class
         except Exception as e:  # a broken installed package must not stop the others
             broken[identity] = f"could not load: {e}"
     return found, broken
