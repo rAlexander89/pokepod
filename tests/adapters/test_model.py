@@ -81,7 +81,7 @@ def test_unknown_provider_lists_options():
     cfg = ModelConfig(provider="gemini", model="m")
     with pytest.raises(ProviderNotAllowed, match="ollama"):
         build_model(cfg, env={})
-    assert known_providers() == ["anthropic-api", "claude-code", "ollama"]
+    assert known_providers() == ["anthropic-api", "ollama"]  # claude-code is a plugin now
 
 
 def test_call_is_recorded_in_ledger(tmp_path):

@@ -2,13 +2,43 @@
 
 from __future__ import annotations
 
+import time
+
 from wf import plugin_api as api
 from wf.application.ports.model import ModelPort
 from wf.domain.execution.model import Message as DomainMessage
 from wf.domain.execution.model import ModelError
 from wf.domain.execution.model import ModelRequest as DomainRequest
+from wf.domain.execution.model import ModelResponse as DomainResponse
 
 DEFAULT_MAX_TOKENS = 1024
+
+
+class PluginModel:
+    """The domain's ModelPort over a plugin's ModelRunner. The model name comes from the config and rides each
+    request. The plugin contract's usage has no cache counts and the domain's response has no provider field, so
+    cache tokens are zero for a plugin model; the call's duration is measured here."""
+
+    def __init__(self, runner: api.ModelRunner, *, name: str, model: str):
+        self._runner = runner
+        self.name = name
+        self._model = model
+
+    def complete(self, request: DomainRequest) -> DomainResponse:
+        plugin_request = api.ModelRequest(
+            system=request.system,
+            messages=tuple(api.Message(role=m.role, content=m.content) for m in request.messages),
+            model=self._model, max_tokens=request.max_tokens)
+        started = time.monotonic()
+        try:
+            response = self._runner.complete(plugin_request)
+        except api.ContractError as e:
+            raise ModelError(e.message) from e
+        usage = response.usage
+        return DomainResponse(
+            text=response.text, model=self._model,
+            input_tokens=usage.input_tokens if usage else 0, output_tokens=usage.output_tokens if usage else 0,
+            duration_ms=int((time.monotonic() - started) * 1000))
 
 
 class ModelPortRunner:

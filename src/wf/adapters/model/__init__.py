@@ -2,7 +2,8 @@
 
 - `ollama`: a local model served by Ollama. No cloud terms apply.
 - `anthropic-api`: the Claude API, billed per token, authenticated with an API key.
-- `claude-code`: the Claude Code CLI under this host's own login. Only where access is provisioned.
+
+`claude-code` is a plugin (plugins/rAlexander89/claude-code); the composition root asks the plugin registry for it.
 """
 
 from __future__ import annotations
@@ -16,10 +17,9 @@ from wf.domain.execution.model import ProviderNotAllowed
 def _registry() -> dict[str, Callable[..., ModelPort]]:
     # Imported here so the port module has no provider imports at load time.
     from wf.adapters.model.anthropic_api import AnthropicAPIModel
-    from wf.adapters.model.claude_code import ClaudeCodeModel
     from wf.adapters.model.ollama import OllamaModel
 
-    return {"ollama": OllamaModel, "anthropic-api": AnthropicAPIModel, "claude-code": ClaudeCodeModel}
+    return {"ollama": OllamaModel, "anthropic-api": AnthropicAPIModel}
 
 
 def known_providers() -> list[str]:

@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
-from wf.adapters.model.claude_code import CLAUDE_BIN, subscription_env
+from wf.adapters.system.claude_cli import CLAUDE_BIN, subscription_env
 from wf.domain.execution.model import ProviderNotAllowed
 
 READ_TOOLS = [

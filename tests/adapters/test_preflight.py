@@ -2,12 +2,11 @@ import subprocess
 from pathlib import Path
 
 from tests.builders import migrated
-from wf.adapters.runner import claude_code as claude_run
 from wf.adapters.system import preflight as preflight
 
 from wf.entrypoints import cli
-from wf.adapters.model import claude_code
-from wf.adapters.model.claude_code import subscription_env
+from wf.adapters.system import claude_cli
+from wf.adapters.system.claude_cli import subscription_env
 
 FOUND = lambda name: f"/usr/local/bin/{name}"  # noqa: E731
 MISSING = lambda name: None  # noqa: E731
@@ -32,19 +31,9 @@ def test_subscription_env_removes_key_variables_without_touching_the_original():
     assert "ANTHROPIC_API_KEY" in original  # the caller's copy is unchanged
 
 
-def test_runs_and_completions_do_not_inherit_the_key(monkeypatch):
-    seen = []
-
-    def fake_run(argv, **kw):
-        seen.append(kw["env"])
-        return subprocess.CompletedProcess(argv, 0, stdout="{}", stderr="")
-
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-leak")
-    monkeypatch.setattr(claude_code.subprocess, "run", fake_run)
-    monkeypatch.setattr(claude_run.subprocess, "run", fake_run)
-    claude_code.default_runner(["claude"], 5)
-    claude_run.default_runner(["claude"], Path("."), 5)
-    assert all("ANTHROPIC_API_KEY" not in env for env in seen)
+def test_the_claude_cli_name_and_key_variables_are_the_core_copy():
+    assert claude_cli.CLAUDE_BIN == "claude"
+    assert claude_cli.KEY_VARS == ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
 def test_ready_mac_passes_every_required_check():

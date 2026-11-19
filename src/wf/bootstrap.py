@@ -48,12 +48,13 @@ from wf.application.plugins.loader import LoadReport
 from wf.application.plugins.registry import RegistrationError
 from wf.adapters.persistence.sqlite.schema import connect, require_current, upgrade
 from wf.adapters import model as models
+from wf.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
+from wf.adapters.contracts.models import PluginModel
 from wf.adapters.model.recording import record_call
-from wf.adapters.runner import claude_code
-from wf.adapters.runner.claude_code import ClaudeCodeRunner
 from wf.adapters.runner.prompts import FilePromptLibrary
 from wf.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from wf.adapters.tracker import integrations, jira_session
+from wf.adapters.system import claude_cli
 from wf.adapters.system.preflight import MacMachineChecks
 from wf.adapters.workflow.engine import LangGraphEngine
 from wf.adapters.workspace.onboarding import GitRepoFinder
@@ -80,6 +81,7 @@ from wf.application.ports.setup import AppEnvironment, BotAccounts, MachineCheck
 from wf.application.settings import RepoSettings, Settings
 from wf.domain.board.errors import BoardError
 from wf.domain.board.events import TicketMoved
+from wf.domain.execution.model import ProviderNotAllowed
 from wf.application.tracker.handlers import on_ticket_moved
 from wf.application.tracker.intake import Intake
 from wf.application.tracker.outbox import OutboxService
@@ -88,6 +90,8 @@ from wf.application.tracker.triggers import TriggerPipeline
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 GATEWAY_COMMAND = [sys.executable, "-m", "wf.entrypoints.gateway"]
+CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the model of this name
+CLAUDE_CODE_NOT_ENABLED = "Claude Code runs are not enabled on this machine; set claude_code_access in the model config"
 
 
 class _NoRepoWorkspace:
@@ -252,8 +256,7 @@ class Session:
     def agents(self, s: Settings) -> AgentRunService:
         return AgentRunService(
             commands=self.tickets, queries=self.queries, runs=self.agent_runs, workspace=self._workspace(s),
-            runner=self._c.overrides.agent_runner or ClaudeCodeRunner(gateway_command=GATEWAY_COMMAND,
-                                                                     claude_bin=self._c.claude_bin()),
+            runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
             prompts=FilePromptLibrary(PROMPTS_DIR), runs_dir=s.runs_dir, clock=self._c.clock)
 
     def passes(self, s: Settings) -> PassService:
@@ -347,7 +350,7 @@ class Container:
         self.clock = clock
         self.log: ActivityLog = log or NullLog()
         self.runner_secret = os.environ.get("WF_RUNNER_SECRET", "") if runner_secret is None else runner_secret
-        self.claude_bin = claude_bin or (lambda: shutil.which(claude_code.CLAUDE_BIN))
+        self.claude_bin = claude_bin or (lambda: shutil.which(claude_cli.CLAUDE_BIN))
         self.overrides = overrides or Overrides()
         if plugins is None:  # the plugins the config enables; none until the user enables some
             plugins = load_for_config(workspace_config.load(self.config_path))
@@ -396,20 +399,29 @@ class Container:
     def repo_finder(self) -> RepoFinder:
         return GitRepoFinder()
 
-    @staticmethod
-    def agent_profiles() -> list[str]:
-        return sorted(claude_code.PROFILES)
-
     def usage_log(self) -> SqliteUsageLog:
         return SqliteUsageLog(self.db_path, clock=self.clock)
 
     def lifecycle(self) -> SqliteLifecycleLog:
         return SqliteLifecycleLog(self.db_path, clock=self.clock)
 
-    @staticmethod
-    def model(cfg, env: dict):
-        """The language-model adapter the config names."""
-        return models.build_model(cfg, env=env)
+    def model(self, cfg, env: dict):
+        """The language-model adapter the config names: one of the core's, or a plugin's from the registry."""
+        if cfg.provider in models.known_providers():
+            return models.build_model(cfg, env=env)
+        if cfg.provider == CLAUDE_CODE and not cfg.claude_code_access:
+            raise ProviderNotAllowed(CLAUDE_CODE_NOT_ENABLED)
+        try:
+            factory = self.plugins.registry.provider("ModelRunner", cfg.provider)
+        except RegistrationError:
+            raise ProviderNotAllowed(
+                f"model provider {cfg.provider!r} is not installed or not enabled; "
+                f"choose one of {models.known_providers()}, or enable its plugin in the config") from None
+        try:
+            runner = factory(claude_bin=self.claude_bin())
+        except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
+            raise ProviderNotAllowed(e.message) from e
+        return PluginModel(runner, name=cfg.provider, model=cfg.model)
 
     def record_model_call(self, agent: str, response, *, ticket: str | None = None, provider: str | None = None) -> None:
         record_call(self.usage_log(), agent, response, ticket=ticket, provider=provider)
@@ -422,9 +434,18 @@ class Container:
     def app_session(**settings) -> LocalAppSession:
         return LocalAppSession(AppSettings(**settings))
 
-    @staticmethod
-    def agent_runner(gateway_command: list[str], claude_bin: str | None) -> ClaudeCodeRunner:
-        return ClaudeCodeRunner(gateway_command=gateway_command, claude_bin=claude_bin)
+    def agent_runner(self, gateway_command: list[str], claude_bin: str | None):
+        """The agent runner, as the domain's AgentRunner: the plugin's, or one that refuses when no plugin is enabled."""
+        try:
+            factory = self.plugins.registry.provider("AgentRunner", CLAUDE_CODE)
+        except RegistrationError:
+            return NoAgentRunner(f"agent runs need the {CLAUDE_CODE} plugin, which is not installed or not enabled; "
+                                 "enable it in the config")
+        try:
+            runner = factory(gateway_command=gateway_command, claude_bin=claude_bin)
+        except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
+            return NoAgentRunner(e.message)
+        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
 
     def runs(self) -> SqliteRunRegistry:
         return SqliteRunRegistry(self.db_path)
