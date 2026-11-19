@@ -20,7 +20,7 @@ from wf.adapters.contracts.items import BoardItemSource
 from wf.adapters.contracts.models import ModelPortRunner
 from wf.adapters.contracts.source_control import ForgeSourceControl
 from wf.adapters.contracts.workspace import GitWorkspaceAdapter
-from wf.adapters.runner.claude_code import ClaudeCodeRunner
+from wf_claude_code import ClaudeCodeRunner
 
 SAME, GAP, NEW = "same", "gap", "new"
 
@@ -55,9 +55,10 @@ MAP = [
 
     ("ModelRunner", "complete", ModelPortRunner, "complete", SAME, "the model port; per-request model not supported"),
 
-    ("AgentRunner", "run", ClaudeCodeRunner, "run", GAP,
-     "takes the domain's request, which needs a prompt library, a model name and a run folder the contract does "
-     "not carry; tool grants are not enforced until the engine's dispatch exists"),
+    ("AgentRunner", "run", ClaudeCodeRunner, "run", SAME,
+     "the claude-code plugin's runner. The host's contract adapter (wf.adapters.contracts.agents) refuses a run "
+     "with a gateway scope, since the contract has no field for it; tool grants are not enforced until the engine's "
+     "dispatch exists"),
 
     ("ToolLifecycle", "setup", None, None, NEW, "no plugin lifecycle yet"),
     ("ToolLifecycle", "health", None, None, NEW, "no plugin lifecycle yet"),

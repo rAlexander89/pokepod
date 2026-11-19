@@ -12,7 +12,8 @@ import pytest
 from tests.builders import (migrated, 
     GIT_ENV, PROJECT_WITH_MERGED, git, insert_ticket, make_container, payload, set_stage, sync, ticket, ticket_row,
 )
-from wf.adapters.runner.claude_code import ClaudeCodeRunner
+from wf.adapters.contracts.agents import PluginAgentRunner
+from wf_claude_code import ClaudeCodeRunner
 from wf.application.delivery.publish import PublishBlocked
 from wf.bootstrap import Overrides, Session
 from wf.domain.board.errors import BoardError
@@ -37,8 +38,10 @@ class World:
     def __init__(self, tmp_path, repo, conn, *, git_runner=None, forge=None, **config):
         sync(conn, payload(projects=[PROJECT_WITH_MERGED], tickets=[ticket("ABC-1", status="Ready for dev")]))
         self.conn, self.repo, self.tmp_path, self.calls = conn, repo, tmp_path, []
-        runner = ClaudeCodeRunner(gateway_command=[sys.executable, "-m", "wf.entrypoints.gateway"],
-                                  claude_bin="/bin/echo", runner=fake_claude(self.calls))
+        runner = PluginAgentRunner(
+            ClaudeCodeRunner(gateway_command=[sys.executable, "-m", "wf.entrypoints.gateway"],
+                             claude_bin="/bin/echo", runner=fake_claude(self.calls)),
+            not_enabled="Claude Code runs are not enabled on this machine")
         self.container = make_container(tmp_path, repo=repo, overrides=Overrides(
             agent_runner=runner, git_runner=git_runner, forge=forge), **config)
         self.settings = self.container.settings()

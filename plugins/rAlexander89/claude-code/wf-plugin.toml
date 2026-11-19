@@ -1,0 +1,14 @@
+name = "claude-code"
+version = "0.1.0"
+api = ">=0.1,<0.2"            # the plugin API range it was written against
+provides = ["ModelRunner", "AgentRunner"]  # ports it implements
+capabilities = ["subprocess"]  # declared for the consent prompt; not enforced in v1
+display_name = "Claude Code"
+description = "The language model and the agent runner, through the claude CLI under the operator's own login."
+source = "https://github.com/rAlexander89/wf-plugin-claude-code"
+
+[author]
+slug = "rAlexander89"       # the first half of the plugin's identity
+name = "<your name>"
+twitter = "lda_trb"
+linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"

@@ -1,13 +1,10 @@
-"""One agent run through Claude Code: `claude -p` started in a ticket's worktree.
+"""One agent run through Claude Code: `claude -p` started in a worktree, connected to the gateway only.
 
-The harness creates the worktree and the run directory first. This module builds the
-command, writes the gateway's MCP config, starts the process with a time limit, and
-saves the streamed output. It refuses to run unless `claude_code_access` is enabled.
+The host creates the worktree and the run directory first. This module builds the command, writes the gateway's
+MCP config, starts the process with a time limit, and saves the streamed output.
 
-Profiles set what the run may do. Built-in tools are limited to the worktree's file
-tools. Shell access is left out, so tests run through a gateway tool that executes
-them in the run container. The gateway tool names are placeholders until the gateway
-server exists, and they must match its server name.
+The profile is the agent's id (`request.agent`): each profile says which built-in tools and which gateway tools
+the run may use. Shell access is left out, so tests run through a gateway tool that executes them.
 """
 
 from __future__ import annotations
@@ -15,21 +12,22 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from wf.domain.execution.agent_run import AgentRunRequest, RunResult  # noqa: F401
-from wf.adapters.model.claude_code import CLAUDE_BIN, subscription_env
-from wf.domain.execution.model import ProviderNotAllowed
+from wf import plugin_api as api
+
+from .env import subscription_env
+from .model import PROVIDER
 
 GATEWAY_SERVER = "gateway"
+
 
 def _tools(*names: str) -> list[str]:
     return [f"mcp__{GATEWAY_SERVER}__{n}" for n in names]
 
 
-# Each role gets only the gateway tools its job needs. Only dev may edit files.
+# Each role gets only the gateway tools its job needs. Only dev and performance may edit files.
 PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
@@ -76,6 +74,7 @@ for _spec in PROFILES.values():
 
 # (argv, cwd, timeout seconds) -> CompletedProcess. Injected so tests run offline.
 Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
+SHORT_STDERR = 8000  # the tail of stderr kept in the run folder
 
 
 def default_runner(argv: list[str], cwd: Path, timeout: float) -> "subprocess.CompletedProcess[str]":
@@ -94,9 +93,10 @@ def build_argv(
     allowed_tools: list[str],
     add_dir: Path,
 ) -> list[str]:
-    return [
-        claude_bin, "-p", prompt,
-        "--model", model,
+    argv = [claude_bin, "-p", prompt]
+    if model:
+        argv += ["--model", model]  # empty means the CLI's own default
+    return argv + [
         "--append-system-prompt", system_prompt,
         "--output-format", "stream-json", "--verbose",
         "--mcp-config", str(mcp_config), "--strict-mcp-config",
@@ -111,11 +111,12 @@ def build_argv(
 def write_mcp_config(run_dir: Path, gateway_command: list[str], env: dict[str, str] | None = None) -> Path:
     """Write the MCP config that connects the run to the gateway only. Readable by the owner alone.
 
-    `env` carries the run's scope (role, ticket, database, worktree) into the gateway process.
+    `env` carries the run's scope into the gateway process. The plugin contract has no field for it yet, so the
+    runner passes none; see the host's contract adapter.
     """
     if not gateway_command:
-        raise ValueError("gateway command is empty")
-    server = {"command": gateway_command[0], "args": gateway_command[1:]}
+        raise api.ContractError("gateway command is empty")
+    server: dict = {"command": gateway_command[0], "args": list(gateway_command[1:])}
     if env:
         server["env"] = dict(env)
     config = {"mcpServers": {GATEWAY_SERVER: server}}
@@ -138,73 +139,67 @@ def _final_event(stdout: str) -> dict | None:
     return final
 
 
-def run(
-    *,
-    worktree: Path,
-    prompt: str,
-    system_prompt: str,
-    model: str,
-    run_dir: Path,
-    profile: str,
-    gateway_command: list[str],
-    access: bool,
-    gateway_env: dict[str, str] | None = None,
-    timeout: float = 3600.0,
-    claude_bin: str | None = None,
-    runner: Runner | None = None,
-) -> RunResult:
-    if not access:
-        raise ProviderNotAllowed(
-            "Claude Code runs are not enabled on this machine; set claude_code_access in the model config"
-        )
-    if profile not in PROFILES:
-        raise ValueError(f"unknown profile {profile!r}; choose one of {sorted(PROFILES)}")
-    if not worktree.is_dir() or not (worktree / ".git").exists():
-        raise ValueError(f"{worktree} is not a git worktree")
-    if not claude_bin:
-        raise ProviderNotAllowed("the claude CLI is not on PATH")
-
-    run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    mcp_config = write_mcp_config(run_dir, gateway_command, gateway_env)
-    spec = PROFILES[profile]
-    argv = build_argv(
-        claude_bin=claude_bin,
-        prompt=prompt,
-        system_prompt=system_prompt,
-        model=model,
-        mcp_config=mcp_config,
-        builtin_tools=spec["builtin_tools"],
-        allowed_tools=spec["allowed_tools"],
-        add_dir=worktree,
-    )
-
-    output_path = run_dir / "output.jsonl"
-    run_fn = runner or default_runner
-    try:
-        proc = run_fn(argv, worktree, timeout)
-        stdout, stderr, code, timed_out = proc.stdout or "", proc.stderr or "", proc.returncode, False
-    except subprocess.TimeoutExpired as e:
-        stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-        stderr = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
-        code, timed_out = None, True
-
-    output_path.write_text(stdout)
-    (run_dir / "stderr.log").write_text(stderr[-8000:])
-    return RunResult(exit_code=code, timed_out=timed_out, output_path=output_path,
-                     final=_final_event(stdout))
+def _is_worktree(path: Path) -> bool:
+    return path.is_dir() and (path / ".git").exists()
 
 
 class ClaudeCodeRunner:
     """AgentRunner over the Claude Code CLI: one `claude -p` process per run, connected to the gateway."""
 
     def __init__(self, *, gateway_command: list[str], claude_bin: str | None = None, runner: Runner | None = None):
-        self._gateway_command = gateway_command
+        self._gateway_command = list(gateway_command)
         self._claude_bin = claude_bin
-        self._runner = runner
+        self._runner = runner or default_runner
 
-    def run(self, request: AgentRunRequest) -> RunResult:
-        return run(
-            worktree=request.worktree, prompt=request.prompt, system_prompt=request.system_prompt,
-            model=request.model, run_dir=request.run_dir, profile=request.role,
-            gateway_command=self._gateway_command, access=request.access, gateway_env=request.gateway_env,
-            timeout=request.timeout, claude_bin=self._claude_bin, runner=self._runner)
+    def run(self, request: api.AgentRunRequest) -> api.AgentRunResult:
+        profile = request.agent
+        if profile not in PROFILES:
+            raise api.ContractError(f"unknown profile {profile!r}; choose one of {sorted(PROFILES)}")
+        if not request.workdir or not _is_worktree(Path(request.workdir)):
+            raise api.ContractError(f"{request.workdir} is not a git worktree")
+        if not self._claude_bin:
+            raise api.ContractError("the claude CLI is not on PATH")
+        if not request.run_dir:
+            raise api.ContractError("a run needs a run directory")
+        worktree = Path(request.workdir)
+        run_dir = Path(request.run_dir)
+
+        run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        mcp_config = write_mcp_config(run_dir, self._gateway_command)
+        spec = PROFILES[profile]
+        argv = build_argv(
+            claude_bin=self._claude_bin,
+            prompt=request.prompt,
+            system_prompt=request.system_prompt,
+            model=request.model,
+            mcp_config=mcp_config,
+            builtin_tools=spec["builtin_tools"],
+            allowed_tools=spec["allowed_tools"],
+            add_dir=worktree,
+        )
+
+        output_path = run_dir / "output.jsonl"
+        try:
+            proc = self._runner(argv, worktree, request.timeout_seconds)
+            stdout, stderr, code, timed_out = proc.stdout or "", proc.stderr or "", proc.returncode, False
+        except subprocess.TimeoutExpired as e:
+            stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            stderr = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+            code, timed_out = None, True
+
+        output_path.write_text(stdout)
+        (run_dir / "stderr.log").write_text(stderr[-SHORT_STDERR:])
+        final = _final_event(stdout)
+        usage = None
+        if final is not None and isinstance(final.get("usage"), dict):
+            u = final["usage"]
+            usage = api.Usage(provider=PROVIDER, model=request.model,
+                              input_tokens=int(u.get("input_tokens", 0)),
+                              output_tokens=int(u.get("output_tokens", 0)))
+        if timed_out:
+            status = "timed_out"
+        else:
+            status = "completed" if code == 0 else "failed"
+        return api.AgentRunResult(
+            status=status, output=str(final.get("result", "")) if final else "", usage=usage,
+            exit_code=code, output_path=str(output_path))
