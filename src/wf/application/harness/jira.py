@@ -8,35 +8,36 @@ from __future__ import annotations
 
 from typing import Callable
 
+from wf import plugin_api as api
 from wf.application.board.tickets import TicketCommands
-from wf.application.ports.board import BoardQueries, BoardSync
+from wf.application.ports.board import BoardQueries
 from wf.application.ports.harness import ActivityLog, Tracker
 from wf.application.tracker.outbox import OutboxService
-from wf.domain.board.payload import SyncResult
+from wf.domain.board.errors import BoardError
 
 
 class JiraService:
-    def __init__(self, *, tracker: Tracker, sync: BoardSync, queries: BoardQueries, commands: TicketCommands,
+    def __init__(self, *, tracker: Tracker, items: api.ItemSource, queries: BoardQueries, commands: TicketCommands,
                  outbox: OutboxService, log: ActivityLog, clock: Callable[[], float]):
         self._tracker = tracker
-        self._sync = sync
+        self._items = items
         self._queries = queries
         self._commands = commands
         self._outbox = outbox
         self._log = log
         self._clock = clock
 
-    def sync(self) -> SyncResult:
-        """Read the user's tickets from Jira and apply them to the board."""
-        payload = self._tracker.fetch_sync_payload()
-        self._sync.carry_workflow_statuses(payload)
-        result = self._sync.apply(payload, self._clock)
-        counts = result.counts
-        self._log.log(f"synced {len(payload['tickets'])} ticket(s) from Jira; "
-                      f"{counts.get('tickets_created', 0)} new, {counts.get('tickets_updated', 0)} updated")
-        for problem in result.problems:
-            self._log.log(f"sync: {problem}")
-        return result
+    def sync(self) -> None:
+        """Read the user's tickets from Jira and apply them to the board, through the Jira item source.
+
+        Without the Jira plugin the source refuses with the reason. A contract error is raised as a board error, so
+        the web app and the CLI show it the way they show every other board refusal.
+        """
+        try:
+            items = self._items.list_items(api.DEFAULT_WORKFLOW_ID, {})
+        except api.ContractError as e:
+            raise BoardError(e.message) from e
+        self._log.log(f"synced {len(items)} ticket(s) from Jira")
 
     def send_queued(self) -> None:
         """Send the moves waiting in the outbox: read Jira's state, plan, send, and record the results."""
