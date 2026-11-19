@@ -27,6 +27,9 @@ def _tools(*names: str) -> list[str]:
     return [f"mcp__{GATEWAY_SERVER}__{n}" for n in names]
 
 
+# Connector-only runs: no built-in tools and no gateway tools. The connector tools come from the request.
+CONNECTOR_ONLY: dict[str, list[str]] = {"builtin_tools": [], "allowed_tools": []}
+
 # Each role gets only the gateway tools its job needs. Only dev and performance may edit files.
 PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
@@ -100,7 +103,7 @@ def build_argv(
         "--append-system-prompt", system_prompt,
         "--output-format", "stream-json", "--verbose",
         "--mcp-config", str(mcp_config), "--strict-mcp-config",
-        "--tools", *builtin_tools,
+        "--tools", *(builtin_tools or [""]),  # an empty value means no built-in tools
         "--allowedTools", *allowed_tools,
         "--add-dir", str(add_dir),
         "--permission-mode", "default",
@@ -152,20 +155,25 @@ class ClaudeCodeRunner:
 
     def run(self, request: api.AgentRunRequest) -> api.AgentRunResult:
         profile = request.agent
-        if profile not in PROFILES:
+        if profile in PROFILES:
+            spec = PROFILES[profile]
+        elif request.external_tools:
+            # A connector-only run (for example a tracker read): no built-in tools, no gateway tools, only the
+            # connector tools the plugin asked for, which the install consented to.
+            spec = CONNECTOR_ONLY
+        else:
             raise api.ContractError(f"unknown profile {profile!r}; choose one of {sorted(PROFILES)}")
-        if not request.workdir or not _is_worktree(Path(request.workdir)):
+        if request.workdir is not None and not _is_worktree(Path(request.workdir)):
             raise api.ContractError(f"{request.workdir} is not a git worktree")
         if not self._claude_bin:
             raise api.ContractError("the claude CLI is not on PATH")
         if not request.run_dir:
             raise api.ContractError("a run needs a run directory")
-        worktree = Path(request.workdir)
+        worktree = Path(request.workdir) if request.workdir else Path(request.run_dir)
         run_dir = Path(request.run_dir)
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         mcp_config = write_mcp_config(run_dir, self._gateway_command, dict(request.env))
-        spec = PROFILES[profile]
         argv = build_argv(
             claude_bin=self._claude_bin,
             prompt=request.prompt,
@@ -173,7 +181,7 @@ class ClaudeCodeRunner:
             model=request.model,
             mcp_config=mcp_config,
             builtin_tools=spec["builtin_tools"],
-            allowed_tools=spec["allowed_tools"],
+            allowed_tools=spec["allowed_tools"] + list(request.external_tools),
             add_dir=worktree,
         )
 
