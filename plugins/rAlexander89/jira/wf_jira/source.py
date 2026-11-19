@@ -106,18 +106,29 @@ class JiraItemSource:
     def _read(self) -> dict:
         """One agent run that reads Jira. Returns the validated sync payload."""
         self._scratch.mkdir(parents=True, exist_ok=True)
-        result = self._runner.run(api.AgentRunRequest(
+        result = self._run_with_retries(lambda: self._runner.run(api.AgentRunRequest(
             agent=AGENT,
             prompt=sync_prompt(SYNC_JQL),
             system_prompt=SYSTEM_PROMPT,
             model=self._model,
             tools=(),                              # the plugin grants no engine tools
-            workdir=str(self._scratch),
+            workdir=None,                          # a read has no worktree; the run works in its run folder
             run_dir=str(self._scratch / "runs" / uuid.uuid4().hex),
             timeout_seconds=SYNC_TIMEOUT_SECONDS,
             external_tools=tuple(READ_TOOLS),      # the Atlassian connector's read tools, and nothing else
-        ))
+        )))
         return read_answer(result)
+
+    @staticmethod
+    def _run_with_retries(run, attempts: int = 3, pause_seconds: float = 5.0):
+        """A connector that is still connecting when a run starts is retried; anything else is raised at once."""
+        for attempt in range(1, attempts + 1):
+            try:
+                return run()
+            except api.ContractError as e:
+                if not e.retryable or attempt == attempts:
+                    raise
+                time.sleep(pause_seconds)
 
     def _known(self, ref: api.ItemRef) -> None:
         if self.get_item(ref) is None:

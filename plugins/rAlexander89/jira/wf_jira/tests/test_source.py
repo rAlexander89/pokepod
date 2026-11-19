@@ -87,7 +87,8 @@ def test_a_sync_is_one_agent_run_with_the_connector_read_tools_and_no_engine_too
     assert req.external_tools == tuple(READ_TOOLS)
     assert req.model == "m"
     assert "searchJiraIssuesUsingJql" in req.prompt and "assignee = currentUser()" in req.prompt
-    assert req.workdir == str(tmp_path / "jira")
+    assert req.workdir is None  # a read has no worktree
+    assert req.run_dir.startswith(str(tmp_path / "jira"))
     assert req.run_dir.startswith(str(tmp_path / "jira" / "runs"))
 
 

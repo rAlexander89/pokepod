@@ -91,18 +91,20 @@ def build_argv(
     prompt: str,
     system_prompt: str,
     model: str,
-    mcp_config: Path,
+    mcp_config: Path | None,
     builtin_tools: list[str],
     allowed_tools: list[str],
     add_dir: Path,
 ) -> list[str]:
+    """mcp_config: the gateway only, for agent runs. None for connector-only runs, which keep the user's own connectors
+    (the Atlassian connector, for example) and so do not use --strict-mcp-config."""
     argv = [claude_bin, "-p", prompt]
     if model:
         argv += ["--model", model]  # empty means the CLI's own default
     return argv + [
         "--append-system-prompt", system_prompt,
         "--output-format", "stream-json", "--verbose",
-        "--mcp-config", str(mcp_config), "--strict-mcp-config",
+        *(["--mcp-config", str(mcp_config), "--strict-mcp-config"] if mcp_config else []),
         "--tools", *(builtin_tools or [""]),  # an empty value means no built-in tools
         "--allowedTools", *allowed_tools,
         "--add-dir", str(add_dir),
@@ -127,6 +129,51 @@ def write_mcp_config(run_dir: Path, gateway_command: list[str], env: dict[str, s
     with os.fdopen(fd, "w") as f:
         f.write(json.dumps(config, indent=2) + "\n")
     return path
+
+
+def _connector_status(stdout: str) -> dict[str, str]:
+    """The status of each MCP server, as the run's start-of-session event reports it: {server: "connected", ...}."""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "system" and event.get("subtype") == "init":
+            return {str(m.get("name")): str(m.get("status")) for m in event.get("mcp_servers", []) if isinstance(m, dict)}
+    return {}
+
+
+def _required_servers(external_tools) -> set[str]:
+    """The servers named in mcp__<server>__<tool> names."""
+    servers = set()
+    for name in external_tools:
+        parts = name.split("__")
+        if len(parts) >= 3 and parts[0] == "mcp":
+            servers.add(parts[1])
+    return servers
+
+
+def _check_connectors(stdout: str, external_tools) -> None:
+    """Refuse a run whose connectors were not connected when it started. The start-of-session event is the signal:
+    not a guess from the model's words. A connector still connecting is retryable; one that failed or needs sign-in
+    tells the user what to do."""
+    required = _required_servers(external_tools)
+    if not required:
+        return
+    status = _connector_status(stdout)
+    for server in sorted(required):
+        state = status.get(server)
+        if state == "connected":
+            continue
+        if state is None:
+            raise api.ContractError(
+                f"The {server} connector is not set up in Claude Code. Add it there and try again.", retryable=False)
+        if state == "pending":
+            raise api.ContractError(
+                f"The {server} connector was still connecting when the run started. Try again.", retryable=True)
+        raise api.ContractError(
+            f"The {server} connector is not connected in Claude Code (status: {state}). "
+            "Connect or sign in to it there and try again.", retryable=False)
 
 
 def _final_event(stdout: str) -> dict | None:
@@ -173,7 +220,7 @@ class ClaudeCodeRunner:
         run_dir = Path(request.run_dir)
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        mcp_config = write_mcp_config(run_dir, self._gateway_command, dict(request.env))
+        mcp_config = None if spec is CONNECTOR_ONLY else write_mcp_config(run_dir, self._gateway_command, dict(request.env))
         argv = build_argv(
             claude_bin=self._claude_bin,
             prompt=request.prompt,
@@ -196,6 +243,7 @@ class ClaudeCodeRunner:
 
         output_path.write_text(stdout)
         (run_dir / "stderr.log").write_text(stderr[-SHORT_STDERR:])
+        _check_connectors(stdout, request.external_tools)
         final = _final_event(stdout)
         usage = None
         if final is not None and isinstance(final.get("usage"), dict):

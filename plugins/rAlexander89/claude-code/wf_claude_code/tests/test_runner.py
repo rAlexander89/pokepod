@@ -3,6 +3,9 @@
 import json
 import stat
 import subprocess
+import json
+
+INIT_CONNECTED = json.dumps({"type": "system", "subtype": "init", "mcp_servers": [{"name": "atlassian", "status": "connected"}]})
 from pathlib import Path
 
 import pytest
@@ -15,7 +18,7 @@ GATEWAY = ["python", "-m", "gateway"]
 BIN = "/usr/local/bin/claude"
 
 
-def _proc(stdout="", returncode=0, stderr=""):
+def _proc(stdout=INIT_CONNECTED, returncode=0, stderr=""):
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
@@ -105,7 +108,7 @@ def test_external_tools_are_added_to_the_allowed_tools(tmp_path):
 
     def fake(argv, cwd, timeout):
         seen["argv"] = argv
-        return _proc("")
+        return _proc(INIT_CONNECTED)
 
     external = ("mcp__atlassian__searchJiraIssuesUsingJql", "mcp__atlassian__getJiraIssue")
     _runner(fake).run(_request(tmp_path, external_tools=external))
