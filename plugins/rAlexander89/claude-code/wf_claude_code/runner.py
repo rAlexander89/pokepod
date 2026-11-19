@@ -173,7 +173,7 @@ class ClaudeCodeRunner:
             model=request.model,
             mcp_config=mcp_config,
             builtin_tools=spec["builtin_tools"],
-            allowed_tools=spec["allowed_tools"],
+            allowed_tools=spec["allowed_tools"] + list(request.external_tools),
             add_dir=worktree,
         )
 

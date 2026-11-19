@@ -30,4 +30,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins"]
-pythonpath = ["src", "plugins/rAlexander89/github", "plugins/rAlexander89/agents", "plugins/rAlexander89/claude-code"]
+pythonpath = ["src", "plugins/rAlexander89/github", "plugins/rAlexander89/agents", "plugins/rAlexander89/claude-code", "plugins/rAlexander89/jira"]

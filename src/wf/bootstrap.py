@@ -92,6 +92,9 @@ PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 GATEWAY_COMMAND = [sys.executable, "-m", "wf.entrypoints.gateway"]
 CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the model of this name
 CLAUDE_CODE_NOT_ENABLED = "Claude Code runs are not enabled on this machine; set claude_code_access in the model config"
+JIRA = "jira"  # the plugin that provides the Jira item source
+JIRA_NOT_ENABLED = ("Jira is not installed or not enabled; enable the rAlexander89/jira plugin in the config "
+                    "to sync with Jira")
 
 
 class _NoRepoWorkspace:
@@ -161,6 +164,18 @@ class NoSourceControl:
     """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
 
     name = ""
+
+    def __init__(self, reason: str):
+        self._reason = reason
+
+    def __getattr__(self, method: str):
+        def refuse(*args, **kwargs):
+            raise BoardError(self._reason)
+        return refuse
+
+
+class NoItemSource:
+    """The Jira item source when the Jira plugin is not enabled. Every call says why, and none is made."""
 
     def __init__(self, reason: str):
         self._reason = reason
@@ -304,8 +319,27 @@ class Session:
                                     model=s.model, claude_bin=self._c.claude_bin())
 
     def jira(self, s: Settings) -> JiraService:
-        return JiraService(tracker=self.tracker(s), sync=self.sync, queries=self.queries, commands=self.tickets,
-                           outbox=self.outbox, log=self._c.log, clock=self._c.clock)
+        return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
+                           commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock)
+
+    def jira_items(self, s: Settings):
+        """The Jira item source the plugin provides, given what the core supplies. Without the plugin, or without
+        the Claude Code runner it reads through, the source refuses with the reason."""
+        registry = self._c.plugins.registry
+        try:
+            factory = registry.provider("ItemSource", JIRA)
+        except RegistrationError:
+            return NoItemSource(JIRA_NOT_ENABLED)
+        try:
+            runner_factory = registry.provider("AgentRunner", CLAUDE_CODE)
+        except RegistrationError:
+            return NoItemSource(f"the Jira sync reads through the {CLAUDE_CODE} plugin, which is not installed or "
+                                "not enabled; enable it in the config")
+        agent_runner = runner_factory(gateway_command=GATEWAY_COMMAND, claude_bin=self._c.claude_bin())
+        return factory(agent_runner=agent_runner, tickets=SqliteTicketRepository(self.conn),
+                       outbox=SqliteOutboxQueue(self.conn), sync=self.sync,
+                       scratch_dir=str(s.runs_dir / "jira-items"), model=s.model,
+                       actor="api", origin="user", clock=self._c.clock)
 
     def pickup(self) -> PickupService:
         return PickupService(commands=self.tickets, queries=self.queries,

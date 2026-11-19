@@ -100,6 +100,35 @@ def test_run_command_limits_tools_and_connects_only_the_gateway(tmp_path):
     assert stat.S_IMODE(mcp.stat().st_mode) == 0o600
 
 
+def test_external_tools_are_added_to_the_allowed_tools(tmp_path):
+    seen = {}
+
+    def fake(argv, cwd, timeout):
+        seen["argv"] = argv
+        return _proc("")
+
+    external = ("mcp__atlassian__searchJiraIssuesUsingJql", "mcp__atlassian__getJiraIssue")
+    _runner(fake).run(_request(tmp_path, external_tools=external))
+    argv = seen["argv"]
+
+    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--add-dir")]
+    assert all(t in allowed for t in external)
+    assert "--tools" in argv and "Bash" not in allowed  # the external tools change nothing else
+
+
+def test_a_run_without_external_tools_is_unchanged(tmp_path):
+    seen = {}
+
+    def fake(argv, cwd, timeout):
+        seen["argv"] = argv
+        return _proc("")
+
+    _runner(fake).run(_request(tmp_path))
+    argv = seen["argv"]
+    allowed = argv[argv.index("--allowedTools") + 1: argv.index("--add-dir")]
+    assert not any(t.startswith("mcp__atlassian__") for t in allowed)
+
+
 def test_an_empty_model_leaves_the_cli_default(tmp_path):
     seen = {}
 
