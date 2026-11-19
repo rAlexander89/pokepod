@@ -60,6 +60,7 @@ class Registry:
     routes: list[Route] = field(default_factory=list)
     cycle_steps: list[Hook] = field(default_factory=list)
     wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
+    notifier: Callable[[str, str, str], None] = lambda kind, source, message: None  # set by the composition root
     screens: list[Screen] = field(default_factory=list)
     store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
 
@@ -126,6 +127,11 @@ class PluginHost:
 
     def wake(self) -> None:
         self._registry.wake_handler()
+
+    def notify(self, kind: str, message: str) -> None:
+        if kind not in ("error", "warning", "info"):
+            raise RegistrationError(f"{self._plugin}: a notice is error, warning, or info, not {kind!r}")
+        self._registry.notifier(kind, self._plugin, message)
 
     def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
         if not path.startswith("/"):

@@ -92,6 +92,11 @@ def create_app(
 
     # --- runs ----------------------------------------------------------------
 
+    @app.get("/notifications", response_class=HTMLResponse)
+    def notifications_page(request: Request):
+        from wf.entrypoints.web.viewmodels.notifications import NotificationsViewModel
+        return render(request, NotificationsViewModel.load(container))
+
     @app.get("/runs", response_class=HTMLResponse)
     def runs_page(request: Request):
         return render(request, RunsViewModel.load(container))
@@ -119,6 +124,7 @@ def create_app(
 
     from wf.entrypoints.web.board_views import mount_board
 
+    app.state.notices = container.notices()  # every page shows the open count from this port
     mount_board(app, container)
     from wf.entrypoints.web.agents_views import mount_agents
 

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Notifications</h1>
+<p class="muted">Notices from the engine and its plugins that you have not acknowledged yet.</p>
+{% if not vm.notices %}
+<p>Nothing needs your attention.</p>
+{% else %}
+<table>
+  <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th></tr>
+  {% for n in vm.notices %}
+  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source }}</td><td>{{ n.message }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

@@ -16,9 +16,9 @@ from wf import plugin_api as api
 from .source import JiraItemSource
 
 
-def _item_source(**kwargs) -> JiraItemSource:
-    """The factory the core calls for the 'jira' item source."""
-    return JiraItemSource(**kwargs)
+def _item_source(notify, **kwargs) -> JiraItemSource:
+    """The factory the core calls for the 'jira' item source. `notify` raises a notice to the user."""
+    return JiraItemSource(notify=notify, **kwargs)
 
 
 class Plugin:
@@ -28,7 +28,7 @@ class Plugin:
         provides=("ItemSource",), settings_version=1)
 
     def register(self, host: api.Host) -> None:
-        host.provide("ItemSource", "jira", _item_source)
+        host.provide("ItemSource", "jira", lambda **kwargs: _item_source(host.notify, **kwargs))
 
 
 __all__ = ["JiraItemSource", "Plugin"]

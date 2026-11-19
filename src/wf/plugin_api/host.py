@@ -39,6 +39,11 @@ class Host(Protocol):
         """A database connection that can reach only this plugin's tables. The engine enforces it."""
         ...
 
+    def notify(self, kind: str, message: str) -> None:
+        """Raise a notice to the user. kind is "error", "warning", or "info". The message is recorded with its kind and
+        the plugin that raised it, and shown on the Notifications page until it is acknowledged."""
+        ...
+
     def wake(self) -> None:
         """Ask the auto loop to check now, rather than at its next scheduled pass. A webhook uses this."""
         ...

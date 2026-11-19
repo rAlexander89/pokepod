@@ -52,8 +52,9 @@ class Outbox(Protocol):
 class JiraItemSource:
     def __init__(self, *, agent_runner: api.AgentRunner, tickets: Tickets, outbox: Outbox, sync: BoardSync,
                  scratch_dir: str, model: str = "", actor: str = "api", origin: str = "user",
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, notify: Callable[[str, str], None] = lambda kind, message: None):
         self._runner = agent_runner
+        self._notify = notify  # raises a notice to the user when a sync fails
         self._tickets = tickets
         self._outbox = outbox
         self._sync = sync
@@ -71,11 +72,17 @@ class JiraItemSource:
             raise api.ContractError("filters are not supported by the Jira source yet", retryable=False)
         if workflow_id != DEFAULT_WORKFLOW:
             return []
-        payload = self._sync.carry_workflow_statuses(self._read())
+        try:
+            payload = self._sync.carry_workflow_statuses(self._read())
+        except api.ContractError as e:
+            self._notify("error", f"Jira sync: {e.message}")
+            raise
         try:
             self._sync.apply(payload, self._clock)
         except Exception as e:  # the board's sync raises its own error type; the contract asks for ContractError
-            raise api.ContractError(f"the Jira sync could not be applied to the board: {e}", retryable=False) from e
+            message = f"the Jira sync could not be applied to the board: {e}"
+            self._notify("error", f"Jira sync: {message}")
+            raise api.ContractError(message, retryable=False) from e
         items = [self.get_item(api.ItemRef(workflow_id, t["key"])) for t in payload["tickets"]]
         return [item for item in items if item is not None]
 

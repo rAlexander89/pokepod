@@ -53,6 +53,17 @@ def mount_api(app: FastAPI, container: Container, token: str | None) -> None:
             raise HTTPException(status_code=404, detail=f"no item {key} in workflow {workflow}")
         return _item_json(item)
 
+    @app.get(f"{PREFIX}/notifications", tags=["notifications"])
+    def open_notices() -> list[dict[str, Any]]:
+        return container.notices().open_notices()
+
+    @app.post(f"{PREFIX}/notifications/{{notice_id}}/acknowledge", tags=["notifications"])
+    def acknowledge(notice_id: int, authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        require_token(authorization)
+        if not container.notices().acknowledge(notice_id):
+            raise HTTPException(status_code=404, detail=f"no open notice {notice_id}")
+        return {"acknowledged": notice_id}
+
     @app.post(f"{PREFIX}/items/{{key}}/transition", tags=["items"])
     def transition(key: str, body: TransitionBody,
                    authorization: str | None = Header(default=None)) -> dict[str, Any]:

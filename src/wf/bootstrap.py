@@ -43,6 +43,7 @@ from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
 from wf.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from wf.adapters.contracts.items import BoardItemSource
 from wf.application.plugins.hooks import EventDelivery
+from wf.application.ports.notifications import NoticeQueries
 from wf.adapters.plugins.discovery import installed_names, load_for_config
 from wf.application.plugins.loader import LoadReport
 from wf.application.plugins.registry import RegistrationError
@@ -415,6 +416,9 @@ class Container:
         self.plugins: LoadReport = plugins
         from wf.adapters.persistence.sqlite.schema import open_plugin_store
         self.plugins.registry.store_factory = lambda identity: open_plugin_store(self.db_path, identity)
+        from wf.adapters.persistence.sqlite.notifications import NotificationLog
+        self._notice_log = NotificationLog(self.db_path, clock=self.clock)
+        self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
@@ -532,6 +536,10 @@ class Container:
         return TriggerPipeline(
             changes=changes, intake=Intake(changes, fetch_changelog, self.clock),
             supervisor=Supervisor(log, status_to_stage, no_agents_wired), search_keys=search_keys, clock=self.clock)
+
+    def notices(self) -> "NoticeQueries":
+        """The notices the user has not acknowledged, through the port."""
+        return self._notice_log
 
     @contextmanager
     def session(self) -> Iterator[Session]:

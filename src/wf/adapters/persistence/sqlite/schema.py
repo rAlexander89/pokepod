@@ -225,6 +225,18 @@ def _step_6(conn: sqlite3.Connection) -> None:
             conn.execute(f"alter table {table} add column workflow_id text not null default '{default_id}'")
 
 
+def _step_7(conn: sqlite3.Connection) -> None:
+    """Notices raised to the user: what kind, from which plugin or part of the engine, and the message."""
+    conn.execute("""create table if not exists notification (
+        id integer primary key autoincrement,
+        created_at integer not null,
+        kind text not null check (kind in ('error', 'warning', 'info')),
+        source text not null,
+        message text not null,
+        acknowledged_at integer
+    )""")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -232,6 +244,7 @@ CORE = Namespace("core", (
     Step(4, "move needs_refinement to in_refinement", _step_4),
     Step(5, "ticket_link.synced", _step_5),
     Step(6, "workflow table and workflow_id on scoped tables", _step_6),
+    Step(7, "notification table", _step_7),
 ))
 
 

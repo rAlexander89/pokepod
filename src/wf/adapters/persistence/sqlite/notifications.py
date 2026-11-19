@@ -1,0 +1,46 @@
+"""The notice log: the SQLite adapter for the notice ports. Notices are kept with their kind, source, and message."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Callable
+
+from wf.adapters.persistence.sqlite.schema import connect
+from wf.application.ports.notifications import NOTICE_KINDS, NoticeQueries, NoticeSink
+
+
+class NotificationLog(NoticeSink, NoticeQueries):
+    def __init__(self, db_path: Path, clock: Callable[[], float] = time.time):
+        self._db = Path(db_path)
+        self._clock = clock
+
+    def raise_notice(self, kind: str, source: str, message: str) -> None:
+        if kind not in NOTICE_KINDS:
+            raise ValueError(f"a notice is one of {NOTICE_KINDS}, not {kind!r}")
+        conn = connect(self._db)
+        try:
+            with conn:
+                conn.execute("insert into notification (created_at, kind, source, message) values (?, ?, ?, ?)",
+                             (int(self._clock()), kind, source, message))
+        finally:
+            conn.close()
+
+    def open_notices(self) -> list[dict]:
+        conn = connect(self._db)
+        try:
+            rows = conn.execute("select id, created_at, kind, source, message from notification "
+                                "where acknowledged_at is null order by id desc").fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def acknowledge(self, notice_id: int) -> bool:
+        conn = connect(self._db)
+        try:
+            with conn:
+                cur = conn.execute("update notification set acknowledged_at = ? where id = ? and acknowledged_at is null",
+                                   (int(self._clock()), notice_id))
+            return cur.rowcount == 1
+        finally:
+            conn.close()

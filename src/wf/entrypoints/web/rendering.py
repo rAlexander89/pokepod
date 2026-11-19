@@ -11,7 +11,13 @@ from fastapi.templating import Jinja2Templates
 from wf.entrypoints.web.viewmodels.base import ViewModel
 
 HERE = Path(__file__).parent
-templates = Jinja2Templates(directory=str(HERE / "templates"))
+def _shared_context(request: Request) -> dict:
+    """What every page shows: how many notices are still open, from the notice port the app was built with."""
+    notices = getattr(request.app.state, "notices", None)
+    return {"open_notice_count": len(notices.open_notices()) if notices is not None else 0}
+
+
+templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])
 
 
 def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLResponse:

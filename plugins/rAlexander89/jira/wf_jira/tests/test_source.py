@@ -185,6 +185,9 @@ def test_the_plugin_provides_an_item_source_named_jira(tmp_path):
         def provide(self, port, name, factory):
             seen[(port, name)] = factory
 
+        def notify(self, kind, message):
+            pass
+
     Plugin().register(Host())
     assert set(seen) == {("ItemSource", "jira")}
     made = seen[("ItemSource", "jira")](agent_runner=FakeRunner(), tickets=FakeTickets(), outbox=FakeOutbox(),
