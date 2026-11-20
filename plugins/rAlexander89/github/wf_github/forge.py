@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -18,7 +20,12 @@ Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
 
 def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    # A `gh` call that hangs would hang the page that asked for it, so it ends after a minute and raises.
+    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
+
+
+WORKFLOWS_TTL = 60.0  # seconds; a repo's workflows change rarely, and listing them takes one `gh` call per workflow
+_workflows: dict[tuple, tuple[float, list[dict]]] = {}
 
 
 @dataclass
@@ -76,20 +83,33 @@ class GitHub:
 
     def workflows(self, repo: str) -> list[dict]:
         """Every active workflow, and whether it can be started by hand and takes a `commit` input."""
+        key = (repo, id(self.runner))
+        hit = _workflows.get(key)
+        if hit and time.monotonic() - hit[0] < WORKFLOWS_TTL:
+            return [dict(w) for w in hit[1]]
+        found = self._read_workflows(repo)
+        if found:
+            _workflows[key] = (time.monotonic(), found)
+        return [dict(w) for w in found]
+
+    def _read_workflows(self, repo: str) -> list[dict]:
         proc = self.runner(["gh", "workflow", "list", "--repo", repo, "--json", "name,path,state"], Path("."))
         if proc.returncode != 0:
             return []
-        out = []
-        for w in json.loads(proc.stdout or "[]"):
-            if w.get("state") != "active":
-                continue
+        active = [w for w in json.loads(proc.stdout or "[]") if w.get("state") == "active"]
+
+        def inspect(w: dict) -> dict:
             file = (w.get("path") or "").rsplit("/", 1)[-1]
             view = self.runner(["gh", "workflow", "view", file, "--repo", repo, "--yaml"], Path("."))
             text = view.stdout if view.returncode == 0 else ""
-            out.append({"file": file, "name": w.get("name", ""),
-                        "dispatchable": bool(re.search(r"^\s*workflow_dispatch\s*:", text, re.M)),
-                        "takes_commit": bool(re.search(r"^\s+commit\s*:", text, re.M))})
-        return out
+            return {"file": file, "name": w.get("name", ""),
+                    "dispatchable": bool(re.search(r"^\s*workflow_dispatch\s*:", text, re.M)),
+                    "takes_commit": bool(re.search(r"^\s+commit\s*:", text, re.M))}
+
+        if not active:
+            return []
+        with ThreadPoolExecutor(max_workers=min(8, len(active))) as pool:  # one `gh` call per workflow, side by side
+            return list(pool.map(inspect, active))
 
     def dispatch(self, repo: str, workflow: str, sha: str) -> bool:
         info = next((w for w in self.workflows(repo) if w["file"] == workflow), None)

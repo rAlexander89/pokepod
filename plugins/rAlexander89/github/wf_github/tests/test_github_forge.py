@@ -71,3 +71,21 @@ def test_dispatch_passes_the_commit_to_a_workflow_that_takes_one_and_refuses_one
     assert GitHub(runner=gh).dispatch("o/r", "check.yml", "abc") is False
     assert GitHub(runner=gh).dispatch("o/r", "missing.yml", "abc") is False
     assert GitHub(runner=FakeGh(run_code=1)).dispatch("o/r", "deploy-prod.yml", "abc") is False
+
+
+def test_listing_workflows_is_cached_so_a_page_load_does_not_call_gh_every_time():
+    gh = FakeGh()
+    forge = GitHub(runner=gh)
+    first = forge.workflows("cache/repo")
+    calls = len(gh.calls)
+    assert forge.workflows("cache/repo") == first and len(gh.calls) == calls
+    assert GitHub(runner=FakeGh()).workflows("cache/repo")  # another runner is another cache entry: no cross-talk
+
+
+def test_a_failed_listing_is_not_cached():
+    broken = FakeGh(run_code=0)
+    broken.__class__ = type("Broken", (FakeGh,), {"__call__": lambda self, argv, cwd: subprocess.CompletedProcess(argv, 1, stdout="", stderr="no")})
+    forge = GitHub(runner=broken)
+    assert forge.workflows("fail/repo") == []
+    forge.runner = FakeGh()
+    assert forge.workflows("fail/repo")
