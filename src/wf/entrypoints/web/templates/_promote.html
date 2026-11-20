@@ -19,6 +19,8 @@
   </div>
   <div class="muted" style="font-size:12px;margin-top:6px">Latest prod deploy{% if flow.sha %} of {{ flow.sha[:8] }}{% endif %}:
     <a href="{{ flow.url }}" target="_blank">open the run</a>{% if flow.running %} · updates every few seconds{% endif %}</div>
+  {% else %}
+  <div class="muted" style="font-size:12px;margin-top:10px">No promote has been started from here yet. Its steps appear here, and move, when you press Promote.</div>
   {% endif %}
 </div>
 <style>

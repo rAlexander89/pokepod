@@ -85,8 +85,9 @@ class ReleaseService:
         return ""
 
     def flow(self, settings: Settings) -> dict | None:
-        """The latest prod deploy as steps to show (see deploys.prod_flow), or None if there has been none. Read from the
-        forge, and cached for a few seconds so a page that refreshes itself does not call it every time."""
+        """The latest prod deploy that wf started, as steps to show (see deploys.prod_flow), or None if wf has started
+        none. A deploy someone ran by hand on GitHub is not shown: the bar is for watching a promote from here.
+        Read from the forge, and cached so a page that refreshes itself does not call it every time."""
         link = settings.link()
         if link is None or link.forge in ("", "local") or not link.remote or self._forge is None:
             return None
@@ -94,13 +95,15 @@ class ReleaseService:
         if hit and self._clock() - hit[0] < (FLOW_CACHE_SECONDS if hit[1] is None or hit[1]["running"]
                                              else FLOW_IDLE_CACHE_SECONDS):
             return hit[1]
-        name = deploys.PROD_WORKFLOW
-        for key in self._done_keys():
-            named = self._observer.latest(key, "release:workflow:")
+        name, started = deploys.PROD_WORKFLOW, set()
+        for r in self._queries.pipeline_rows():
+            note = self._observer.latest(r["key"], "prod:started:")
+            if note:
+                started.add(deploys.sha_of(note))
+            named = self._observer.latest(r["key"], "release:workflow:")
             if named:
                 name = named.removeprefix("release:workflow:")
-                break
-        runs = [r for r in self._forge.runs(link.remote, "main") if r.get("name") == name]
+        runs = [r for r in self._forge.runs(link.remote, "main") if r.get("name") == name and r.get("sha") in started]
         result = deploys.prod_flow(runs[0], self._forge.jobs(link.remote, runs[0]["id"])) if runs else None
         self._cache[("prod-flow", link.remote)] = (self._clock(), result)
         return result

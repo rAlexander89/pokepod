@@ -65,8 +65,14 @@ class Forge:
 
 
 class Observer:
-    def __init__(self, workflow=None): self.workflow = workflow
-    def latest(self, key, prefix): return f"release:workflow:{self.workflow}" if self.workflow and prefix == "release:workflow:" else None
+    """Notes on one ticket: the promote that wf started (its commit) and the workflow it used."""
+    def __init__(self, workflow=None, started=("a" * 40,)): self.workflow, self.started = workflow, started
+    def latest(self, key, prefix):
+        if prefix == "release:workflow:":
+            return f"release:workflow:{self.workflow}" if self.workflow else None
+        if prefix == "prod:started:":
+            return f"prod:started:{self.started[0]}" if self.started else None
+        return None
     def prod_state(self, key): return None
 
 
@@ -95,6 +101,13 @@ def test_the_flow_uses_the_workflow_name_recorded_when_it_was_started():
     forge = Forge([{**RUN, "name": "Ship it", "id": "5"}, {**RUN, "id": "8"}], {"5": [job(step("go"))]})
     flow = service(forge, Observer("Ship it")).flow(settings())
     assert states(flow) == [("go", "success")]
+
+
+def test_a_prod_deploy_wf_did_not_start_is_not_shown():
+    """The run on GitHub is from a hand-started deploy of another commit; the bar is for watching a promote from here."""
+    other = {**RUN, "sha": "c" * 40}
+    assert service(Forge([other], {"7": [job(step("a"))]})).flow(settings()) is None
+    assert service(Forge([RUN], {"7": [job(step("a"))]}), Observer(started=())).flow(settings()) is None
 
 
 def test_no_prod_run_yet_is_no_flow_and_a_local_repo_has_none():
