@@ -1,0 +1,35 @@
+{% if promote %}
+<div class="panel" id="promote-bar" style="margin:0 0 14px"
+     {% if (flow and flow.running) or promote.state == 'running' %}hx-get="/board/sprints/promote" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+  <div class="row between">
+    <span><b>Promote main to prod</b><br>
+      <span class="muted">Deploys the latest commit of GitHub's main with <code>deploy-prod.yml</code>.
+        {% if promote.state != 'ready' %}{{ promote.reason }}{% endif %}</span></span>
+    <form method="post" action="/agents/release" class="row">
+      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+      <button class="primary" {% if promote.state != 'ready' %}disabled{% endif %}>Promote main to prod</button>
+    </form>
+  </div>
+  {% if flow %}
+  <div class="pflow">
+    {% for step in flow.steps %}
+    <a class="pstep {{ step.state }}" href="{{ step.url }}" target="_blank" title="{{ step.state }}">{{ step.name }}</a><span class="parrow">&rsaquo;</span>
+    {% endfor %}
+    <a class="pstep final {{ flow.deployed }}" href="{{ flow.url }}" target="_blank">Deployed</a>
+  </div>
+  <div class="muted" style="font-size:12px;margin-top:6px">Latest prod deploy{% if flow.sha %} of {{ flow.sha[:8] }}{% endif %}:
+    <a href="{{ flow.url }}" target="_blank">open the run</a>{% if flow.running %} · updates every few seconds{% endif %}</div>
+  {% endif %}
+</div>
+<style>
+  .pflow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:12px; }
+  .pstep { padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--muted);
+           font-size:12px; text-decoration:none; white-space:nowrap; }
+  .pstep.skipped, .pstep.cancelled { opacity:.55; border-style:dashed; }
+  .pstep.running { border-color:var(--warn); background:var(--warn-bg); color:var(--warn); }
+  .pstep.success { border-color:var(--ok); background:var(--ok-bg); color:var(--ok); }
+  .pstep.failed { border-color:var(--bad); background:var(--bad-bg); color:var(--bad); }
+  .pstep.final { font-weight:600; }
+  .parrow { color:var(--muted); }
+</style>
+{% endif %}

@@ -351,7 +351,8 @@ class Session:
         hosted = link is not None and link.forge not in ("", "local") and bool(link.remote)
         return ReleaseService(queries=self.queries, workspace=self._workspace(s), observer=self.observer(s),
                               forge=self.forge(s) if hosted else None,
-                              jira_configured=integrations.JiraClient().configured())
+                              jira_configured=integrations.JiraClient().configured(),
+                              cache=self._c.deploy_cache, clock=self._c.clock)
 
     def tracker(self, s: Settings) -> Tracker:
         if self._c.overrides.tracker is not None:

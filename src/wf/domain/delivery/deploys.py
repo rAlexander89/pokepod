@@ -72,6 +72,35 @@ def job_state(job: dict) -> dict:
     return {"name": job.get("name", ""), "state": state, "url": job.get("url", "")}
 
 
+# GitHub adds the first, second and third around every job, and names an unnamed step "Run <action or command>".
+# None of them is a step someone wrote for the deploy.
+_BOILERPLATE = ("Set up job", "Complete job", "Post ", "Run ")
+
+
+def prod_flow(run: dict, jobs: list[dict]) -> dict:
+    """A prod deploy run as the promote bar shows it: its steps in order, then "Deployed".
+
+    Each step has one state word (waiting, running, success, failed, skipped, cancelled). "Deployed" is success once the
+    run has succeeded, failed once it has failed, and waiting before that.
+    """
+    steps = []
+    for job in jobs:
+        for step in job.get("steps") or []:
+            if step.get("name", "").startswith(_BOILERPLATE):
+                continue
+            label = step["name"] if len(jobs) == 1 else f"{job.get('name', '')}: {step['name']}"
+            steps.append({"name": label, "state": job_state(step)["state"], "url": job.get("url", "")})
+    running = run.get("status") != "completed"
+    if run.get("conclusion") in FAILED_CONCLUSIONS or any(s["state"] == "failed" for s in steps):
+        deployed = "failed"
+    elif not running and run.get("conclusion") == "success":
+        deployed = "success"
+    else:
+        deployed = "waiting"
+    return {"name": run.get("name", ""), "url": run.get("url", ""), "sha": run.get("sha", ""), "steps": steps,
+            "deployed": deployed, "running": running and deployed != "failed"}
+
+
 # --- publishing a pull request ---------------------------------------------------------------
 
 PUBLISHABLE_STAGES = ("qa_approved", "merged", "regression", "performance", "deployed")

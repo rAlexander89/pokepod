@@ -74,7 +74,9 @@ class GitHub:
         proc = self.runner(["gh", "run", "view", run_id, "--repo", repo, "--json", "jobs"], Path("."))
         return [{"id": str(j.get("databaseId", "")), "name": j.get("name", ""),
                  "status": (j.get("status") or "").lower(), "started": j.get("startedAt") or "",
-                 "conclusion": (j.get("conclusion") or "").lower(), "url": j.get("url", "")}
+                 "conclusion": (j.get("conclusion") or "").lower(), "url": j.get("url", ""),
+                 "steps": [{"name": s.get("name", ""), "status": (s.get("status") or "").lower(),
+                            "conclusion": (s.get("conclusion") or "").lower()} for s in j.get("steps") or []]}
                 for j in json.loads(proc.stdout or "{}").get("jobs", [])]
 
     def job_messages(self, repo: str, job_id: str) -> list[str]:

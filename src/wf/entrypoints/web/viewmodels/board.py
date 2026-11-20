@@ -99,6 +99,7 @@ class SprintsViewModel(ViewModel):
     sync: dict = field(default_factory=dict)
     carry: object = None  # the CarryOver waiting to be sent to Jira, if any
     promote: object = None  # the PromoteStatus of the "promote main to prod" button
+    flow: dict | None = None  # the latest prod deploy as steps, for the promote bar
 
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
@@ -106,10 +107,31 @@ class SprintsViewModel(ViewModel):
         with container.session() as s:
             try:
                 promote = s.release(settings).promote_status(settings)
+                flow = s.release(settings).flow(settings)
                 sprints = s.release(settings).sprints(settings)
             except Exception as e:  # the forge could not be read: say so, do not break the page
                 return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
-            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote)
+            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote,
+                       flow=flow)
+
+
+@dataclass
+class PromoteViewModel(ViewModel):
+    """The promote bar alone: the button and the steps of the latest prod deploy. It refreshes itself while one runs."""
+    template = "_promote.html"
+    promote: object = None
+    flow: dict | None = None
+
+    @classmethod
+    def load(cls, container) -> "PromoteViewModel":
+        settings = container.settings()
+        with container.session() as s:
+            release = s.release(settings)
+            try:
+                return cls(promote=release.promote_status(settings), flow=release.flow(settings))
+            except Exception as e:  # the forge could not be read: show that in the bar, do not break the page
+                from wf.application.harness.release import PromoteStatus
+                return cls(promote=PromoteStatus("blocked", f"could not read GitHub: {e}"))
 
 
 @dataclass

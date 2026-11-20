@@ -89,3 +89,12 @@ def test_a_failed_listing_is_not_cached():
     assert forge.workflows("fail/repo") == []
     forge.runner = FakeGh()
     assert forge.workflows("fail/repo")
+
+
+def test_jobs_carry_their_steps_with_lowercase_states():
+    payload = {"jobs": [{"databaseId": 1, "name": "deploy", "status": "COMPLETED", "conclusion": "SUCCESS", "url": "u",
+                         "steps": [{"name": "Migrate", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                                   {"name": "Ship", "status": "IN_PROGRESS", "conclusion": ""}]}]}
+    jobs = GitHub(runner=lambda argv, cwd: subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")).jobs("o/r", "5")
+    assert jobs[0]["steps"] == [{"name": "Migrate", "status": "completed", "conclusion": "success"},
+                                {"name": "Ship", "status": "in_progress", "conclusion": ""}]

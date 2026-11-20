@@ -12,9 +12,12 @@ from wf.application.ports.delivery import Workspace
 from wf.application.ports.forge import Forge
 from wf.application.settings import Settings
 from wf.domain.board.errors import BoardError
+from wf.domain.delivery import deploys
 
 DONE_STAGE = "deployed"  # "Done (on dev)"
 PROD_WORKFLOW_FILE = "deploy-prod.yml"
+FLOW_CACHE_SECONDS = 5  # while a deploy runs
+FLOW_IDLE_CACHE_SECONDS = 60  # a finished deploy does not change; starting a new one clears the cache
 
 
 class ReleaseRefused(BoardError):
@@ -58,7 +61,9 @@ class CarryOver:
 
 class ReleaseService:
     def __init__(self, *, queries: BoardQueries, workspace: Workspace, observer: DeployObserverService,
-                 forge: Forge | None, jira_configured: bool = False):
+                 forge: Forge | None, jira_configured: bool = False, cache: dict | None = None, clock=None):
+        self._cache = cache if cache is not None else {}
+        self._clock = clock or (lambda: 0.0)
         self._jira_configured = jira_configured
         self._queries = queries
         self._workspace = workspace
@@ -78,6 +83,27 @@ class ReleaseService:
         if self._workflow(link.remote) is None:
             return f"add .github/workflows/{PROD_WORKFLOW_FILE} to {link.remote}, with a workflow_dispatch trigger"
         return ""
+
+    def flow(self, settings: Settings) -> dict | None:
+        """The latest prod deploy as steps to show (see deploys.prod_flow), or None if there has been none. Read from the
+        forge, and cached for a few seconds so a page that refreshes itself does not call it every time."""
+        link = settings.link()
+        if link is None or link.forge in ("", "local") or not link.remote or self._forge is None:
+            return None
+        hit = self._cache.get(("prod-flow", link.remote))
+        if hit and self._clock() - hit[0] < (FLOW_CACHE_SECONDS if hit[1] is None or hit[1]["running"]
+                                             else FLOW_IDLE_CACHE_SECONDS):
+            return hit[1]
+        name = deploys.PROD_WORKFLOW
+        for key in self._done_keys():
+            named = self._observer.latest(key, "release:workflow:")
+            if named:
+                name = named.removeprefix("release:workflow:")
+                break
+        runs = [r for r in self._forge.runs(link.remote, "main") if r.get("name") == name]
+        result = deploys.prod_flow(runs[0], self._forge.jobs(link.remote, runs[0]["id"])) if runs else None
+        self._cache[("prod-flow", link.remote)] = (self._clock(), result)
+        return result
 
     def promote_status(self, settings: Settings) -> PromoteStatus:
         """Whether main can be promoted now, and if not why. An active sprint blocks it: close the sprint first.
@@ -171,6 +197,8 @@ class ReleaseService:
         sha = self._workspace.remote_main_head()
         if not sha:
             raise ReleaseRefused("could not read GitHub's main to deploy")
-        if not self._observer.start_release(self._done_keys(), link.remote, info["file"], info["name"], sha):
+        started = self._observer.start_release(self._done_keys(), link.remote, info["file"], info["name"], sha)
+        self._cache.pop(("prod-flow", link.remote), None)  # the bar must show the new run, not the last one
+        if not started:
             raise ReleaseRefused("the prod workflow could not be started")
         return sha

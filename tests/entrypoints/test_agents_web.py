@@ -185,3 +185,8 @@ def test_the_sprints_page_has_the_promote_button_and_says_why_it_is_disabled(cli
     assert "Promote main to prod" in page
     assert "main is promoted when no sprint is active." in page  # the fixture's sprint is active
     assert "disabled" in page.split("Promote main to prod</button>")[0].rsplit("<button", 1)[1]
+
+
+def test_the_promote_bar_is_served_on_its_own_for_the_page_to_refresh(client):
+    r = client.get("/board/sprints/promote")
+    assert r.status_code == 200 and 'id="promote-bar"' in r.text and "Promote main to prod" in r.text

@@ -3,19 +3,7 @@
 {% block content %}
 {% with tab="sprints" %}{% include "_tabs.html" %}{% endwith %}
 <h1>Sprints</h1>
-{% if promote %}
-<div class="panel" style="margin:0 0 14px">
-  <div class="row between">
-    <span><b>Promote main to prod</b><br>
-      <span class="muted">Deploys the latest commit of GitHub's main with <code>deploy-prod.yml</code>.
-        {% if promote.state != 'ready' %}{{ promote.reason }}{% endif %}</span></span>
-    <form method="post" action="/agents/release" class="row">
-      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
-      <button class="primary" {% if promote.state != 'ready' %}disabled{% endif %}>Promote main to prod</button>
-    </form>
-  </div>
-</div>
-{% endif %}
+{% include "_promote.html" %}
 <p class="muted">Close the active sprint here: its not-Done tickets move to the next upcoming sprint, then Jira closes it.</p>
 {% if state.error %}<p class="error">Could not read the sprints: {{ state.error }}</p>{% endif %}
 {% if carry %}
