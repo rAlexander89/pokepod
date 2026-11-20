@@ -148,6 +148,8 @@ def create_app(
 
     app.state.notices = container.notices()  # every page shows the open count from this port
     mount_board(app, container)
+    from wf.entrypoints.web.settings_views import mount_settings
+    mount_settings(app, container)
     from wf.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)

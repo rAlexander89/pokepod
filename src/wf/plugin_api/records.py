@@ -17,6 +17,17 @@ class WorkflowRef:
 
 
 @dataclass(frozen=True)
+class SettingField:
+    """One input in a plugin's box on the Settings page. `kind` is text, url, email, number or password. A password is
+    never shown back: the box starts it empty, and an empty one on save means "keep the saved value"."""
+    name: str
+    label: str
+    kind: str = "text"
+    placeholder: str = ""
+    help: str = ""
+
+
+@dataclass(frozen=True)
 class ItemRef:
     """A unit of work, by its key within one workflow. `key` is stable: the provider's own id, such as an issue key."""
     workflow_id: str

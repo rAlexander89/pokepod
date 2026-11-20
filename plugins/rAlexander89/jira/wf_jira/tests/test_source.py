@@ -188,7 +188,12 @@ def test_the_plugin_provides_an_item_source_named_jira(tmp_path):
         def notify(self, kind, message):
             pass
 
+        def settings_box(self, id, title, fields, save, **kwargs):
+            boxes.append((id, [f.name for f in fields]))
+
+    boxes = []
     Plugin().register(Host())
+    assert boxes == [("connection", ["site", "email", "token"])]
     assert set(seen) == {("ItemSource", "jira"), ("SprintManager", "jira")}
     made = seen[("ItemSource", "jira")](agent_runner=FakeRunner(), tickets=FakeTickets(), outbox=FakeOutbox(),
                                         sync=FakeSync(), scratch_dir=str(tmp_path))

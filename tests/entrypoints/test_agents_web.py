@@ -192,16 +192,7 @@ def test_the_promote_bar_is_served_on_its_own_for_the_page_to_refresh(client):
     assert r.status_code == 200 and 'id="promote-bar"' in r.text and "Promote main to prod" in r.text
 
 
-def test_the_sprints_page_asks_for_the_jira_token_when_jira_is_not_connected(client):
+def test_the_sprints_page_sends_you_to_settings_to_connect_jira(client):
     page = client.get("/board/sprints").text
-    assert "Connect Jira" in page and 'name="token" type="password"' in page
-    assert "connect Jira (site, email and API token) above" in page  # the close button says why it is disabled
-
-
-def test_a_submitted_token_is_never_shown_back_or_logged(client):
-    secret = "tok-should-never-appear-123"
-    r = client.post("/agents/jira/credentials", data={"site": "https://t.atlassian.net", "email": "a@b.c", "token": secret},
-                    follow_redirects=False)
-    assert r.status_code == 303 and secret not in r.headers.get("location", "")
-    assert secret not in client.get("/agents/state").text and secret not in client.get("/board/sprints").text
-    assert "the Jira plugin is not enabled" in client.get("/agents/state").text  # this fixture has no plugins
+    assert "Connect Jira in Settings" in page and 'href="/settings"' in page and 'type="password"' not in page
+    assert "connect Jira in Settings so wf can close sprints" in page  # the close button says why it is disabled

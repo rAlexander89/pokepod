@@ -59,6 +59,7 @@
       <a href="/board/outbox" class="{% if active == 'outbox' %}on{% endif %}">Jira queue</a>
       <a href="/runs" class="{% if active == 'runs' %}on{% endif %}">Runs</a>
       <a href="/links" class="{% if active == 'links' %}on{% endif %}">Links</a>
+      <a href="/settings" class="{% if active == 'settings' %}on{% endif %}">Settings</a>
       <a href="/notifications" class="{% if active == 'notifications' %}on{% endif %}">Notifications{% if open_notice_count %} <b>({{ open_notice_count }})</b>{% endif %}</a>
       {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}">{{ label }}</a>
       {% endfor %}

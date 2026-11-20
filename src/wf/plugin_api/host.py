@@ -6,6 +6,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 from .hooks import ModelInterceptor, TransitionGuard
 from .manifest import Manifest
+from .records import SettingField  # noqa: F401  (named in the settings_box signature)
 
 
 class Host(Protocol):
@@ -37,6 +38,16 @@ class Host(Protocol):
 
     def store(self) -> Any:
         """A database connection that can reach only this plugin's tables. The engine enforces it."""
+        ...
+
+    def settings_box(self, id: str, title: str, fields: Sequence["SettingField"],
+                     save: Callable[[Mapping[str, str]], str | None], *,
+                     values: Callable[[], Mapping[str, str]] | None = None,
+                     status: Callable[[], str] | None = None, help: str = "") -> None:
+        """A box on the Settings page, for the values this plugin uses. `fields` are its inputs. `save` receives the
+        values the user entered, by field name, and returns a short message to show or raises ContractError to refuse
+        them; it must not put a secret in either. `values` gives the current value of each non-secret field, and
+        `status` a one-line state such as "Connected". A secret is never read back to the page."""
         ...
 
     def notify(self, kind: str, message: str, action: str = "") -> None:

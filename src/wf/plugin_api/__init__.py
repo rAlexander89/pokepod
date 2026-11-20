@@ -18,7 +18,7 @@ from .ports import (
 from .records import (
     DEFAULT_WORKFLOW_ID,
     AgentRunRequest, AgentRunResult, Change, ChangeStatus, Event, Health, Item, ItemRef, Message, ModelRequest,
-    ModelResponse, PushResult, RunRecord, ToolGrant, Usage, WorkflowRef,
+    ModelResponse, PushResult, RunRecord, SettingField, ToolGrant, Usage, WorkflowRef,
 )
 
 API_VERSION = "0.1"
@@ -38,6 +38,6 @@ __all__ = [
     "EVENT_RUN_FINISHED",
     "Event", "GuardDecision", "Health", "Item", "ItemRef", "ItemSource",
     "Manifest", "Message", "ModelInterceptor", "ModelRequest", "ModelResponse", "ModelRunner",
-    "PushResult", "RunRecord", "SourceControl", "SprintManager", "ToolGrant", "ToolLifecycle", "ToolSpec",
+    "PushResult", "RunRecord", "SettingField", "SourceControl", "SprintManager", "ToolGrant", "ToolLifecycle", "ToolSpec",
     "TransitionGuard", "TransitionProposal", "Usage", "Workspace", "WorkflowRef",
 ]

@@ -131,3 +131,29 @@ def test_a_sprint_or_board_id_that_is_not_a_number_is_refused_before_any_request
 def test_without_credentials_every_call_says_to_connect_jira(tmp_path):
     with pytest.raises(api.ContractError, match="not connected"):
         JiraSprints(env(tmp_path), Opener()).complete_sprint("5")
+
+
+# --- the Settings box -------------------------------------------------------------------------------------------
+
+def test_the_box_shows_the_saved_site_and_email_but_never_the_token(tmp_path):
+    j = connected(tmp_path)
+    assert j.public_values() == {"site": "https://team.atlassian.net", "email": "me@x.com"}
+    assert TOKEN not in j.status() and TOKEN not in json.dumps(j.public_values())
+    assert j.status() == "Connected as me@x.com at https://team.atlassian.net."
+    assert JiraSprints(env(tmp_path)).__class__ and JiraSprints({"WF_JIRA_CREDENTIALS": str(tmp_path / "none.env")}).status() == "Not connected."
+
+
+def test_saving_with_the_token_left_blank_keeps_the_saved_token(tmp_path):
+    opener = Opener()
+    j = connected(tmp_path, opener)
+    j.update({"site": "https://team.atlassian.net", "email": "new@x.com", "token": ""})
+    assert (tmp_path / "jira.env").read_text() == f"JIRA_BASE_URL=https://team.atlassian.net\nJIRA_EMAIL=new@x.com\nJIRA_API_TOKEN={TOKEN}\n"
+
+
+def test_saving_with_a_new_token_replaces_it_and_a_blank_token_with_nothing_saved_is_refused(tmp_path):
+    j = connected(tmp_path)
+    j.update({"site": "https://team.atlassian.net", "email": "me@x.com", "token": "another-token"})
+    assert "another-token" in (tmp_path / "jira.env").read_text() and TOKEN not in (tmp_path / "jira.env").read_text()
+    with pytest.raises(api.ContractError):
+        JiraSprints(env(tmp_path, WF_JIRA_CREDENTIALS=str(tmp_path / "empty.env")), Opener()).update(
+            {"site": "https://t.atlassian.net", "email": "a@b.c", "token": ""})

@@ -91,6 +91,25 @@ class JiraSprints:
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
 
+    # --- the Settings box ---------------------------------------------------------------------------------------
+
+    def public_values(self) -> dict[str, str]:
+        """The saved site and email, for the form. The token is never returned."""
+        c = self._credentials()
+        return {"site": c.get("JIRA_BASE_URL", ""), "email": c.get("JIRA_EMAIL", "")}
+
+    def status(self) -> str:
+        c = self._credentials()
+        if not self.configured():
+            return "Not connected."
+        return f"Connected as {c['JIRA_EMAIL']} at {c['JIRA_BASE_URL']}."
+
+    def update(self, values: Mapping[str, str]) -> str:
+        """Save from the Settings form. An empty token keeps the saved one, so the site or email can be changed alone."""
+        token = (values.get("token") or "").strip() or self._credentials().get("JIRA_API_TOKEN", "")
+        self.save_credentials(values.get("site", ""), values.get("email", ""), token)
+        return "Jira connected. wf can now create and close sprints."
+
     # --- Jira ---------------------------------------------------------------------------------------------------
 
     def _request(self, method: str, path: str, body: dict | None = None, creds: Mapping[str, str] | None = None) -> dict:

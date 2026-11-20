@@ -33,6 +33,16 @@ class Plugin:
     def register(self, host: api.Host) -> None:
         host.provide("ItemSource", "jira", lambda **kwargs: _item_source(host.notify, **kwargs))
         host.provide("SprintManager", "jira", lambda: JiraSprints())
+        sprints = JiraSprints()
+        host.settings_box(
+            "connection", "Jira connection",
+            [api.SettingField("site", "Jira site", "url", "https://yourteam.atlassian.net"),
+             api.SettingField("email", "Account email", "email", "you@company.com"),
+             api.SettingField("token", "API token", "password", "API token",
+                              help="Create one at id.atlassian.com/manage-profile/security/api-tokens. It is checked with "
+                                   "Jira, kept in an owner-only file on this machine, and never shown again.")],
+            save=sprints.update, values=sprints.public_values, status=sprints.status,
+            help="wf uses this to create and close sprints, which the Atlassian connector cannot do.")
 
 
 __all__ = ["JiraItemSource", "JiraSprints", "Plugin"]

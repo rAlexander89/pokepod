@@ -180,7 +180,7 @@ class ReleaseService:
         s.carry_target = self._next_upcoming(rows)
         s.new_sprint_name = "" if s.carry_target else next_sprint_name(row["name"])
         if not self.jira_connected():
-            s.close_note = "connect Jira (site, email and API token) above so wf can close sprints"
+            s.close_note = "connect Jira in Settings so wf can close sprints"
             return
         s.can_close = True
         into = s.carry_target["name"] if s.carry_target else s.new_sprint_name

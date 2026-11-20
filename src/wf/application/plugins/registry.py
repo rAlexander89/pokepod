@@ -49,6 +49,23 @@ class Screen:
     plugin: str
 
 
+@dataclass(frozen=True)
+class SettingsBox:
+    """A plugin's box on the Settings page."""
+    plugin: str
+    id: str
+    title: str
+    fields: tuple[Any, ...]  # SettingField
+    save: Callable[[Any], "str | None"]
+    values: Callable[[], Any] | None
+    status: Callable[[], str] | None
+    help: str
+
+    @property
+    def key(self) -> str:
+        return f"{self.plugin}#{self.id}"
+
+
 @dataclass
 class Registry:
     providers: dict[str, dict[str, tuple[str, Callable[[], Any]]]] = field(default_factory=dict)  # port -> name -> (plugin, factory)
@@ -62,6 +79,7 @@ class Registry:
     wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
     notifier: Callable[..., None] = lambda kind, source, message, action="": None  # set by the composition root
     screens: list[Screen] = field(default_factory=list)
+    settings_boxes: list[SettingsBox] = field(default_factory=list)
     store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
 
     def cycle_step_functions(self) -> list[Callable[[], None]]:
@@ -139,6 +157,21 @@ class PluginHost:
         if any(s.path == path for s in self._registry.screens):
             raise RegistrationError(f"{self._plugin} cannot serve the screen {path}: it is taken")
         self._registry.screens.append(Screen(path, handler, tab, self._plugin))
+
+    def settings_box(self, id: str, title: str, fields: Sequence[Any], save: Callable[[Any], "str | None"], *,
+                     values: Callable[[], Any] | None = None, status: Callable[[], str] | None = None,
+                     help: str = "") -> None:
+        if not id or "#" in id:
+            raise RegistrationError(f"{self._plugin}: a settings box id is a short name without #, got {id!r}")
+        if any(b.plugin == self._plugin and b.id == id for b in self._registry.settings_boxes):
+            raise RegistrationError(f"{self._plugin} already has a settings box {id!r}")
+        names = [f.name for f in fields]
+        if len(set(names)) != len(names) or not all(n.isidentifier() for n in names):
+            raise RegistrationError(f"{self._plugin}: settings box {id!r} needs distinct field names that are identifiers")
+        if any(f.kind not in ("text", "url", "email", "number", "password") for f in fields):
+            raise RegistrationError(f"{self._plugin}: settings box {id!r} has a field of an unknown kind")
+        self._registry.settings_boxes.append(
+            SettingsBox(self._plugin, id, title, tuple(fields), save, values, status, help))
 
     def store(self) -> Any:
         if self._registry.store_factory is None:
