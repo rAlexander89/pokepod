@@ -50,11 +50,25 @@ def service(sprints=(), rows=(), found=(DEPLOY,), observer=None, workspace=None)
                           forge=Forge(list(found))), observer
 
 
-def test_main_can_be_promoted_with_no_sprint_closed_and_no_ticket_done():
-    svc, observer = service([sprint("2", "active", (("A-1", "in_dev"),))])
+def test_main_cannot_be_promoted_while_a_sprint_is_active():
+    svc, observer = service([sprint("2", "active", (("A-1", "deployed"),)), sprint("1", "closed")])
+    st = svc.promote_status(settings())
+    assert st.state == "blocked" and "Sprint 2" in st.reason and "Close" in st.reason
+    with pytest.raises(ReleaseRefused, match="Sprint 2"):
+        svc.release(settings())
+    assert observer.started == []
+
+
+def test_main_can_be_promoted_once_no_sprint_is_active_even_with_a_future_sprint_waiting():
+    svc, observer = service([sprint("3", "future", ()), sprint("2", "closed", (("A-1", "deployed"),))],
+                            rows=[prow("A-1")])
     assert svc.promote_status(settings()).state == "ready"
     assert svc.release(settings()) == SHA
-    assert observer.started == [([], "o/r", "deploy-prod.yml", "Deploy to prod", SHA)]
+    assert observer.started == [(["A-1"], "o/r", "deploy-prod.yml", "Deploy to prod", SHA)]
+
+
+def test_main_can_be_promoted_when_there_are_no_sprints_at_all():
+    assert service()[0].promote_status(settings()).state == "ready"
 
 
 def test_the_deploy_is_noted_on_every_ticket_that_is_done_on_dev():

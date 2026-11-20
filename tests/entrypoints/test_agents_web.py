@@ -183,5 +183,5 @@ def test_closing_a_sprint_needs_the_confirm_box(client):
 def test_the_sprints_page_has_the_promote_button_and_says_why_it_is_disabled(client):
     page = client.get("/board/sprints").text
     assert "Promote main to prod" in page
-    assert "no hosted remote" in page
+    assert "main is promoted when no sprint is active." in page  # the fixture's sprint is active
     assert "disabled" in page.split("Promote main to prod</button>")[0].rsplit("<button", 1)[1]

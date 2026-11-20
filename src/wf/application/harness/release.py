@@ -1,5 +1,5 @@
 """Promoting main to prod: the one manual step. A person starts the repo's `deploy-prod.yml`, which deploys the latest
-commit of GitHub's main. It does not wait for a sprint to close. Sprints are listed, and can be closed, on the same page.
+commit of GitHub's main. It is not allowed while a sprint is active: the sprint is closed first, from the same page.
 """
 
 from __future__ import annotations
@@ -80,7 +80,11 @@ class ReleaseService:
         return ""
 
     def promote_status(self, settings: Settings) -> PromoteStatus:
-        """Whether main can be promoted now, and if not why. Running while a started deploy has not finished."""
+        """Whether main can be promoted now, and if not why. An active sprint blocks it: close the sprint first.
+        Running while a started deploy has not finished."""
+        active = [r["name"] for r in self._queries.sprint_rows() if r["state"] == "active"]
+        if active:
+            return PromoteStatus("blocked", f"Close {', '.join(active)} first; main is promoted when no sprint is active.")
         reason = self._deployable(settings)
         if reason:
             return PromoteStatus("blocked", reason)
