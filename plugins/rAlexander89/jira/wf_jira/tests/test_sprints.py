@@ -211,23 +211,36 @@ def test_stopping_the_listener_stops_the_reports(tmp_path):
     assert seen == []
 
 
-# --- moving issues to Done ---------------------------------------------------------------------------------------
+# --- walking issues to Done --------------------------------------------------------------------------------------
 
-class Router:
-    """Answers each Jira call by its method and path, and records the transitions that were posted."""
-    def __init__(self, issues): self.issues, self.posted = issues, []
+class FakeJira:
+    """A Jira whose workflow offers, from each status, only the moves written in `flow`: {status: [(id, to, category)]}.
+    Each issue starts in the status given, and a transition moves it. Records every call it answers."""
+    CATEGORY = {}
+
+    def __init__(self, flow, issues, categories):
+        self.flow, self.status, self.categories, self.posted, self.gets = flow, dict(issues), categories, [], 0
 
     def __call__(self, req, timeout=0):
         path = req.full_url.split(".net", 1)[1]
-        key = path.split("/issue/")[1].split("/")[0].split("?")[0]
-        status, transitions = self.issues[key]
-        if req.get_method() == "POST":
-            self.posted.append((key, json.loads(req.data)))
-            body = b""
-        elif path.endswith("/transitions"):
-            body = json.dumps({"transitions": transitions}).encode()
+        method = req.get_method()
+        if "/search/jql" in path:
+            body = json.dumps({"issues": [{"key": k, "fields": {"summary": f"s {k}", "status": self._status(v)}}
+                                          for k, v in self.status.items()]}).encode()
         else:
-            body = json.dumps({"fields": {"status": status}}).encode()
+            key = path.split("/issue/")[1].split("/")[0].split("?")[0]
+            if method == "POST":
+                tid = json.loads(req.data)["transition"]["id"]
+                move = next(m for m in self.flow.get(self.status[key], []) if m[0] == tid)
+                self.posted.append((key, self.status[key], move[1]))
+                self.status[key] = move[1]
+                body = b""
+            elif path.endswith("/transitions"):
+                body = json.dumps({"transitions": [
+                    {"id": i, "name": f"to {to}", "to": {"name": to, "statusCategory": {"key": self.categories[to]}}}
+                    for i, to in [(m[0], m[1]) for m in self.flow.get(self.status[key], [])]]}).encode()
+            else:
+                body = json.dumps({"fields": {"status": self._status(self.status[key])}}).encode()
 
         class R:
             def __enter__(s): return s
@@ -235,48 +248,75 @@ class Router:
             def read(s): return body
         return R()
 
+    def _status(self, name):
+        return {"name": name, "statusCategory": {"key": self.categories[name]}}
 
-def t(id, name, category):
-    return {"id": id, "name": name, "to": {"name": name, "statusCategory": {"key": category}}}
+
+CATS = {"Open": "new", "Backlog": "new", "Ready for dev": "new", "In development": "indeterminate", "In review": "indeterminate",
+        "Done": "done", "Won't do": "done"}
+# a workflow like yours: nothing leads straight to Done from where tickets start
+FLOW = {"Open": [("1", "Backlog")], "Backlog": [("2", "Ready for dev")], "Ready for dev": [("3", "In development")],
+        "In development": [("4", "In review")], "In review": [("5", "Done"), ("6", "In development")]}
 
 
-def finisher(tmp_path, issues):
-    router = Router(issues)
+def walker(tmp_path, flow=FLOW, issues=None, cats=CATS):
+    fake = FakeJira(flow, issues or {"FKST-1": "Open"}, cats)
     j = connected(tmp_path)
-    j._open = router
-    return j, router
+    j._open = fake
+    return j, fake
 
 
-def test_a_ticket_not_done_is_moved_with_the_transition_that_leads_to_a_done_status(tmp_path):
-    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Backlog", "statusCategory": {"key": "new"}},
-                                          [t("11", "In Progress", "indeterminate"), t("31", "Done", "done")])})
-    assert j.finish_issues(["FKST-1"]) == {"FKST-1": "moved"}
-    assert r.posted == [("FKST-1", {"transition": {"id": "31"}})]
-
-
-def test_the_transition_named_done_is_preferred_when_several_lead_to_done_statuses(tmp_path):
-    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Open", "statusCategory": {"key": "new"}},
-                                          [t("41", "Won't do", "done"), t("31", "Done", "done")])})
-    j.finish_issues(["FKST-1"])
-    assert r.posted == [("FKST-1", {"transition": {"id": "31"}})]
+def test_a_ticket_is_walked_through_each_move_the_workflow_offers_until_it_is_done(tmp_path):
+    j, fake = walker(tmp_path, issues={"FKST-1": "Open"})
+    r = j.finish_issue("FKST-1")
+    assert r == {"outcome": "moved", "path": ["Open", "Backlog", "Ready for dev", "In development", "In review", "Done"]}
+    assert [(a, b) for _, a, b in fake.posted][-1] == ("In review", "Done") and fake.status["FKST-1"] == "Done"
 
 
 def test_a_ticket_already_done_is_left_alone(tmp_path):
-    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Done", "statusCategory": {"key": "done"}}, [])})
-    assert j.finish_issues(["FKST-1"]) == {"FKST-1": "already done"} and r.posted == []
+    j, fake = walker(tmp_path, issues={"FKST-1": "Done"})
+    assert j.finish_issue("FKST-1") == {"outcome": "already done", "path": ["Done"]} and fake.posted == []
 
 
-def test_a_ticket_with_no_way_to_done_says_so_and_does_not_stop_the_others(tmp_path):
-    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Backlog", "statusCategory": {"key": "new"}}, [t("11", "In Progress", "indeterminate")]),
-                               "FKST-2": ({"name": "Open", "statusCategory": {"key": "new"}}, [t("31", "Done", "done")])})
-    out = j.finish_issues(["FKST-1", "FKST-2"])
-    assert "no transition to a Done status from Backlog" in out["FKST-1"] and out["FKST-2"] == "moved"
-    assert [k for k, _ in r.posted] == ["FKST-2"]
+def test_it_takes_the_move_that_leads_furthest_on_and_prefers_the_status_named_done(tmp_path):
+    flow = {"Backlog": [("1", "Ready for dev"), ("2", "In development")], "In development": [("3", "Won't do"), ("4", "Done")]}
+    j, fake = walker(tmp_path, flow=flow, issues={"FKST-1": "Backlog"})
+    assert j.finish_issue("FKST-1")["path"] == ["Backlog", "In development", "Done"]  # skipped the to-do step, chose Done over Won't do
 
 
-def test_a_refusal_from_jira_is_the_reason_for_that_ticket_and_a_bad_key_is_refused_without_a_call(tmp_path):
+def test_it_never_goes_back_to_a_status_it_has_been_in_and_stops_when_there_is_nowhere_new(tmp_path):
+    flow = {"Open": [("1", "Backlog")], "Backlog": [("2", "Open")]}
+    j, fake = walker(tmp_path, flow=flow)
+    r = j.finish_issue("FKST-1")
+    assert "stuck at Backlog" in r["outcome"] and r["path"] == ["Open", "Backlog"]
+
+
+def test_a_workflow_that_loops_without_reaching_done_stops_after_the_most_moves(tmp_path):
+    statuses = [f"S{i}" for i in range(20)]
+    flow = {a: [("1", b)] for a, b in zip(statuses, statuses[1:])}
+    j, fake = walker(tmp_path, flow=flow, issues={"FKST-1": "S0"}, cats={s: "indeterminate" for s in statuses})
+    r = j.finish_issue("FKST-1")
+    assert "after 12 moves" in r["outcome"] and len(fake.posted) == 12
+
+
+def test_a_refusal_from_jira_is_the_outcome_with_the_path_so_far_and_a_bad_key_is_refused_without_a_call(tmp_path):
     j = connected(tmp_path)
     j._open = Opener(error=urllib.error.HTTPError("u", 400, "Bad", {}, __import__("io").BytesIO(b'{"errors": {"resolution": "required"}}')))
-    out = j.finish_issues(["FKST-1", "x/../y"])
-    assert "HTTP 400" in out["FKST-1"] and "resolution: required" in out["FKST-1"] and "not an issue key" in out["x/../y"]
-    assert TOKEN not in json.dumps(out)
+    r = j.finish_issue("FKST-1")
+    assert "HTTP 400" in r["outcome"] and "resolution: required" in r["outcome"] and r["path"] == []
+    assert "not an issue key" in j.finish_issue("x/../y")["outcome"] and TOKEN not in json.dumps(r)
+
+
+def test_the_sprints_tickets_are_read_with_their_statuses_and_categories(tmp_path):
+    j, fake = walker(tmp_path, issues={"FKST-1": "Open", "FKST-2": "Done"})
+    assert j.sprint_issues("3") == [{"key": "FKST-1", "summary": "s FKST-1", "status": "Open", "category": "new"},
+                                    {"key": "FKST-2", "summary": "s FKST-2", "status": "Done", "category": "done"}]
+
+
+def test_each_call_of_a_walk_is_reported_in_a_readable_line(tmp_path):
+    j, fake = walker(tmp_path, issues={"FKST-1": "In review"})
+    seen = []
+    j.observe(seen.append)
+    j.finish_issue("FKST-1")
+    lines = [e["summary"] for e in seen]
+    assert lines[0] == "status In review (indeterminate)" and lines[1] == "2 move(s): to Done \u2192 Done, to In development \u2192 In development"

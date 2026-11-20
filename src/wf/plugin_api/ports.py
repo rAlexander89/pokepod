@@ -55,9 +55,15 @@ class SprintManager(Protocol):
         """Close an active sprint."""
         ...
 
-    def finish_issues(self, keys: list[str]) -> dict[str, str]:
-        """Move each issue to a Done status in the tracker, whatever status it is in, by the tracker's own transition
-        call. Returns what happened to each key: "moved", "already done", or the reason it could not be moved."""
+    def sprint_issues(self, sprint_id: str) -> list[dict]:
+        """Every issue in the sprint as the tracker has it now: key, summary, status, category (new, indeterminate or
+        done)."""
+        ...
+
+    def finish_issue(self, key: str) -> dict:
+        """Walk one issue through the tracker's workflow, transition by transition, until it is Done. Returns
+        {"outcome": "moved" | "already done" | the reason it could not be finished, "path": [the statuses it passed
+        through]}."""
         ...
 
     def observe(self, listener: "Callable[[dict], None] | None") -> None:

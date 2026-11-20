@@ -265,20 +265,18 @@ class PipelineCommands:
         settings = self.c.settings()
         try:
             with self.c.session() as s:
-                keys = s.release(settings).finish_plan(sprint_id)
+                sprint, keys = s.release(settings).finish_plan(sprint_id)
         except ReleaseRefused as e:
             ops.refused(title, str(e))
             return self.log(f"{title}: refused: {e}")
         from wf.application.harness.jira import JiraService
-        trail = ops.begin(title, [JiraService.finish_step(keys)])
+        trail = ops.begin(title, JiraService.finish_steps(sprint["name"], keys))
 
         def work():
             try:
                 with self.c.session() as s:
-                    s.jira(settings).finish_tickets(keys, trail)
-                trail.finish(True)
-            except Exception as e:
-                trail.finish(False, str(e))
+                    s.jira(settings).finish_tickets(sprint, keys, trail)
+            except Exception:
                 raise
 
         if not activity.start(title, work):

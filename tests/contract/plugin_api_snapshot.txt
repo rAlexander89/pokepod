@@ -127,10 +127,11 @@ protocol SprintManager
   def complete_sprint(self, sprint_id: 'str') -> 'None'
   def configured(self) -> 'bool'
   def create_sprint(self, name: 'str', board_id: 'str', goal: 'str' = '') -> 'dict'
-  def finish_issues(self, keys: 'list[str]') -> 'dict[str, str]'
+  def finish_issue(self, key: 'str') -> 'dict'
   def get_sprint(self, sprint_id: 'str') -> 'dict'
   def observe(self, listener: "'Callable[[dict], None] | None'") -> 'None'
   def save_credentials(self, site_url: 'str', email: 'str', token: 'str') -> 'None'
+  def sprint_issues(self, sprint_id: 'str') -> 'list[dict]'
 class ToolGrant
   field agent: str
   field tool: str

@@ -25,6 +25,8 @@ from wf import plugin_api as api
 KEYS = ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN")
 DEFAULT_FILE = Path("~/.config/wf/jira.env")
 TIMEOUT_SECONDS = 20
+MAX_HOPS = 12  # the most moves it will make to walk one issue to Done
+_RANK = {"done": 0, "indeterminate": 1, "new": 2}  # which move leads furthest on
 
 
 def credentials_path(env: Mapping[str, str]) -> Path:
@@ -60,11 +62,20 @@ def _sprint(s: dict) -> dict:
 
 
 def _summarize(parsed) -> str:
-    """One line about an answer: a sprint by id and name, or the start of whatever came back."""
+    """One line about an answer: a sprint, an issue's status, the moves it offers, a search, or the start of the rest."""
     if not parsed:
         return "no content"
-    if isinstance(parsed, dict) and "id" in parsed and "name" in parsed:
-        return f'sprint {parsed["id"]} "{parsed["name"]}"' + (f' is {parsed["state"]}' if parsed.get("state") else "")
+    if isinstance(parsed, dict):
+        if "transitions" in parsed:
+            moves = [f'{t.get("name", "")} \u2192 {(t.get("to") or {}).get("name", "")}' for t in parsed["transitions"]]
+            return f"{len(moves)} move(s): " + (", ".join(moves) or "none")
+        if "issues" in parsed:
+            return f'{len(parsed["issues"])} issue(s)'
+        status = (parsed.get("fields") or {}).get("status") if isinstance(parsed.get("fields"), dict) else None
+        if status:
+            return f'status {status.get("name", "")} ({(status.get("statusCategory") or {}).get("key", "")})'
+        if "id" in parsed and "name" in parsed:
+            return f'sprint {parsed["id"]} "{parsed["name"]}"' + (f' is {parsed["state"]}' if parsed.get("state") else "")
     return json.dumps(parsed)[:160]
 
 
@@ -199,31 +210,51 @@ class JiraSprints:
             body["goal"] = goal
         return _sprint(self._request("POST", "/rest/agile/1.0/sprint", body))
 
-    def finish_issues(self, keys: list[str]) -> dict[str, str]:
-        """Move each issue to a Done status with Jira's transition API: read the issue's status, and if it is not already
-        in the Done category, take the transition that leads to one (the one named Done if there are several)."""
-        out: dict[str, str] = {}
-        for key in keys:
-            if not re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
-                out[key] = f"{key!r} is not an issue key"
-                continue
-            try:
-                issue = self._request("GET", f"/rest/api/3/issue/{key}?fields=status")
-                status = (issue.get("fields") or {}).get("status") or {}
-                if (status.get("statusCategory") or {}).get("key") == "done":
-                    out[key] = "already done"
-                    continue
+    def sprint_issues(self, sprint_id: str) -> list[dict]:
+        """Every issue in the sprint, with its status: how the sprint's tickets stand before they are walked to Done."""
+        found: list[dict] = []
+        token = ""
+        while True:
+            query = {"jql": f"sprint = {self._id(sprint_id)} ORDER BY key ASC", "fields": "summary,status", "maxResults": "100"}
+            if token:
+                query["nextPageToken"] = token
+            data = self._request("GET", "/rest/api/3/search/jql?" + urllib.parse.urlencode(query))
+            for issue in data.get("issues") or []:
+                f = issue.get("fields") or {}
+                status = f.get("status") or {}
+                found.append({"key": issue.get("key", ""), "summary": f.get("summary", ""), "status": status.get("name", ""),
+                              "category": (status.get("statusCategory") or {}).get("key", "")})
+            token = data.get("nextPageToken") or ""
+            if not token:
+                return found
+
+    def finish_issue(self, key: str) -> dict:
+        """Walk an issue through its workflow until it is Done. Jira only offers the moves from the status the issue is in,
+        so at each step it takes the one that leads furthest on (a Done status, then an in-progress one, then a to-do one)
+        to a status it has not been in. It stops if it is Done, if there is no move that leads anywhere new, or after
+        MAX_HOPS moves."""
+        path: list[str] = []
+        if not re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
+            return {"outcome": f"{key!r} is not an issue key", "path": path}
+        try:
+            status = (self._request("GET", f"/rest/api/3/issue/{key}?fields=status").get("fields") or {}).get("status") or {}
+            path.append(status.get("name", ""))
+            if (status.get("statusCategory") or {}).get("key") == "done":
+                return {"outcome": "already done", "path": path}
+            for _ in range(MAX_HOPS):
                 transitions = self._request("GET", f"/rest/api/3/issue/{key}/transitions").get("transitions") or []
-                to_done = [t for t in transitions if ((t.get("to") or {}).get("statusCategory") or {}).get("key") == "done"]
-                if not to_done:
-                    out[key] = f"Jira has no transition to a Done status from {status.get('name', 'its status')}"
-                    continue
-                pick = next((t for t in to_done if (t.get("to") or {}).get("name", "").lower() == "done"), to_done[0])
+                forward = [t for t in transitions if (t.get("to") or {}).get("name", "") not in path]
+                if not forward:
+                    return {"outcome": f"stuck at {path[-1]}: Jira offers no move to a status it has not been in", "path": path}
+                pick = min(forward, key=lambda t: (_RANK.get(((t.get("to") or {}).get("statusCategory") or {}).get("key"), 3),
+                                                    (t.get("to") or {}).get("name", "").lower() != "done", str(t.get("id"))))
                 self._request("POST", f"/rest/api/3/issue/{key}/transitions", {"transition": {"id": str(pick["id"])}})
-                out[key] = "moved"
-            except api.ContractError as e:
-                out[key] = str(e)
-        return out
+                path.append((pick.get("to") or {}).get("name", ""))
+                if ((pick.get("to") or {}).get("statusCategory") or {}).get("key") == "done":
+                    return {"outcome": "moved", "path": path}
+            return {"outcome": f"still not Done after {MAX_HOPS} moves (at {path[-1]})", "path": path}
+        except api.ContractError as e:
+            return {"outcome": str(e), "path": path}
 
     def complete_sprint(self, sprint_id: str) -> None:
         self._request("POST", f"/rest/agile/1.0/sprint/{self._id(sprint_id)}", {"state": "closed"})

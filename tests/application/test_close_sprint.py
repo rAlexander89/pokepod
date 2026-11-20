@@ -70,8 +70,8 @@ def test_a_sprint_with_everything_done_still_gets_a_next_sprint_created():
 
 def test_the_sprint_list_says_what_closing_will_do():
     s, = svc([row("3", "active", [("A-1", "deployed"), ("A-2", "in_dev")])]).sprints(None)
-    assert s.can_close and s.close_note == ("creates Sprint 4, then moves 1 not-Done ticket(s) to Sprint 4, "
-                                            "then moves 1 Done ticket(s) to Done in Jira, then closes it")
+    assert s.can_close and s.close_note == ("walks 1 Done ticket(s) through Jira to Done, then creates Sprint 4, "
+                                            "then moves 1 not-Done ticket(s) to Sprint 4, then closes it")
 
 
 def test_without_jira_connected_it_refuses_and_says_to_connect_it():
@@ -202,7 +202,7 @@ def test_reconcile_does_nothing_without_credentials(conn):
 
 
 
-# --- moving the Done tickets to Done in Jira ----------------------------------------------------------------------
+# --- walking the Done tickets to Done in Jira --------------------------------------------------------------------
 
 def test_a_done_ticket_wf_has_not_yet_finished_in_jira_is_part_of_the_plan_and_one_it_has_is_not():
     plan = svc([row("3", "active", [("A-1", "deployed"), ("A-2", "deployed")])], done=["A-2"]).close_plan("3")
@@ -211,10 +211,10 @@ def test_a_done_ticket_wf_has_not_yet_finished_in_jira_is_part_of_the_plan_and_o
     assert plan.done_keys == [] and JiraService.close_steps(plan) == ["Create Sprint 4", "Close Sprint 3", "Read Jira back"]
 
 
-def test_the_steps_include_moving_the_done_tickets_between_the_move_and_the_close():
+def test_the_steps_read_the_sprints_tickets_then_walk_each_done_ticket_before_anything_else():
     p = ClosePlan({"id": "3", "name": "Sprint 3"}, ["A-2"], None, "Sprint 4", "7", ["A-1", "A-3"])
-    assert JiraService.close_steps(p) == ["Create Sprint 4", "Move 1 ticket(s) to Sprint 4",
-                                          "Move 2 Done ticket(s) to Done in Jira", "Close Sprint 3", "Read Jira back"]
+    assert JiraService.close_steps(p) == ["Read Sprint 3's tickets from Jira", "Walk A-1 to Done", "Walk A-3 to Done",
+                                          "Create Sprint 4", "Move 1 ticket(s) to Sprint 4", "Close Sprint 3", "Read Jira back"]
 
 
 class Notes:
@@ -222,13 +222,19 @@ class Notes:
     def record_note(self, key, actor, kind, detail, once=False): self.notes.append((key, kind, detail))
 
 
-class Finisher(Manager):
-    def __init__(self, calls, results): super().__init__(calls); self.results = results
-    def finish_issues(self, keys):
-        self.calls.append(("finish", list(keys))); return {k: self.results.get(k, "moved") for k in keys}
+class Walker(Manager):
+    """A SprintManager that reports the sprint's tickets and walks each one, as the Jira plugin does."""
+    def __init__(self, calls, outcomes=None, issues=None):
+        super().__init__(calls)
+        self.outcomes, self.issues = outcomes or {}, issues or []
+    def sprint_issues(self, sprint_id):
+        self.calls.append(("read", sprint_id)); return self.issues
+    def finish_issue(self, key):
+        self.calls.append(("walk", key))
+        return self.outcomes.get(key, {"outcome": "moved", "path": ["Open", "Backlog", "Done"]})
 
 
-def finishing(manager, calls):
+def walking(manager, calls):
     notes = Notes()
     jira = JiraService(tracker=Tracker(calls), items=None, queries=None, commands=notes, outbox=None, log=Log(),
                        clock=clock, sprints=manager)
@@ -236,24 +242,46 @@ def finishing(manager, calls):
     return jira, notes
 
 
-def test_the_done_tickets_are_moved_to_done_before_the_sprint_is_closed_and_remembered():
-    calls = []
-    jira, notes = finishing(Finisher(calls, {"A-3": "already done"}), calls)
-    jira.close_sprint(ClosePlan({"id": "3", "name": "Sprint 3"}, [], {"id": "4", "name": "Sprint 4"}, "", "7", ["A-1", "A-3"]))
-    assert calls == [("finish", ["A-1", "A-3"]), ("complete", "3"), ("sync",)]
-    assert notes.notes == [("A-1", "observe", "jira:done"), ("A-3", "observe", "jira:done")]
+ISSUES = [{"key": "A-1", "summary": "", "status": "Open", "category": "new"},
+          {"key": "A-3", "summary": "", "status": "Backlog", "category": "new"},
+          {"key": "A-4", "summary": "", "status": "Backlog", "category": "new"}]
 
 
-def test_if_a_ticket_cannot_be_moved_to_done_the_sprint_stays_open_and_the_reason_is_shown():
+def test_closing_reads_the_tickets_walks_the_done_ones_then_closes_and_remembers_each_one():
     calls = []
-    jira, notes = finishing(Finisher(calls, {"A-3": "Jira has no transition to a Done status from Backlog"}), calls)
-    trail = OperationLog_for_test()
+    jira, notes = walking(Walker(calls, issues=ISSUES), calls)
     p = ClosePlan({"id": "3", "name": "Sprint 3"}, [], {"id": "4", "name": "Sprint 4"}, "", "7", ["A-1", "A-3"])
-    t = trail.begin("x", JiraService.close_steps(p))
-    with pytest.raises(BoardError, match="A-3: Jira has no transition"):
+    t = OperationLog_for_test().begin("Close", JiraService.close_steps(p))
+    jira.close_sprint(p, t)
+    assert calls == [("read", "3"), ("walk", "A-1"), ("walk", "A-3"), ("complete", "3"), ("sync",)]
+    assert notes.notes == [("A-1", "observe", "jira:done"), ("A-3", "observe", "jira:done")]
+    steps = t.snapshot()["steps"]
+    assert steps[0]["note"] == "3 ticket(s): 1 \u00d7 Open, 2 \u00d7 Backlog; 0 already Done"  # the dispositions
+    assert steps[1]["note"] == "Open \u2192 Backlog \u2192 Done" and all(x["state"] == "success" for x in steps)
+
+
+def test_a_ticket_already_done_in_jira_is_noted_as_such():
+    calls = []
+    jira, _ = walking(Walker(calls, {"A-1": {"outcome": "already done", "path": ["Done"]}}), calls)
+    p = ClosePlan({"id": "3", "name": "Sprint 3"}, [], {"id": "4", "name": "Sprint 4"}, "", "7", ["A-1"])
+    t = OperationLog_for_test().begin("Close", JiraService.close_steps(p))
+    jira.close_sprint(p, t)
+    assert t.snapshot()["steps"][1]["note"] == "already Done in Jira"
+
+
+def test_a_ticket_that_cannot_be_walked_stops_everything_before_the_close_and_says_why():
+    calls = []
+    stuck = {"outcome": "stuck at Backlog: Jira offers no move to a status it has not been in", "path": ["Open", "Backlog"]}
+    jira, notes = walking(Walker(calls, {"A-3": stuck}), calls)
+    p = ClosePlan({"id": "3", "name": "Sprint 3"}, [], {"id": "4", "name": "Sprint 4"}, "", "7", ["A-1", "A-3", "A-4"])
+    t = OperationLog_for_test().begin("Close", JiraService.close_steps(p))
+    with pytest.raises(BoardError, match="A-3: stuck at Backlog"):
         jira.close_sprint(p, t)
-    assert ("complete", "3") not in calls and notes.notes == []
-    assert t.snapshot()["steps"][0]["state"] == "failed" and "stays open" in t.snapshot()["steps"][0]["note"]
+    assert ("walk", "A-4") not in calls and ("complete", "3") not in calls
+    assert notes.notes == [("A-1", "observe", "jira:done")]  # the one that was walked stays remembered
+    states = [x["state"] for x in t.snapshot()["steps"]]
+    assert states[:3] == ["success", "success", "failed"] and set(states[3:]) == {"waiting"}
+    assert "the sprint stays open" in t.snapshot()["steps"][2]["note"]
 
 
 def OperationLog_for_test():
@@ -261,13 +289,16 @@ def OperationLog_for_test():
     return OperationLog(clock)
 
 
-def test_finishing_a_closed_sprints_tickets_on_its_own_records_and_shows_the_step():
+def test_finishing_a_closed_sprints_tickets_on_its_own_reads_then_walks_and_does_not_say_the_sprint_stays_open():
     calls = []
-    jira, notes = finishing(Finisher(calls, {}), calls)
-    t = OperationLog_for_test().begin("Move Done tickets to Done in Jira", [JiraService.finish_step(["A-1"])])
-    jira.finish_tickets(["A-1"], t)
-    assert calls == [("finish", ["A-1"])] and notes.notes == [("A-1", "observe", "jira:done")]
-    assert t.snapshot()["steps"][0]["state"] == "success" and "1 moved to Done" in t.snapshot()["steps"][0]["note"]
+    stuck = {"outcome": "no way", "path": ["Open"]}
+    jira, notes = walking(Walker(calls, {"A-2": stuck}), calls)
+    sprint = {"id": "3", "name": "Sprint 3"}
+    t = OperationLog_for_test().begin("Move", JiraService.finish_steps("Sprint 3", ["A-1", "A-2"]))
+    with pytest.raises(BoardError) as e:
+        jira.finish_tickets(sprint, ["A-1", "A-2"], t)
+    assert "A-2: no way" in str(e.value) and "stays open" not in str(e.value)
+    assert calls == [("read", "3"), ("walk", "A-1"), ("walk", "A-2")] and t.snapshot()["state"] == "failed"
 
 
 def test_a_closed_sprint_offers_to_finish_only_the_tickets_not_yet_finished():
@@ -279,11 +310,12 @@ def test_a_closed_sprint_offers_to_finish_only_the_tickets_not_yet_finished():
     assert s.finish_keys == ["A-1"] and not s.can_finish
 
 
-def test_finish_plan_refuses_an_open_sprint_nothing_to_do_or_no_connection():
+def test_finish_plan_returns_the_sprint_and_its_tickets_and_refuses_an_open_one_nothing_to_do_or_no_connection():
     with pytest.raises(ReleaseRefused, match="not closed"):
         svc([row("3", "active", [("A-1", "deployed")])]).finish_plan("3")
     with pytest.raises(ReleaseRefused, match="already been moved"):
         svc([row("3", "closed", [("A-1", "deployed")])], done=["A-1"]).finish_plan("3")
     with pytest.raises(ReleaseRefused, match="connect Jira"):
         svc([row("3", "closed", [("A-1", "deployed")])], Manager(configured=False)).finish_plan("3")
-    assert svc([row("3", "closed", [("A-1", "deployed"), ("A-2", "in_dev")])]).finish_plan("3") == ["A-1"]
+    assert svc([row("3", "closed", [("A-1", "deployed"), ("A-2", "in_dev")])]).finish_plan("3") == (
+        {"id": "3", "name": "Sprint 3"}, ["A-1"])
