@@ -77,6 +77,17 @@ def job_state(job: dict) -> dict:
 _BOILERPLATE = ("Set up job", "Complete job", "Post ", "Run ")
 
 
+def step_state(step: dict) -> str:
+    """One step of a job as the promote bar shows it. Only a step that is running now is "running": GitHub reports every
+    step that has not started yet as pending (or queued), and those are waiting, not running."""
+    if step.get("status") == "in_progress":
+        return "running"
+    if step.get("status") == "completed":
+        return {"success": "success", "failure": "failed", "timed_out": "failed", "startup_failure": "failed",
+                "cancelled": "cancelled", "canceled": "cancelled", "skipped": "skipped"}.get(step.get("conclusion", ""), "waiting")
+    return "waiting"
+
+
 def prod_flow(run: dict, jobs: list[dict]) -> dict:
     """A prod deploy run as the promote bar shows it: its steps in order, then "Deployed".
 
@@ -89,7 +100,7 @@ def prod_flow(run: dict, jobs: list[dict]) -> dict:
             if step.get("name", "").startswith(_BOILERPLATE):
                 continue
             label = step["name"] if len(jobs) == 1 else f"{job.get('name', '')}: {step['name']}"
-            steps.append({"name": label, "state": job_state(step)["state"], "url": job.get("url", "")})
+            steps.append({"name": label, "state": step_state(step), "url": job.get("url", "")})
     running = run.get("status") != "completed"
     if run.get("conclusion") in FAILED_CONCLUSIONS or any(s["state"] == "failed" for s in steps):
         deployed = "failed"

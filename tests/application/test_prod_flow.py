@@ -29,8 +29,8 @@ def test_the_steps_are_the_jobs_steps_in_order_without_the_ones_github_adds():
 def test_each_step_has_one_state_waiting_running_success_failed_or_skipped():
     flow = deploys.prod_flow({**RUN, "status": "in_progress", "conclusion": ""},
                              [job(step("a"), step("b", "in_progress", ""), step("c", "queued", ""),
-                                  step("d", conclusion="skipped"))])
-    assert states(flow) == [("a", "success"), ("b", "running"), ("c", "running"), ("d", "skipped")]
+                                  step("d", "pending", ""), step("e", conclusion="skipped"))])
+    assert states(flow) == [("a", "success"), ("b", "running"), ("c", "waiting"), ("d", "waiting"), ("e", "skipped")]
     assert flow["running"] and flow["deployed"] == "waiting"
 
 
@@ -147,3 +147,17 @@ def test_a_finished_deploy_is_cached_longer_and_a_new_promote_clears_the_cache()
                           cache=svc._cache, clock=lambda: t[0])
     svc2.release(settings())
     assert not svc._cache  # the next view reads the new run
+
+
+def test_only_the_step_running_now_is_running_every_step_not_started_is_waiting():
+    """GitHub reports steps that have not started as `pending`; they must not be shown as running."""
+    run = {**RUN, "status": "in_progress", "conclusion": ""}
+    flow = deploys.prod_flow(run, [job(step("done"), *[step(f"later {i}", "pending", "") for i in range(8)])])
+    assert [s["state"] for s in flow["steps"]] == ["success"] + ["waiting"] * 8
+    flow = deploys.prod_flow(run, [job(step("done"), step("now", "in_progress", ""), step("next", "pending", ""))])
+    assert [s["state"] for s in flow["steps"]] == ["success", "running", "waiting"]
+
+
+def test_a_failed_or_timed_out_step_is_failed_and_a_cancelled_one_is_cancelled():
+    for conclusion, want in (("failure", "failed"), ("timed_out", "failed"), ("cancelled", "cancelled"), ("skipped", "skipped")):
+        assert deploys.step_state(step("x", conclusion=conclusion)) == want
