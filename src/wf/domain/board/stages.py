@@ -18,7 +18,7 @@ from wf.domain.shared.stage import Stage
 # Order is the order of the workflow. Patterns are matched against the normalized
 # status name (lowercase, punctuation replaced by spaces).
 STAGE_PATTERNS: list[tuple[Stage, str]] = [
-    (Stage.BACKLOG, r"\bbacklog\b|^open$|^to do$"),
+    (Stage.BACKLOG, r"\bbacklog\b|^to do$"),
     (Stage.IN_REFINEMENT, r"\bin refinement\b"),
     (Stage.HOTFIX_REVIEW, r"\bhotfix review\b"),
     (Stage.READY_FOR_DEV, r"\bready for dev\b|\bready for development\b|\bselected for development\b"),

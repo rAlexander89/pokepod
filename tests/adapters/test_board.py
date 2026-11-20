@@ -378,9 +378,9 @@ def test_assignee_name_and_links_are_stored(conn):
     assert (link["other_key"], link["link_type"], link["other_summary"]) == ("ABC-8", "blocks", "Next")
 
 
-def test_a_status_named_open_is_the_to_do_stage(conn):
+def test_a_status_named_open_is_not_a_stage(conn):
     from wf.adapters.persistence.sqlite.board_sync import _stage_for
-    assert _stage_for(conn, "ABC", "Open") == "backlog"
+    assert _stage_for(conn, "ABC", "Open") is None
     assert _stage_for(conn, "ABC", "Backlog") == "backlog"
     assert _stage_for(conn, "ABC", "PR open") == "pr_open"
 

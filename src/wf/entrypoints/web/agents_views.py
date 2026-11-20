@@ -22,6 +22,8 @@ from wf.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
 from wf.entrypoints.web.viewmodels.pr_card import PrCardViewModel
+from wf.entrypoints.web.viewmodels.board import DeployPanelViewModel
+from wf.entrypoints.web.viewmodels.ticket import TicketFlowViewModel
 
 signals = auto_loop.Signals()
 _wake = signals.wake  # set by a relevant GitHub webhook: the auto loop checks now, not in 15s
@@ -131,6 +133,8 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_cols: dict[str, tuple[bool, str]] = {}
             prev_state = None
             prev_live = None
+            prev_flow = None
+            prev_deploy = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -152,6 +156,17 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                         if live != prev_live:
                             msgs.append({"type": "live", "html": live})
                             prev_live = live
+                        if True:  # the flow and the deploy are checked on each change
+                            flow_vm = TicketFlowViewModel.load(container, ticket)
+                            if flow_vm is not None:
+                                flow = render_to_string(flow_vm)
+                                if flow != prev_flow:
+                                    msgs.append({"type": "flow", "html": flow})
+                                    prev_flow = flow
+                            deploy = render_to_string(DeployPanelViewModel.load(container, ticket))
+                            if deploy != prev_deploy:
+                                msgs.append({"type": "deploy", "html": deploy})
+                                prev_deploy = deploy
                     prev_cards, prev_cols = cards, cols
                 except Exception as e:  # keep the stream alive; the next pass tries again
                     msgs.append({"type": "error", "message": str(e)})
@@ -160,7 +175,8 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                 beats += 1
                 if beats % 15 == 0:
                     yield ": keep-alive\n\n"
-                time.sleep(1.0)
+                signals.changed.wait(15.0)  # woken by each engine cycle or webhook; 15s is only a safety net
+                signals.changed.clear()
 
         return StreamingResponse(frames(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

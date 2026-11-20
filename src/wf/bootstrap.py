@@ -53,6 +53,7 @@ from wf.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from wf.adapters.contracts.models import PluginModel
 from wf.adapters.model.recording import record_call
 from wf.adapters.runner.prompts import FilePromptLibrary
+from wf.adapters.runner.run_lock import FileRunLock
 from wf import plugin_api as api
 from wf.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from wf.adapters.tracker import integrations, jira_session
@@ -307,7 +308,8 @@ class Session:
 
     def passes(self, s: Settings) -> PassService:
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
-                           log=self._c.log, runner_secret=self._c.runner_secret)
+                           log=self._c.log, runner_secret=self._c.runner_secret,
+                           notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock())
 
     def run_ticket(self, s: Settings) -> RunTicketService:
         return RunTicketService(commands=self.tickets, pipeline=self.pipeline(s), pause=self.pause,

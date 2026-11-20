@@ -10,7 +10,7 @@ from wf.application.board.tickets import TicketCommands
 from wf.application.ports.board import BoardQueries
 from wf.application.ports.execution import AppSession, Toolbox
 from wf.domain.board.errors import BoardError
-from wf.domain.execution import gateway_rules
+from wf.domain.execution import agent_run, gateway_rules
 
 
 class RunTools:
@@ -25,13 +25,27 @@ class RunTools:
 
     # --- the board --------------------------------------------------------------------------
 
+    MAX_HISTORY = 12  # the most recent entries of each history list; a long ticket must still fit an agent's context
+
     def get_ticket(self) -> dict:
         detail = self._queries.ticket_detail(self.key)
         if detail is None:
             raise BoardError(f"no ticket {self.key}")
+        for name, items in list(detail.items()):
+            if isinstance(items, list) and len(items) > self.MAX_HISTORY:
+                # comments are oldest-first; the other history lists are newest-first
+                detail[name] = items[-self.MAX_HISTORY:] if name == "comments" else items[:self.MAX_HISTORY]
+                detail[f"{name}_omitted"] = len(items) - self.MAX_HISTORY
         return detail
 
     def move_ticket(self, stage: str, reason: str) -> dict:
+        if str(self.role) == "triage":
+            detail = self._queries.ticket_detail(self.key)
+            used = sum(1 for e in (detail["events"] if detail else [])
+                       if e.get("actor") == "triage" and e.get("kind") == "stage")
+            if used >= agent_run.MAX_TRIAGE_MOVES:
+                raise ValueError(f"triage has already sent this ticket back {used} times (the limit is "
+                                 f"{agent_run.MAX_TRIAGE_MOVES}); leave your diagnosis and flag it needs-human")
         self._commands.move_stage(self.key, stage, self.role, reason)
         return {"moved_to": stage}
 
@@ -46,6 +60,13 @@ class RunTools:
     def flag_ticket(self, flag: str, reason: str) -> dict:
         self._commands.set_flag(self.key, flag, self.role, reason)
         return {"flagged": flag}
+
+    def clear_flag(self, flag: str, reason: str) -> dict:
+        if str(self.role) != "triage":
+            raise ValueError("only the triage agent clears flags")
+        self._commands.clear_flag(self.key, flag, self.role)
+        self._commands.add_comment(self.key, self.role, f"Cleared the {flag} flag. {reason}")
+        return {"cleared": flag}
 
     def post_comment(self, body: str) -> dict:
         gateway_rules.check_comment_length(body)
@@ -96,6 +117,24 @@ class RunTools:
         if gateway_rules.is_signup_path(path):
             raise ValueError("sign-up pages are not part of QA; the bot only signs in with bot_login")
         return self._app.fetch_local(path)
+
+    def measure_scroll(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        path = path if path.startswith("/") else "/" + path
+        if gateway_rules.is_signup_path(path):
+            raise ValueError("sign-up pages are not part of QA; the bot only signs in with bot_login")
+        return self._app.measure_scroll(path, selector, viewport)
+
+    def inspect_interaction(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        path = path if path.startswith("/") else "/" + path
+        if gateway_rules.is_signup_path(path):
+            raise ValueError("sign-up pages are not part of QA; the bot only signs in with bot_login")
+        return self._app.inspect_interaction(path, selector, viewport)
+
+    def screenshot_page(self, path: str, viewports: list[str] | None = None) -> dict:
+        path = path if path.startswith("/") else "/" + path
+        if gateway_rules.is_signup_path(path):
+            raise ValueError("sign-up pages are not part of QA; the bot only signs in with bot_login")
+        return self._app.screenshot_page(path, viewports)
 
     def stop_app(self) -> dict:
         return self._app.stop_app()

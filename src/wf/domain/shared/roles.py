@@ -15,6 +15,7 @@ class Role(StrEnum):
     PERF_REVIEW = "perf_review"
     QA = "qa"
     PERFORMANCE = "performance"
+    TRIAGE = "triage"
 
 
 class Actor(StrEnum):

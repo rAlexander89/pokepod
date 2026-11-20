@@ -92,9 +92,9 @@ class Ticket:
         return True
 
     def clear_flag(self, flag: str, actor: str, at: int) -> bool:
-        """Clear a flag. Only the user can. False if it was not set."""
-        if actor != Actor.USER:
-            raise BoardError("only the user can clear a flag")
+        """Clear a flag. Only the user and the triage agent can. False if it was not set."""
+        if actor not in (Actor.USER, "triage"):
+            raise BoardError("only the user or the triage agent can clear a flag")
         if flag not in self.flags:
             return False
         self.flags.remove(flag)

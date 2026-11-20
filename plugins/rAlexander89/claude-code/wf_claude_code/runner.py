@@ -52,11 +52,17 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
             "get_ticket", "move_ticket", "flag_ticket", "run_tests", "approve_ticket", "post_comment",
-            "start_app", "fetch_local", "stop_app"),
+            "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app"),
     },
     "product": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "move_ticket", "post_comment", "flag_ticket"),
+    },
+    # Triage reads a stuck ticket, writes its diagnosis, and sends the ticket back to an earlier stage.
+    "triage": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
+            "get_ticket", "move_ticket", "post_comment", "flag_ticket", "clear_flag"),
     },
     "staff": {
         "builtin_tools": ["Read", "Glob", "Grep"],

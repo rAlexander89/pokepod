@@ -91,8 +91,8 @@ class TicketCommands:
                 self._save(uow, ticket)
 
     def clear_flag(self, key: str, flag: str, actor: str) -> None:
-        if actor != "user":
-            raise BoardError("only the user can clear a flag")
+        if actor not in ("user", "triage"):
+            raise BoardError("only the user or the triage agent can clear a flag")
         with self._uow() as uow:
             ticket = self._load(uow, key)
             if ticket.clear_flag(flag, actor, self._now()):

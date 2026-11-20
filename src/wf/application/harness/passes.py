@@ -5,26 +5,66 @@ from __future__ import annotations
 from wf.application.board.tickets import TicketCommands
 from wf.application.delivery.pipeline import PipelineService
 from wf.application.execution.agent import AgentRunService
-from wf.application.ports.harness import ActivityLog
+from wf.application.ports.harness import ActivityLog, RunLock
 from wf.application.settings import Settings
+from wf.domain.execution.agent_run import AgentResult
+from wf.application.delivery import workflow
 
 
 class PassService:
     def __init__(self, *, pipeline: PipelineService, commands: TicketCommands, agents: AgentRunService,
-                 settings: Settings, log: ActivityLog, runner_secret: str = ""):
+                 settings: Settings, log: ActivityLog, runner_secret: str = "", notices=None,
+                 run_lock: RunLock | None = None):
         self._pipeline = pipeline
         self._commands = commands
         self._agents = agents
         self._settings = settings
         self._log = log
         self._runner_secret = runner_secret
+        self._notices = notices
+        self._run_lock = run_lock
 
     def run_agent(self, role: str, key: str):
+        """Run one agent on a ticket. Only one run per ticket at a time, across every process: a second start while a
+        run is in progress does nothing, so two loops (or a loop and a Run again click) never run the same ticket twice."""
+        if self._run_lock is not None and not self._run_lock.acquire(key):
+            self._log.log(f"{key}: a run is already in progress, so this {role} run was not started")
+            return AgentResult(key, "", role, None)
+        try:
+            return self._run_agent(role, key)
+        finally:
+            if self._run_lock is not None:
+                self._run_lock.release(key)
+
+    def _run_agent(self, role: str, key: str):
         s = self._settings
-        return self._agents.run(
-            role, key, access=s.claude_code_access, model=s.model, test_cmd=s.test_cmd, app_cmd=s.app_cmd,
-            app_url=s.app_url, bot_domain=s.bot_domain, bot_credentials=s.bot_credentials,
-            regression_url=s.regression_url, runner_secret=self._runner_secret)
+        try:
+            res = self._agents.run(
+                role, key, access=s.claude_code_access, model=s.model, test_cmd=s.test_cmd, app_cmd=s.app_cmd,
+                app_url=s.app_url, bot_domain=s.bot_domain, bot_credentials=s.bot_credentials,
+                regression_url=s.regression_url, runner_secret=self._runner_secret)
+        except Exception as e:
+            self._error(key, role, f"the {role} run could not start: {e}")
+            raise
+        run = res.run
+        if run is None or run.exit_code != 0 or run.timed_out:
+            what = "timed out" if run is not None and run.timed_out else "failed" + (
+                f" (exit {run.exit_code})" if run is not None else "")
+            self._error(key, role, f"the {role} run {what}")
+        return res
+
+    def _error(self, key: str, role: str, message: str) -> None:
+        """An error record that says where it came from: the ticket, its stage, who runs there, where it can go."""
+        if self._notices is None:
+            return
+        ticket = self._commands.get(key)
+        stage = str(ticket.stage) if ticket is not None and ticket.stage else ""
+        ctx = workflow.stage_context(stage)
+        where = f" at {stage} (runs {', '.join(ctx['runs']) or 'the harness'}; can move to {', '.join(ctx['next']) or 'nowhere'})" if stage else ""
+        try:
+            self._notices.raise_notice("error", f"{role} run", f"{key}{where}: {message}", ticket=key, stage=stage)
+        except Exception:
+            pass  # recording an error must never stop the pass
 
     def plan(self, dry_run: bool = True) -> list[dict]:
         """One pass over the board: the role for each ticket that needs one.
@@ -42,6 +82,12 @@ class PassService:
                     self._commands.move_stage(planned.key, "in_dev", "dev", "dev pickup")
                     action["stage"] = "in_dev"
                 res = self.run_agent(planned.role, planned.key)
+                action["exit_code"] = res.run.exit_code if res.run else None
+            actions.append(action)
+        for planned in self._pipeline.plan_triage():
+            action = planned.to_dict()
+            if not dry_run:
+                res = self.run_agent("triage", planned.key)
                 action["exit_code"] = res.run.exit_code if res.run else None
             actions.append(action)
         return actions

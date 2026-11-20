@@ -125,6 +125,36 @@ class PlannedAction:
         return {"key": self.key, "stage": self.stage, "role": self.role, "skipped": self.skipped, **self.extra}
 
 
+# The stages where a flagged ticket is stuck on work, and so is worth triage.
+TRIAGE_STAGES = ("in_refinement", "hotfix_review", "ready_for_dev", "in_dev", "pr_open", "pr_in_review",
+                 "ready_for_perf_review", "ready_for_qa", "regression", "performance")
+
+
+@dataclass(frozen=True)
+class TriageFacts:
+    """What triage needs to know about a stuck ticket."""
+    flagged_by_a_person: bool = False  # the user set the flag: leave it alone
+    triaged_since_flag: bool = False  # triage already looked at this flag, or at this idle run
+    flag_reason: str = ""
+    idle_after_run: bool = False  # the stage's last run finished, nothing changed since, and no flag explains why
+
+
+IDLE_SECONDS = 300  # a finished run with no follow-up for this long means the ticket is stuck
+
+
+def needs_triage(t: PassTicket, facts: TriageFacts) -> bool:
+    """A ticket stuck at a work stage in an active sprint that triage has not looked at yet: either flagged by an
+    agent or the harness, or idle after a run that ended without a verdict."""
+    stuck = (bool(t.flags) and not facts.flagged_by_a_person) or (not t.flags and facts.idle_after_run)
+    return stuck and t.sprint_state == SprintState.ACTIVE and t.stage in TRIAGE_STAGES and not facts.triaged_since_flag
+
+
+def plan_triage(tickets: list[PassTicket], facts: dict[str, TriageFacts]) -> list[PlannedAction]:
+    return [PlannedAction(t.key, t.stage, "triage",
+                         extra={"reason": facts[t.key].flag_reason[:200] or "idle after a finished run"})
+            for t in work_order(tickets) if t.key in facts and needs_triage(t, facts[t.key])]
+
+
 def work_order(tickets: list[PassTicket]) -> list[PassTicket]:
     """A ticket already in development first, then by the sprint's order (unordered last), then by key."""
     return sorted(tickets, key=lambda t: (t.stage != "in_dev", t.sort_order is None, t.sort_order or 0, t.key))

@@ -109,7 +109,9 @@
     'card.move': function (m) { Board.cardMove(m); },
     'card.remove': function (m) { Board.cardRemove(m); },
     'state': function (m) { Panels.state(m); },
-    'live': function (m) { Panels.live(m); }
+    'live': function (m) { Panels.live(m); },
+    'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
+    'deploy': function (m) { var el = document.getElementById('deploy-panel'); if (el) el.innerHTML = m.html; }
   };
   var ticketEl = document.getElementById('ticket-live');
   var es = new EventSource('/events' + (ticketEl ? '?ticket=' + encodeURIComponent(ticketEl.dataset.key) : ''));
@@ -123,7 +125,7 @@
 <div id="toast-stack" aria-live="polite">
   {% for n in toast_notices or [] %}
   <div class="toast {{ n.kind }}">
-    <div class="t-head">{{ n.kind }} &middot; {{ n.source }}</div>
+    <div class="t-head">{{ n.kind }} &middot; {{ n.source }}{% if n.ticket %} &middot; {{ n.ticket }}{% if n.stage %} @ {{ n.stage }}{% endif %}{% endif %}</div>
     <div class="t-msg">{{ n.message }}</div>
     <div class="t-actions">
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}

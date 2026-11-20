@@ -259,6 +259,15 @@ def _step_8(conn: sqlite3.Connection) -> None:
     conn.execute("alter table notification_new rename to notification")
 
 
+def _step_9(conn: sqlite3.Connection) -> None:
+    """A notice can name the ticket and the stage an error came from."""
+    cols = [r[1] for r in conn.execute("pragma table_info(notification)")]
+    if "ticket" not in cols:
+        conn.execute("alter table notification add column ticket text not null default ''")
+    if "stage" not in cols:
+        conn.execute("alter table notification add column stage text not null default ''")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -268,6 +277,7 @@ CORE = Namespace("core", (
     Step(6, "workflow table and workflow_id on scoped tables", _step_6),
     Step(7, "notification table", _step_7),
     Step(8, "notification.action: what a notice can try again", _step_8),
+    Step(9, "notification.ticket and notification.stage: where an error came from", _step_9),
 ))
 
 

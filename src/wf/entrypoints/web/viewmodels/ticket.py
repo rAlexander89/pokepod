@@ -119,3 +119,15 @@ class TicketViewModel(ViewModel):
                 s.tickets.clear_flag(key, flag, "user")
         except BoardError:
             pass
+
+
+@dataclass
+class TicketFlowViewModel(ViewModel):
+    """The flow strip of a ticket page, re-rendered by the live stream when a step changes."""
+    template = "_ticket_flow.html"
+    flow: list = field(default_factory=list)
+
+    @classmethod
+    def load(cls, container, key: str) -> "TicketFlowViewModel | None":
+        vm = TicketViewModel.load(container, key)
+        return None if vm is None else cls(flow=vm.flow)

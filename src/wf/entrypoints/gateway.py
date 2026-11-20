@@ -49,6 +49,10 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "required": ["flag", "reason"],
                      "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
                                     "reason": {"type": "string"}}}},
+    {"name": "clear_flag", "description": "Triage only: clear a flag on the ticket so it can run again, with the reason.",
+     "inputSchema": {"type": "object", "required": ["flag", "reason"],
+                     "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
+                                    "reason": {"type": "string"}}}},
     {"name": "run_tests", "description": "Run the project's test command in this run's worktree.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "commit", "description": "Commit the worktree's changes to the run's branch.",
@@ -64,6 +68,25 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "fetch_local", "description": "GET a path from the running app (start_app first).",
      "inputSchema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
+    {"name": "screenshot_page", "description": "Render a page of the running app in headless Chromium at each viewport "
+     "(desktop, tablet, mobile, narrow), full length. Saves a PNG per viewport and reports whether the page scrolls "
+     "sideways at that width. Look at the PNGs with the Read tool. Start the app first.",
+     "inputSchema": {"type": "object", "required": ["path"],
+                     "properties": {"path": {"type": "string"},
+                                    "viewports": {"type": "array", "items": {"type": "string",
+                                                  "enum": ["desktop", "tablet", "mobile", "narrow"]}}}}},
+    {"name": "measure_scroll", "description": "Scroll one element of a page of the running app from top to bottom in headless Chromium "
+     "and time every frame. Reports the element's scroll-behavior, its p95 frame time in ms, and how many frames took over 33 ms "
+     "(visible stutter). Use a CSS selector for the scrolling element. Start the app first.",
+     "inputSchema": {"type": "object", "required": ["path", "selector"],
+                     "properties": {"path": {"type": "string"}, "selector": {"type": "string"},
+                                    "viewport": {"type": "string", "enum": ["desktop", "tablet", "mobile", "narrow"]}}}},
+    {"name": "inspect_interaction", "description": "Click one element on a page of the running app, then tab to it. "
+     "Reports its outline and border at rest, after the click, and on keyboard focus, and saves a PNG after the click. "
+     "Use a CSS selector, e.g. 'header a[href=\"/login\"]' or 'button'. Start the app first.",
+     "inputSchema": {"type": "object", "required": ["path", "selector"],
+                     "properties": {"path": {"type": "string"}, "selector": {"type": "string"},
+                                    "viewport": {"type": "string", "enum": ["desktop", "tablet", "mobile", "narrow"]}}}},
     {"name": "stop_app", "description": "Stop the app started by start_app.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bot_login", "description": "Log in to the local app as this run's bot account. The password is read here and never returned.",
@@ -130,6 +153,9 @@ class Gateway:
     def set_order(self, args: dict) -> dict:
         return self._run(lambda t: t.set_order(int(args["position"])))
 
+    def clear_flag(self, args: dict) -> dict:
+        return self._run(lambda t: t.clear_flag(args["flag"], args["reason"]))
+
     def flag_ticket(self, args: dict) -> dict:
         return self._run(lambda t: t.flag_ticket(args["flag"], args["reason"]))
 
@@ -157,6 +183,15 @@ class Gateway:
 
     def fetch_local(self, args: dict) -> dict:
         return self._run(lambda t: t.fetch_local(args["path"]))
+
+    def measure_scroll(self, args: dict) -> dict:
+        return self._run(lambda t: t.measure_scroll(args["path"], args["selector"], args.get("viewport", "desktop")))
+
+    def inspect_interaction(self, args: dict) -> dict:
+        return self._run(lambda t: t.inspect_interaction(args["path"], args["selector"], args.get("viewport", "desktop")))
+
+    def screenshot_page(self, args: dict) -> dict:
+        return self._run(lambda t: t.screenshot_page(args["path"], args.get("viewports")))
 
     def stop_app(self, _args: dict) -> dict:
         return self._run(lambda t: t.stop_app())

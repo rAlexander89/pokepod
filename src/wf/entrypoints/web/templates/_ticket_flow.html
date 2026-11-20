@@ -1,0 +1,4 @@
+<div class="strip">
+  {% for s in flow %}<span class="step {{ s.state }}">{{ s.label }}</span>{% endfor %}
+</div>
+<div class="muted" style="font-size:12px;margin-top:4px">Yellow: happening now · Green: done · Red: failed at this step · Grey: not started, or skipped</div>

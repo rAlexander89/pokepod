@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import http.cookiejar
+import os
 import shlex
+import signal
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -52,6 +55,39 @@ class WorktreeToolbox:
                               check=True).stdout.strip()
 
 
+# Viewports for screenshot_page: name -> (width, height, phone-like). Outside the worktree, so no commit picks them up.
+VIEWPORTS: dict[str, tuple[int, int, bool]] = {
+    "desktop": (1280, 800, False),
+    "tablet": (768, 1024, False),
+    "mobile": (375, 812, True),
+    "narrow": (320, 640, True),
+}
+
+
+def _same_host(url: str, base: str) -> bool:
+    """True for the app's own host on any port (the app's API often runs on a second port). Other hosts are refused."""
+    from urllib.parse import urlsplit
+    a, b = urlsplit(url), urlsplit(base)
+    return a.scheme in ("http", "https") and a.hostname == b.hostname
+
+
+def _allowed(request, base: str) -> bool:
+    """The app's own host, and any GET for a page's scripts and styles (cookies never go to other hosts).
+    Anything else that leaves the app (a POST, a write) is refused."""
+    return _same_host(request.url, base) or request.method == "GET"
+
+
+def _port_taken(url: str) -> bool:
+    """True when something is listening on this local address (any HTTP answer, or a refused-free socket)."""
+    import socket as _socket
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    host, port = parts.hostname or "127.0.0.1", parts.port or (443 if parts.scheme == "https" else 80)
+    with _socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex((host, port)) == 0
+
+
 @dataclass(frozen=True)
 class AppSettings:
     role: str
@@ -63,6 +99,7 @@ class AppSettings:
     bot_app: str = "http://127.0.0.1:3002"  # the local app; bots sign in through its login form
     runner_secret: str = ""  # sent to runner_secret_host only
     runner_secret_host: str = ""  # the dev deploy's hostname, nothing else
+    screens_dir: str = ""  # where screenshot_page saves PNGs; a new temp folder when empty
 
 
 class LocalAppSession:
@@ -80,7 +117,8 @@ class LocalAppSession:
 
     def start_app(self) -> dict:
         s = self._s
-        if s.app_url and local_app.answers(s.app_url):
+        if s.app_url and not s.app_cmd and local_app.answers(s.app_url):
+            # Only with no start command: borrow the app that is already running.
             self._external = s.app_url.rstrip("/")
             return {"url": self._external, "running": "already running"}
         if not s.app_cmd or s.worktree is None:
@@ -91,31 +129,221 @@ class LocalAppSession:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         cmd = s.app_cmd.replace("{port}", str(port))
-        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self._port = port
-        url = f"http://127.0.0.1:{port}"
-        deadline = time.time() + 60
+        # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
+        fixed = bool(s.app_url) and "{port}" not in s.app_cmd
+        if fixed:
+            url = s.app_url.rstrip("/")
+            # A process left from an earlier run may still hold the port: wait for it to go, never test it.
+            # One app at a time on these ports, across every process: hold a file lock until stop_app.
+            import fcntl
+            lock_path = Path(tempfile.gettempdir()) / "wf-app-fixed-address.lock"
+            self._lock_fd = open(lock_path, "w")
+            lock_deadline = time.time() + 900
+            while True:
+                try:
+                    fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.time() > lock_deadline:
+                        self._lock_fd.close()
+                        raise RuntimeError("another run has held the app ports for 15 minutes; try again")
+                    time.sleep(3)
+            # make go also needs the service ports; all of them must be free before we start.
+            service_urls = [url, "http://127.0.0.1:8091", "http://127.0.0.1:8092", "http://127.0.0.1:8093"]
+            deadline_free = time.time() + 90
+            while True:
+                busy = [u for u in service_urls if _port_taken(u)]
+                if not busy:
+                    break
+                if time.time() > deadline_free:
+                    raise RuntimeError(f"still in use from another process: {', '.join(busy)}; stop it, then start again")
+                time.sleep(2)
+        log_fd, log_path = tempfile.mkstemp(prefix="wf-app-", suffix=".log")
+        self._log_path = log_path
+        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree, start_new_session=True,
+                                     stdout=log_fd, stderr=subprocess.STDOUT)
+        os.close(log_fd)
+        self._port = None if fixed else port
+        if not fixed:
+            url = f"http://127.0.0.1:{port}"
+        deadline = time.time() + (300 if fixed else 60)  # make go builds and starts four services
         while time.time() < deadline:
             if self._app.poll() is not None:
                 raise RuntimeError(f"the app exited during startup (code {self._app.returncode})")
             try:
                 urllib.request.urlopen(url + "/", timeout=2).close()
-                return {"url": url}
+                if fixed:
+                    time.sleep(3)  # it must still answer a few seconds later, not just once
+                    urllib.request.urlopen(url + "/", timeout=5).close()
+                    self._external = url  # the tools fetch and screenshot this address
+                return {"url": url, "log": self._log_path}
             except Exception:
                 time.sleep(0.5)
         self.stop_app()
-        raise RuntimeError("the app did not answer within 60 seconds")
+        raise RuntimeError(f"the app did not answer at {url} in time")
+
+    def _base_url(self) -> str:
+        if self._external is not None:
+            return self._external
+        if self._app is None or self._app.poll() is not None or self._port is None:
+            raise ValueError("the app is not running; call start_app first")
+        return f"http://127.0.0.1:{self._port}"
+
+    def screenshot_page(self, path: str, viewports: list[str] | None = None) -> dict:
+        """Render a page in a headless Chromium at each viewport, full length, and save a PNG of each.
+
+        Each result says whether the page scrolls sideways at that width.
+        """
+        from playwright.sync_api import sync_playwright  # imported here: only this tool needs the browser
+
+        names = list(viewports) if viewports else list(VIEWPORTS)
+        unknown = [n for n in names if n not in VIEWPORTS]
+        if unknown:
+            raise ValueError(f"unknown viewport(s) {unknown}; choose from {list(VIEWPORTS)}")
+        base = self._base_url()
+        url = f"{base}{path}"
+        out_dir = Path(self._s.screens_dir) if self._s.screens_dir else Path(tempfile.mkdtemp(prefix="wf-screens-"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+
+        results = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                for name in names:
+                    width, height, mobile = VIEWPORTS[name]
+                    ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                              has_touch=mobile, device_scale_factor=2)  # 2x: small icons stay legible
+
+
+                    if cookies:
+                        ctx.add_cookies(cookies)
+                    page = ctx.new_page()
+                    resp = page.goto(url, wait_until="load", timeout=60000)
+                    page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                    shot = out_dir / f"{stamp}-{name}.png"
+                    page.screenshot(path=str(shot), full_page=True)
+                    m = page.evaluate("() => ({sw: document.documentElement.scrollWidth, "
+                                      "cw: document.documentElement.clientWidth, "
+                                      "h: document.documentElement.scrollHeight})")
+                    results.append({"viewport": name, "width": width, "height": height,
+                                    "http_status": resp.status if resp else None, "path": str(shot),
+                                    "page_height": m["h"], "horizontal_overflow": m["sw"] > m["cw"]})
+                    ctx.close()
+            finally:
+                browser.close()
+        return {"url": url, "screenshots": results}
+
+    def inspect_interaction(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        """Click an element, then tab to it: report its outline and border at rest, after a click, and on keyboard focus.
+
+        Saves a PNG of the element after the click. The requests are the same as screenshot_page's: local only.
+        """
+        from playwright.sync_api import sync_playwright
+
+        if viewport not in VIEWPORTS:
+            raise ValueError(f"unknown viewport {viewport!r}; choose from {list(VIEWPORTS)}")
+        width, height, mobile = VIEWPORTS[viewport]
+        base = self._base_url()
+        url = f"{base}{path}"
+        out_dir = Path(self._s.screens_dir) if self._s.screens_dir else Path(tempfile.mkdtemp(prefix="wf-screens-"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+        style_js = ("(el) => { const c = getComputedStyle(el); return {outlineStyle: c.outlineStyle, "
+                    "outlineColor: c.outlineColor, outlineWidth: c.outlineWidth, borderTopColor: c.borderTopColor, "
+                    "borderTopWidth: c.borderTopWidth, boxShadow: c.boxShadow}; }")
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                          has_touch=mobile, device_scale_factor=1)
+
+                if cookies:
+                    ctx.add_cookies(cookies)
+                page = ctx.new_page()
+                resp = page.goto(url, wait_until="load", timeout=60000)
+                page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                el = page.locator(selector).first
+                if el.count() == 0:
+                    raise ValueError(f"no element matches {selector!r} on {path}")
+                at_rest = el.evaluate(style_js)
+                el.click()
+                page.wait_for_timeout(300)
+                after_click = el.evaluate(style_js)
+                shot = out_dir / f"{stamp}-{viewport}-click.png"
+                el.screenshot(path=str(shot))
+                # Keyboard: reset focus, then tab until the element has focus.
+                page.evaluate("() => document.activeElement && document.activeElement.blur()")
+                keyboard = None
+                reached = False
+                for _ in range(60):
+                    page.keyboard.press("Tab")
+                    if el.evaluate("(e) => document.activeElement === e"):
+                        reached = True
+                        keyboard = el.evaluate(style_js)
+                        break
+                return {"url": url, "selector": selector, "http_status": resp.status if resp else None,
+                        "at_rest": at_rest, "after_click": after_click, "keyboard_focus_reached": reached,
+                        "keyboard_focus": keyboard, "click_screenshot": str(shot)}
+            finally:
+                browser.close()
+
+    def measure_scroll(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        """Scroll an element from top to bottom in the browser and time each frame: smooth scrolling has few long frames."""
+        from playwright.sync_api import sync_playwright
+
+        if viewport not in VIEWPORTS:
+            raise ValueError(f"unknown viewport {viewport!r}; choose from {list(VIEWPORTS)}")
+        width, height, mobile = VIEWPORTS[viewport]
+        base = self._base_url()
+        url = f"{base}{path}"
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                          has_touch=mobile, device_scale_factor=1)
+
+                if cookies:
+                    ctx.add_cookies(cookies)
+                page = ctx.new_page()
+                page.goto(url, wait_until="load", timeout=60000)
+                page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                if page.locator(selector).count() == 0:
+                    raise ValueError(f"no element matches {selector!r} on {path}")
+                result = page.evaluate("""async (sel) => {
+                    const el = document.querySelector(sel);
+                    const style = getComputedStyle(el).scrollBehavior;
+                    el.scrollTop = 0;
+                    const gaps = [];
+                    let last = performance.now();
+                    const steps = 90;
+                    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+                    for (let i = 1; i <= steps; i++) {
+                        await new Promise(r => requestAnimationFrame(() => {
+                            const now = performance.now();
+                            gaps.push(now - last); last = now;
+                            el.scrollTop = (max * i) / steps;
+                            r();
+                        }));
+                    }
+                    const sorted = gaps.slice(1).sort((a, b) => a - b);
+                    const pct = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] || 0;
+                    return { scrollBehavior: style, scrollable: max, frames: sorted.length,
+                             p95FrameMs: Math.round(pct(0.95) * 10) / 10,
+                             longFrames: sorted.filter(g => g > 33).length };
+                }""", selector)
+                return {"url": url, "selector": selector, "viewport": viewport, **result}
+            finally:
+                browser.close()
 
     def fetch_local(self, path: str) -> dict:
-        if self._external is not None:
-            base = self._external
-        elif self._app is None or self._app.poll() is not None or self._port is None:
-            raise ValueError("the app is not running; call start_app first")
-        else:
-            base = f"http://127.0.0.1:{self._port}"
-        url = f"{base}{path}"
+        url = f"{self._base_url()}{path}"
         req = urllib.request.Request(url, headers=self._headers(url))
+        if self._bot_jar is not None:
+            self._bot_jar.add_cookie_header(req)  # the bot's session, so pages render signed in
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return {"status": resp.status, "body": resp.read(MAX_FETCH_BYTES).decode(errors="replace")}
@@ -124,12 +352,25 @@ class LocalAppSession:
 
     def stop_app(self) -> dict:
         self._external = None  # an app we only borrowed is never stopped
-        if self._app is not None and self._app.poll() is None:
-            self._app.terminate()
+        lock = getattr(self, "_lock_fd", None)
+        if lock is not None:
             try:
-                self._app.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                self._app.kill()
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                lock.close()
+            except Exception:
+                pass
+            self._lock_fd = None
+        if self._app is not None and self._app.poll() is None:
+            # The app was started in its own session: stop the whole group, so its services stop too.
+            try:
+                os.killpg(self._app.pid, signal.SIGTERM)
+                self._app.wait(timeout=20)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(self._app.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
         self._app = None
         return {"stopped": True}
 

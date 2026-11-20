@@ -53,6 +53,12 @@ def mount_api(app: FastAPI, container: Container, token: str | None) -> None:
             raise HTTPException(status_code=404, detail=f"no item {key} in workflow {workflow}")
         return _item_json(item)
 
+    @app.get(f"{PREFIX}/workflow", tags=["workflow"])
+    def get_workflow() -> list[dict[str, Any]]:
+        """The workflow as the code defines it: every stage in order, who runs it, and the moves that leave it."""
+        from wf.application.delivery import workflow
+        return workflow.describe()
+
     @app.get(f"{PREFIX}/notifications", tags=["notifications"])
     def open_notices() -> list[dict[str, Any]]:
         return container.notices().open_notices()

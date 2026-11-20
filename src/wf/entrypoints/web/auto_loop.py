@@ -13,6 +13,7 @@ from wf.entrypoints.web import activity
 class Signals:
     wake: threading.Event = field(default_factory=threading.Event)  # a GitHub webhook: check now, not in 15s
     jira_changed: threading.Event = field(default_factory=threading.Event)  # a Jira webhook: read Jira now
+    changed: threading.Event = field(default_factory=threading.Event)  # set after each cycle: the live pages re-read now
 
 
 def run_cycle_steps(steps, log=activity.log) -> None:
@@ -42,6 +43,7 @@ def start(container: Container, signals: Signals, interval: float = 15.0) -> thr
             except Exception as e:  # never let the loop die
                 activity.log(f"auto pass check failed: {e}")
             run_cycle_steps(container.plugins.registry.cycle_step_functions())
+            signals.changed.set()
 
     thread = threading.Thread(target=loop, daemon=True)
     thread.start()

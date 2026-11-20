@@ -99,9 +99,10 @@ def test_request_changes_sends_ticket_back_to_dev(db):
 
 
 def test_long_comments_are_refused_with_a_reason(db):
-    res = call(gw(db), "post_comment", {"body": "x" * 700})
+    from wf.domain.execution.gateway_rules import MAX_COMMENT
+    res = call(gw(db), "post_comment", {"body": "x" * (MAX_COMMENT + 1)})
     assert res["isError"] is True
-    assert "keep it under 600" in res["content"][0]["text"]
+    assert f"keep it under {MAX_COMMENT}" in res["content"][0]["text"]
 
 
 def app_gw(db, worktree, app_cmd):

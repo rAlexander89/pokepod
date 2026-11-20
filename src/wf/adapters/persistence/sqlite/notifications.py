@@ -15,21 +15,23 @@ class NotificationLog(NoticeSink, NoticeQueries):
         self._db = Path(db_path)
         self._clock = clock
 
-    def raise_notice(self, kind: str, source: str, message: str, action: str = "") -> None:
+    def raise_notice(self, kind: str, source: str, message: str, action: str = "", ticket: str = "",
+                     stage: str = "") -> None:
         if kind not in NOTICE_KINDS:
             raise ValueError(f"a notice is one of {NOTICE_KINDS}, not {kind!r}")
         conn = connect(self._db)
         try:
             with conn:
-                conn.execute("insert into notification (created_at, kind, source, message, action) values (?, ?, ?, ?, ?)",
-                             (int(self._clock()), kind, source, message, action))
+                conn.execute("insert into notification (created_at, kind, source, message, action, ticket, stage) "
+                             "values (?, ?, ?, ?, ?, ?, ?)",
+                             (int(self._clock()), kind, source, message, action, ticket, stage))
         finally:
             conn.close()
 
     def open_notices(self) -> list[dict]:
         conn = connect(self._db)
         try:
-            rows = conn.execute("select id, created_at, kind, source, message, action from notification "
+            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage from notification "
                                 "where acknowledged_at is null order by id desc").fetchall()
             return [dict(r) for r in rows]
         finally:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from pathlib import Path
 from typing import Callable
 
@@ -9,6 +11,7 @@ from wf.application.board.tickets import TicketCommands
 from wf.application.ports.board import BoardQueries
 from wf.application.ports.delivery import Workspace
 from wf.application.ports.execution import AgentRunner, PromptLibrary
+from wf.application.delivery import workflow
 from wf.application.ports.persistence import AgentRunRepository
 from wf.domain.board.errors import BoardError
 from wf.domain.execution import agent_run
@@ -39,6 +42,7 @@ class AgentRunService:
         on_dev = bool(regression_url) and ticket is not None and ticket.stage == "regression"
         if on_dev:
             app_url = regression_url  # the final regression runs against the deployed dev app
+            app_cmd = ""  # nothing is started locally: QA checks the deployed app only
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -52,6 +56,32 @@ class AgentRunService:
             except RuntimeError as e:
                 self._commands.set_flag(key, "blocked", "harness", str(e))
                 return AgentResult(key, stage, role, None)
+        task = agent_run.brief(detail, role)
+        if str(role) == "triage":
+            roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]
+            grants = {}
+            for r in roles:
+                try:
+                    grants[r] = self._prompts.tool_grants(r)
+                except Exception:
+                    grants[r] = None
+            stage = detail["ticket"]["stage"]
+            task += "\n\n" + workflow.text(grants) + "\n\n" + agent_run.triage_report(
+                detail, self._runs.runs_for(key), int(self._clock()), workflow.runners(stage) if stage else ())
+        last = next((r for r in self._runs.runs_for(key) if str(r.role) == str(role)), None)
+        if last is None:
+            task += f"\n\nPrevious {role} run on this ticket: none."
+        else:
+            outcome = "timed out" if last.timed_out else ("ok" if last.exit_code == 0 else f"failed (exit {last.exit_code})")
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.started_at))
+            task += (f"\n\nPrevious {role} run on this ticket: {outcome}, started {when} at stage {last.stage}. "
+                     "Decide this run on what you check now; the outcome above is what happened last time.")
+        if on_dev:
+            notes = self._commands.notes(key, "observe")
+            merge = next((n.split(":", 1)[1] for n in notes if n.startswith("merge:")), "")
+            dev = next((n.split(":", 2)[2] for n in notes if n.startswith("dev:success:")), "")
+            task += (f"\n\nDeployed to dev at main commit {dev or 'unknown'}. This ticket's merge commit is "
+                     f"{merge or 'unknown'}; the change is on dev when that commit is in main's history.")
         now = int(self._clock())
         tools = tuple(self._prompts.tool_grants(role) or ())
         result = self._runner.run(AgentRunRequest(

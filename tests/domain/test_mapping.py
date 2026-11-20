@@ -55,7 +55,7 @@ def test_one_status_per_stage_is_mapped():
     assert problems == []
 
 
-def test_open_and_to_do_are_backlog_statuses():
-    assert stages_for("Open") == ["backlog"]
+def test_open_is_a_disposition_not_backlog():
+    assert stages_for("Open") == []
     assert stages_for("To Do") == ["backlog"]
     assert stages_for("PR open") == ["pr_open"]

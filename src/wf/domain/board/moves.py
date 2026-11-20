@@ -52,7 +52,16 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
 })
 
 
+# Where triage may send a ticket to get it going again. Never forward to merge or deploy.
+TRIAGE_TARGETS = frozenset({
+    Stage.IN_REFINEMENT, Stage.READY_FOR_DEV, Stage.IN_DEV, Stage.PR_OPEN,
+    Stage.READY_FOR_PERF_REVIEW, Stage.READY_FOR_QA,
+})
+
+
 def may_move(actor: str, from_stage: str | None, to_stage: str) -> bool:
     if actor == Actor.USER:
         return True
+    if actor == Role.TRIAGE:
+        return to_stage in TRIAGE_TARGETS and from_stage != to_stage
     return (actor, from_stage, to_stage) in ALLOWED_MOVES

@@ -16,7 +16,7 @@ MAX_FETCH_BYTES = 512 * 1024
 # Sign-up pages create accounts. QA never needs them, so fetch_local refuses them.
 SIGNUP_SEGMENTS = ("register", "signup", "sign-up", "sign_up")
 
-MAX_COMMENT = 600
+MAX_COMMENT = 4000
 
 
 def runner_headers(url: str, role: str, secret: str, secret_host: str) -> dict[str, str]:

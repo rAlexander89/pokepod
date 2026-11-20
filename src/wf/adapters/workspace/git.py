@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,13 +64,21 @@ class GitWorkspace:
             run_git(["git", "rebase", "--abort"], worktree)
             raise RuntimeError("could not rebase onto the latest main; a person needs to resolve the conflict")
 
+    def _main_ref(self) -> str:
+        """GitHub's main when we have it: the local main can lag it by many commits."""
+        run_git(["git", "fetch", "-q", "origin", "main"], self._repo)  # best effort; a stale origin/main still beats main
+        has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
+        return "origin/main" if has_origin else "main"
+
     def diff_range(self, key: str) -> str:
-        proc = run_git(["git", "log", "main", "--merges", "--format=%H", "-1",
-                        f"--grep=^Merge {branch_for(key)} "], self._repo)
+        main = self._main_ref()
+        # Local merges read "Merge <branch> (KEY)"; GitHub's read "Merge pull request #N from <owner>/<branch>".
+        pattern = rf"^Merge (pull request #[0-9]+ from [^ ]+/)?{re.escape(branch_for(key))}( |$)"
+        proc = run_git(["git", "log", main, "--merges", "--format=%H", "-1", "-E", f"--grep={pattern}"], self._repo)
         merge_commit = proc.stdout.strip()
         if merge_commit:
             return f"{merge_commit}^1..{merge_commit}"
-        return f"main...{branch_for(key)}"
+        return f"{main}...{branch_for(key)}"
 
     def diff_stat(self, key: str) -> list[str]:
         return run_git(["git", "diff", "--stat", self.diff_range(key)], self._repo).stdout.strip().splitlines()

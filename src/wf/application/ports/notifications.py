@@ -15,8 +15,10 @@ RETRYABLE_KINDS = ("error", "warning")  # a success clears these when the action
 class NoticeSink(Protocol):
     """Records a notice. The engine, and every plugin through the host, raise notices through this."""
 
-    def raise_notice(self, kind: str, source: str, message: str, action: str = "") -> None:
-        """`action` names what the user can try again, for example "jira.sync"; empty when there is nothing to retry."""
+    def raise_notice(self, kind: str, source: str, message: str, action: str = "", ticket: str = "",
+                     stage: str = "") -> None:
+        """`action` names what the user can try again, for example "jira.sync"; empty when there is nothing to retry.
+        `ticket` and `stage` say where an error came from, when it came from a ticket at a stage."""
         ...
 
 

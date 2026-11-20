@@ -144,7 +144,9 @@
    "(3, 'source', 'TEXT', 1, None, 0)",
    "(4, 'message', 'TEXT', 1, None, 0)",
    "(5, 'acknowledged_at', 'INTEGER', 0, None, 0)",
-   "(6, 'action', 'TEXT', 1, \"''\", 0)"
+   "(6, 'action', 'TEXT', 1, \"''\", 0)",
+   "(7, 'ticket', 'TEXT', 1, \"''\", 0)",
+   "(8, 'stage', 'TEXT', 1, \"''\", 0)"
   ],
   "foreign_keys": []
  },

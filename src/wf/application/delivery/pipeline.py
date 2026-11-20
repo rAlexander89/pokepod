@@ -87,20 +87,56 @@ class PipelineService:
         facts = {t.key: self._ticket_facts(t.key, t.stage, stage_of) for t in tickets if rules.is_candidate(t)}
         return rules.plan_pass(tickets, facts)
 
+    def _work_runs(self, key: str):
+        return run_history.without_triage(self._runs.runs_for(key))
+
+    def plan_triage(self, now: int | None = None) -> list[rules.PlannedAction]:
+        """The tickets triage should look at: flagged by an agent, or idle after a run that ended without a verdict.
+        Empty while paused."""
+        import time as _time
+        if self._pause.is_paused():
+            return []
+        now = int(_time.time()) if now is None else now
+        tickets, facts = [], {}
+        for r in self._queries.pipeline_rows():
+            if r["stage"] not in rules.TRIAGE_STAGES:
+                continue
+            detail = self._queries.ticket_detail(r["key"])
+            events = detail["events"] if detail else []
+            flag = next((e for e in reversed(events) if e.get("kind") == "flag"), None) if r["flags"] else None
+            idle, anchor = False, flag
+            if not r["flags"] and r["stage"] not in REFINEMENT_STAGES and STAGE_ROLE.get(r["stage"]):
+                last = run_history.last_run(self._work_runs(r["key"]), r["stage"])
+                if (last is not None and not last.failed and now - last.started_at >= rules.IDLE_SECONDS
+                        and not self._commands.changed_since(r["key"], last.started_at, last.role)):
+                    idle = True
+                    anchor = {"at": last.started_at, "id": 0, "actor": last.role, "detail": ""}
+            if r["flags"] and flag is None:
+                continue
+            if not r["flags"] and not idle:
+                continue
+            triaged = any(e.get("actor") == "triage" and (e.get("at") or 0) >= (anchor.get("at") or 0)
+                          and (e.get("id") or 0) > (anchor.get("id") or 0) for e in events)
+            tickets.append(rules.PassTicket(r["key"], r["stage"], tuple(r["flags"]), r["sort_order"], r["sprint_state"]))
+            facts[r["key"]] = rules.TriageFacts(
+                flagged_by_a_person=bool(flag and flag.get("actor") == "user"), triaged_since_flag=triaged,
+                flag_reason=(flag.get("detail") or "") if flag else "", idle_after_run=idle)
+        return rules.plan_triage(tickets, facts)
+
     def _ticket_facts(self, key: str, stage: str, stage_of: dict[str, str]) -> rules.TicketFacts:
         in_refinement = stage in REFINEMENT_STAGES
         return rules.TicketFacts(
             refinement_role=self.refinement_role(key) if in_refinement else None,
             finished_and_unchanged=False if in_refinement else self._finished_and_unchanged(key, stage),
-            product_rounds=run_history.product_rounds(self._runs.runs_for(key)) if in_refinement else 0,
-            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._runs.runs_for(key), stage),
+            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
+            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
             if stage == "ready_for_dev" else (),
         )
 
     def refinement_role(self, key: str) -> str:
         """Whose turn it is in refinement: product goes first, then staff, and so on."""
-        return next_refinement_role(run_history.last_role_at(self._runs.runs_for(key), "in_refinement"))
+        return next_refinement_role(run_history.last_role_at(self._work_runs(key), "in_refinement"))
 
     def _finished_and_unchanged(self, key: str, stage: str) -> bool:
         """True when the last run in this stage succeeded and nothing has happened to the ticket since.
@@ -108,7 +144,7 @@ class PipelineService:
         An event by anyone other than that run's own role counts as a change, so a review that sends the
         ticket back to this stage makes the stage run again.
         """
-        last = run_history.last_run(self._runs.runs_for(key), stage)
+        last = run_history.last_run(self._work_runs(key), stage)
         if last is None or last.failed:
             return False
         return not self._commands.changed_since(key, last.started_at, last.role)
@@ -126,8 +162,8 @@ class PipelineService:
         return rules.idle_reason(rules.IdleFacts(
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,
-            product_rounds=run_history.product_rounds(self._runs.runs_for(key)) if in_refinement else 0,
-            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._runs.runs_for(key), stage),
+            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
+            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), self._queries.stage_by_key()))
             if stage == "ready_for_dev" else (),
             finished_and_unchanged=False if in_refinement else self._finished_and_unchanged(key, stage),

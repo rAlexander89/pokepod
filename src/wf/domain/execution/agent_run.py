@@ -46,7 +46,7 @@ class AgentRunRequest:
     timeout: float = 3600.0
 
 
-def brief(detail: dict) -> str:
+def brief(detail: dict, role: str | None = None) -> str:
     """The task an agent is given: the ticket, its stage notes, and its recent comments."""
     t = detail["ticket"]
     lines = [
@@ -60,10 +60,43 @@ def brief(detail: dict) -> str:
         lines += ["", STAGE_NOTES[t["stage"]]]
     if t.get("acceptance"):
         lines += ["", "Acceptance criteria:", t["acceptance"]]
-    comments = [c for c in detail.get("comments", []) if c.get("body")]
+    # An agent reviews afresh: its own earlier verdicts are left out so it does not simply repeat them.
+    comments = [c for c in detail.get("comments", []) if c.get("body") and (role is None or role == "triage" or c.get("author") != role)]
     if comments:
         lines += ["", "Comments:"] + [f"- {c['author']}: {c['body']}" for c in comments[-10:]]
     return "\n".join(lines)
+
+
+MAX_TRIAGE_MOVES = 3  # how many times triage may send one ticket back before it leaves it for a person
+
+def triage_report(detail: dict, runs: list, now: int, stage_runners: tuple[str, ...] = ()) -> str:
+    """Where this ticket is failing: its stage, its flag and who set it, its runs per stage, and triage's own history."""
+    t = detail["ticket"]
+    events = detail.get("events", [])
+    flags = json_flags(t)
+    lines = [f"Ticket {t['key']} is at stage {t['stage']}. Flags: {', '.join(flags) or 'none'}."]
+    flag_event = next((e for e in reversed(events) if e.get("kind") == "flag"), None) if flags else None
+    if not flags:
+        lines.append("The ticket has no flag. It is stuck because the last run at this stage finished without a verdict "
+                     "and nothing has changed since, so the engine is waiting.")
+    if flag_event is not None:
+        lines.append(f"The flag was set by {flag_event.get('actor')}: {(flag_event.get('detail') or '')[:600]}")
+    lines.append(f"Roles that run at this stage: {', '.join(stage_runners) or 'none (the harness moves it)'}.")
+    lines.append("Recent runs on this ticket, newest first (role, stage, outcome):")
+    for r in runs[:10]:
+        outcome = "timed out" if r.timed_out else ("ok" if r.exit_code == 0 else f"failed (exit {r.exit_code})")
+        lines.append(f"- {r.role} at {r.stage}: {outcome}")
+    moves = sum(1 for e in events if e.get("actor") == "triage" and e.get("kind") == "stage")
+    lines.append(f"You have sent this ticket back {moves} time(s) of {MAX_TRIAGE_MOVES} allowed. "
+                 + ("Do not send it back again: leave your diagnosis and flag it needs-human."
+                    if moves >= MAX_TRIAGE_MOVES else ""))
+    return "\n".join(lines)
+
+
+def json_flags(ticket: dict) -> list[str]:
+    import json
+    raw = ticket.get("flags")
+    return list(raw) if isinstance(raw, list) else json.loads(raw or "[]")
 
 
 def compose_system_prompt(base: str, bot_email: str = "", credentials_path: str = "") -> str:

@@ -155,6 +155,14 @@ def cmd_route(args) -> int:
     return 0
 
 
+def cmd_workflow(args) -> int:
+    """Print the workflow as the code defines it: stages in order, who runs each, and the moves out of each."""
+    import json
+    from wf.application.delivery import workflow
+    print(workflow.text() if args.text else json.dumps(workflow.describe(), indent=2))
+    return 0
+
+
 def cmd_sync(args) -> int:
     container = _container(args)
     try:
@@ -744,6 +752,10 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     st = sub.add_parser("status", help="when the board last synced, what is in scope, and what is blocked")
     st.add_argument("--db", default=None, help="SQLite file (default: $WF_DB or ./wf.sqlite)")
     st.set_defaults(func=cmd_status)
+
+    wfp = sub.add_parser("workflow", help="print the workflow the code defines: stages, who runs each, and the moves")
+    wfp.add_argument("--text", action="store_true", help="plain text instead of JSON")
+    wfp.set_defaults(func=cmd_workflow)
 
     ag = sub.add_parser("agents", help="run the agents: tick over the board, merge, or publish")
     ag_sub = ag.add_subparsers(dest="agents_cmd", required=True)

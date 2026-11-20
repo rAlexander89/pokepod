@@ -39,7 +39,7 @@ def test_the_prefix_is_the_engines_prefix_for_this_identity():
 def test_the_standard_agents_are_seeded_as_version_one(db):
     repo = AgentRepository(db)
     ids = [a.agent_id for a in repo.list_current()]
-    assert ids == ["dev", "perf_review", "performance", "pr_review", "product", "qa", "staff"]
+    assert ids == ["dev", "perf_review", "performance", "pr_review", "product", "qa", "staff", "triage"]
     dev = repo.current("dev")
     assert dev.version == 1 and dev.name == "Dev" and dev.role == "dev"
     assert dev.system_prompt.startswith("# Dev agent: system prompt")

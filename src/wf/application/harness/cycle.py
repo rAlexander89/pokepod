@@ -72,6 +72,7 @@ class HarnessCycle:
             still_changed = not self._tasks.start("jira sync", self._work.jira_sync)  # busy: try again next time
         if not (s.auto_run and s.repos and s.claude_code_access):
             return still_changed
+        self.observe()  # read-only on the forge: reads deploys even while an agent is busy
         if self._tasks.busy():
             return still_changed
         link = s.link()
@@ -79,7 +80,6 @@ class HarnessCycle:
             keys = [r["key"] for r in self._queries.keys_in_stages(("qa_approved",))]
             for key in self._merge.merge_local_when_clear(keys, s.test_cmd):
                 self._log.log(f"{key}: merged into the local main (no hosted remote)")
-        self.observe()
         pending = self._jira.pending_links()
         if pending and s.claude_code_access:
             self._tasks.start("link tickets in Jira", lambda pairs=pending: self._work.link_pending(pairs))
