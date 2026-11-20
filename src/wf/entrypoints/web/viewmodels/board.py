@@ -90,6 +90,27 @@ class BacklogViewModel(ViewModel):
 
 
 @dataclass
+class SprintsViewModel(ViewModel):
+    """Every sprint, with the button that deploys the most recently closed one to prod."""
+    template = "sprints.html"
+    active = "sprints"
+    sprints: list = field(default_factory=list)
+    state: dict = field(default_factory=dict)
+    sync: dict = field(default_factory=dict)
+    carry: object = None  # the CarryOver waiting to be sent to Jira, if any
+
+    @classmethod
+    def load(cls, container) -> "SprintsViewModel":
+        settings = container.settings()
+        with container.session() as s:
+            try:
+                sprints = s.release(settings).sprints(settings)
+            except Exception as e:  # the forge could not be read: say so, do not break the page
+                return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
+            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over())
+
+
+@dataclass
 class ItemViewModel(ViewModel):
     """One ticket from the backlog's point of view: its details, links, comments, and history."""
     template = "item.html"

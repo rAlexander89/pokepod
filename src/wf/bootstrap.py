@@ -73,6 +73,7 @@ from wf.application.delivery.publish import PublishService, PublishTarget
 from wf.application.execution.agent import AgentRunService
 from wf.application.harness.cycle import BackgroundWork, HarnessCycle
 from wf.application.harness.deploy import DeployService
+from wf.application.harness.release import ReleaseService
 from wf.application.harness.jira import JiraService
 from wf.application.harness.passes import PassService
 from wf.application.harness.run_ticket import RunTicketService
@@ -345,6 +346,13 @@ class Session:
     def deploy(self, s: Settings) -> DeployService:
         return DeployService(commands=self.tickets, workspace=self._workspace(s), observer=self.observer(s))
 
+    def release(self, s: Settings) -> ReleaseService:
+        link = s.link()
+        hosted = link is not None and link.forge not in ("", "local") and bool(link.remote)
+        return ReleaseService(queries=self.queries, workspace=self._workspace(s), observer=self.observer(s),
+                              forge=self.forge(s) if hosted else None,
+                              jira_configured=integrations.JiraClient().configured())
+
     def tracker(self, s: Settings) -> Tracker:
         if self._c.overrides.tracker is not None:
             return self._c.overrides.tracker
@@ -353,7 +361,8 @@ class Session:
 
     def jira(self, s: Settings) -> JiraService:
         return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
-                           commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock)
+                           commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock,
+                           sprints=integrations.JiraClient(), board_sync=self.sync)
 
     def jira_items(self, s: Settings):
         """The Jira item source the plugin provides, given what the core supplies. Without the plugin, or without

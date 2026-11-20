@@ -70,10 +70,20 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     def run_one(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.run_one(key)), status_code=303)
 
-    @app.post("/agents/deploy/{key}")
-    def deploy_ticket(key: str, confirm: str = Form("")):
-        commands.deploy(key, confirm)
-        return redirect("/agents")
+    @app.post("/agents/carry-over")
+    def carry_over(confirm: str = Form("")):
+        commands.carry_over(confirm)
+        return redirect("/board/sprints")
+
+    @app.post("/agents/sprint/close")
+    def close_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
+        commands.close_sprint(sprint_id, confirm)
+        return redirect("/board/sprints")
+
+    @app.post("/agents/release")
+    def release_sprint(confirm: str = Form("")):
+        commands.release(confirm)
+        return redirect("/board/sprints")
 
     @app.post("/agents/merge/{key}")
     def merge_ticket(key: str):

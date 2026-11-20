@@ -151,6 +151,11 @@ class BoardQueries(Protocol):
         """active_tickets, backlog_tickets, flagged, and unmapped_stages."""
         ...
 
+    def sprint_rows(self) -> list[dict]:
+        """Every sprint, most recently finished first: id, name, state, start_date, end_date, complete_date, and
+        tickets (key and stage of each)."""
+        ...
+
     def pipeline_rows(self) -> list[dict]:
         """In-scope tickets with a stage: key, summary, stage, flags (list), sort_order, sprint_state."""
         ...

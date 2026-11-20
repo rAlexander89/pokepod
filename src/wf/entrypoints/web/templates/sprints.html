@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Sprints{% endblock %}
+{% block content %}
+{% with tab="sprints" %}{% include "_tabs.html" %}{% endwith %}
+<h1>Sprints</h1>
+<p class="muted">Close the active sprint here: its not-Done tickets move to the next upcoming sprint, then Jira closes it.
+  The most recently closed sprint is the one to deploy: it deploys main's latest commit with <code>deploy-prod.yml</code>.</p>
+{% if state.error %}<p class="error">Could not read the sprints: {{ state.error }}</p>{% endif %}
+{% if carry %}
+<div class="panel" style="margin:14px 0">
+  <div class="row between">
+    <span><b>{{ carry.keys|length }} ticket{{ '' if carry.keys|length == 1 else 's' }}</b> not Done in {{ carry.from_sprints|join(', ') }}:
+      <span class="muted">{{ carry.keys|join(', ') }}</span>
+      {% if carry.target %}<br><span class="muted">Move them to the next upcoming sprint, <b>{{ carry.target.name }}</b>, in Jira.</span>
+      {% else %}<br><span class="muted">There is no upcoming sprint to move them to. Create one in Jira first.</span>{% endif %}</span>
+    {% if carry.target %}
+    <form method="post" action="/agents/carry-over" class="row">
+      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+      <button>Move to {{ carry.target.name }}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+<table class="bl-table" style="width:100%;border-collapse:collapse">
+  <thead><tr><th>Sprint</th><th>State</th><th>Done</th><th>Prod</th><th></th></tr></thead>
+  <tbody>
+  {% for s in sprints %}
+  <tr>
+    <td><b>{{ s.name }}</b></td>
+    <td>{{ s.sprint_state }}</td>
+    <td>{{ s.done }} of {{ s.total }}</td>
+    <td>
+      {% if s.state == 'released' %}<span class="ok">deployed</span>
+      {% elif s.state == 'running' %}deploying…
+      {% elif s.sprint_state == 'active' %}<span class="muted">{{ s.close_note }}</span>
+      {% else %}<span class="muted">{{ s.reason }}</span>{% endif %}
+    </td>
+    <td style="text-align:right">
+      {% if s.state == 'ready' %}
+      <form method="post" action="/agents/release" class="row" style="justify-content:flex-end">
+        <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+        <button class="primary">Deploy to prod</button>
+      </form>
+      {% elif s.state in ('blocked', 'running') %}<button disabled>Deploy to prod</button>
+      {% elif s.sprint_state == 'active' %}
+      <form method="post" action="/agents/sprint/close" class="row" style="justify-content:flex-end">
+        <input type="hidden" name="sprint_id" value="{{ s.id }}">
+        <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+        <button {% if not s.can_close %}disabled{% endif %}>Close sprint</button>
+      </form>{% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">No sprints yet. Sync from Jira.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

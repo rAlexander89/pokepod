@@ -45,6 +45,10 @@ class Workspace(Protocol):
 
     def main_head(self) -> str: ...
 
+    def remote_main_head(self) -> str | None:
+        """The commit GitHub's main points at, after fetching it; None when there is no origin/main."""
+        ...
+
     def remote_url(self) -> str | None:
         """The repo's origin URL, or None if it has none."""
         ...

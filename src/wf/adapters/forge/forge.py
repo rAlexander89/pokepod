@@ -101,7 +101,10 @@ class GitLab:
                  "conclusion": {"success": "success", "failed": "failure"}.get(j.get("status", ""), ""),
                  "url": j.get("web_url", "")} for j in jobs]
 
-    def dispatch_prod(self, repo: str, sha: str) -> bool:
+    def workflows(self, repo: str) -> list[dict]:
+        return []  # GitLab has one pipeline per project; there is no workflow to choose
+
+    def dispatch(self, repo: str, workflow: str, sha: str) -> bool:
         try:
             self._api(f"/projects/{self._project(repo)}/pipeline", "POST",
                       {"ref": "main", "variables[0][key]": "COMMIT", "variables[0][value]": sha})

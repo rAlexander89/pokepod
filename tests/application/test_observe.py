@@ -68,13 +68,3 @@ def test_a_running_dev_deploy_is_not_yet_deployed(observer_for):
     observer.merge_sha("ABC-1")
     assert observer.observe_dev("ABC-1", "o/r") == "running"
     assert not observer.dev_deployed("ABC-1")
-
-
-def test_prod_deploy_starts_only_after_dev_succeeded_on_the_same_commit(observer_for):
-    gh = Gh()
-    observer, session = observer_for(gh)
-    assert not observer.start_prod_deploy("ABC-1", "o/r")
-    observer.merge_sha("ABC-1")
-    session.tickets.record_note("ABC-1", "observer", "observe", f"dev:success:{SHA}", once=True)
-    assert observer.start_prod_deploy("ABC-1", "o/r")
-    assert ["gh", "workflow", "run", "deploy-prod.yml", "--repo", "o/r", "-f", f"commit={SHA}"] in gh.calls

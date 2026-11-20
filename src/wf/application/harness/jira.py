@@ -18,8 +18,10 @@ from wf.domain.board.errors import BoardError
 
 class JiraService:
     def __init__(self, *, tracker: Tracker, items: api.ItemSource, queries: BoardQueries, commands: TicketCommands,
-                 outbox: OutboxService, log: ActivityLog, clock: Callable[[], float]):
+                 outbox: OutboxService, log: ActivityLog, clock: Callable[[], float], sprints=None, board_sync=None):
         self._tracker = tracker
+        self._sprints = sprints  # reads and closes sprints in Jira: configured(), get_sprint(id), complete_sprint(id)
+        self._board_sync = board_sync  # applies a sync payload to the board: apply(data, clock)
         self._items = items
         self._queries = queries
         self._commands = commands
@@ -33,11 +35,30 @@ class JiraService:
         Without the Jira plugin the source refuses with the reason. A contract error is raised as a board error, so
         the web app and the CLI show it the way they show every other board refusal.
         """
+        self.reconcile_sprints()
         try:
             items = self._items.list_items(api.DEFAULT_WORKFLOW_ID, {})
         except api.ContractError as e:
             raise BoardError(e.message) from e
         self._log.log(f"synced {len(items)} ticket(s) from Jira")
+
+    def reconcile_sprints(self) -> None:
+        """Record sprints that Jira has started or closed since the last sync. The ticket read only sees open sprints,
+        so without this a closed sprint stays "active" here and its tickets are dropped as having left it. It needs
+        the Jira REST credentials; without them it does nothing."""
+        if self._sprints is None or self._board_sync is None or not self._sprints.configured():
+            return
+        for row in self._queries.sprint_rows():
+            if row["state"] == "closed":
+                continue
+            try:
+                fresh = self._sprints.get_sprint(row["id"])
+            except Exception as e:  # one sprint that cannot be read must not stop the sync
+                self._log.log(f"could not read {row['name']} from Jira: {e}")
+                continue
+            if fresh["state"] and fresh["state"] != row["state"]:
+                self._board_sync.apply({"kind": "past", "sprints": [fresh]}, self._clock)
+                self._log.log(f"{row['name']} is {fresh['state']} in Jira")
 
     def send_queued(self) -> None:
         """Send the moves waiting in the outbox: read Jira's state, plan, send, and record the results."""
@@ -73,6 +94,23 @@ class JiraService:
         moved = self._tracker.move_tickets_to_sprint(keys, sprint["id"])
         self._log.log(f"moved {len(moved)} ticket(s) to {sprint['name']} in Jira: {', '.join(moved)}")
         self.sync()
+
+    def close_sprint(self, sprint: dict, keys: list[str], target: dict | None) -> None:
+        """Close a sprint in Jira: first move its not-Done tickets into the next sprint, then complete it, then read
+        Jira back. If the move fails or moves nothing, the sprint is left open, so no ticket is stranded."""
+        if self._sprints is None or not self._sprints.configured():
+            raise BoardError("closing a sprint needs JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN set for wf")
+        if keys:
+            if target is None:
+                raise BoardError("there is no upcoming sprint to move the not-done tickets to")
+            moved = self._tracker.move_tickets_to_sprint(keys, target["id"])
+            left = sorted(set(keys) - set(moved))
+            if left:
+                raise BoardError(f"{', '.join(left)} did not move to {target['name']}; {sprint['name']} stays open")
+            self._log.log(f"moved {len(moved)} ticket(s) to {target['name']}: {', '.join(moved)}")
+        self._sprints.complete_sprint(sprint["id"])
+        self._log.log(f"closed {sprint['name']} in Jira")
+        self.sync()  # reads the sprint back as closed first, so its tickets are not dropped
 
     def move_to_sprint(self, key: str, sprint: dict) -> None:
         self._tracker.move_to_sprint(key, sprint["id"])

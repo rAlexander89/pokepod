@@ -72,16 +72,15 @@ class DeployObserverService:
 
     # --- prod ----------------------------------------------------------------------------------
 
-    def start_prod_deploy(self, key: str, repo_slug: str) -> bool:
-        """Start the Deploy to prod workflow for the commit that is on dev. A person presses the button."""
-        note = self.latest(key, "dev:")
-        if not note or not note.startswith("dev:success:"):
+    def start_release(self, keys: list[str], repo_slug: str, workflow_file: str, workflow_name: str, sha: str) -> bool:
+        """Start the prod workflow once for the whole sprint, and note it on every ticket in it."""
+        if not self._forge.dispatch(repo_slug, workflow_file, sha):
+            for key in keys:
+                self._record(key, f"prod:start-failed:{sha}")
             return False
-        sha = deploys.sha_of(note)
-        if not self._forge.dispatch_prod(repo_slug, sha):
-            self._record(key, f"prod:start-failed:{sha}")
-            return False
-        self._record(key, f"prod:started:{sha}")
+        for key in keys:
+            self._record(key, f"release:workflow:{workflow_name}")
+            self._record(key, f"prod:started:{sha}")
         return True
 
     def observe_prod(self, key: str, repo_slug: str) -> str:
@@ -89,10 +88,17 @@ class DeployObserverService:
         if not note:
             return "waiting"
         sha = deploys.sha_of(note)
-        state = self._state(repo_slug, sha, deploys.PROD_WORKFLOW)
+        named = self.latest(key, "release:workflow:")
+        workflow = named.removeprefix("release:workflow:") if named else deploys.PROD_WORKFLOW
+        state = self._state(repo_slug, sha, workflow)
         if state in ("success", "failed"):
             self._record(key, f"prod:{state}:{sha}")
         return state
+
+    def prod_state(self, key: str) -> str | None:
+        """'started', 'success', 'failed', or None, from the latest prod note."""
+        note = self.latest(key, "prod:")
+        return note.split(":")[1] if note else None
 
     def prod_deployed(self, key: str) -> bool:
         return deploys.is_prod_deployed(self._observations(key))

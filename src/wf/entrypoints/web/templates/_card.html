@@ -1,6 +1,9 @@
 <article class="card clickable" id="card-{{ t.key }}" data-stage="{{ t.stage }}" onclick="if(!event.target.closest('form,button,label,input')) location.href='/board/ticket/{{ t.key }}'">
-  <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
-  <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
+  <div class="c-ticket">
+    <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
+    <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
+  </div>
+  <div class="c-details">
   {% if t.flag_reason %}<div class="reason">{{ t.flag_reason }}</div>{% endif %}
   <div class="row" style="gap:6px;margin-top:6px">
     {% if not t.in_sprint %}<span class="chip warn">not in sprint</span>{% endif %}
@@ -15,7 +18,8 @@
     {% endif %}
   </div>
   {% endif %}
-  <div class="row" style="margin-top:8px">
+  </div>
+  <div class="row c-actions" style="margin-top:8px">
     {% if t.flag_list %}
     <form method="post" action="/board/ticket/{{ t.key }}/flag/clear">
       <input type="hidden" name="flag" value="{{ t.flag_list[0] }}"><button>Clear flag</button>
@@ -23,12 +27,6 @@
     {% endif %}
     {% if t.can_merge %}
     <form method="post" action="/agents/merge/{{ t.key }}"><button class="primary" {% if state.running %}disabled{% endif %}>Merge to main</button></form>
-    {% endif %}
-    {% if t.can_deploy %}
-    <form method="post" action="/agents/deploy/{{ t.key }}" class="row">
-      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
-      <button class="primary">Deploy to prod</button>
-    </form>
     {% endif %}
     {% if t.can_publish %}
     <form method="post" action="/agents/publish/{{ t.key }}" class="row">

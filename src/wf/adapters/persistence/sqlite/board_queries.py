@@ -106,6 +106,17 @@ def pipeline_rows(conn: sqlite3.Connection) -> list[dict]:
             where t.removed_at is null and t.stage is not null""").fetchall()]
 
 
+def sprint_rows(conn: sqlite3.Connection) -> list[dict]:
+    """Every sprint, most recent first, each with its tickets' keys and stages."""
+    out = []
+    for s in conn.execute("select * from sprint order by coalesce(complete_date, end_date, start_date, 0) desc, id desc"):
+        tickets = [{"key": t["key"], "stage": t["stage"]} for t in conn.execute(
+            "select key, stage from ticket where sprint_id = ? and removed_at is null order by key", (s["id"],))]
+        out.append({"id": s["id"], "name": s["name"], "state": s["state"], "start_date": s["start_date"],
+                    "end_date": s["end_date"], "complete_date": s["complete_date"], "tickets": tickets})
+    return out
+
+
 def pipeline_row(conn: sqlite3.Connection, key: str) -> dict | None:
     row = conn.execute(
         "select t.key, t.summary, t.stage, t.flags, t.sort_order, s.state as sprint_state from ticket t "
@@ -194,6 +205,9 @@ class SqliteBoardQueries:
 
     def counts(self) -> dict:
         return counts(self._conn)
+
+    def sprint_rows(self) -> list[dict]:
+        return sprint_rows(self._conn)
 
     def pipeline_rows(self) -> list[dict]:
         return pipeline_rows(self._conn)

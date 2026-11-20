@@ -146,3 +146,35 @@ def test_the_pr_card_template_shows_the_verdict_and_escapes_reasons():
     assert "good to merge" in good and "not good" not in good
     done = templates.get_template("_pr_card.html").render(**{**ctx, "merged": True})
     assert "Merged to GitHub main" in done
+
+
+def test_the_pipeline_board_has_no_deploy_button(client):
+    assert "Deploy to prod" not in client.get("/agents").text
+
+
+def test_the_sprints_index_lists_sprints_and_offers_no_deploy_for_one_that_is_open(client):
+    page = client.get("/board/sprints").text
+    assert "Sprints" in page and "Sprint" in page
+    assert "Close sprint" in page and "<button class=\"primary\">Deploy to prod" not in page
+
+
+def test_the_release_needs_the_confirm_box(client):
+    r = client.post("/agents/release", data={}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "needs the confirm box" in client.get("/agents/state").text
+
+
+def test_a_confirmed_release_that_is_blocked_is_refused_and_says_why(client):
+    client.post("/agents/release", data={"confirm": "yes"}, follow_redirects=False)
+    log = client.get("/agents/state").text
+    assert "deploy to prod refused" in log
+
+
+def test_carry_over_needs_the_confirm_box(client):
+    client.post("/agents/carry-over", data={}, follow_redirects=False)
+    assert "needs the confirm box" in client.get("/agents/state").text
+
+
+def test_closing_a_sprint_needs_the_confirm_box(client):
+    client.post("/agents/sprint/close", data={"sprint_id": "101"}, follow_redirects=False)
+    assert "needs the confirm box" in client.get("/agents/state").text

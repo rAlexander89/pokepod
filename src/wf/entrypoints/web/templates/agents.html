@@ -44,9 +44,30 @@
 </div>
 
 <style>
-  .board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(210px,1fr); gap:10px; overflow-x:auto; padding-bottom:8px; }
-  .col { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; min-height:120px; }
+  /* every column has a ticket: the usual kanban board */
+  .board { display:flex; gap:10px; overflow-x:auto; padding-bottom:8px; align-items:flex-start; }
+  .col { flex:1 1 210px; min-width:210px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; min-height:120px; }
   .col:not(.has) { opacity:.7; }
+  /* some column is empty: the top row names every column (the ones with tickets in colour), and below it only the
+     columns with tickets are shown, side by side, as a kanban. The top row is a display only. */
+  #board-tabs { display:flex; flex-wrap:nowrap; gap:6px; margin-bottom:12px; overflow-x:auto; user-select:none; }
+  #board-tabs[hidden] { display:none; }
+  #board-tabs span { flex:0 0 auto; white-space:nowrap; padding:7px 11px; font-size:13px; font-weight:500; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--muted); }
+  #board-tabs span.f { color:var(--hue); border-color:var(--hue); font-weight:600; }
+  #board-tabs span .n { font-size:10px; font-weight:700; margin-left:2px; vertical-align:super; line-height:0; }
+  [data-hue="0"] { --hue:#3fb950; } [data-hue="1"] { --hue:#e3a008; } [data-hue="2"] { --hue:#58a6ff; }
+  [data-hue="3"] { --hue:#a371f7; } [data-hue="4"] { --hue:#f778ba; }
+  .board.compact { display:flex; gap:12px; align-items:flex-start; overflow:visible; }
+  .board.compact .col { display:none; opacity:1; min-width:0; }
+  .board.compact .col.shown { display:block; flex:1 1 0; container-type:inline-size; border-top:3px solid var(--hue); }
+  .board.compact .colhead { color:var(--hue); }
+  .board.compact .colhead .chip { display:none; }
+  /* a ticket is a kanban card; in a wide column it lays out as a row: ticket, details, actions */
+  @container (min-width: 800px) {
+    .card { display:grid; grid-template-columns:minmax(180px,1.2fr) 2fr auto; gap:20px; align-items:center; padding:12px 16px; }
+    .card .c-actions { margin-top:0 !important; justify-content:flex-end; }
+    .card .c-details .row { margin-top:0 !important; }
+  }
   .colhead { display:flex; justify-content:space-between; font-weight:600; }
   .owner { font-size:12px; margin:2px 0 8px; }
   .card { border:1px solid var(--line); border-radius:8px; padding:10px; margin-top:8px; background:var(--bg); }
@@ -56,4 +77,54 @@
   .card.clickable:hover { border-color:var(--accent); }
   .card .reason { margin-top:6px; font-size:12px; color:var(--bad); border-left:2px solid var(--bad); padding-left:8px; }
 </style>
+<script>
+// Board layout. If every column has a ticket it is the usual board. Otherwise a row at the top names every column
+// (those with tickets in colour, with a count; it is only a display, nothing in it can be clicked) and only the
+// columns with tickets are shown below it, side by side. It follows the live updates through class changes.
+(function () {
+  var board = document.getElementById('board'); if (!board) return;
+  var tabs = document.createElement('nav'); tabs.id = 'board-tabs'; board.parentNode.insertBefore(tabs, board);
+  var observer, queued = false;
+  function cols() { return Array.prototype.slice.call(board.querySelectorAll('section.col')); }
+  function filled(c) { return !!c.querySelector('.card'); }
+  // /agents?sample=1 previews the layout with two static cards that exist only in this page: nothing is stored,
+  // so no bot or sync can touch them.
+  if (/[?&]sample=1\b/.test(location.search)) {
+    [['hotfix_review', 'SAMPLE-1', 'Sample hotfix: checkout button misaligned on mobile'],
+     ['merged', 'SAMPLE-2', 'Sample change: merged to main, waiting on the dev deploy']].forEach(function (x) {
+      var box = board.querySelector('section.col[data-column="' + x[0] + '"] .cards'); if (!box) return;
+      var card = document.createElement('article'); card.className = 'card'; card.id = 'card-' + x[1];
+      card.innerHTML = '<div class="c-ticket"><span class="key">' + x[1] + '</span><span class="sum">' + x[2] + '</span></div>' +
+                       '<div class="c-details"><span class="chip warn">sample: not a real ticket</span></div><div class="row c-actions"></div>';
+      box.appendChild(card);
+    });
+  }
+  function layout() {
+    observer.disconnect();
+    var cs = cols(), all = cs.length > 0 && cs.every(filled);
+    board.classList.toggle('compact', !all); tabs.hidden = all;
+    if (!all) {
+      var k = 0, html = '';
+      cs.forEach(function (c) {
+        var label = (c.querySelector('.colhead span') || {}).textContent || c.dataset.column, n = c.querySelectorAll('.card').length;
+        if (n) {
+          c.dataset.hue = k % 5;
+          html += '<span class="f" data-hue="' + (k % 5) + '">' + label.trim() + '<sup class="n">' + n + '</sup></span>';
+          k++;
+        } else {
+          html += '<span class="empty">' + label.trim() + '</span>';
+        }
+        c.classList.toggle('shown', n > 0);
+      });
+      if (tabs.innerHTML !== html) tabs.innerHTML = html;
+    } else {
+      cs.forEach(function (c) { c.classList.remove('shown'); });
+    }
+    observer.observe(board, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  }
+  function schedule() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; layout(); }); }
+  observer = new MutationObserver(schedule);
+  layout();
+})();
+</script>
 {% endblock %}

@@ -1,0 +1,171 @@
+"""Releasing to prod: the one manual step. A person deploys a sprint once it is closed.
+
+There is one way to prod: the repo's `deploy-prod.yml`, started by hand. It deploys main's latest commit, so the
+button is offered for the most recently closed sprint only; an older closed sprint is already inside it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from wf.application.delivery.observer import DeployObserverService
+from wf.application.ports.board import BoardQueries
+from wf.application.ports.delivery import Workspace
+from wf.application.ports.forge import Forge
+from wf.application.settings import Settings
+from wf.domain.board.errors import BoardError
+
+DONE_STAGE = "deployed"  # "Done (on dev)"
+PROD_WORKFLOW_FILE = "deploy-prod.yml"
+
+
+class ReleaseRefused(BoardError):
+    pass
+
+
+@dataclass
+class SprintRelease:
+    """One sprint on the index. `state`: open (not closed yet), ready, blocked, running, released, or earlier
+    (closed, but a newer closed sprint is the one to deploy)."""
+    id: str
+    name: str
+    sprint_state: str
+    total: int
+    done: int
+    state: str
+    reason: str = ""
+    keys: list[str] = field(default_factory=list)  # the Done tickets a release notes the deploy on
+    start_date: int | None = None
+    end_date: int | None = None
+    complete_date: int | None = None
+    can_close: bool = False  # an active sprint wf can close in Jira now
+    close_note: str = ""  # what closing does, or why it cannot be done yet
+    carry_keys: list[str] = field(default_factory=list)  # not-Done tickets closing moves to the next sprint
+    carry_target: dict | None = None
+
+
+@dataclass
+class CarryOver:
+    """Tickets still not Done in a closed sprint, and the next upcoming sprint they move to (None if there is none)."""
+    keys: list[str]
+    target: dict | None  # {"id", "name"}
+    from_sprints: list[str] = field(default_factory=list)  # names of the closed sprints they sit in
+
+
+class ReleaseService:
+    def __init__(self, *, queries: BoardQueries, workspace: Workspace, observer: DeployObserverService,
+                 forge: Forge | None, jira_configured: bool = False):
+        self._jira_configured = jira_configured
+        self._queries = queries
+        self._workspace = workspace
+        self._observer = observer
+        self._forge = forge
+
+    def _workflow(self, repo: str) -> dict | None:
+        """The repo's prod workflow, if it has one that can be started by hand."""
+        return next((w for w in self._forge.workflows(repo)
+                     if w["file"] == PROD_WORKFLOW_FILE and w["dispatchable"]), None)
+
+    def _deployable(self, settings: Settings) -> str:
+        """Why prod cannot be deployed from this repo, or "" when it can."""
+        link = settings.link()
+        if link is None or link.forge in ("", "local") or not link.remote or self._forge is None:
+            return "the linked repo has no hosted remote to deploy from"
+        if self._workflow(link.remote) is None:
+            return f"add .github/workflows/{PROD_WORKFLOW_FILE} to {link.remote}, with a workflow_dispatch trigger"
+        return ""
+
+    def sprints(self, settings: Settings) -> list[SprintRelease]:
+        rows = self._queries.sprint_rows()
+        latest = next((r["id"] for r in rows if r["state"] == "closed"), None)
+        blocked = self._deployable(settings) if latest is not None else ""
+        out = []
+        for r in rows:
+            keys = [t["key"] for t in r["tickets"] if t["stage"] == DONE_STAGE]
+            s = SprintRelease(r["id"], r["name"], r["state"], len(r["tickets"]), len(keys), "open", keys=keys,
+                              start_date=r["start_date"], end_date=r["end_date"], complete_date=r["complete_date"])
+            if r["state"] != "closed":
+                s.reason = "close the sprint to deploy it"
+                if r["state"] == "active":
+                    self._plan_close(s, r, rows)
+            elif r["id"] != latest:
+                s.state = "earlier"
+                s.reason = "a newer closed sprint deploys main, which already includes this one"
+            else:
+                states = {self._observer.prod_state(k) for k in keys}
+                if not keys:
+                    s.state, s.reason = "blocked", "no ticket in this sprint is Done"
+                elif states == {"success"}:
+                    s.state = "released"
+                elif "started" in states:
+                    s.state = "running"
+                elif blocked:
+                    s.state, s.reason = "blocked", blocked
+                else:
+                    s.state = "ready"
+            out.append(s)
+        return out
+
+    @staticmethod
+    def _next_upcoming(rows: list[dict]) -> dict | None:
+        """The future sprint that starts first, as {"id", "name"}."""
+        upcoming = sorted((r for r in rows if r["state"] == "future"),
+                          key=lambda r: (r["start_date"] is None, r["start_date"] or 0, r["id"]))
+        return {"id": upcoming[0]["id"], "name": upcoming[0]["name"]} if upcoming else None
+
+    def _plan_close(self, s: SprintRelease, row: dict, rows: list[dict]) -> None:
+        """What closing this active sprint would do: move its not-Done tickets to the next upcoming sprint."""
+        s.carry_keys = [t["key"] for t in row["tickets"] if t["stage"] != DONE_STAGE]
+        s.carry_target = self._next_upcoming(rows)
+        if not self._jira_configured:
+            s.close_note = "set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN for wf, so it can close sprints in Jira"
+        elif s.carry_keys and s.carry_target is None:
+            s.close_note = (f"{len(s.carry_keys)} ticket(s) are not Done and there is no upcoming sprint to move them to; "
+                            "create one in Jira first")
+        else:
+            s.can_close = True
+            s.close_note = (f"moves {len(s.carry_keys)} not-Done ticket(s) to {s.carry_target['name']}, then closes it"
+                            if s.carry_keys else "every ticket is Done; closes it")
+
+    def close_plan(self, sprint_id: str) -> tuple[dict, list[str], dict | None]:
+        """(sprint, not-Done keys to move, the sprint to move them to) for closing an active sprint, or ReleaseRefused."""
+        rows = self._queries.sprint_rows()
+        row = next((r for r in rows if r["id"] == str(sprint_id)), None)
+        if row is None or row["state"] != "active":
+            raise ReleaseRefused("that sprint is not active")
+        s = SprintRelease(row["id"], row["name"], row["state"], len(row["tickets"]), 0, "open")
+        self._plan_close(s, row, rows)
+        if not s.can_close:
+            raise ReleaseRefused(s.close_note)
+        return {"id": row["id"], "name": row["name"]}, s.carry_keys, s.carry_target
+
+    def carry_over(self) -> CarryOver | None:
+        """The not-Done tickets of closed sprints, to move to the next upcoming sprint. None when there are none.
+        Nothing is stored: once Jira has moved them and the board is synced, they are no longer in a closed sprint."""
+        rows = self._queries.sprint_rows()
+        stuck, names = [], []
+        for r in rows:
+            left = [t["key"] for t in r["tickets"] if t["stage"] != DONE_STAGE]
+            if r["state"] == "closed" and left:
+                stuck += left
+                names.append(r["name"])
+        if not stuck:
+            return None
+        return CarryOver(sorted(stuck), self._next_upcoming(rows), names)
+
+    def release(self, settings: Settings) -> str:
+        """Deploy the most recently closed sprint: start the prod workflow for main's latest commit. Returns that
+        commit. Raises ReleaseRefused."""
+        sprint = next((s for s in self.sprints(settings) if s.state != "open" and s.state != "earlier"), None)
+        if sprint is None:
+            raise ReleaseRefused("no sprint is closed yet")
+        if sprint.state != "ready":
+            raise ReleaseRefused(sprint.reason or f"{sprint.name} is {sprint.state}")
+        link = settings.link()
+        info = self._workflow(link.remote)
+        sha = self._workspace.remote_main_head()
+        if not sha:
+            raise ReleaseRefused("could not read GitHub's main to deploy")
+        if not self._observer.start_release(sprint.keys, link.remote, info["file"], info["name"], sha):
+            raise ReleaseRefused("the prod workflow could not be started")
+        return sha

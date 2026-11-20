@@ -36,3 +36,38 @@ def test_merged_pr_reports_merged_and_passed_checks():
 def test_gh_failure_is_reported_not_raised():
     st = pr_status("u4", runner=fake({}, code=1), now=lambda: 4)
     assert st["ok"] is False and "boom" in st["error"]
+
+
+class FakeGh:
+    """`gh workflow list` and `gh workflow view --yaml` over two workflows; records every call."""
+    YAML = {"deploy-prod.yml": "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        required: false\n",
+            "check.yml": "on:\n  push:\n"}
+
+    def __init__(self, run_code=0):
+        self.calls, self.run_code = [], run_code
+
+    def __call__(self, argv, cwd):
+        self.calls.append(argv)
+        if argv[:3] == ["gh", "workflow", "list"]:
+            out = json.dumps([{"name": "Deploy to prod", "path": ".github/workflows/deploy-prod.yml", "state": "active"},
+                              {"name": "Checks", "path": ".github/workflows/check.yml", "state": "active"},
+                              {"name": "Old", "path": ".github/workflows/old.yml", "state": "disabled_manually"}])
+            return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+        if argv[:3] == ["gh", "workflow", "view"]:
+            return subprocess.CompletedProcess(argv, 0, stdout=self.YAML[argv[3]], stderr="")
+        return subprocess.CompletedProcess(argv, self.run_code, stdout="", stderr="")
+
+
+def test_workflows_lists_active_ones_and_which_can_be_started_by_hand():
+    found = GitHub(runner=FakeGh()).workflows("o/r")
+    assert found == [{"file": "deploy-prod.yml", "name": "Deploy to prod", "dispatchable": True, "takes_commit": True},
+                     {"file": "check.yml", "name": "Checks", "dispatchable": False, "takes_commit": False}]
+
+
+def test_dispatch_passes_the_commit_to_a_workflow_that_takes_one_and_refuses_one_that_cannot_be_started():
+    gh = FakeGh()
+    assert GitHub(runner=gh).dispatch("o/r", "deploy-prod.yml", "abc") is True
+    assert ["gh", "workflow", "run", "deploy-prod.yml", "--repo", "o/r", "--ref", "main", "-f", "commit=abc"] in gh.calls
+    assert GitHub(runner=gh).dispatch("o/r", "check.yml", "abc") is False
+    assert GitHub(runner=gh).dispatch("o/r", "missing.yml", "abc") is False
+    assert GitHub(runner=FakeGh(run_code=1)).dispatch("o/r", "deploy-prod.yml", "abc") is False

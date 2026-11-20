@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from wf.application.harness.release import ReleaseRefused
 from wf.application.harness.run_ticket import NotStarted
 from wf.domain.board.errors import BoardError
 from wf.domain.delivery.roles import STAGE_ROLE
@@ -30,7 +31,6 @@ class CardViewModel(ViewModel):
     role: str | None = None
     can_merge: bool = False
     can_publish: bool = False
-    can_deploy: bool = False
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
 
@@ -83,7 +83,7 @@ class PipelineBoardViewModel(ViewModel):
         settings = container.settings()
         state = activity.snapshot()
         with container.session() as s:
-            pipeline, deploy = s.pipeline(settings), s.deploy(settings)
+            pipeline = s.pipeline(settings)
             paused_at = s.pause.paused_since()
             by_stage: dict[str, list[CardViewModel]] = {}
             for r in sorted(s.queries.pipeline_rows(), key=lambda r: r["key"]):
@@ -95,7 +95,6 @@ class PipelineBoardViewModel(ViewModel):
                     idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "deployed",
-                    can_deploy=r["stage"] in ("regression", "performance") and deploy.prod_ready(r["key"]),
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
@@ -212,17 +211,54 @@ class PipelineCommands:
     def ticket_url(key: str, notice: str) -> str:
         return f"/board/ticket/{key}?notice={quote(notice)}"
 
-    def deploy(self, key: str, confirm: str) -> None:
-        """The one manual step: a person deploys a ticket that has passed regression."""
+    def carry_over(self, confirm: str) -> None:
+        """Move the not-Done tickets of closed sprints into the next upcoming sprint, in one Jira write."""
         if confirm != "yes":
-            return self.log(f"{key}: deploy to prod needs the confirm box ticked")
+            return self.log("moving tickets to the next sprint needs the confirm box ticked")
+        settings = self.c.settings()
+        with self.c.session() as s:
+            carry = s.release(settings).carry_over()
+        if carry is None:
+            return self.log("carry over: no not-done tickets in a closed sprint")
+        if carry.target is None:
+            return self.log("carry over: there is no upcoming sprint to move them to")
+
+        def work():
+            with self.c.session() as s:
+                s.jira(settings).move_tickets_to_sprint(carry.keys, carry.target)
+
+        if not activity.start(f"move {len(carry.keys)} ticket(s) to {carry.target['name']}", work):
+            self.log("another action is already running")
+
+    def close_sprint(self, sprint_id: str, confirm: str) -> None:
+        """Close an active sprint in Jira, moving its not-Done tickets to the next upcoming sprint first."""
+        if confirm != "yes":
+            return self.log("closing a sprint needs the confirm box ticked")
         settings = self.c.settings()
         try:
             with self.c.session() as s:
-                s.deploy(settings).deploy_to_prod(key, settings.repo_slug())
-            self.log(f"{key} deployed to prod (by you)")
-        except BoardError as e:
-            self.log(f"{key}: deploy refused: {e}")
+                sprint, keys, target = s.release(settings).close_plan(sprint_id)
+        except ReleaseRefused as e:
+            return self.log(f"close sprint refused: {e}")
+
+        def work():
+            with self.c.session() as s:
+                s.jira(settings).close_sprint(sprint, keys, target)
+
+        if not activity.start(f"close {sprint['name']}", work):
+            self.log("another action is already running")
+
+    def release(self, confirm: str) -> None:
+        """The one manual step: a person deploys the most recently closed sprint to prod."""
+        if confirm != "yes":
+            return self.log("deploy to prod needs the confirm box ticked")
+        settings = self.c.settings()
+        try:
+            with self.c.session() as s:
+                sha = s.release(settings).release(settings)
+            self.log(f"deploy of the closed sprint to prod started at {sha[:8]} (by you)")
+        except ReleaseRefused as e:
+            self.log(f"deploy to prod refused: {e}")
 
     def merge(self, key: str) -> None:
         settings = self.c.settings()

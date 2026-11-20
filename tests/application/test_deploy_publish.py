@@ -57,7 +57,8 @@ class Forge:
     def runs(self, repo, branch): return self.run_list
     def jobs(self, repo, run_id): return self.job_list
     def job_messages(self, repo, job_id): return ["it broke"]
-    def dispatch_prod(self, repo, sha): return self.prod
+    def workflows(self, repo): return [{"file": "deploy-prod.yml", "name": "Deploy to prod", "dispatchable": True, "takes_commit": True}]
+    def dispatch(self, repo, workflow, sha): return self.prod
 
 
 @pytest.fixture
@@ -82,7 +83,7 @@ def test_the_observer_reads_the_merge_then_the_dev_deploy_then_prod(board_parts)
     forge.run_list = [{"sha": SHA, "name": "Build and Deploy", "status": "completed", "conclusion": "success", "id": "1"}]
     assert obs.observe_dev("K-1", "o/r") == "success" and obs.dev_deployed("K-1")
 
-    assert obs.start_prod_deploy("K-1", "o/r") is True and obs.latest("K-1", "prod:started:")
+    assert obs.start_release(["K-1"], "o/r", "deploy-prod.yml", "Deploy to prod", SHA) is True and obs.latest("K-1", "prod:started:")
     forge.run_list = [{"sha": SHA, "name": "Deploy to prod", "status": "completed", "conclusion": "success", "id": "2"}]
     assert obs.observe_prod("K-1", "o/r") == "success" and obs.prod_deployed("K-1")
 
@@ -105,15 +106,14 @@ def test_a_failed_deploy_keeps_one_report_and_a_pass_clears_it(board_parts):
     assert obs.failures("K-1") == []
 
 
-def test_prod_does_not_start_before_dev_succeeded_or_when_the_dispatch_fails(board_parts):
+def test_a_failed_dispatch_is_noted_on_every_ticket_and_starts_nothing(board_parts):
     state, commands = board_parts
     forge = Forge()
-    obs = DeployObserverService(commands=commands, forge=forge, forge_for_url=lambda url: forge)
-    assert obs.start_prod_deploy("K-1", "o/r") is False
-    commands.record_note("K-1", "observer", "observe", "dev:success:" + SHA)
     forge.prod = False
-    assert obs.start_prod_deploy("K-1", "o/r") is False
+    obs = DeployObserverService(commands=commands, forge=forge, forge_for_url=lambda url: forge)
+    assert obs.start_release(["K-1"], "o/r", "deploy-prod.yml", "Deploy to prod", SHA) is False
     assert obs.latest("K-1", "prod:") == "prod:start-failed:" + SHA
+    assert obs.latest("K-1", "prod:started:") is None
 
 
 class Workspace:

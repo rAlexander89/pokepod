@@ -6,6 +6,7 @@ Nothing here is written for the core. The class implements the source-control po
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,6 +74,28 @@ class GitHub:
         proc = self.runner(["gh", "api", f"repos/{repo}/check-runs/{job_id}/annotations"], Path("."))
         return [a.get("message", "") for a in json.loads(proc.stdout or "[]")]
 
-    def dispatch_prod(self, repo: str, sha: str) -> bool:
-        proc = self.runner(["gh", "workflow", "run", "deploy-prod.yml", "--repo", repo, "-f", f"commit={sha}"], Path("."))
-        return proc.returncode == 0
+    def workflows(self, repo: str) -> list[dict]:
+        """Every active workflow, and whether it can be started by hand and takes a `commit` input."""
+        proc = self.runner(["gh", "workflow", "list", "--repo", repo, "--json", "name,path,state"], Path("."))
+        if proc.returncode != 0:
+            return []
+        out = []
+        for w in json.loads(proc.stdout or "[]"):
+            if w.get("state") != "active":
+                continue
+            file = (w.get("path") or "").rsplit("/", 1)[-1]
+            view = self.runner(["gh", "workflow", "view", file, "--repo", repo, "--yaml"], Path("."))
+            text = view.stdout if view.returncode == 0 else ""
+            out.append({"file": file, "name": w.get("name", ""),
+                        "dispatchable": bool(re.search(r"^\s*workflow_dispatch\s*:", text, re.M)),
+                        "takes_commit": bool(re.search(r"^\s+commit\s*:", text, re.M))})
+        return out
+
+    def dispatch(self, repo: str, workflow: str, sha: str) -> bool:
+        info = next((w for w in self.workflows(repo) if w["file"] == workflow), None)
+        if info is None or not info["dispatchable"]:
+            return False
+        argv = ["gh", "workflow", "run", workflow, "--repo", repo, "--ref", "main"]
+        if info["takes_commit"]:
+            argv += ["-f", f"commit={sha}"]
+        return self.runner(argv, Path(".")).returncode == 0
