@@ -100,6 +100,7 @@ class SprintsViewModel(ViewModel):
     carry: object = None  # the CarryOver waiting to be sent to Jira, if any
     promote: object = None  # the PromoteStatus of the "promote main to prod" button
     flow: dict | None = None  # the latest prod deploy as steps, for the promote bar
+    jira_connected: bool = True  # wf can create and close sprints
 
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
@@ -112,7 +113,7 @@ class SprintsViewModel(ViewModel):
             except Exception as e:  # the forge could not be read: say so, do not break the page
                 return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
             return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote,
-                       flow=flow)
+                       flow=flow, jira_connected=s.release(settings).jira_connected())
 
 
 @dataclass

@@ -1,0 +1,133 @@
+"""Sprints through Jira's REST API, and the credentials the user is asked for."""
+import json
+import os
+import stat
+import urllib.error
+
+import pytest
+
+from wf import plugin_api as api
+from wf_jira.sprints import JiraSprints
+
+TOKEN = "s3cret-token-value"
+
+
+class Opener:
+    def __init__(self, body=b"{}", error=None):
+        self.seen, self.body, self.error = [], body, error
+
+    def __call__(self, req, timeout=0):
+        self.seen.append((req.get_method(), req.full_url, req.data, dict(req.header_items())))
+        if self.error:
+            raise self.error
+        opener = self
+
+        class R:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return opener.body
+        return R()
+
+
+def env(tmp_path, **extra):
+    return {"WF_JIRA_CREDENTIALS": str(tmp_path / "jira.env"), **extra}
+
+
+def connected(tmp_path, opener=None):
+    j = JiraSprints(env(tmp_path), opener or Opener())
+    j.save_credentials("https://team.atlassian.net/", "me@x.com", TOKEN)
+    return j
+
+
+def test_it_is_not_configured_until_the_user_has_entered_credentials(tmp_path):
+    assert not JiraSprints(env(tmp_path)).configured()
+    assert connected(tmp_path).configured()
+
+
+def test_the_credentials_are_checked_with_jira_before_they_are_kept(tmp_path):
+    http = urllib.error.HTTPError("u", 401, "no", {}, None)
+    j = JiraSprints(env(tmp_path), Opener(error=http))
+    with pytest.raises(api.ContractError, match="refused"):
+        j.save_credentials("https://team.atlassian.net", "me@x.com", TOKEN)
+    assert not (tmp_path / "jira.env").exists() and not j.configured()
+
+
+def test_the_credentials_file_is_owner_only_and_nothing_else_is_written(tmp_path):
+    connected(tmp_path)
+    path = tmp_path / "jira.env"
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert path.read_text() == f"JIRA_BASE_URL=https://team.atlassian.net\nJIRA_EMAIL=me@x.com\nJIRA_API_TOKEN={TOKEN}\n"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_an_address_that_is_not_https_or_empty_fields_are_refused_without_calling_jira(tmp_path):
+    opener = Opener()
+    j = JiraSprints(env(tmp_path), opener)
+    for site, email, token in [("http://team.atlassian.net", "a@b.c", "t"), ("team.atlassian.net", "a@b.c", "t"),
+                               ("https://team.atlassian.net", "", "t"), ("https://team.atlassian.net", "a@b.c", " ")]:
+        with pytest.raises(api.ContractError):
+            j.save_credentials(site, email, token)
+    assert opener.seen == []
+
+
+def test_the_token_is_never_in_an_error_message(tmp_path):
+    j = connected(tmp_path, Opener())
+    j._open = Opener(error=urllib.error.HTTPError("u", 403, "no", {}, None))
+    with pytest.raises(api.ContractError) as e:
+        j.complete_sprint("5")
+    assert TOKEN not in str(e.value) and "me@x.com" not in str(e.value)
+
+
+def test_environment_variables_take_precedence_over_the_file(tmp_path):
+    connected(tmp_path)
+    seen = Opener()
+    j = JiraSprints(env(tmp_path, JIRA_BASE_URL="https://other.atlassian.net", JIRA_EMAIL="o@x.com", JIRA_API_TOKEN="t2"), seen)
+    j.complete_sprint("5")
+    assert seen.seen[0][1].startswith("https://other.atlassian.net/")
+
+
+def test_complete_sprint_posts_the_closed_state_with_basic_auth(tmp_path):
+    opener = Opener(b"")
+    connected(tmp_path, opener)._open = opener
+    opener.seen.clear()
+    j = JiraSprints(env(tmp_path), opener)
+    j.complete_sprint("12")
+    method, url, data, headers = opener.seen[0]
+    assert (method, url) == ("POST", "https://team.atlassian.net/rest/agile/1.0/sprint/12")
+    assert json.loads(data) == {"state": "closed"}
+    assert headers["Authorization"].startswith("Basic ")
+
+
+def test_create_sprint_posts_the_name_and_board_and_returns_the_new_sprint(tmp_path):
+    body = json.dumps({"id": 13, "name": "Sprint 3", "state": "future", "originBoardId": 7}).encode()
+    opener = Opener(body)
+    j = connected(tmp_path, opener)
+    opener.seen.clear()
+    made = j.create_sprint("Sprint 3", "7")
+    method, url, data, _ = opener.seen[0]
+    assert (method, url) == ("POST", "https://team.atlassian.net/rest/agile/1.0/sprint")
+    assert json.loads(data) == {"name": "Sprint 3", "originBoardId": 7}
+    assert (made["id"], made["name"], made["state"], made["board_id"]) == ("13", "Sprint 3", "future", "7")
+
+
+def test_get_sprint_converts_jiras_dates_to_unix_seconds(tmp_path):
+    body = json.dumps({"id": 12, "state": "closed", "name": "S", "originBoardId": 7,
+                       "startDate": "2026-11-02T09:00:00.000Z", "completeDate": "2026-11-16T09:00:00.000Z"}).encode()
+    got = connected(tmp_path, Opener(body)).get_sprint("12")
+    assert got["complete_date"] - got["start_date"] == 14 * 86400 and got["end_date"] is None
+
+
+def test_a_sprint_or_board_id_that_is_not_a_number_is_refused_before_any_request(tmp_path):
+    opener = Opener()
+    j = connected(tmp_path, opener)
+    opener.seen.clear()
+    for call in (lambda: j.complete_sprint("12/../x"), lambda: j.get_sprint("x"), lambda: j.create_sprint("S", "x"),
+                 lambda: j.create_sprint(" ", "7")):
+        with pytest.raises(api.ContractError):
+            call()
+    assert opener.seen == []
+
+
+def test_without_credentials_every_call_says_to_connect_jira(tmp_path):
+    with pytest.raises(api.ContractError, match="not connected"):
+        JiraSprints(env(tmp_path), Opener()).complete_sprint("5")

@@ -4,6 +4,7 @@ commit of GitHub's main. It is not allowed while a sprint is active: the sprint 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from wf.application.delivery.observer import DeployObserverService
@@ -42,6 +43,25 @@ class SprintRelease:
     close_note: str = ""  # what closing does, or why it cannot be done yet
     carry_keys: list[str] = field(default_factory=list)  # not-Done tickets closing moves to the next sprint
     carry_target: dict | None = None
+    new_sprint_name: str = ""  # the sprint closing creates because none is upcoming; "" when one already is
+
+
+@dataclass
+class ClosePlan:
+    """Closing an active sprint: create the next one if none is upcoming, move the not-Done tickets into the next
+    sprint, then close it."""
+    sprint: dict  # {"id", "name"}
+    keys: list[str]
+    target: dict | None  # the upcoming sprint that exists, or None when one is created
+    create_name: str  # the name of the sprint to create, or ""
+    board_id: str
+
+
+def next_sprint_name(name: str) -> str:
+    """The name of the sprint after this one: its trailing number plus one ("Sprint 2" -> "Sprint 3")."""
+    if re.search(r"\d+\s*$", name):
+        return re.sub(r"(\d+)(\s*)$", lambda m: str(int(m.group(1)) + 1) + m.group(2), name)
+    return f"{name.strip()} 2"
 
 
 @dataclass
@@ -61,10 +81,10 @@ class CarryOver:
 
 class ReleaseService:
     def __init__(self, *, queries: BoardQueries, workspace: Workspace, observer: DeployObserverService,
-                 forge: Forge | None, jira_configured: bool = False, cache: dict | None = None, clock=None):
+                 forge: Forge | None, sprints=None, cache: dict | None = None, clock=None):
         self._cache = cache if cache is not None else {}
         self._clock = clock or (lambda: 0.0)
-        self._jira_configured = jira_configured
+        self._sprints = sprints  # the SprintManager: creates and closes sprints in Jira
         self._queries = queries
         self._workspace = workspace
         self._observer = observer
@@ -149,22 +169,28 @@ class ReleaseService:
                           key=lambda r: (r["start_date"] is None, r["start_date"] or 0, r["id"]))
         return {"id": upcoming[0]["id"], "name": upcoming[0]["name"]} if upcoming else None
 
+    def jira_connected(self) -> bool:
+        """Whether wf has the Jira credentials it needs to create and close sprints."""
+        return self._sprints is not None and self._sprints.configured()
+
     def _plan_close(self, s: SprintRelease, row: dict, rows: list[dict]) -> None:
-        """What closing this active sprint would do: move its not-Done tickets to the next upcoming sprint."""
+        """What closing this active sprint would do: create the next sprint if none is upcoming, move its not-Done
+        tickets into the next sprint, close it."""
         s.carry_keys = [t["key"] for t in row["tickets"] if t["stage"] != DONE_STAGE]
         s.carry_target = self._next_upcoming(rows)
-        if not self._jira_configured:
-            s.close_note = "set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN for wf, so it can close sprints in Jira"
-        elif s.carry_keys and s.carry_target is None:
-            s.close_note = (f"{len(s.carry_keys)} ticket(s) are not Done and there is no upcoming sprint to move them to; "
-                            "create one in Jira first")
-        else:
-            s.can_close = True
-            s.close_note = (f"moves {len(s.carry_keys)} not-Done ticket(s) to {s.carry_target['name']}, then closes it"
-                            if s.carry_keys else "every ticket is Done; closes it")
+        s.new_sprint_name = "" if s.carry_target else next_sprint_name(row["name"])
+        if not self.jira_connected():
+            s.close_note = "connect Jira (site, email and API token) above so wf can close sprints"
+            return
+        s.can_close = True
+        into = s.carry_target["name"] if s.carry_target else s.new_sprint_name
+        steps = ([f"creates {s.new_sprint_name}"] if s.new_sprint_name else [])
+        steps += [f"moves {len(s.carry_keys)} not-Done ticket(s) to {into}"] if s.carry_keys else []
+        steps.append("closes it")
+        s.close_note = ", then ".join(steps)
 
-    def close_plan(self, sprint_id: str) -> tuple[dict, list[str], dict | None]:
-        """(sprint, not-Done keys to move, the sprint to move them to) for closing an active sprint, or ReleaseRefused."""
+    def close_plan(self, sprint_id: str) -> ClosePlan:
+        """What to do to close an active sprint, or ReleaseRefused."""
         rows = self._queries.sprint_rows()
         row = next((r for r in rows if r["id"] == str(sprint_id)), None)
         if row is None or row["state"] != "active":
@@ -173,7 +199,8 @@ class ReleaseService:
         self._plan_close(s, row, rows)
         if not s.can_close:
             raise ReleaseRefused(s.close_note)
-        return {"id": row["id"], "name": row["name"]}, s.carry_keys, s.carry_target
+        return ClosePlan({"id": row["id"], "name": row["name"]}, s.carry_keys, s.carry_target, s.new_sprint_name,
+                         str(row.get("board_id") or ""))
 
     def carry_over(self) -> CarryOver | None:
         """The not-Done tickets of closed sprints, to move to the next upcoming sprint. None when there are none.

@@ -4,7 +4,26 @@
 {% with tab="sprints" %}{% include "_tabs.html" %}{% endwith %}
 <h1>Sprints</h1>
 {% include "_promote.html" %}
-<p class="muted">Close the active sprint here: its not-Done tickets move to the next upcoming sprint, then Jira closes it.</p>
+<p class="muted">Close the active sprint here: wf creates the next sprint if there is none, moves the not-Done tickets into it, then Jira closes this one.</p>
+<style>
+  .panel input:not([type=checkbox]) { font:inherit; font-size:13px; padding:7px 10px; border-radius:7px; border:1px solid var(--line);
+                                      background:var(--bg); color:var(--fg); }
+  .panel input::placeholder { color:var(--muted); }
+</style>
+{% if not jira_connected %}
+<div class="panel" style="margin:0 0 14px">
+  <b>Connect Jira</b>
+  <p class="muted" style="margin:4px 0 10px">Closing and creating sprints is not something the Atlassian connector can do, so wf calls Jira's API with your
+    own API token. <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank">Create a token</a>, then enter it here.
+    It is checked with Jira, kept in an owner-only file on this machine, and never shown again.</p>
+  <form method="post" action="/agents/jira/credentials" class="row" style="gap:8px;flex-wrap:wrap" autocomplete="off">
+    <input name="site" placeholder="https://yourteam.atlassian.net" size="34" required>
+    <input name="email" type="email" placeholder="you@company.com" size="26" required>
+    <input name="token" type="password" placeholder="API token" size="30" required autocomplete="new-password">
+    <button class="primary">Connect Jira</button>
+  </form>
+</div>
+{% endif %}
 {% if state.error %}<p class="error">Could not read the sprints: {{ state.error }}</p>{% endif %}
 {% if carry %}
 <div class="panel" style="margin:14px 0">

@@ -21,7 +21,7 @@ def test_the_descriptor_matches_the_manifest():
 def test_the_descriptor_declares_the_agent_run_and_the_connector():
     d = tomllib.loads(DESCRIPTOR.read_text())
     assert d["capabilities"] == ["agent-run", "connector:atlassian"]
-    assert d["provides"] == ["ItemSource"]
+    assert d["provides"] == ["ItemSource", "SprintManager"]
 
 
 def test_the_source_is_a_repository_url():

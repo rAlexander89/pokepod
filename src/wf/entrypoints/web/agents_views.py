@@ -75,6 +75,11 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.carry_over(confirm)
         return redirect("/board/sprints")
 
+    @app.post("/agents/jira/credentials")
+    def jira_credentials(site: str = Form(""), email: str = Form(""), token: str = Form("")):
+        commands.connect_jira(site, email, token)
+        return redirect("/board/sprints")
+
     @app.post("/agents/sprint/close")
     def close_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
         commands.close_sprint(sprint_id, confirm)

@@ -116,6 +116,12 @@ protocol SourceControl
   def merge(self, change: 'Change') -> 'bool'
   def open_change(self, repo: 'str', head: 'str', base: 'str', title: 'str', body: 'str') -> 'Change'
   def runs(self, repo: 'str', ref: 'str') -> 'list[RunRecord]'
+protocol SprintManager
+  def complete_sprint(self, sprint_id: 'str') -> 'None'
+  def configured(self) -> 'bool'
+  def create_sprint(self, name: 'str', board_id: 'str', goal: 'str' = '') -> 'dict'
+  def get_sprint(self, sprint_id: 'str') -> 'dict'
+  def save_credentials(self, site_url: 'str', email: 'str', token: 'str') -> 'None'
 class ToolGrant
   field agent: str
   field tool: str

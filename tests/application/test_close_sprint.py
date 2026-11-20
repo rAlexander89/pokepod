@@ -1,13 +1,11 @@
-"""Closing a sprint: not-Done tickets move to the next upcoming sprint, then Jira closes it, and wf records it."""
-import json
-
+"""Closing a sprint: create the next one if there is none, move the not-Done tickets into it, close this one, and
+record it, so the board keeps the closed sprint's tickets."""
 import pytest
 
 from tests.builders import clock, payload, sprint, sync, ticket, ticket_row
 from wf.adapters.persistence.sqlite.board_sync import SqliteBoardSync
-from wf.adapters.tracker.integrations import JiraClient, JiraError
 from wf.application.harness.jira import JiraService
-from wf.application.harness.release import ReleaseRefused, ReleaseService
+from wf.application.harness.release import ClosePlan, ReleaseRefused, ReleaseService, next_sprint_name
 from wf.domain.board.errors import BoardError
 
 
@@ -18,35 +16,67 @@ class Queries:
     def sprint_rows(self): return self.sprints
 
 
-def row(id, state, tickets=(), start=None, name=None):
-    return {"id": id, "name": name or f"Sprint {id}", "state": state, "start_date": start, "end_date": None,
-            "complete_date": None, "tickets": [{"key": k, "stage": st} for k, st in tickets]}
+class Observer:
+    def prod_state(self, key): return None
 
 
-def svc(sprints, configured=True):
-    return ReleaseService(queries=Queries(sprints), workspace=None, observer=None, forge=None, jira_configured=configured)
+class Manager:
+    """A SprintManager that records what it was asked to do, in order."""
+    def __init__(self, calls=None, configured=True, states=None):
+        self.calls, self._configured, self.states = calls if calls is not None else [], configured, states or {}
+    def configured(self): return self._configured
+    def create_sprint(self, name, board_id, goal=""):
+        self.calls.append(("create", name, board_id)); return {"id": "99", "name": name, "state": "future"}
+    def complete_sprint(self, id): self.calls.append(("complete", id))
+    def get_sprint(self, id): return self.states[id]
 
 
-def test_the_plan_moves_not_done_tickets_to_the_upcoming_sprint_that_starts_first():
+def row(id, state, tickets=(), start=None, name=None, board="7"):
+    return {"id": id, "board_id": board, "name": name or f"Sprint {id}", "state": state, "start_date": start,
+            "end_date": None, "complete_date": None, "tickets": [{"key": k, "stage": st} for k, st in tickets]}
+
+
+def svc(sprints, manager=None):
+    return ReleaseService(queries=Queries(sprints), workspace=None, observer=Observer(), forge=None,
+                          sprints=manager if manager is not None else Manager())
+
+
+def test_the_next_sprints_name_is_the_trailing_number_plus_one():
+    assert next_sprint_name("test-KAN Sprint 2") == "test-KAN Sprint 3"
+    assert next_sprint_name("Sprint 9") == "Sprint 10"
+    assert next_sprint_name("Sprint") == "Sprint 2"
+
+
+def test_the_plan_moves_not_done_tickets_to_the_upcoming_sprint_that_starts_first_and_creates_nothing():
     rows = [row("3", "active", [("A-1", "deployed"), ("A-2", "in_dev")]), row("5", "future", start=200),
             row("4", "future", start=100, name="Sprint 4")]
-    sprint_, keys, target = svc(rows).close_plan("3")
-    assert sprint_ == {"id": "3", "name": "Sprint 3"} and keys == ["A-2"] and target == {"id": "4", "name": "Sprint 4"}
+    plan = svc(rows).close_plan("3")
+    assert plan == ClosePlan({"id": "3", "name": "Sprint 3"}, ["A-2"], {"id": "4", "name": "Sprint 4"}, "", "7")
 
 
-def test_a_sprint_with_everything_done_closes_without_needing_a_next_sprint():
-    _, keys, target = svc([row("3", "active", [("A-1", "deployed")])]).close_plan("3")
-    assert keys == [] and target is None
+def test_with_no_upcoming_sprint_the_plan_creates_the_next_one_on_the_same_board():
+    plan = svc([row("3", "active", [("A-1", "deployed"), ("A-2", "in_dev")], board="12", name="Team Sprint 3")]).close_plan("3")
+    assert plan.create_name == "Team Sprint 4" and plan.target is None and plan.keys == ["A-2"] and plan.board_id == "12"
 
 
-def test_not_done_tickets_and_no_upcoming_sprint_refuses_to_close():
-    with pytest.raises(ReleaseRefused, match="no upcoming sprint"):
-        svc([row("3", "active", [("A-2", "in_dev")])]).close_plan("3")
+def test_a_sprint_with_everything_done_still_gets_a_next_sprint_created():
+    plan = svc([row("3", "active", [("A-1", "deployed")])]).close_plan("3")
+    assert plan.keys == [] and plan.create_name == "Sprint 4"
 
 
-def test_without_jira_credentials_it_refuses_and_says_what_to_set():
-    with pytest.raises(ReleaseRefused, match="JIRA_API_TOKEN"):
-        svc([row("3", "active", [("A-1", "deployed")])], configured=False).close_plan("3")
+def test_the_sprint_list_says_what_closing_will_do():
+    s, = svc([row("3", "active", [("A-1", "deployed"), ("A-2", "in_dev")])]).sprints(None)
+    assert s.can_close and s.close_note == "creates Sprint 4, then moves 1 not-Done ticket(s) to Sprint 4, then closes it"
+
+
+def test_without_jira_connected_it_refuses_and_says_to_connect_it():
+    with pytest.raises(ReleaseRefused, match="connect Jira"):
+        svc([row("3", "active", [("A-1", "deployed")])], Manager(configured=False)).close_plan("3")
+    no_plugin = ReleaseService(queries=Queries([row("3", "active")]), workspace=None, observer=Observer(), forge=None,
+                               sprints=None)
+    with pytest.raises(ReleaseRefused, match="connect Jira"):
+        no_plugin.close_plan("3")
+    assert not svc([row("3", "active")], Manager(configured=False)).jira_connected()
 
 
 def test_only_an_active_sprint_can_be_closed():
@@ -57,14 +87,6 @@ def test_only_an_active_sprint_can_be_closed():
 
 
 # --- doing it ----------------------------------------------------------------------------------------------------
-
-class Sprints:
-    def __init__(self, configured=True, states=None):
-        self._configured, self.calls, self.states = configured, [], states or {}
-    def configured(self): return self._configured
-    def complete_sprint(self, id): self.calls.append(("complete", id))
-    def get_sprint(self, id): return self.states[id]
-
 
 class Tracker:
     def __init__(self, calls, moved=None): self.calls, self.moved = calls, moved
@@ -77,34 +99,56 @@ class Log:
     def log(self, m): self.lines.append(m)
 
 
-def service(sprints, calls, moved=None, queries=None, board_sync=None):
-    sprints.calls = calls
-    return JiraService(tracker=Tracker(calls, moved), items=None, queries=queries, commands=None, outbox=None,
-                       log=Log(), clock=clock, sprints=sprints, board_sync=board_sync), sprints
-
-
-def test_the_tickets_move_first_then_the_sprint_closes_then_jira_is_read_back():
-    calls = []
-    jira, _ = service(Sprints(), calls)
+def service(manager, calls, moved=None, queries=None, board_sync=None):
+    jira = JiraService(tracker=Tracker(calls, moved), items=None, queries=queries, commands=None, outbox=None,
+                       log=Log(), clock=clock, sprints=manager, board_sync=board_sync)
     jira.sync = lambda: calls.append(("sync",))
-    jira.close_sprint({"id": "3", "name": "Sprint 3"}, ["A-2"], {"id": "4", "name": "Sprint 4"})
+    return jira
+
+
+def plan(keys=("A-2",), target=None, create="", board="7"):
+    return ClosePlan({"id": "3", "name": "Sprint 3"}, list(keys), target, create, board)
+
+
+def test_it_creates_the_next_sprint_then_moves_the_tickets_into_it_then_closes_then_reads_jira_back():
+    calls = []
+    service(Manager(calls), calls).close_sprint(plan(create="Sprint 4"))
+    assert calls == [("create", "Sprint 4", "7"), ("move", ["A-2"], "99"), ("complete", "3"), ("sync",)]
+
+
+def test_with_an_upcoming_sprint_nothing_is_created():
+    calls = []
+    service(Manager(calls), calls).close_sprint(plan(target={"id": "4", "name": "Sprint 4"}))
     assert calls == [("move", ["A-2"], "4"), ("complete", "3"), ("sync",)]
+
+
+def test_with_nothing_to_move_it_just_creates_and_closes():
+    calls = []
+    service(Manager(calls), calls).close_sprint(plan(keys=(), create="Sprint 4"))
+    assert calls == [("create", "Sprint 4", "7"), ("complete", "3"), ("sync",)]
 
 
 def test_a_ticket_that_did_not_move_leaves_the_sprint_open():
     calls = []
-    jira, _ = service(Sprints(), calls, moved=["A-2"])
-    jira.sync = lambda: calls.append(("sync",))
+    jira = service(Manager(calls), calls, moved=["A-2"])
     with pytest.raises(BoardError, match="A-3"):
-        jira.close_sprint({"id": "3", "name": "Sprint 3"}, ["A-2", "A-3"], {"id": "4", "name": "Sprint 4"})
+        jira.close_sprint(plan(keys=("A-2", "A-3"), target={"id": "4", "name": "Sprint 4"}))
     assert ("complete", "3") not in calls
 
 
-def test_nothing_is_written_without_jira_credentials():
+def test_if_the_new_sprint_cannot_be_created_nothing_moves_and_the_sprint_stays_open():
     calls = []
-    jira, _ = service(Sprints(configured=False), calls)
-    with pytest.raises(BoardError, match="JIRA_BASE_URL"):
-        jira.close_sprint({"id": "3", "name": "Sprint 3"}, ["A-2"], {"id": "4", "name": "Sprint 4"})
+    manager = Manager(calls)
+    manager.create_sprint = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Jira said no"))
+    with pytest.raises(RuntimeError):
+        service(manager, calls).close_sprint(plan(create="Sprint 4"))
+    assert calls == []
+
+
+def test_nothing_is_written_without_jira_connected():
+    calls = []
+    with pytest.raises(BoardError, match="Jira connected"):
+        service(Manager(calls, configured=False), calls).close_sprint(plan(create="Sprint 4"))
     assert calls == []
 
 
@@ -129,7 +173,7 @@ def test_without_recording_the_close_the_next_sync_drops_the_tickets(conn):
 
 def test_reconcile_records_a_sprint_jira_has_closed_and_leaves_the_rest(conn):
     sync(conn, payload(sprints=[sprint("101", "active"), sprint("102", "future")], tickets=[ticket("ABC-1")]))
-    sprints = Sprints(states={"101": {**sprint("101", "closed"), "goal": None, "start_date": None, "end_date": None,
+    sprints = Manager(states={"101": {**sprint("101", "closed"), "goal": None, "start_date": None, "end_date": None,
                                       "complete_date": 600},
                               "102": {**sprint("102", "future"), "goal": None, "start_date": None, "end_date": None,
                                       "complete_date": None}})
@@ -146,46 +190,8 @@ def test_reconcile_does_nothing_without_credentials(conn):
     sync(conn, payload(tickets=[ticket("ABC-1")]))
     from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
     jira = JiraService(tracker=None, items=None, queries=SqliteBoardQueries(conn), commands=None, outbox=None,
-                       log=Log(), clock=clock, sprints=Sprints(configured=False), board_sync=SqliteBoardSync(conn))
+                       log=Log(), clock=clock, sprints=Manager(configured=False), board_sync=SqliteBoardSync(conn))
     jira.reconcile_sprints()
     assert conn.execute("select state from sprint where id = '101'").fetchone()[0] == "active"
 
 
-# --- the REST calls ----------------------------------------------------------------------------------------------
-
-class Opener:
-    def __init__(self, body=b"{}"): self.seen, self.body = [], body
-    def __call__(self, req, timeout=0):
-        self.seen.append((req.get_method(), req.full_url, req.data))
-        opener = self
-        class R:
-            def __enter__(s): return s
-            def __exit__(s, *a): return False
-            def read(s): return opener.body
-        return R()
-
-
-ENV = {"JIRA_BASE_URL": "https://x.atlassian.net/", "JIRA_EMAIL": "e", "JIRA_API_TOKEN": "t"}
-
-
-def test_complete_sprint_posts_the_closed_state_to_the_agile_api():
-    opener = Opener(b"")
-    JiraClient(ENV, opener).complete_sprint("12")
-    method, url, data = opener.seen[0]
-    assert (method, url) == ("POST", "https://x.atlassian.net/rest/agile/1.0/sprint/12")
-    assert json.loads(data) == {"state": "closed"}
-
-
-def test_a_sprint_id_that_is_not_a_number_is_refused_before_any_request():
-    opener = Opener()
-    with pytest.raises(JiraError):
-        JiraClient(ENV, opener).complete_sprint("12/../x")
-    assert opener.seen == []
-
-
-def test_get_sprint_reads_jiras_state_and_converts_dates_to_unix_seconds():
-    body = json.dumps({"id": 12, "state": "closed", "name": "Sprint 12", "originBoardId": 7,
-                       "startDate": "2026-11-02T09:00:00.000Z", "completeDate": "2026-11-16T09:00:00.000Z"}).encode()
-    got = JiraClient(ENV, Opener(body)).get_sprint("12")
-    assert got["state"] == "closed" and got["board_id"] == "7" and got["id"] == "12"
-    assert got["complete_date"] - got["start_date"] == 14 * 86400 and got["end_date"] is None

@@ -29,6 +29,34 @@ class ItemSource(Protocol):
 
 
 @runtime_checkable
+class SprintManager(Protocol):
+    """Sprints in the tracker, which a connector cannot change: read one, create one, and close one. It holds the
+    credentials it needs and asks the user for them; they are never returned or logged."""
+
+    def configured(self) -> bool:
+        """Whether it has credentials to act with."""
+        ...
+
+    def save_credentials(self, site_url: str, email: str, token: str) -> None:
+        """Check the credentials against the tracker and keep them. Raises ContractError, keeping nothing, if the
+        tracker refuses them."""
+        ...
+
+    def get_sprint(self, sprint_id: str) -> dict:
+        """The sprint as the tracker has it: id, board_id, name, state, goal, start_date, end_date, complete_date
+        (dates in Unix seconds)."""
+        ...
+
+    def create_sprint(self, name: str, board_id: str, goal: str = "") -> dict:
+        """Create a future sprint on a board. Returns it in get_sprint's shape."""
+        ...
+
+    def complete_sprint(self, sprint_id: str) -> None:
+        """Close an active sprint."""
+        ...
+
+
+@runtime_checkable
 class SourceControl(Protocol):
     """Where code lives and changes are proposed: a forge."""
 

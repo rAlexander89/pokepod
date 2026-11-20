@@ -237,16 +237,29 @@ class PipelineCommands:
         settings = self.c.settings()
         try:
             with self.c.session() as s:
-                sprint, keys, target = s.release(settings).close_plan(sprint_id)
+                plan = s.release(settings).close_plan(sprint_id)
         except ReleaseRefused as e:
             return self.log(f"close sprint refused: {e}")
 
         def work():
             with self.c.session() as s:
-                s.jira(settings).close_sprint(sprint, keys, target)
+                s.jira(settings).close_sprint(plan)
 
-        if not activity.start(f"close {sprint['name']}", work):
+        if not activity.start(f"close {plan.sprint['name']}", work):
             self.log("another action is already running")
+
+    def connect_jira(self, site: str, email: str, token: str) -> None:
+        """Check the Atlassian credentials the user typed and keep them. The token is never logged."""
+        settings = self.c.settings()
+        with self.c.session() as s:
+            manager = s.sprint_manager()
+        if manager is None:
+            return self.log("the Jira plugin is not enabled")
+        try:
+            manager.save_credentials(site, email, token)
+            self.log("Jira connected: wf can now create and close sprints")
+        except Exception as e:
+            self.log(f"Jira was not connected: {e}")
 
     def release(self, confirm: str) -> None:
         """The one manual step: a person promotes GitHub's main to prod."""

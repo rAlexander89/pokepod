@@ -152,7 +152,7 @@ class BoardQueries(Protocol):
         ...
 
     def sprint_rows(self) -> list[dict]:
-        """Every sprint, most recently finished first: id, name, state, start_date, end_date, complete_date, and
+        """Every sprint, most recently finished first: id, board_id, name, state, start_date, end_date, complete_date, and
         tickets (key and stage of each)."""
         ...
 

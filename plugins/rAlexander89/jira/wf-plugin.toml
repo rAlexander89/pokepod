@@ -1,7 +1,7 @@
 name = "jira"
 version = "0.1.0"
 api = ">=0.1,<0.2"            # the plugin API range it was written against
-provides = ["ItemSource"]     # ports it implements
+provides = ["ItemSource", "SprintManager"]     # ports it implements
 capabilities = ["agent-run", "connector:atlassian"]  # declared for the consent prompt; not enforced in v1
 display_name = "Jira"
 description = "Jira items on the board: read through Claude Code's Atlassian connector, written through the board's outbox."

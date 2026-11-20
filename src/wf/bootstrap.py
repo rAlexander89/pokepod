@@ -351,7 +351,7 @@ class Session:
         hosted = link is not None and link.forge not in ("", "local") and bool(link.remote)
         return ReleaseService(queries=self.queries, workspace=self._workspace(s), observer=self.observer(s),
                               forge=self.forge(s) if hosted else None,
-                              jira_configured=integrations.JiraClient().configured(),
+                              sprints=self.sprint_manager(),
                               cache=self._c.deploy_cache, clock=self._c.clock)
 
     def tracker(self, s: Settings) -> Tracker:
@@ -363,7 +363,15 @@ class Session:
     def jira(self, s: Settings) -> JiraService:
         return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
                            commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock,
-                           sprints=integrations.JiraClient(), board_sync=self.sync)
+                           sprints=self.sprint_manager(), board_sync=self.sync)
+
+    def sprint_manager(self):
+        """The SprintManager the Jira plugin provides (reads, creates and closes sprints through Jira's REST API), or None
+        when the plugin is not enabled."""
+        try:
+            return self._c.plugins.registry.provider("SprintManager", JIRA)()
+        except RegistrationError:
+            return None
 
     def jira_items(self, s: Settings):
         """The Jira item source the plugin provides, given what the core supplies. Without the plugin, or without

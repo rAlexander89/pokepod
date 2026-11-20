@@ -20,7 +20,7 @@ class JiraService:
     def __init__(self, *, tracker: Tracker, items: api.ItemSource, queries: BoardQueries, commands: TicketCommands,
                  outbox: OutboxService, log: ActivityLog, clock: Callable[[], float], sprints=None, board_sync=None):
         self._tracker = tracker
-        self._sprints = sprints  # reads and closes sprints in Jira: configured(), get_sprint(id), complete_sprint(id)
+        self._sprints = sprints  # the SprintManager: reads, creates and closes sprints in Jira
         self._board_sync = board_sync  # applies a sync payload to the board: apply(data, clock)
         self._items = items
         self._queries = queries
@@ -95,21 +95,26 @@ class JiraService:
         self._log.log(f"moved {len(moved)} ticket(s) to {sprint['name']} in Jira: {', '.join(moved)}")
         self.sync()
 
-    def close_sprint(self, sprint: dict, keys: list[str], target: dict | None) -> None:
-        """Close a sprint in Jira: first move its not-Done tickets into the next sprint, then complete it, then read
-        Jira back. If the move fails or moves nothing, the sprint is left open, so no ticket is stranded."""
+    def close_sprint(self, plan) -> None:
+        """Close a sprint in Jira: create the next sprint if there is none, move the not-Done tickets into it, complete
+        this one, then read Jira back. If anything before the close fails, the sprint is left open, so no ticket is
+        stranded. `plan` is a ClosePlan."""
         if self._sprints is None or not self._sprints.configured():
-            raise BoardError("closing a sprint needs JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN set for wf")
-        if keys:
-            if target is None:
-                raise BoardError("there is no upcoming sprint to move the not-done tickets to")
-            moved = self._tracker.move_tickets_to_sprint(keys, target["id"])
-            left = sorted(set(keys) - set(moved))
+            raise BoardError("closing a sprint needs Jira connected: enter the site, email and API token on the Sprints page")
+        target = plan.target
+        if plan.create_name:
+            created = self._sprints.create_sprint(plan.create_name, plan.board_id)
+            target = {"id": created["id"], "name": created["name"] or plan.create_name}
+            self._log.log(f"created {target['name']} in Jira")
+        if plan.keys:
+            moved = self._tracker.move_tickets_to_sprint(plan.keys, target["id"])
+            left = sorted(set(plan.keys) - set(moved))
             if left:
-                raise BoardError(f"{', '.join(left)} did not move to {target['name']}; {sprint['name']} stays open")
+                raise BoardError(f"{', '.join(left)} did not move to {target['name']}; "
+                                 f"{plan.sprint['name']} stays open")
             self._log.log(f"moved {len(moved)} ticket(s) to {target['name']}: {', '.join(moved)}")
-        self._sprints.complete_sprint(sprint["id"])
-        self._log.log(f"closed {sprint['name']} in Jira")
+        self._sprints.complete_sprint(plan.sprint["id"])
+        self._log.log(f"closed {plan.sprint['name']} in Jira")
         self.sync()  # reads the sprint back as closed first, so its tickets are not dropped
 
     def move_to_sprint(self, key: str, sprint: dict) -> None:
