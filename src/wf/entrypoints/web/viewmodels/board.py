@@ -98,16 +98,18 @@ class SprintsViewModel(ViewModel):
     state: dict = field(default_factory=dict)
     sync: dict = field(default_factory=dict)
     carry: object = None  # the CarryOver waiting to be sent to Jira, if any
+    promote: object = None  # the PromoteStatus of the "promote main to prod" button
 
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
         settings = container.settings()
         with container.session() as s:
             try:
+                promote = s.release(settings).promote_status(settings)
                 sprints = s.release(settings).sprints(settings)
             except Exception as e:  # the forge could not be read: say so, do not break the page
                 return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
-            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over())
+            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote)
 
 
 @dataclass

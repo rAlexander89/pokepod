@@ -1,4 +1,4 @@
-"""The release: a closed sprint is deployed through the repo's deploy-prod.yml, for main's latest commit."""
+"""Promoting main to prod: the repo's deploy-prod.yml, for GitHub's main, with no sprint condition."""
 import pytest
 
 from wf.application.harness.release import ReleaseRefused, ReleaseService
@@ -9,8 +9,9 @@ DEPLOY = {"file": "deploy-prod.yml", "name": "Deploy to prod", "dispatchable": T
 
 
 class Queries:
-    def __init__(self, sprints): self.sprints = sprints
+    def __init__(self, sprints=(), rows=()): self.sprints, self.rows = list(sprints), list(rows)
     def sprint_rows(self): return self.sprints
+    def pipeline_rows(self): return self.rows
 
 
 class Observer:
@@ -35,78 +36,70 @@ def sprint(id, state="closed", tickets=(("A-1", "deployed"),), name=None):
             "complete_date": None, "tickets": [{"key": k, "stage": st} for k, st in tickets]}
 
 
+def prow(key, stage="deployed"):
+    return {"key": key, "stage": stage, "summary": "", "flags": [], "sort_order": 0, "sprint_state": None}
+
+
 def settings(forge="github"):
     return Settings(repos=(RepoSettings("fokist", "/p", "o/r", forge),))
 
 
-def service(sprints, found=(DEPLOY,), observer=None, workspace=None):
+def service(sprints=(), rows=(), found=(DEPLOY,), observer=None, workspace=None):
     observer = observer or Observer()
-    return ReleaseService(queries=Queries(sprints), workspace=workspace or Workspace(), observer=observer,
+    return ReleaseService(queries=Queries(sprints, rows), workspace=workspace or Workspace(), observer=observer,
                           forge=Forge(list(found))), observer
 
 
-def states(svc, s=None):
-    return {x.id: x.state for x in svc.sprints(s or settings())}
-
-
-def test_an_open_sprint_cannot_be_deployed_even_when_every_ticket_is_done():
-    svc, _ = service([sprint("2", "active"), sprint("1", "future")])
-    assert states(svc) == {"2": "open", "1": "open"}
-    with pytest.raises(ReleaseRefused):
-        svc.release(settings())
-
-
-def test_only_the_most_recently_closed_sprint_can_be_deployed():
-    svc, _ = service([sprint("3", "active"), sprint("2"), sprint("1")])
-    assert states(svc) == {"3": "open", "2": "ready", "1": "earlier"}
-
-
-def test_release_starts_deploy_prod_for_mains_commit_and_notes_the_done_tickets_of_that_sprint():
-    svc, observer = service([sprint("2", tickets=(("A-1", "deployed"), ("A-2", "in_dev"), ("A-3", "deployed")))])
+def test_main_can_be_promoted_with_no_sprint_closed_and_no_ticket_done():
+    svc, observer = service([sprint("2", "active", (("A-1", "in_dev"),))])
+    assert svc.promote_status(settings()).state == "ready"
     assert svc.release(settings()) == SHA
-    assert observer.started == [(["A-1", "A-3"], "o/r", "deploy-prod.yml", "Deploy to prod", SHA)]
+    assert observer.started == [([], "o/r", "deploy-prod.yml", "Deploy to prod", SHA)]
 
 
-def test_the_index_counts_done_tickets():
-    s, = service([sprint("2", tickets=(("A-1", "deployed"), ("A-2", "in_dev")))])[0].sprints(settings())
-    assert (s.done, s.total) == (1, 2)
-
-
-def test_a_closed_sprint_with_nothing_done_is_blocked():
-    svc, _ = service([sprint("2", tickets=(("A-1", "in_dev"),))])
-    assert states(svc) == {"2": "blocked"}
+def test_the_deploy_is_noted_on_every_ticket_that_is_done_on_dev():
+    svc, observer = service(rows=[prow("A-1"), prow("A-2", "in_dev"), prow("A-3")])
+    svc.release(settings())
+    assert observer.started[0][0] == ["A-1", "A-3"]
 
 
 def test_a_repo_without_deploy_prod_yml_is_told_to_add_it():
     other = {"file": "infra-aws.yml", "name": "Infra (AWS)", "dispatchable": True, "takes_commit": False}
-    s, = service([sprint("2")], found=[other])[0].sprints(settings())
-    assert s.state == "blocked" and "deploy-prod.yml" in s.reason
-    s, = service([sprint("2")], found=[{**DEPLOY, "dispatchable": False}])[0].sprints(settings())
-    assert s.state == "blocked"
+    st = service(found=[other])[0].promote_status(settings())
+    assert st.state == "blocked" and "deploy-prod.yml" in st.reason
+    assert service(found=[{**DEPLOY, "dispatchable": False}])[0].promote_status(settings()).state == "blocked"
 
 
 def test_a_local_repo_has_nothing_to_deploy_from():
-    assert states(service([sprint("2")])[0], settings("local")) == {"2": "blocked"}
+    assert service()[0].promote_status(settings("local")).state == "blocked"
 
 
-def test_a_started_or_finished_release_is_not_started_again():
-    svc, observer = service([sprint("2")], observer=Observer({"A-1": "started"}))
-    assert states(svc) == {"2": "running"}
+def test_a_deploy_that_is_running_is_not_started_again_and_a_failed_one_can_be_retried():
+    svc, observer = service(rows=[prow("A-1")], observer=Observer({"A-1": "started"}))
+    assert svc.promote_status(settings()).state == "running"
     with pytest.raises(ReleaseRefused):
         svc.release(settings())
     assert observer.started == []
-    assert states(service([sprint("2")], observer=Observer({"A-1": "success"}))[0]) == {"2": "released"}
-
-
-def test_a_failed_release_can_be_started_again():
-    assert states(service([sprint("2")], observer=Observer({"A-1": "failed"}))[0]) == {"2": "ready"}
+    assert service(rows=[prow("A-1")], observer=Observer({"A-1": "failed"}))[0].promote_status(settings()).state == "ready"
 
 
 def test_no_github_main_is_refused():
-    svc, observer = service([sprint("2")], workspace=Workspace(head=None))
+    svc, observer = service(workspace=Workspace(head=None))
     with pytest.raises(ReleaseRefused):
         svc.release(settings())
     assert observer.started == []
+
+
+def test_the_sprint_list_shows_how_far_prod_has_got_for_each_sprint():
+    sprints = [sprint("3", "closed", (("A-1", "deployed"),)), sprint("2", "closed", (("A-2", "deployed"),)),
+               sprint("1", "closed", (("A-3", "deployed"),))]
+    svc, _ = service(sprints, observer=Observer({"A-1": "success", "A-2": "started"}))
+    assert {s.id: s.state for s in svc.sprints(settings())} == {"3": "released", "2": "running", "1": ""}
+
+
+def test_the_sprint_list_counts_done_tickets():
+    s, = service([sprint("2", tickets=(("A-1", "deployed"), ("A-2", "in_dev")))])[0].sprints(settings())
+    assert (s.done, s.total) == (1, 2)
 
 
 def test_not_done_tickets_of_a_closed_sprint_move_to_the_next_upcoming_sprint():

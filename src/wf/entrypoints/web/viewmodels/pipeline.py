@@ -249,14 +249,14 @@ class PipelineCommands:
             self.log("another action is already running")
 
     def release(self, confirm: str) -> None:
-        """The one manual step: a person deploys the most recently closed sprint to prod."""
+        """The one manual step: a person promotes GitHub's main to prod."""
         if confirm != "yes":
             return self.log("deploy to prod needs the confirm box ticked")
         settings = self.c.settings()
         try:
             with self.c.session() as s:
                 sha = s.release(settings).release(settings)
-            self.log(f"deploy of the closed sprint to prod started at {sha[:8]} (by you)")
+            self.log(f"promote of main to prod started at {sha[:8]} (by you)")
         except ReleaseRefused as e:
             self.log(f"deploy to prod refused: {e}")
 

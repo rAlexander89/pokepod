@@ -1,7 +1,5 @@
-"""Releasing to prod: the one manual step. A person deploys a sprint once it is closed.
-
-There is one way to prod: the repo's `deploy-prod.yml`, started by hand. It deploys main's latest commit, so the
-button is offered for the most recently closed sprint only; an older closed sprint is already inside it.
+"""Promoting main to prod: the one manual step. A person starts the repo's `deploy-prod.yml`, which deploys the latest
+commit of GitHub's main. It does not wait for a sprint to close. Sprints are listed, and can be closed, on the same page.
 """
 
 from __future__ import annotations
@@ -25,14 +23,13 @@ class ReleaseRefused(BoardError):
 
 @dataclass
 class SprintRelease:
-    """One sprint on the index. `state`: open (not closed yet), ready, blocked, running, released, or earlier
-    (closed, but a newer closed sprint is the one to deploy)."""
+    """One sprint on the index. `state` is how far prod has got for its Done tickets: "", running, or released."""
     id: str
     name: str
     sprint_state: str
     total: int
     done: int
-    state: str
+    state: str = ""
     reason: str = ""
     keys: list[str] = field(default_factory=list)  # the Done tickets a release notes the deploy on
     start_date: int | None = None
@@ -42,6 +39,13 @@ class SprintRelease:
     close_note: str = ""  # what closing does, or why it cannot be done yet
     carry_keys: list[str] = field(default_factory=list)  # not-Done tickets closing moves to the next sprint
     carry_target: dict | None = None
+
+
+@dataclass
+class PromoteStatus:
+    """The promote button: `state` is ready, blocked (with the reason), or running."""
+    state: str
+    reason: str = ""
 
 
 @dataclass
@@ -75,34 +79,33 @@ class ReleaseService:
             return f"add .github/workflows/{PROD_WORKFLOW_FILE} to {link.remote}, with a workflow_dispatch trigger"
         return ""
 
+    def promote_status(self, settings: Settings) -> PromoteStatus:
+        """Whether main can be promoted now, and if not why. Running while a started deploy has not finished."""
+        reason = self._deployable(settings)
+        if reason:
+            return PromoteStatus("blocked", reason)
+        if any(self._observer.prod_state(k) == "started" for k in self._done_keys()):
+            return PromoteStatus("running", "the prod deploy is running")
+        return PromoteStatus("ready")
+
+    def _done_keys(self) -> list[str]:
+        """The tickets that are Done (on dev): what a promote of main puts into prod."""
+        return sorted(r["key"] for r in self._queries.pipeline_rows() if r["stage"] == DONE_STAGE)
+
     def sprints(self, settings: Settings) -> list[SprintRelease]:
         rows = self._queries.sprint_rows()
-        latest = next((r["id"] for r in rows if r["state"] == "closed"), None)
-        blocked = self._deployable(settings) if latest is not None else ""
         out = []
         for r in rows:
             keys = [t["key"] for t in r["tickets"] if t["stage"] == DONE_STAGE]
-            s = SprintRelease(r["id"], r["name"], r["state"], len(r["tickets"]), len(keys), "open", keys=keys,
+            s = SprintRelease(r["id"], r["name"], r["state"], len(r["tickets"]), len(keys), keys=keys,
                               start_date=r["start_date"], end_date=r["end_date"], complete_date=r["complete_date"])
-            if r["state"] != "closed":
-                s.reason = "close the sprint to deploy it"
-                if r["state"] == "active":
-                    self._plan_close(s, r, rows)
-            elif r["id"] != latest:
-                s.state = "earlier"
-                s.reason = "a newer closed sprint deploys main, which already includes this one"
-            else:
-                states = {self._observer.prod_state(k) for k in keys}
-                if not keys:
-                    s.state, s.reason = "blocked", "no ticket in this sprint is Done"
-                elif states == {"success"}:
-                    s.state = "released"
-                elif "started" in states:
-                    s.state = "running"
-                elif blocked:
-                    s.state, s.reason = "blocked", blocked
-                else:
-                    s.state = "ready"
+            states = {self._observer.prod_state(k) for k in keys}
+            if keys and states == {"success"}:
+                s.state = "released"
+            elif "started" in states:
+                s.state = "running"
+            if r["state"] == "active":
+                self._plan_close(s, r, rows)
             out.append(s)
         return out
 
@@ -154,18 +157,16 @@ class ReleaseService:
         return CarryOver(sorted(stuck), self._next_upcoming(rows), names)
 
     def release(self, settings: Settings) -> str:
-        """Deploy the most recently closed sprint: start the prod workflow for main's latest commit. Returns that
-        commit. Raises ReleaseRefused."""
-        sprint = next((s for s in self.sprints(settings) if s.state != "open" and s.state != "earlier"), None)
-        if sprint is None:
-            raise ReleaseRefused("no sprint is closed yet")
-        if sprint.state != "ready":
-            raise ReleaseRefused(sprint.reason or f"{sprint.name} is {sprint.state}")
+        """Promote GitHub's main to prod: start the prod workflow for its latest commit, and note it on the Done tickets.
+        Returns that commit. Raises ReleaseRefused."""
+        status = self.promote_status(settings)
+        if status.state != "ready":
+            raise ReleaseRefused(status.reason or f"the deploy is {status.state}")
         link = settings.link()
         info = self._workflow(link.remote)
         sha = self._workspace.remote_main_head()
         if not sha:
             raise ReleaseRefused("could not read GitHub's main to deploy")
-        if not self._observer.start_release(sprint.keys, link.remote, info["file"], info["name"], sha):
+        if not self._observer.start_release(self._done_keys(), link.remote, info["file"], info["name"], sha):
             raise ReleaseRefused("the prod workflow could not be started")
         return sha
