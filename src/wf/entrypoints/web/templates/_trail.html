@@ -1,0 +1,50 @@
+{% if trail %}
+<div class="panel" id="trail" style="margin:0 0 14px"
+     {% if trail.state == 'running' %}hx-get="/board/sprints/trail" hx-trigger="every 1500ms" hx-swap="outerHTML"{% endif %}>
+  <div class="row between">
+    <b>{{ trail.title }}</b>
+    <span class="tpill {{ trail.state }}">{% if trail.state == 'running' %}running · {{ trail.seconds }}s{% elif trail.state == 'success' %}done in {{ trail.seconds }}s{% else %}failed{% endif %}</span>
+  </div>
+  {% if trail.error and trail.state == 'failed' %}<div class="tfail">{{ trail.error }}</div>{% endif %}
+  <ol class="tsteps">
+    {% for step in trail.steps %}
+    <li class="tstep {{ step.state }}">
+      <div class="thead"><span class="tdot"></span><span>{{ step.name }}</span>
+        <span class="tstate">{{ {'waiting': 'waiting', 'running': 'running…', 'success': 'done', 'failed': 'failed'}[step.state] }}</span></div>
+      {% if step.note and step.state != 'failed' %}<div class="tnote">{{ step.note }}</div>{% endif %}
+      {% for c in step.calls %}
+      <div class="tcall {{ 'bad' if c.error or (c.status and c.status >= 400) else 'ok' }}">
+        <div><span class="tlabel">request</span> <code>{{ c.method }} {{ c.path }}</code>{% if c.request %} <code class="tbody">{{ c.request }}</code>{% endif %}</div>
+        <div><span class="tlabel">response</span>
+          {% if c.status %}<code>{{ c.status }}{% if c.reason %} {{ c.reason }}{% endif %}</code> · {% endif %}{{ c.ms }} ms
+          {% if c.error %}· <span class="terr">{{ c.error }}</span>{% elif c.summary %}· {{ c.summary }}{% endif %}</div>
+      </div>
+      {% endfor %}
+      {% if step.state == 'failed' and step.note %}<div class="tnote terr">{{ step.note }}</div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if trail.state == 'running' %}<script>document.body.dataset.trailRunning = '1';</script>
+  {% else %}<script>if (document.body.dataset.trailRunning) { delete document.body.dataset.trailRunning; location.reload(); }</script>{% endif %}
+</div>
+<style>
+  .tpill { font-size:12px; padding:2px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .tpill.running { color:var(--warn); border-color:var(--warn); background:var(--warn-bg); }
+  .tpill.success { color:var(--ok); border-color:var(--ok); background:var(--ok-bg); }
+  .tpill.failed { color:var(--bad); border-color:var(--bad); background:var(--bad-bg); }
+  .tfail { margin-top:8px; color:var(--bad); font-size:13px; }
+  .tsteps { list-style:none; margin:12px 0 0; padding:0; display:flex; flex-direction:column; gap:10px; }
+  .tstep .thead { display:flex; align-items:center; gap:8px; font-weight:600; font-size:13px; }
+  .tdot { width:10px; height:10px; border-radius:50%; background:var(--line); flex:0 0 auto; }
+  .tstep.running .tdot { background:var(--warn); } .tstep.success .tdot { background:var(--ok); } .tstep.failed .tdot { background:var(--bad); }
+  .tstate { margin-left:auto; font-weight:400; font-size:12px; color:var(--muted); }
+  .tstep.running .tstate { color:var(--warn); } .tstep.success .tstate { color:var(--ok); } .tstep.failed .tstate { color:var(--bad); }
+  .tstep.waiting { opacity:.6; }
+  .tnote { margin:3px 0 0 18px; font-size:12px; color:var(--muted); }
+  .terr { color:var(--bad); }
+  .tcall { margin:6px 0 0 18px; padding:6px 10px; border-left:2px solid var(--ok); background:var(--bg); border-radius:0 6px 6px 0; font-size:12px; }
+  .tcall.bad { border-left-color:var(--bad); }
+  .tlabel { display:inline-block; width:62px; color:var(--muted); text-transform:uppercase; font-size:10px; letter-spacing:.04em; }
+  .tbody { color:var(--muted); }
+</style>
+{% endif %}

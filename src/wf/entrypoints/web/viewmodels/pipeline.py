@@ -231,21 +231,28 @@ class PipelineCommands:
             self.log("another action is already running")
 
     def close_sprint(self, sprint_id: str, confirm: str) -> None:
-        """Close an active sprint in Jira, moving its not-Done tickets to the next upcoming sprint first."""
+        """Close an active sprint in Jira, moving its not-Done tickets to the next sprint first. The page follows it."""
+        ops = self.c.operations
         if confirm != "yes":
+            ops.refused("Close sprint", "Tick the confirm box first.")
             return self.log("closing a sprint needs the confirm box ticked")
         settings = self.c.settings()
         try:
             with self.c.session() as s:
                 plan = s.release(settings).close_plan(sprint_id)
         except ReleaseRefused as e:
+            ops.refused("Close sprint", str(e))
             return self.log(f"close sprint refused: {e}")
+        from wf.application.harness.jira import JiraService
+        trail = ops.begin(f"Close {plan.sprint['name']}", JiraService.close_steps(plan))
 
         def work():
             with self.c.session() as s:
-                s.jira(settings).close_sprint(plan)
+                s.jira(settings).close_sprint(plan, trail)
 
         if not activity.start(f"close {plan.sprint['name']}", work):
+            trail.fail(trail.steps[0].name, "another action is already running")
+            trail.finish(False, "another action is already running")
             self.log("another action is already running")
 
     def release(self, confirm: str) -> None:

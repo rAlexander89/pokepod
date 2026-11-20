@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -57,10 +58,43 @@ def _sprint(s: dict) -> dict:
             "end_date": _unix(s.get("endDate")), "complete_date": _unix(s.get("completeDate"))}
 
 
+def _summarize(parsed) -> str:
+    """One line about an answer: a sprint by id and name, or the start of whatever came back."""
+    if not parsed:
+        return "no content"
+    if isinstance(parsed, dict) and "id" in parsed and "name" in parsed:
+        return f'sprint {parsed["id"]} "{parsed["name"]}"' + (f' is {parsed["state"]}' if parsed.get("state") else "")
+    return json.dumps(parsed)[:160]
+
+
+def _error_text(e: urllib.error.HTTPError) -> str:
+    """What Jira said about a refusal: its error messages, shortened. A body that cannot be read is just empty."""
+    try:
+        data = json.loads(e.read() or b"{}")
+    except Exception:
+        return ""
+    if isinstance(data, dict):
+        parts = list(data.get("errorMessages") or []) + [f"{k}: {v}" for k, v in (data.get("errors") or {}).items()]
+        if parts:
+            return "; ".join(str(p) for p in parts)[:240]
+    return ""
+
+
 class JiraSprints:
     def __init__(self, env: Mapping[str, str] | None = None, opener: Callable = urllib.request.urlopen):
         self._env = dict(os.environ if env is None else env)
         self._open = opener
+        self._listener: Callable[[dict], None] | None = None
+
+    def observe(self, listener: Callable[[dict], None] | None) -> None:
+        self._listener = listener
+
+    def _report(self, **event) -> None:
+        if self._listener is not None:
+            try:
+                self._listener(event)
+            except Exception:  # watching must never break the call
+                pass
 
     # --- the credentials ----------------------------------------------------------------------------------------
 
@@ -124,15 +158,27 @@ class JiraSprints:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        shown = json.dumps(body) if body is not None else ""  # never the headers: they carry the token
+        began = time.monotonic()
+        ms = lambda: int((time.monotonic() - began) * 1000)  # noqa: E731
         try:
             with self._open(req, timeout=TIMEOUT_SECONDS) as resp:
                 raw = resp.read()
-                return json.loads(raw) if raw else {}
+                parsed = json.loads(raw) if raw else {}
+                self._report(method=method, path=path, request=shown, status=getattr(resp, "status", None),
+                             reason=getattr(resp, "reason", "") or "", ms=ms(), summary=_summarize(parsed))
+                return parsed
         except urllib.error.HTTPError as e:
+            detail = _error_text(e)
+            self._report(method=method, path=path, request=shown, status=e.code, reason=str(e.reason or ""), ms=ms(),
+                         error=detail)
             hint = {401: " (the email or API token was refused)", 403: " (the account may not manage sprints)",
                     404: " (not found)"}.get(e.code, "")
-            raise api.ContractError(f"Jira answered HTTP {e.code} for {method} {path}{hint}", retryable=e.code >= 500) from e
+            raise api.ContractError(f"Jira answered HTTP {e.code} for {method} {path}{hint}"
+                                    + (f": {detail}" if detail else ""), retryable=e.code >= 500) from e
         except urllib.error.URLError as e:
+            self._report(method=method, path=path, request=shown, status=None, ms=ms(),
+                         error=f"could not reach Jira: {e.reason}")
             raise api.ContractError(f"could not reach Jira: {e.reason}", retryable=True) from e
 
     @staticmethod

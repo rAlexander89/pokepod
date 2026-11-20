@@ -95,27 +95,71 @@ class JiraService:
         self._log.log(f"moved {len(moved)} ticket(s) to {sprint['name']} in Jira: {', '.join(moved)}")
         self.sync()
 
-    def close_sprint(self, plan) -> None:
+    @staticmethod
+    def close_steps(plan) -> list[str]:
+        """The steps closing this sprint takes, in order, as the progress panel lists them."""
+        into = plan.target["name"] if plan.target else plan.create_name
+        steps = [f"Create {plan.create_name}"] if plan.create_name else []
+        steps += [f"Move {len(plan.keys)} ticket(s) to {into}"] if plan.keys else []
+        return steps + [f"Close {plan.sprint['name']}", "Read Jira back"]
+
+    def close_sprint(self, plan, trail=None) -> None:
         """Close a sprint in Jira: create the next sprint if there is none, move the not-Done tickets into it, complete
         this one, then read Jira back. If anything before the close fails, the sprint is left open, so no ticket is
-        stranded. `plan` is a ClosePlan."""
+        stranded. `plan` is a ClosePlan. `trail` (optional) records each step and every request and answer for the page."""
         if self._sprints is None or not self._sprints.configured():
-            raise BoardError("closing a sprint needs Jira connected: enter the site, email and API token on the Sprints page")
-        target = plan.target
-        if plan.create_name:
-            created = self._sprints.create_sprint(plan.create_name, plan.board_id)
-            target = {"id": created["id"], "name": created["name"] or plan.create_name}
-            self._log.log(f"created {target['name']} in Jira")
-        if plan.keys:
-            moved = self._tracker.move_tickets_to_sprint(plan.keys, target["id"])
-            left = sorted(set(plan.keys) - set(moved))
-            if left:
-                raise BoardError(f"{', '.join(left)} did not move to {target['name']}; "
-                                 f"{plan.sprint['name']} stays open")
-            self._log.log(f"moved {len(moved)} ticket(s) to {target['name']}: {', '.join(moved)}")
-        self._sprints.complete_sprint(plan.sprint["id"])
-        self._log.log(f"closed {plan.sprint['name']} in Jira")
-        self.sync()  # reads the sprint back as closed first, so its tickets are not dropped
+            error = "closing a sprint needs Jira connected: enter the site, email and API token in Settings"
+            if trail:
+                trail.finish(False, error)
+            raise BoardError(error)
+        steps = self.close_steps(plan)
+        names = iter(steps)
+        if trail:
+            self._sprints.observe(trail.call)
+
+        def step(fn, note=lambda result: ""):
+            name = next(names)
+            if trail:
+                trail.start(name)
+            try:
+                result = fn()
+            except Exception as e:
+                if trail:
+                    trail.fail(name, str(e))
+                raise
+            if trail:
+                trail.done(name, note(result))
+            return result
+
+        try:
+            target = plan.target
+            if plan.create_name:
+                created = step(lambda: self._sprints.create_sprint(plan.create_name, plan.board_id),
+                               lambda c: f"created sprint {c['id']}")
+                target = {"id": created["id"], "name": created["name"] or plan.create_name}
+                self._log.log(f"created {target['name']} in Jira")
+            if plan.keys:
+                def move():
+                    moved = self._tracker.move_tickets_to_sprint(plan.keys, target["id"])
+                    left = sorted(set(plan.keys) - set(moved))
+                    if left:
+                        raise BoardError(f"{', '.join(left)} did not move to {target['name']}; "
+                                         f"{plan.sprint['name']} stays open")
+                    return moved
+                moved = step(move, lambda m: f"moved {', '.join(m)} through the Atlassian connector")
+                self._log.log(f"moved {len(moved)} ticket(s) to {target['name']}: {', '.join(moved)}")
+            step(lambda: self._sprints.complete_sprint(plan.sprint["id"]), lambda _: "Jira closed it")
+            self._log.log(f"closed {plan.sprint['name']} in Jira")
+            step(self.sync, lambda _: "the board now matches Jira")  # reads the sprint back as closed first
+        except Exception as e:
+            if trail:
+                trail.finish(False, str(e))
+            raise
+        finally:
+            if trail:
+                self._sprints.observe(None)
+        if trail:
+            trail.finish(True)
 
     def move_to_sprint(self, key: str, sprint: dict) -> None:
         self._tracker.move_to_sprint(key, sprint["id"])

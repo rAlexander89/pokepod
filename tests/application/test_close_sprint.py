@@ -29,6 +29,7 @@ class Manager:
         self.calls.append(("create", name, board_id)); return {"id": "99", "name": name, "state": "future"}
     def complete_sprint(self, id): self.calls.append(("complete", id))
     def get_sprint(self, id): return self.states[id]
+    def observe(self, listener): self.listener = listener
 
 
 def row(id, state, tickets=(), start=None, name=None, board="7"):

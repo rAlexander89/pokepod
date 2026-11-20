@@ -196,3 +196,15 @@ def test_the_sprints_page_sends_you_to_settings_to_connect_jira(client):
     page = client.get("/board/sprints").text
     assert "Connect Jira in Settings" in page and 'href="/settings"' in page and 'type="password"' not in page
     assert "connect Jira in Settings so wf can close sprints" in page  # the close button says why it is disabled
+
+def test_a_refused_close_shows_up_as_a_failed_step_on_the_sprints_page_with_the_reason(client):
+    client.post("/agents/sprint/close", data={"sprint_id": "101"}, follow_redirects=False)  # no confirm box
+    page = client.get("/board/sprints").text
+    assert 'id="trail"' in page and "Tick the confirm box first." in page and "failed" in page
+
+
+def test_the_progress_panel_is_served_on_its_own_for_the_page_to_follow(client):
+    client.post("/agents/sprint/close", data={"sprint_id": "101", "confirm": "yes"}, follow_redirects=False)
+    r = client.get("/board/sprints/trail")
+    assert r.status_code == 200 and 'id="trail"' in r.text
+    assert "location.reload()" in r.text or "trailRunning" in r.text  # it reloads the page once when it finishes

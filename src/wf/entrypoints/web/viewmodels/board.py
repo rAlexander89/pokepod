@@ -101,6 +101,7 @@ class SprintsViewModel(ViewModel):
     promote: object = None  # the PromoteStatus of the "promote main to prod" button
     flow: dict | None = None  # the latest prod deploy as steps, for the promote bar
     jira_connected: bool = True  # wf can create and close sprints
+    trail: dict | None = None  # the latest long operation (closing a sprint), steps and calls
 
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
@@ -113,7 +114,20 @@ class SprintsViewModel(ViewModel):
             except Exception as e:  # the forge could not be read: say so, do not break the page
                 return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
             return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote,
-                       flow=flow, jira_connected=s.release(settings).jira_connected())
+                       flow=flow, jira_connected=s.release(settings).jira_connected(),
+                       trail=container.operations.snapshot())
+
+
+@dataclass
+class TrailViewModel(ViewModel):
+    """The progress panel alone: the latest operation's steps, the requests they sent and the answers. It refreshes
+    itself while the operation runs, and reloads the page once when it finishes."""
+    template = "_trail.html"
+    trail: dict | None = None
+
+    @classmethod
+    def load(cls, container) -> "TrailViewModel":
+        return cls(trail=container.operations.snapshot())
 
 
 @dataclass

@@ -449,6 +449,8 @@ class Container:
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
+        from wf.application.harness.trail import OperationLog
+        self.operations = OperationLog(self.clock)  # the latest long operation, for the page to follow
 
     @staticmethod
     def default_config_path() -> Path:

@@ -3,6 +3,7 @@
 {% block content %}
 {% with tab="sprints" %}{% include "_tabs.html" %}{% endwith %}
 <h1>Sprints</h1>
+{% include "_trail.html" %}
 {% include "_promote.html" %}
 <p class="muted">Close the active sprint here: wf creates the next sprint if there is none, moves the not-Done tickets into it, then Jira closes this one.</p>
 {% if not jira_connected %}

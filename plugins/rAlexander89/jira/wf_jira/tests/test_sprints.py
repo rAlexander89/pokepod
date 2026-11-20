@@ -157,3 +157,55 @@ def test_saving_with_a_new_token_replaces_it_and_a_blank_token_with_nothing_save
     with pytest.raises(api.ContractError):
         JiraSprints(env(tmp_path, WF_JIRA_CREDENTIALS=str(tmp_path / "empty.env")), Opener()).update(
             {"site": "https://t.atlassian.net", "email": "a@b.c", "token": ""})
+
+
+# --- watching the calls -----------------------------------------------------------------------------------------
+
+def test_every_request_is_reported_with_its_answer_and_never_with_a_credential(tmp_path):
+    seen = []
+    body = json.dumps({"id": 13, "name": "Sprint 3", "state": "future", "originBoardId": 7}).encode()
+    opener = Opener(body)
+    j = connected(tmp_path, opener)
+    j.observe(seen.append)
+    j.create_sprint("Sprint 3", "7")
+    e = seen[0]
+    assert (e["method"], e["path"]) == ("POST", "/rest/agile/1.0/sprint") and e["request"] == json.dumps({"name": "Sprint 3", "originBoardId": 7})
+    assert e["summary"] == 'sprint 13 "Sprint 3" is future' and isinstance(e["ms"], int)
+    blob = json.dumps(seen)
+    assert TOKEN not in blob and "me@x.com" not in blob and "Basic" not in blob
+
+
+def test_a_refusal_is_reported_with_the_status_and_what_jira_said(tmp_path):
+    seen = []
+    err = urllib.error.HTTPError("u", 400, "Bad Request", {}, __import__("io").BytesIO(b'{"errorMessages": ["Sprint name too long"]}'))
+    j = connected(tmp_path)
+    j._open = Opener(error=err)
+    j.observe(seen.append)
+    with pytest.raises(api.ContractError, match="Sprint name too long"):
+        j.create_sprint("S", "7")
+    assert seen[0]["status"] == 400 and seen[0]["error"] == "Sprint name too long" and TOKEN not in json.dumps(seen)
+
+
+def test_an_unreachable_jira_is_reported_without_a_status(tmp_path):
+    seen = []
+    j = connected(tmp_path)
+    j._open = Opener(error=urllib.error.URLError("timed out"))
+    j.observe(seen.append)
+    with pytest.raises(api.ContractError):
+        j.complete_sprint("5")
+    assert seen[0]["status"] is None and "timed out" in seen[0]["error"]
+
+
+def test_a_listener_that_raises_does_not_break_the_call(tmp_path):
+    j = connected(tmp_path, Opener(b""))
+    j.observe(lambda e: (_ for _ in ()).throw(RuntimeError("boom")))
+    j.complete_sprint("5")  # no exception
+
+
+def test_stopping_the_listener_stops_the_reports(tmp_path):
+    seen = []
+    j = connected(tmp_path, Opener(b""))
+    j.observe(seen.append)
+    j.observe(None)
+    j.complete_sprint("5")
+    assert seen == []

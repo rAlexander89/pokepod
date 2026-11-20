@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Mapping, Protocol, runtime_checkable
+from typing import Callable, Mapping, Protocol, runtime_checkable
 
 from .records import (
     AgentRunRequest, AgentRunResult, Change, ChangeStatus, Health, Item, ItemRef, ModelRequest, ModelResponse,
@@ -53,6 +53,12 @@ class SprintManager(Protocol):
 
     def complete_sprint(self, sprint_id: str) -> None:
         """Close an active sprint."""
+        ...
+
+    def observe(self, listener: "Callable[[dict], None] | None") -> None:
+        """Report every request it makes, and the answer, to `listener` (None stops). Each report is a dict: method,
+        path, request (the body, as shown to the user), status, reason, ms, summary, error. It never includes a
+        credential."""
         ...
 
 

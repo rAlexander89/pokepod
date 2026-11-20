@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from wf.bootstrap import Container
 from wf.entrypoints.web.rendering import redirect, render
 from wf.entrypoints.web.viewmodels.board import (
-    BacklogViewModel, BoardViewModel, DeployPanelViewModel, ItemViewModel, OutboxViewModel, PromoteViewModel, SprintsViewModel,
+    BacklogViewModel, BoardViewModel, DeployPanelViewModel, ItemViewModel, OutboxViewModel, PromoteViewModel, SprintsViewModel, TrailViewModel,
 )
 from wf.entrypoints.web.viewmodels.ticket import TicketViewModel
 
@@ -25,6 +25,10 @@ def mount_board(app: FastAPI, container: Container) -> None:
     @app.get("/board/sprints", response_class=HTMLResponse)
     def sprints_page(request: Request):
         return render(request, SprintsViewModel.load(container))
+
+    @app.get("/board/sprints/trail", response_class=HTMLResponse)
+    def trail_panel(request: Request):
+        return render(request, TrailViewModel.load(container))
 
     @app.get("/board/sprints/promote", response_class=HTMLResponse)
     def promote_bar(request: Request):
