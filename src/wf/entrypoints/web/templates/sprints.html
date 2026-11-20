@@ -41,7 +41,8 @@
     <td>
       {% if s.state == 'released' %}<span class="ok">deployed</span>
       {% elif s.state == 'running' %}deploying…
-      {% elif s.sprint_state == 'active' %}<span class="muted">{{ s.close_note }}</span>{% endif %}
+      {% elif s.sprint_state == 'active' %}<span class="muted">{{ s.close_note }}</span>
+      {% elif s.sprint_state == 'closed' and s.finish_keys %}<span class="muted">{{ s.finish_keys|length }} Done ticket(s) are still unfinished in Jira</span>{% endif %}
     </td>
     <td style="text-align:right">
       {% if s.sprint_state == 'active' %}
@@ -49,6 +50,12 @@
         <input type="hidden" name="sprint_id" value="{{ s.id }}">
         <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
         <button {% if not s.can_close %}disabled{% endif %}>Close sprint</button>
+      </form>
+      {% elif s.sprint_state == 'closed' and s.can_finish %}
+      <form method="post" action="/agents/sprint/finish" class="row" style="justify-content:flex-end">
+        <input type="hidden" name="sprint_id" value="{{ s.id }}">
+        <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+        <button>Move to Done in Jira</button>
       </form>{% endif %}
     </td>
   </tr>

@@ -255,6 +255,37 @@ class PipelineCommands:
             trail.finish(False, "another action is already running")
             self.log("another action is already running")
 
+    def finish_sprint_tickets(self, sprint_id: str, confirm: str) -> None:
+        """Move a closed sprint's Done tickets to Done in Jira (they are still unfinished there). The page follows it."""
+        ops = self.c.operations
+        title = "Move Done tickets to Done in Jira"
+        if confirm != "yes":
+            ops.refused(title, "Tick the confirm box first.")
+            return self.log("moving tickets to Done in Jira needs the confirm box ticked")
+        settings = self.c.settings()
+        try:
+            with self.c.session() as s:
+                keys = s.release(settings).finish_plan(sprint_id)
+        except ReleaseRefused as e:
+            ops.refused(title, str(e))
+            return self.log(f"{title}: refused: {e}")
+        from wf.application.harness.jira import JiraService
+        trail = ops.begin(title, [JiraService.finish_step(keys)])
+
+        def work():
+            try:
+                with self.c.session() as s:
+                    s.jira(settings).finish_tickets(keys, trail)
+                trail.finish(True)
+            except Exception as e:
+                trail.finish(False, str(e))
+                raise
+
+        if not activity.start(title, work):
+            trail.fail(trail.steps[0].name, "another action is already running")
+            trail.finish(False, "another action is already running")
+            self.log("another action is already running")
+
     def release(self, confirm: str) -> None:
         """The one manual step: a person promotes GitHub's main to prod."""
         if confirm != "yes":

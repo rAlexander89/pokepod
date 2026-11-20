@@ -127,6 +127,7 @@ protocol SprintManager
   def complete_sprint(self, sprint_id: 'str') -> 'None'
   def configured(self) -> 'bool'
   def create_sprint(self, name: 'str', board_id: 'str', goal: 'str' = '') -> 'dict'
+  def finish_issues(self, keys: 'list[str]') -> 'dict[str, str]'
   def get_sprint(self, sprint_id: 'str') -> 'dict'
   def observe(self, listener: "'Callable[[dict], None] | None'") -> 'None'
   def save_credentials(self, site_url: 'str', email: 'str', token: 'str') -> 'None'

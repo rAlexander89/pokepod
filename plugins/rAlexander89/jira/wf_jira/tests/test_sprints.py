@@ -209,3 +209,74 @@ def test_stopping_the_listener_stops_the_reports(tmp_path):
     j.observe(None)
     j.complete_sprint("5")
     assert seen == []
+
+
+# --- moving issues to Done ---------------------------------------------------------------------------------------
+
+class Router:
+    """Answers each Jira call by its method and path, and records the transitions that were posted."""
+    def __init__(self, issues): self.issues, self.posted = issues, []
+
+    def __call__(self, req, timeout=0):
+        path = req.full_url.split(".net", 1)[1]
+        key = path.split("/issue/")[1].split("/")[0].split("?")[0]
+        status, transitions = self.issues[key]
+        if req.get_method() == "POST":
+            self.posted.append((key, json.loads(req.data)))
+            body = b""
+        elif path.endswith("/transitions"):
+            body = json.dumps({"transitions": transitions}).encode()
+        else:
+            body = json.dumps({"fields": {"status": status}}).encode()
+
+        class R:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return body
+        return R()
+
+
+def t(id, name, category):
+    return {"id": id, "name": name, "to": {"name": name, "statusCategory": {"key": category}}}
+
+
+def finisher(tmp_path, issues):
+    router = Router(issues)
+    j = connected(tmp_path)
+    j._open = router
+    return j, router
+
+
+def test_a_ticket_not_done_is_moved_with_the_transition_that_leads_to_a_done_status(tmp_path):
+    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Backlog", "statusCategory": {"key": "new"}},
+                                          [t("11", "In Progress", "indeterminate"), t("31", "Done", "done")])})
+    assert j.finish_issues(["FKST-1"]) == {"FKST-1": "moved"}
+    assert r.posted == [("FKST-1", {"transition": {"id": "31"}})]
+
+
+def test_the_transition_named_done_is_preferred_when_several_lead_to_done_statuses(tmp_path):
+    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Open", "statusCategory": {"key": "new"}},
+                                          [t("41", "Won't do", "done"), t("31", "Done", "done")])})
+    j.finish_issues(["FKST-1"])
+    assert r.posted == [("FKST-1", {"transition": {"id": "31"}})]
+
+
+def test_a_ticket_already_done_is_left_alone(tmp_path):
+    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Done", "statusCategory": {"key": "done"}}, [])})
+    assert j.finish_issues(["FKST-1"]) == {"FKST-1": "already done"} and r.posted == []
+
+
+def test_a_ticket_with_no_way_to_done_says_so_and_does_not_stop_the_others(tmp_path):
+    j, r = finisher(tmp_path, {"FKST-1": ({"name": "Backlog", "statusCategory": {"key": "new"}}, [t("11", "In Progress", "indeterminate")]),
+                               "FKST-2": ({"name": "Open", "statusCategory": {"key": "new"}}, [t("31", "Done", "done")])})
+    out = j.finish_issues(["FKST-1", "FKST-2"])
+    assert "no transition to a Done status from Backlog" in out["FKST-1"] and out["FKST-2"] == "moved"
+    assert [k for k, _ in r.posted] == ["FKST-2"]
+
+
+def test_a_refusal_from_jira_is_the_reason_for_that_ticket_and_a_bad_key_is_refused_without_a_call(tmp_path):
+    j = connected(tmp_path)
+    j._open = Opener(error=urllib.error.HTTPError("u", 400, "Bad", {}, __import__("io").BytesIO(b'{"errors": {"resolution": "required"}}')))
+    out = j.finish_issues(["FKST-1", "x/../y"])
+    assert "HTTP 400" in out["FKST-1"] and "resolution: required" in out["FKST-1"] and "not an issue key" in out["x/../y"]
+    assert TOKEN not in json.dumps(out)

@@ -44,6 +44,8 @@ class SprintRelease:
     carry_keys: list[str] = field(default_factory=list)  # not-Done tickets closing moves to the next sprint
     carry_target: dict | None = None
     new_sprint_name: str = ""  # the sprint closing creates because none is upcoming; "" when one already is
+    finish_keys: list[str] = field(default_factory=list)  # Done tickets Jira may still show as unfinished
+    can_finish: bool = False  # a closed sprint whose Done tickets can be moved to Done in Jira now
 
 
 @dataclass
@@ -55,6 +57,7 @@ class ClosePlan:
     target: dict | None  # the upcoming sprint that exists, or None when one is created
     create_name: str  # the name of the sprint to create, or ""
     board_id: str
+    done_keys: list[str] = field(default_factory=list)  # Done tickets to move to Done in Jira before closing
 
 
 def next_sprint_name(name: str) -> str:
@@ -159,6 +162,9 @@ class ReleaseService:
                 s.state = "running"
             if r["state"] == "active":
                 self._plan_close(s, r, rows)
+            elif r["state"] == "closed":
+                s.finish_keys = self._unfinished_in_jira(keys)
+                s.can_finish = bool(s.finish_keys) and self.jira_connected()
             out.append(s)
         return out
 
@@ -177,6 +183,7 @@ class ReleaseService:
         """What closing this active sprint would do: create the next sprint if none is upcoming, move its not-Done
         tickets into the next sprint, close it."""
         s.carry_keys = [t["key"] for t in row["tickets"] if t["stage"] != DONE_STAGE]
+        s.finish_keys = self._unfinished_in_jira([t["key"] for t in row["tickets"] if t["stage"] == DONE_STAGE])
         s.carry_target = self._next_upcoming(rows)
         s.new_sprint_name = "" if s.carry_target else next_sprint_name(row["name"])
         if not self.jira_connected():
@@ -186,6 +193,7 @@ class ReleaseService:
         into = s.carry_target["name"] if s.carry_target else s.new_sprint_name
         steps = ([f"creates {s.new_sprint_name}"] if s.new_sprint_name else [])
         steps += [f"moves {len(s.carry_keys)} not-Done ticket(s) to {into}"] if s.carry_keys else []
+        steps += [f"moves {len(s.finish_keys)} Done ticket(s) to Done in Jira"] if s.finish_keys else []
         steps.append("closes it")
         s.close_note = ", then ".join(steps)
 
@@ -200,7 +208,24 @@ class ReleaseService:
         if not s.can_close:
             raise ReleaseRefused(s.close_note)
         return ClosePlan({"id": row["id"], "name": row["name"]}, s.carry_keys, s.carry_target, s.new_sprint_name,
-                         str(row.get("board_id") or ""))
+                         str(row.get("board_id") or ""), s.finish_keys)
+
+    def _unfinished_in_jira(self, keys: list[str]) -> list[str]:
+        """The Done tickets that have not yet been moved to Done in Jira by wf. The boards need not match, so this is
+        remembered per ticket, not read from Jira."""
+        return [k for k in keys if not self._observer.latest(k, "jira:done")]
+
+    def finish_plan(self, sprint_id: str) -> list[str]:
+        """The Done tickets of a closed sprint to move to Done in Jira, or ReleaseRefused."""
+        row = next((r for r in self._queries.sprint_rows() if r["id"] == str(sprint_id)), None)
+        if row is None or row["state"] != "closed":
+            raise ReleaseRefused("that sprint is not closed")
+        if not self.jira_connected():
+            raise ReleaseRefused("connect Jira in Settings so wf can move tickets to Done in Jira")
+        keys = self._unfinished_in_jira([t["key"] for t in row["tickets"] if t["stage"] == DONE_STAGE])
+        if not keys:
+            raise ReleaseRefused("every Done ticket in that sprint has already been moved to Done in Jira")
+        return keys
 
     def carry_over(self) -> CarryOver | None:
         """The not-Done tickets of closed sprints, to move to the next upcoming sprint. None when there are none.

@@ -55,6 +55,11 @@ class SprintManager(Protocol):
         """Close an active sprint."""
         ...
 
+    def finish_issues(self, keys: list[str]) -> dict[str, str]:
+        """Move each issue to a Done status in the tracker, whatever status it is in, by the tracker's own transition
+        call. Returns what happened to each key: "moved", "already done", or the reason it could not be moved."""
+        ...
+
     def observe(self, listener: "Callable[[dict], None] | None") -> None:
         """Report every request it makes, and the answer, to `listener` (None stops). Each report is a dict: method,
         path, request (the body, as shown to the user), status, reason, ms, summary, error. It never includes a

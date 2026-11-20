@@ -75,6 +75,11 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.carry_over(confirm)
         return redirect("/board/sprints")
 
+    @app.post("/agents/sprint/finish")
+    def finish_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
+        commands.finish_sprint_tickets(sprint_id, confirm)
+        return redirect("/board/sprints")
+
     @app.post("/agents/sprint/close")
     def close_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
         commands.close_sprint(sprint_id, confirm)

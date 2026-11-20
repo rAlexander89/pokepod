@@ -208,3 +208,10 @@ def test_the_progress_panel_is_served_on_its_own_for_the_page_to_follow(client):
     r = client.get("/board/sprints/trail")
     assert r.status_code == 200 and 'id="trail"' in r.text
     assert "location.reload()" in r.text or "trailRunning" in r.text  # it reloads the page once when it finishes
+
+
+def test_moving_done_tickets_to_done_in_jira_needs_the_confirm_box_and_a_closed_sprint(client):
+    client.post("/agents/sprint/finish", data={"sprint_id": "101"}, follow_redirects=False)
+    assert "Tick the confirm box first." in client.get("/board/sprints").text
+    client.post("/agents/sprint/finish", data={"sprint_id": "101", "confirm": "yes"}, follow_redirects=False)
+    assert "not closed" in client.get("/board/sprints").text

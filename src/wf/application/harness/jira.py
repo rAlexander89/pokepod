@@ -101,7 +101,34 @@ class JiraService:
         into = plan.target["name"] if plan.target else plan.create_name
         steps = [f"Create {plan.create_name}"] if plan.create_name else []
         steps += [f"Move {len(plan.keys)} ticket(s) to {into}"] if plan.keys else []
+        steps += [JiraService.finish_step(plan.done_keys)] if plan.done_keys else []
         return steps + [f"Close {plan.sprint['name']}", "Read Jira back"]
+
+    @staticmethod
+    def finish_step(keys) -> str:
+        return f"Move {len(keys)} Done ticket(s) to Done in Jira"
+
+    def finish_tickets(self, keys: list[str], trail=None) -> None:
+        """Move tickets to Done in Jira, by Jira's own transition call. Each outcome is noted; if any ticket could not be
+        moved, this raises and says which. Used before a sprint closes, and on its own for a sprint that already has."""
+        if self._sprints is None or not self._sprints.configured():
+            raise BoardError("moving tickets to Done in Jira needs Jira connected: enter the site, email and API token in Settings")
+        name = self.finish_step(keys)
+        if trail:
+            self._sprints.observe(trail.call)
+            trail.start(name)
+        try:
+            note = self._finish_for_close(keys, stays_open=False)
+            self._log.log(f"Jira: {note}")
+            if trail:
+                trail.done(name, note)
+        except Exception as e:
+            if trail:
+                trail.fail(name, str(e))
+            raise
+        finally:
+            if trail:
+                self._sprints.observe(None)
 
     def close_sprint(self, plan, trail=None) -> None:
         """Close a sprint in Jira: create the next sprint if there is none, move the not-Done tickets into it, complete
@@ -148,6 +175,8 @@ class JiraService:
                     return moved
                 moved = step(move, lambda m: f"moved {', '.join(m)} through the Atlassian connector")
                 self._log.log(f"moved {len(moved)} ticket(s) to {target['name']}: {', '.join(moved)}")
+            if plan.done_keys:
+                step(lambda: self._finish_for_close(plan.done_keys), lambda note: note)
             step(lambda: self._sprints.complete_sprint(plan.sprint["id"]), lambda _: "Jira closed it")
             self._log.log(f"closed {plan.sprint['name']} in Jira")
             step(self.sync, lambda _: "the board now matches Jira")  # reads the sprint back as closed first
@@ -160,6 +189,17 @@ class JiraService:
                 self._sprints.observe(None)
         if trail:
             trail.finish(True)
+
+    def _finish_for_close(self, keys: list[str], stays_open: bool = True) -> str:
+        """Move the tickets to Done in Jira and remember it. Raises, naming each ticket that could not be moved."""
+        results = self._sprints.finish_issues(list(keys))
+        bad = {k: v for k, v in results.items() if v not in ("moved", "already done")}
+        if bad:
+            raise BoardError("; ".join(f"{k}: {v}" for k, v in sorted(bad.items())) + ("; the sprint stays open" if stays_open else ""))
+        for k in keys:
+            self._commands.record_note(k, "wf", "observe", "jira:done", once=True)
+        moved = sum(1 for v in results.values() if v == "moved")
+        return f"{moved} moved to Done, {len(keys) - moved} already Done in Jira"
 
     def move_to_sprint(self, key: str, sprint: dict) -> None:
         self._tracker.move_to_sprint(key, sprint["id"])

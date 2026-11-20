@@ -17,6 +17,7 @@ class Queries:
 class Observer:
     def __init__(self, states=None): self.states, self.started = states or {}, []
     def prod_state(self, key): return self.states.get(key)
+    def latest(self, key, prefix): return None
     def start_release(self, keys, repo, file, name, sha):
         self.started.append((keys, repo, file, name, sha)); return True
 

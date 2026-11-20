@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -197,6 +198,32 @@ class JiraSprints:
         if goal:
             body["goal"] = goal
         return _sprint(self._request("POST", "/rest/agile/1.0/sprint", body))
+
+    def finish_issues(self, keys: list[str]) -> dict[str, str]:
+        """Move each issue to a Done status with Jira's transition API: read the issue's status, and if it is not already
+        in the Done category, take the transition that leads to one (the one named Done if there are several)."""
+        out: dict[str, str] = {}
+        for key in keys:
+            if not re.fullmatch(r"[A-Z][A-Z0-9]+-\d+", key):
+                out[key] = f"{key!r} is not an issue key"
+                continue
+            try:
+                issue = self._request("GET", f"/rest/api/3/issue/{key}?fields=status")
+                status = (issue.get("fields") or {}).get("status") or {}
+                if (status.get("statusCategory") or {}).get("key") == "done":
+                    out[key] = "already done"
+                    continue
+                transitions = self._request("GET", f"/rest/api/3/issue/{key}/transitions").get("transitions") or []
+                to_done = [t for t in transitions if ((t.get("to") or {}).get("statusCategory") or {}).get("key") == "done"]
+                if not to_done:
+                    out[key] = f"Jira has no transition to a Done status from {status.get('name', 'its status')}"
+                    continue
+                pick = next((t for t in to_done if (t.get("to") or {}).get("name", "").lower() == "done"), to_done[0])
+                self._request("POST", f"/rest/api/3/issue/{key}/transitions", {"transition": {"id": str(pick["id"])}})
+                out[key] = "moved"
+            except api.ContractError as e:
+                out[key] = str(e)
+        return out
 
     def complete_sprint(self, sprint_id: str) -> None:
         self._request("POST", f"/rest/agile/1.0/sprint/{self._id(sprint_id)}", {"state": "closed"})
