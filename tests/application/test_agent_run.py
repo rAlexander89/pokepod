@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from tests.fakes import MemoryAgentRuns, MemoryBoardState, MemoryBoardUnitOfWork
-from wf.application.board.tickets import TicketCommands
-from wf.bootstrap import build_event_bus
-from wf.application.execution.agent import AgentRunService
-from wf.domain.board.errors import BoardError
-from wf.domain.execution import agent_run
-from wf.domain.execution.agent_run import RunResult
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.bootstrap import build_event_bus
+from pokepod.application.execution.agent import AgentRunService
+from pokepod.domain.board.errors import BoardError
+from pokepod.domain.execution import agent_run
+from pokepod.domain.execution.agent_run import RunResult
 
 
 def detail(stage="in_dev", comments=()):
@@ -40,12 +40,12 @@ def env(**kw):
 
 def test_the_gateway_environment_carries_the_scope_and_the_secret_goes_to_the_dev_host_only():
     e = env()
-    assert e["WF_ROLE"] == "qa" and e["WF_DB"] == "/db" and e["WF_WORKTREE"] == "/wt"
-    assert "WF_RUNNER_SECRET" not in e and "WF_BOT_APP" not in e
-    assert "WF_RUNNER_SECRET" not in env(runner_secret="s")  # no regression url: nothing to send it to
+    assert e["POKEPOD_ROLE"] == "qa" and e["POKEPOD_DB"] == "/db" and e["POKEPOD_WORKTREE"] == "/wt"
+    assert "POKEPOD_RUNNER_SECRET" not in e and "POKEPOD_BOT_APP" not in e
+    assert "POKEPOD_RUNNER_SECRET" not in env(runner_secret="s")  # no regression url: nothing to send it to
     e = env(runner_secret="s", regression_url="https://dev.example.test/app", on_dev=True)
-    assert e["WF_RUNNER_SECRET"] == "s" and e["WF_RUNNER_SECRET_HOST"] == "dev.example.test"
-    assert e["WF_BOT_APP"] == "https://dev.example.test/app"
+    assert e["POKEPOD_RUNNER_SECRET"] == "s" and e["POKEPOD_RUNNER_SECRET_HOST"] == "dev.example.test"
+    assert e["POKEPOD_BOT_APP"] == "https://dev.example.test/app"
 
 
 class Workspace:
@@ -100,8 +100,8 @@ def test_a_run_briefs_the_role_scopes_the_gateway_and_is_recorded(parts):
     assert req.role == "qa" and req.access and req.model == "m" and req.worktree == Path("/wt/K-1")
     assert req.run_dir == Path("/runs/runs/K-1/qa-1000") and req.system_prompt.startswith("you are qa")
     assert "qa@bots.test" in req.system_prompt and req.prompt.startswith("Ticket K-1")
-    assert req.gateway_env["WF_APP_URL"] == "https://dev.test"  # regression runs against dev
-    assert req.gateway_env["WF_RUNNER_SECRET_HOST"] == "dev.test"
+    assert req.gateway_env["POKEPOD_APP_URL"] == "https://dev.test"  # regression runs against dev
+    assert req.gateway_env["POKEPOD_RUNNER_SECRET_HOST"] == "dev.test"
     assert (result.stage, result.role, result.run.exit_code) == ("regression", "qa", 0)
     assert [(r.role, r.stage) for r in runs.runs_for("K-1")] == [("qa", "regression")] and ws.synced == []  # only dev syncs
 
@@ -137,7 +137,7 @@ def test_a_run_gets_the_tools_its_definition_grants(parts, role):
     svc.run(role, "K-1", access=True, model="m", regression_url="https://dev.test")
     req = runner.requests[-1]
     assert req.tools == GRANTS[role]
-    assert req.gateway_env["WF_TOOLS"] == ",".join(GRANTS[role])
+    assert req.gateway_env["POKEPOD_TOOLS"] == ",".join(GRANTS[role])
 
 
 def test_a_role_with_no_grants_known_gets_no_tools_and_no_gateway_list(parts):
@@ -145,7 +145,7 @@ def test_a_role_with_no_grants_known_gets_no_tools_and_no_gateway_list(parts):
     svc._prompts = Prompts(grants=None)
     svc.run("qa", "K-1", access=True, model="m")
     req = runner.requests[-1]
-    assert req.tools == () and "WF_TOOLS" not in req.gateway_env
+    assert req.tools == () and "POKEPOD_TOOLS" not in req.gateway_env
 
 
 def test_a_definition_with_no_grants_keeps_the_runners_profile(parts):
@@ -153,7 +153,7 @@ def test_a_definition_with_no_grants_keeps_the_runners_profile(parts):
     svc._prompts = Prompts({})
     svc.run("qa", "K-1", access=True, model="m")
     req = runner.requests[-1]
-    assert req.tools == () and "WF_TOOLS" not in req.gateway_env
+    assert req.tools == () and "POKEPOD_TOOLS" not in req.gateway_env
 
 
 def test_the_runner_gets_the_whole_task_not_just_the_ticket_brief(parts):

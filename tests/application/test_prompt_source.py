@@ -1,9 +1,9 @@
 """Where the runs get their instructions: the agents table when the agents plugin is enabled, the prompts folder when not."""
 
 from tests.builders import make_container
-from wf.adapters.runner.prompts import FilePromptLibrary
-from wf.application.plugins.loader import LoadReport, load
-from wf_agents import IDENTITY, Plugin
+from pokepod.adapters.runner.prompts import FilePromptLibrary
+from pokepod.application.plugins.loader import LoadReport, load
+from pokepod_agents import IDENTITY, Plugin
 
 
 def test_with_the_agents_plugin_the_runs_read_the_table(tmp_path, repo):

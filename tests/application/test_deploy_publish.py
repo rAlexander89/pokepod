@@ -4,12 +4,12 @@ import json
 import pytest
 
 from tests.fakes import MemoryBoardQueries, MemoryBoardState, MemoryBoardUnitOfWork
-from wf.application.board.tickets import TicketCommands
-from wf.bootstrap import build_event_bus
-from wf.application.delivery.merge import MergeBot
-from wf.application.delivery.observer import DeployObserverService
-from wf.application.delivery.publish import PublishBlocked, PublishService, PublishTarget
-from wf.domain.delivery import deploys
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.bootstrap import build_event_bus
+from pokepod.application.delivery.merge import MergeBot
+from pokepod.application.delivery.observer import DeployObserverService
+from pokepod.application.delivery.publish import PublishBlocked, PublishService, PublishTarget
+from pokepod.domain.delivery import deploys
 
 SHA = "f" * 40
 

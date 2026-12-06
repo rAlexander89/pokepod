@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from wf.entrypoints.cli import main
+from pokepod.entrypoints.cli import main
 
-from wf.adapters.persistence.sqlite import migrations
-from wf.adapters.persistence.sqlite.migrations import Confinement, Namespace, NewerDatabase, NotCurrent, Step
-from wf.adapters.persistence.sqlite.schema import CORE, connect, namespaces, require_current, upgrade
+from pokepod.adapters.persistence.sqlite import migrations
+from pokepod.adapters.persistence.sqlite.migrations import Confinement, Namespace, NewerDatabase, NotCurrent, Step
+from pokepod.adapters.persistence.sqlite.schema import CORE, connect, namespaces, require_current, upgrade
 
 # The schema after the newest step. Regenerate it on purpose when a step changes the schema.
 FIXTURE = Path(__file__).with_name("fixtures") / "schema_current.json"
@@ -45,7 +45,7 @@ def history(path: Path) -> list:
 
 
 def test_a_fresh_database_matches_the_committed_schema(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     assert dump(p) == json.loads(FIXTURE.read_text())
 
@@ -63,7 +63,7 @@ def test_an_old_database_converges_to_the_same_schema(tmp_path):
 
 
 def test_running_the_upgrade_twice_changes_nothing(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     before, rows = dump(p), history(p)
     second = upgrade(p)
@@ -72,7 +72,7 @@ def test_running_the_upgrade_twice_changes_nothing(tmp_path):
 
 
 def test_each_step_is_recorded_once(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     names = [(ns, v) for ns, v, _ in history(p)]
     assert len(names) == len(set(names))
@@ -80,21 +80,21 @@ def test_each_step_is_recorded_once(tmp_path):
 
 
 def test_an_unmigrated_file_refuses_to_open(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     sqlite3.connect(str(p)).close()  # a file with no tables
-    with pytest.raises(NotCurrent, match="wf upgrade"):
+    with pytest.raises(NotCurrent, match="pokepod upgrade"):
         connect(p)
 
 
 def test_a_missing_database_is_refused_and_not_created(tmp_path):
     p = tmp_path / "missing.sqlite"
-    with pytest.raises(NotCurrent, match="wf upgrade"):
+    with pytest.raises(NotCurrent, match="pokepod upgrade"):
         require_current(p)
     assert not p.exists()
 
 
 def test_opening_a_current_database_changes_nothing(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     before, rows = dump(p), history(p)
     connect(p).close()
@@ -102,7 +102,7 @@ def test_opening_a_current_database_changes_nothing(tmp_path):
 
 
 def test_a_newer_database_is_refused_and_left_alone(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     c = sqlite3.connect(str(p))
     c.execute("insert into schema_migrations values ('core', 99, 'from the future', 0)")
@@ -118,7 +118,7 @@ def test_a_newer_database_is_refused_and_left_alone(tmp_path):
 
 
 def test_upgrade_backs_up_an_existing_file_first(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     migrations.apply(sqlite3.connect(str(p), isolation_level=None), [(CORE, CORE.steps[0])])
     report = upgrade(p, clock=lambda: 1_700_000_000.0)
     assert report.backup is not None and report.backup.exists()
@@ -131,7 +131,7 @@ def test_a_dry_run_reports_and_changes_nothing(tmp_path):
     assert not fresh.exists()
     assert len(report.steps) == sum(len(ns.steps) for ns in namespaces())
 
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     migrations.apply(sqlite3.connect(str(p), isolation_level=None), [(CORE, CORE.steps[0])])
     before = dump(p)
     report = upgrade(p, dry_run=True)
@@ -167,7 +167,7 @@ def _demo_namespace():
 
 
 def _core_db(tmp_path) -> Path:
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     c = sqlite3.connect(str(p), isolation_level=None)
     c.execute("create table core_thing (id integer primary key)")
     c.execute("insert into core_thing default values")
@@ -216,7 +216,7 @@ def test_a_plugin_cannot_read_core_data(tmp_path):
 
 
 def test_the_upgrade_command_reports_and_is_idempotent(tmp_path, capsys):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     assert main(["upgrade", "--db", str(p), "--dry-run"]) == 0
     assert not p.exists()
     assert main(["upgrade", "--db", str(p)]) == 0
@@ -226,15 +226,15 @@ def test_the_upgrade_command_reports_and_is_idempotent(tmp_path, capsys):
 
 
 def test_a_command_on_an_unmigrated_database_says_to_upgrade(tmp_path, capsys):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     sqlite3.connect(str(p)).close()
     assert main(["--config", str(tmp_path / "workflow.json"), "board", "--db", str(p)]) == 3
-    assert "wf upgrade" in capsys.readouterr().err
+    assert "pokepod upgrade" in capsys.readouterr().err
 
 
 def test_existing_rows_belong_to_the_default_workflow(tmp_path):
     """A database from before workflow scoping: its rows get workflow_id 'default' and nothing else changes."""
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     c = sqlite3.connect(str(p), isolation_level=None)
     migrations.apply(c, [(CORE, CORE.steps[0])])  # step 1 only: no workflow table yet
     c.execute("insert into sprint (id, board_id, name, state, synced_at) values ('s1', 'b', 'Sprint 1', 'active', 0)")
@@ -258,6 +258,6 @@ def test_a_second_workflow_can_be_added_by_its_own_row(tmp_path):
 
 
 def migrated_db(tmp_path):
-    p = tmp_path / "wf.sqlite"
+    p = tmp_path / "pokepod.sqlite"
     upgrade(p)
     return p

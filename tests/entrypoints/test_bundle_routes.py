@@ -4,11 +4,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated
-from wf import plugin_api as api
-from wf.application.plugins.loader import load
-from wf.application.plugins.registry import RegistrationError
-from wf.entrypoints.web import auto_loop
-from wf.entrypoints.web.app import create_app
+from pokepod import plugin_api as api
+from pokepod.application.plugins.loader import load
+from pokepod.application.plugins.registry import RegistrationError
+from pokepod.entrypoints.web import auto_loop
+from pokepod.entrypoints.web.app import create_app
 
 
 class Plugin:
@@ -29,7 +29,7 @@ def test_a_plugin_route_is_served(tmp_path):
     def register(host):
         host.route("/x/hello", lambda: {"hello": "world"})
 
-    client = TestClient(app_with(tmp_path, [Plugin("wf-hello", register)]))
+    client = TestClient(app_with(tmp_path, [Plugin("pokepod-hello", register)]))
     assert client.get("/x/hello").json() == {"hello": "world"}
 
 
@@ -38,7 +38,7 @@ def test_a_plugin_cannot_take_a_core_path(tmp_path):
         host.route("/runs", lambda: "mine")
 
     with pytest.raises(RegistrationError, match="already serves"):
-        app_with(tmp_path, [Plugin("wf-bad", register)])
+        app_with(tmp_path, [Plugin("pokepod-bad", register)])
 
 
 def test_two_plugins_cannot_serve_the_same_path():

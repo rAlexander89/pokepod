@@ -1,18 +1,18 @@
 [project]
-name = "wf-plugin-claude-code"
+name = "pokepod-plugin-claude-code"
 version = "0.1.0"
-description = "Claude Code for wf: the language model and the agent runner, through the claude CLI."
+description = "Claude Code for pokepod: the language model and the agent runner, through the claude CLI."
 requires-python = ">=3.11"
-dependencies = []  # the plugin imports only wf.plugin_api and the standard library
+dependencies = []  # the plugin imports only pokepod.plugin_api and the standard library
 
 # The entry point's name is the plugin's identity with "/" written as "." (author.name). The author's name
 # cannot contain a dot, so the mapping back to author/name is unambiguous.
-[project.entry-points."wf.plugins"]
-"rAlexander89.claude-code" = "wf_claude_code:Plugin"
+[project.entry-points."pokepod.plugins"]
+"rAlexander89.claude-code" = "pokepod_claude_code:Plugin"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["wf_claude_code*"]
+include = ["pokepod_claude_code*"]

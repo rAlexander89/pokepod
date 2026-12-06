@@ -3,8 +3,8 @@
 from fastapi.testclient import TestClient
 
 from tests.builders import payload, sync, ticket
-from wf.adapters.persistence.sqlite.schema import connect
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.persistence.sqlite.schema import connect
+from pokepod.entrypoints.web.app import create_app
 
 
 def client(tmp_path, api_token=None):

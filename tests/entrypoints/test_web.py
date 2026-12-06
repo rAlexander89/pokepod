@@ -2,9 +2,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated
-from wf.adapters.config import workspace as cfgmod
-from wf.adapters.tracker.integrations import Check
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.config import workspace as cfgmod
+from pokepod.adapters.tracker.integrations import Check
+from pokepod.entrypoints.web.app import create_app
 
 
 class FakeJira:
@@ -34,9 +34,9 @@ def test_links_page_empty(client):
 
 
 def test_add_and_remove_repo(client, tmp_path):
-    r = client.post("/links/repo", data={"name": "api", "repo_path": "/srv/wf/api.git"})
-    assert r.status_code == 200 and "api" in r.text and "/srv/wf/api.git" in r.text
-    assert cfgmod.load(tmp_path / "workflow.json").repos[0].path == "/srv/wf/api.git"
+    r = client.post("/links/repo", data={"name": "api", "repo_path": "/srv/pokepod/api.git"})
+    assert r.status_code == 200 and "api" in r.text and "/srv/pokepod/api.git" in r.text
+    assert cfgmod.load(tmp_path / "workflow.json").repos[0].path == "/srv/pokepod/api.git"
 
     r = client.post("/links/repo/remove", data={"name": "api"})
     assert "No repos linked yet." in r.text
@@ -123,8 +123,8 @@ def test_a_tunneled_request_reaches_only_the_webhooks(client):
 
 
 def test_a_jira_webhook_needs_the_token_and_wakes_the_sync(client, monkeypatch):
-    from wf.entrypoints.web import agents_views
-    monkeypatch.setenv("WF_JIRA_WEBHOOK_TOKEN", "tok123")
+    from pokepod.entrypoints.web import agents_views
+    monkeypatch.setenv("POKEPOD_JIRA_WEBHOOK_TOKEN", "tok123")
     assert client.post("/webhooks/jira/wrong", json={"webhookEvent": "jira:issue_updated"}).status_code == 403
     agents_views._jira_changed.clear()
     r = client.post("/webhooks/jira/tok123", json={"webhookEvent": "jira:issue_updated"})

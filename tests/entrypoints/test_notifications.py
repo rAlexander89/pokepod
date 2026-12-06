@@ -4,10 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated
-from wf.adapters.config import workspace as cfgio
-from wf.adapters.persistence.sqlite.notifications import NotificationLog
-from wf.domain.workspace.config import Config
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.config import workspace as cfgio
+from pokepod.adapters.persistence.sqlite.notifications import NotificationLog
+from pokepod.domain.workspace.config import Config
+from pokepod.entrypoints.web.app import create_app
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_a_successful_retry_clears_its_errors_and_leaves_a_success(app, monkeypa
     client = TestClient(application)
     notice_id = log.open_notices()[0]["id"]
     monkeypatch.setitem(application.state.__dict__, "_none", None)
-    from wf.bootstrap import Container
+    from pokepod.bootstrap import Container
     monkeypatch.setattr(Container, "retry_actions", lambda self: {"jira.sync": lambda: None})
     client.post(f"/notices/{notice_id}/retry", follow_redirects=False)
     kinds = [n["kind"] for n in log.open_notices()]
@@ -84,7 +84,7 @@ def test_a_failed_retry_replaces_the_error_with_the_new_one(app, monkeypatch):
     application, db = app
     log = NotificationLog(db)
     log.raise_notice("error", "jira", "not connected", action="jira.sync")
-    from wf.bootstrap import Container
+    from pokepod.bootstrap import Container
 
     def boom():
         raise RuntimeError("still not connected")

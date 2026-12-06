@@ -2,8 +2,8 @@
 import pytest
 
 from tests.builders import PROJECT_WITH_MERGED, insert_ticket, payload, set_stage, sync, ticket
-from wf.domain.delivery import merge_gate, roles, routing
-from wf.domain.execution.run_history import AgentRunRecord
+from pokepod.domain.delivery import merge_gate, roles, routing
+from pokepod.domain.execution.run_history import AgentRunRecord
 
 
 def test_stage_owner_table():

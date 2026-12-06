@@ -1,4 +1,4 @@
-"""A plugin's code imports from wf only wf.plugin_api. Its tests may use the core: they check the plugin, and the
+"""A plugin's code imports from pokepod only pokepod.plugin_api. Its tests may use the core: they check the plugin, and the
 core is the thing it runs in."""
 
 import ast
@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ROOT / "plugins"
-ALLOWED = ("wf.plugin_api",)
+ALLOWED = ("pokepod.plugin_api",)
 
 
 def plugin_source_files():
@@ -16,24 +16,24 @@ def plugin_source_files():
         yield path
 
 
-def wf_imports(tree):
+def pokepod_imports(tree):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "wf" or alias.name.startswith("wf."):
+                if alias.name == "pokepod" or alias.name.startswith("pokepod."):
                     yield alias.name
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            if node.module == "wf":
+            if node.module == "pokepod":
                 for alias in node.names:
-                    yield f"wf.{alias.name}"
-            elif node.module.startswith("wf."):
+                    yield f"pokepod.{alias.name}"
+            elif node.module.startswith("pokepod."):
                 yield node.module
 
 
-def test_every_plugin_imports_only_the_plugin_api_from_wf():
+def test_every_plugin_imports_only_the_plugin_api_from_pokepod():
     breaches = {}
     for path in plugin_source_files():
-        bad = [name for name in wf_imports(ast.parse(path.read_text()))
+        bad = [name for name in pokepod_imports(ast.parse(path.read_text()))
                if not any(name == a or name.startswith(a + ".") for a in ALLOWED)]
         if bad:
             breaches[str(path.relative_to(ROOT))] = bad

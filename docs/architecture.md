@@ -1,6 +1,6 @@
 # Architecture
 
-`wf` is a hexagonal application: the rules and use cases sit in the middle and know nothing about
+`pokepod` is a hexagonal application: the rules and use cases sit in the middle and know nothing about
 SQLite, git, GitHub, Jira, Claude Code, or HTTP. Those are adapters, plugged in through ports.
 Dependencies point inward, and one module wires everything together.
 
@@ -21,11 +21,11 @@ Dependencies point inward, and one module wires everything together.
 
 | Layer | Holds | May import |
 |---|---|---|
-| `wf/domain` | The model and the rules, as pure code: no I/O, clock, or environment | `wf.domain` and the standard library |
-| `wf/application` | Use cases, and the ports (protocols) they call out through | `wf.domain`, `wf.application` |
-| `wf/adapters` | One implementation per port: SQLite, git, forges, the Jira session, models, runners, config files | `wf.domain`, `wf.application`, `wf.adapters` |
-| `wf/entrypoints` | The CLI, the web app, the MCP gateway. They translate input into use case calls | `wf.domain`, `wf.application`, `wf.bootstrap`, `wf.entrypoints` |
-| `wf/bootstrap.py` | `Container` and `Session`: builds adapters, hands use cases to entrypoints | everything |
+| `pokepod/domain` | The model and the rules, as pure code: no I/O, clock, or environment | `pokepod.domain` and the standard library |
+| `pokepod/application` | Use cases, and the ports (protocols) they call out through | `pokepod.domain`, `pokepod.application` |
+| `pokepod/adapters` | One implementation per port: SQLite, git, forges, the Jira session, models, runners, config files | `pokepod.domain`, `pokepod.application`, `pokepod.adapters` |
+| `pokepod/entrypoints` | The CLI, the web app, the MCP gateway. They translate input into use case calls | `pokepod.domain`, `pokepod.application`, `pokepod.bootstrap`, `pokepod.entrypoints` |
+| `pokepod/bootstrap.py` | `Container` and `Session`: builds adapters, hands use cases to entrypoints | everything |
 
 `tests/test_architecture.py` enforces this by parsing imports. Domain and application also may not import an I/O
 library (`sqlite3`, `subprocess`, `httpx`, `fastapi`, `urllib.request`, ...) or read the clock or environment
@@ -36,7 +36,7 @@ library (`sqlite3`, `subprocess`, `httpx`, `fastapi`, `urllib.request`, ...) or 
 The domain is split into bounded contexts plus a small shared kernel. A context stands alone: it imports the
 shared kernel and itself, never another context. `tests/test_architecture.py` enforces that.
 
-### Ubiquitous language (shared kernel, `wf/domain/shared`)
+### Ubiquitous language (shared kernel, `pokepod/domain/shared`)
 
 | Term | Meaning |
 |---|---|
@@ -91,7 +91,7 @@ A rule change is a change to one small pure function with a unit test that needs
 
 ## Ports
 
-Defined in `wf/application/ports/`, as `typing.Protocol`s:
+Defined in `pokepod/application/ports/`, as `typing.Protocol`s:
 
 | Port | Adapter |
 |---|---|
@@ -112,7 +112,7 @@ Use cases take their ports in their constructors, as keyword arguments. Nothing 
 constructs an adapter. A framework calls into the use cases (FastAPI routes, the CLI parser, the MCP loop), not the
 other way round.
 
-`wf.bootstrap.Container` is built once per process with the paths it needs. `container.session()` opens one board
+`pokepod.bootstrap.Container` is built once per process with the paths it needs. `container.session()` opens one board
 connection and yields a `Session` with the use cases built over it: `session.tickets`, `session.pipeline(settings)`,
 `session.merge(settings)`, and so on. There is no DI library; the wiring is plain code you can read in one file.
 
@@ -173,6 +173,6 @@ Tests are organized by layer (`tests/domain`, `application`, `adapters`, `entryp
 - Hand-written composition root rather than a DI library: fewer dependencies for a public tool, and the graph is small.
 - Subpackages by layer (`domain/`, `application/`, ...) so the import rules can be checked mechanically.
 - LangGraph stays, behind `WorkflowEngine`, compiled with its checkpointer from the board's database. It is used only
-  by `wf run` and the Runs pages.
+  by `pokepod run` and the Runs pages.
 - Domain events are published in process, inside the unit of work (see above). There is no broker: nothing here needs one.
-- The SQLite schema did not change. Existing `wf.sqlite` files keep working.
+- The SQLite schema did not change. Existing `pokepod.sqlite` files keep working.

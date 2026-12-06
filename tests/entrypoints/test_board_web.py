@@ -4,8 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated, board_over
-from wf.adapters.persistence.sqlite.migrations import NotCurrent
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.persistence.sqlite.migrations import NotCurrent
+from pokepod.entrypoints.web.app import create_app
 
 STATUSES = [
     {"name": "Backlog", "category": "new"},
@@ -112,7 +112,7 @@ def test_empty_board_says_never_synced(tmp_path):
 
 
 def test_the_app_refuses_to_start_on_a_missing_database(tmp_path):
-    with pytest.raises(NotCurrent, match="wf upgrade"):
+    with pytest.raises(NotCurrent, match="pokepod upgrade"):
         create_app(config_path=tmp_path / "workflow.json", db_path=tmp_path / "missing.sqlite")
     assert not (tmp_path / "missing.sqlite").exists()
 
@@ -145,7 +145,7 @@ def test_send_back_moves_the_ticket_and_leaves_the_reason_for_the_agent(setup):
 
 
 def test_only_one_step_is_in_progress_at_a_time():
-    from wf.entrypoints.web import pipeline as p
+    from pokepod.entrypoints.web import pipeline as p
     for stage in ["in_dev", "pr_open", "pr_in_review", "ready_for_qa", "qa_approved", "merged", "regression", "performance", "deployed"]:
         for pr in (None, "https://x/pr/1"):
             flow = p.flow_states(stage, last_run_failed=False, perf_requested=True, pr_url=pr, pr_merged=False,
@@ -155,7 +155,7 @@ def test_only_one_step_is_in_progress_at_a_time():
 
 
 def test_the_stage_marker_ends_at_done_and_prod_is_the_release():
-    from wf.entrypoints.web import pipeline as p
+    from pokepod.entrypoints.web import pipeline as p
     assert p.stage_marker("in_dev")[0] == "Stage: In Progress"
     assert p.stage_marker("regression")[0] == "Stage: Development"
     assert p.stage_marker("deployed")[0] == "Done"

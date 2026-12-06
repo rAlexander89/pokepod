@@ -4,15 +4,15 @@ import inspect
 import pytest
 
 from tests import fakes
-from wf.adapters.persistence.sqlite import agent_runs, board, board_queries, board_sync, changes, lifecycle, pause, runs
-from wf.adapters.persistence.sqlite import usage
-from wf.adapters.credentials.bots import FileBotAccounts
-from wf.adapters.env.local_app import LocalAppEnvironment
-from wf.adapters.system.preflight import MacMachineChecks
-from wf.adapters.workspace.onboarding import GitRepoFinder
-from wf.application.ports import board as board_ports
-from wf.application.ports import setup as setup_ports
-from wf.application.ports import persistence as ports
+from pokepod.adapters.persistence.sqlite import agent_runs, board, board_queries, board_sync, changes, lifecycle, pause, runs
+from pokepod.adapters.persistence.sqlite import usage
+from pokepod.adapters.credentials.bots import FileBotAccounts
+from pokepod.adapters.env.local_app import LocalAppEnvironment
+from pokepod.adapters.system.preflight import MacMachineChecks
+from pokepod.adapters.workspace.onboarding import GitRepoFinder
+from pokepod.application.ports import board as board_ports
+from pokepod.application.ports import setup as setup_ports
+from pokepod.application.ports import persistence as ports
 
 PAIRS = [
     (ports.RunRegistry, runs.SqliteRunRegistry), (ports.RunRegistry, fakes.MemoryRunRegistry),

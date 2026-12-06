@@ -2,9 +2,9 @@
 import json
 
 from tests.builders import migrated, NOW, STATUSES, backlog_ticket, clock, payload, sprint, sync, ticket  # noqa: F401
-from wf.adapters.persistence.sqlite.schema import connect
-from wf.entrypoints.cli import main  # noqa: F401
-from wf.entrypoints import cli
+from pokepod.adapters.persistence.sqlite.schema import connect
+from pokepod.entrypoints.cli import main  # noqa: F401
+from pokepod.entrypoints import cli
 
 
 def test_cli_sync_board_and_sprints(tmp_path, capsys):

@@ -3,13 +3,13 @@ import json
 import pytest
 
 from tests.builders import migrated
-from wf.adapters.config.workspace import Config, ModelConfig
-from wf.adapters.model import build_model, known_providers
-from wf.domain.execution.model import Message, ModelError, ModelRequest, ProviderNotAllowed
-from wf.adapters.model.anthropic_api import API_URL, AnthropicAPIModel
-from wf.adapters.model.ollama import OllamaModel
-from wf.adapters.model.recording import record_call
-from wf.adapters.persistence.sqlite.usage import SqliteUsageLog as UsageLedger
+from pokepod.adapters.config.workspace import Config, ModelConfig
+from pokepod.adapters.model import build_model, known_providers
+from pokepod.domain.execution.model import Message, ModelError, ModelRequest, ProviderNotAllowed
+from pokepod.adapters.model.anthropic_api import API_URL, AnthropicAPIModel
+from pokepod.adapters.model.ollama import OllamaModel
+from pokepod.adapters.model.recording import record_call
+from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog as UsageLedger
 
 REQ = ModelRequest(system="be brief", messages=(Message("user", "hi"),), max_tokens=64)
 
@@ -55,8 +55,8 @@ def test_anthropic_sends_key_in_header_and_maps_cache_usage():
             },
         }
 
-    cfg = ModelConfig(provider="anthropic-api", model="claude-sonnet-5-5", api_key_env="WF_KEY")
-    model = build_model(cfg, env={"WF_KEY": "sk-test-123"}, transport=fake)
+    cfg = ModelConfig(provider="anthropic-api", model="claude-sonnet-5-5", api_key_env="POKEPOD_KEY")
+    model = build_model(cfg, env={"POKEPOD_KEY": "sk-test-123"}, transport=fake)
     assert isinstance(model, AnthropicAPIModel)
     resp = model.complete(REQ)
 
@@ -70,8 +70,8 @@ def test_anthropic_sends_key_in_header_and_maps_cache_usage():
 
 
 def test_anthropic_without_key_fails_clearly_and_does_not_leak():
-    cfg = ModelConfig(provider="anthropic-api", model="m", api_key_env="WF_KEY")
-    with pytest.raises(ModelError, match="WF_KEY is not set"):
+    cfg = ModelConfig(provider="anthropic-api", model="m", api_key_env="POKEPOD_KEY")
+    with pytest.raises(ModelError, match="POKEPOD_KEY is not set"):
         build_model(cfg, env={})
 
 
@@ -120,8 +120,8 @@ def test_config_never_stores_the_key_itself():
 
 def test_cli_ask_routes_through_engine_and_records(tmp_path, monkeypatch, capsys):
     migrated(tmp_path)
-    from wf.entrypoints import cli
-    from wf.adapters.model import anthropic_api
+    from pokepod.entrypoints import cli
+    from pokepod.adapters.model import anthropic_api
 
     cfg_path = tmp_path / "workflow.json"
     assert cli.main(["--config", str(cfg_path), "model", "set", "--provider", "anthropic-api",
@@ -150,7 +150,7 @@ def test_cli_ask_routes_through_engine_and_records(tmp_path, monkeypatch, capsys
 
 def test_cli_status_never_prints_the_key(tmp_path, monkeypatch, capsys):
     migrated(tmp_path)
-    from wf.entrypoints import cli
+    from pokepod.entrypoints import cli
 
     cfg_path = tmp_path / "workflow.json"
     cli.main(["--config", str(cfg_path), "model", "set", "--provider", "anthropic-api"])

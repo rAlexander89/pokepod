@@ -1,18 +1,18 @@
 [project]
-name = "wf-plugin-jira"
+name = "pokepod-plugin-jira"
 version = "0.1.0"
-description = "Jira for wf: the tracker's items, read and written through Claude Code's Atlassian connector."
+description = "Jira for pokepod: the tracker's items, read and written through Claude Code's Atlassian connector."
 requires-python = ">=3.11"
-dependencies = []  # the plugin imports only wf.plugin_api and the standard library
+dependencies = []  # the plugin imports only pokepod.plugin_api and the standard library
 
 # The entry point's name is the plugin's identity with "/" written as "." (author.name). The author's name
 # cannot contain a dot, so the mapping back to author/name is unambiguous.
-[project.entry-points."wf.plugins"]
-"rAlexander89.jira" = "wf_jira:Plugin"
+[project.entry-points."pokepod.plugins"]
+"rAlexander89.jira" = "pokepod_jira:Plugin"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["wf_jira*"]
+include = ["pokepod_jira*"]

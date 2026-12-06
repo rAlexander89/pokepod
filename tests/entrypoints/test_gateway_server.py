@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from wf.entrypoints import gateway as gateway_server
+from pokepod.entrypoints import gateway as gateway_server
 from tests.builders import migrated, board_over, payload, sync, ticket
 
 
@@ -21,8 +21,8 @@ def db(tmp_path):
 
 def gw(db, role="dev", key="ABC-1", worktree=None, test_cmd=""):
     return gateway_server.Gateway(gateway_server.Scope({
-        "WF_ROLE": role, "WF_KEY": key, "WF_DB": str(db),
-        "WF_WORKTREE": str(worktree) if worktree else "", "WF_TEST_CMD": test_cmd}))
+        "POKEPOD_ROLE": role, "POKEPOD_KEY": key, "POKEPOD_DB": str(db),
+        "POKEPOD_WORKTREE": str(worktree) if worktree else "", "POKEPOD_TEST_CMD": test_cmd}))
 
 
 def call(g, name, args=None):
@@ -32,13 +32,13 @@ def call(g, name, args=None):
 
 def test_scope_needs_role_and_key():
     with pytest.raises(ValueError):
-        gateway_server.Scope({"WF_ROLE": "", "WF_KEY": "ABC-1"})
+        gateway_server.Scope({"POKEPOD_ROLE": "", "POKEPOD_KEY": "ABC-1"})
 
 
 def test_initialize_and_list_tools(db):
     g = gw(db)
     init = rpc(g, "initialize")["result"]
-    assert init["serverInfo"]["name"] == "wf-gateway"
+    assert init["serverInfo"]["name"] == "pokepod-gateway"
     names = {t["name"] for t in rpc(g, "tools/list")["result"]["tools"]}
     assert {"get_ticket", "move_ticket", "flag_ticket", "run_tests", "commit", "open_pr"} <= names
 
@@ -77,7 +77,7 @@ def test_serve_round_trip(db):
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
     out = io.StringIO()
     gateway_server.serve(io.StringIO("\n".join(json.dumps(m) for m in msgs) + "\n"), out,
-                         scope=gateway_server.Scope({"WF_ROLE": "dev", "WF_KEY": "ABC-1", "WF_DB": str(db)}))
+                         scope=gateway_server.Scope({"POKEPOD_ROLE": "dev", "POKEPOD_KEY": "ABC-1", "POKEPOD_DB": str(db)}))
     replies = [json.loads(l) for l in out.getvalue().splitlines()]
     assert [r["id"] for r in replies] == [1, 2]
 
@@ -99,7 +99,7 @@ def test_request_changes_sends_ticket_back_to_dev(db):
 
 
 def test_long_comments_are_refused_with_a_reason(db):
-    from wf.domain.execution.gateway_rules import MAX_COMMENT
+    from pokepod.domain.execution.gateway_rules import MAX_COMMENT
     res = call(gw(db), "post_comment", {"body": "x" * (MAX_COMMENT + 1)})
     assert res["isError"] is True
     assert f"keep it under {MAX_COMMENT}" in res["content"][0]["text"]
@@ -107,8 +107,8 @@ def test_long_comments_are_refused_with_a_reason(db):
 
 def app_gw(db, worktree, app_cmd):
     return gateway_server.Gateway(gateway_server.Scope({
-        "WF_ROLE": "dev", "WF_KEY": "ABC-1", "WF_DB": str(db), "WF_WORKTREE": str(worktree),
-        "WF_APP_CMD": app_cmd}))
+        "POKEPOD_ROLE": "dev", "POKEPOD_KEY": "ABC-1", "POKEPOD_DB": str(db), "POKEPOD_WORKTREE": str(worktree),
+        "POKEPOD_APP_CMD": app_cmd}))
 
 
 def test_agent_can_start_fetch_and_stop_the_app(db, tmp_path):
@@ -190,8 +190,8 @@ def test_runner_headers_name_the_bot_and_send_the_secret_only_to_the_dev_host():
 
 
 def test_scope_reads_the_runner_secret_and_its_host_from_the_environment():
-    s = gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_RUNNER_SECRET": "x",
-                              "WF_RUNNER_SECRET_HOST": "dev.example.com"})
+    s = gateway_server.Scope({"POKEPOD_ROLE": "qa", "POKEPOD_KEY": "ABC-1", "POKEPOD_RUNNER_SECRET": "x",
+                              "POKEPOD_RUNNER_SECRET_HOST": "dev.example.com"})
     assert s.runner_secret == "x" and s.runner_secret_host == "dev.example.com"
 
 
@@ -211,7 +211,7 @@ def test_fetch_local_returns_a_whole_stylesheet_not_just_the_first_4000_bytes(db
 
 def gw_granted(db, tools, role="dev", key="ABC-1"):
     return gateway_server.Gateway(gateway_server.Scope({
-        "WF_ROLE": role, "WF_KEY": key, "WF_DB": str(db), "WF_TOOLS": tools}))
+        "POKEPOD_ROLE": role, "POKEPOD_KEY": key, "POKEPOD_DB": str(db), "POKEPOD_TOOLS": tools}))
 
 
 def test_with_grants_the_gateway_lists_only_the_granted_tools(db):
@@ -232,6 +232,6 @@ def test_an_empty_grant_list_means_every_tool_as_before(db):
     assert call(gw_granted(db, ""), "get_ticket")["isError"] is False
 
 
-def test_without_wf_tools_nothing_changes(db):
+def test_without_pokepod_tools_nothing_changes(db):
     names = {t["name"] for t in rpc(gw(db), "tools/list")["result"]["tools"]}
     assert {"get_ticket", "move_ticket", "open_pr"} <= names

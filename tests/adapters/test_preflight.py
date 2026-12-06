@@ -2,11 +2,11 @@ import subprocess
 from pathlib import Path
 
 from tests.builders import migrated
-from wf.adapters.system import preflight as preflight
+from pokepod.adapters.system import preflight as preflight
 
-from wf.entrypoints import cli
-from wf.adapters.system import claude_cli
-from wf.adapters.system.claude_cli import subscription_env
+from pokepod.entrypoints import cli
+from pokepod.adapters.system import claude_cli
+from pokepod.adapters.system.claude_cli import subscription_env
 
 FOUND = lambda name: f"/usr/local/bin/{name}"  # noqa: E731
 MISSING = lambda name: None  # noqa: E731

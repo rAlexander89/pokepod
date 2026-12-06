@@ -1,0 +1,653 @@
+"""The composition root: the one place that knows which adapter implements each port.
+
+Entrypoints (the CLI, the web app, the gateway, the webhooks) ask the Container for settings and for a
+Session. A Session is one board connection and the use cases built over it. Use cases receive their
+ports; nothing below this module constructs an adapter.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import sys
+import time
+from urllib.parse import urlparse
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Iterator
+
+from pokepod.adapters.config import workspace as workspace_config
+from pokepod.adapters.config.lock import core_version, write_lock
+from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION
+from pokepod import plugin_api as _plugin_api
+from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
+from pokepod.domain.shared.roles import Actor
+DEFAULT_WORKFLOW_ID = _plugin_api.DEFAULT_WORKFLOW_ID
+Item = _plugin_api.Item
+ItemRef = _plugin_api.ItemRef
+from pokepod.adapters.credentials.bots import FileBotAccounts
+from pokepod.adapters.env.local_app import LocalAppEnvironment
+from pokepod.adapters.forge import forge as forges
+from pokepod.adapters.persistence.sqlite.agent_runs import SqliteAgentRuns
+from pokepod.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork, SqliteOutboxQueue, SqliteTicketRepository
+from pokepod.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
+from pokepod.adapters.persistence.sqlite.board_sync import SqliteBoardSync
+from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
+from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
+from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
+from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
+from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
+from pokepod.adapters.contracts.items import BoardItemSource
+from pokepod.application.plugins.hooks import EventDelivery
+from pokepod.application.ports.notifications import NoticeQueries
+from pokepod.adapters.plugins.discovery import installed_names, load_for_config
+from pokepod.application.plugins.loader import LoadReport
+from pokepod.application.plugins.registry import RegistrationError
+from pokepod.adapters.persistence.sqlite.schema import connect, require_current, upgrade
+from pokepod.adapters import model as models
+from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
+from pokepod.adapters.contracts.models import PluginModel
+from pokepod.adapters.model.recording import record_call
+from pokepod.adapters.runner.usage_logs import backfill
+from pokepod.adapters.runner.prompts import FilePromptLibrary
+from pokepod.adapters.runner.run_lock import FileRunLock
+from pokepod import plugin_api as api
+from pokepod.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
+from pokepod.adapters.tracker import integrations, jira_session
+from pokepod.adapters.system import claude_cli
+from pokepod.adapters.system.preflight import MacMachineChecks
+from pokepod.adapters.workflow.engine import LangGraphEngine
+from pokepod.adapters.workspace.onboarding import GitRepoFinder
+from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.application.events import EventBus
+from pokepod.application.delivery.deploy_graph import DeployGraphService
+from pokepod.application.delivery.merge import MergeBot, MergeService
+from pokepod.application.delivery.observer import DeployObserverService
+from pokepod.application.delivery.pickup import PickupService, RoleGateway
+from pokepod.application.delivery.pipeline import PipelineService
+from pokepod.application.delivery.publish import PublishService, PublishTarget
+from pokepod.application.execution.agent import AgentRunService
+from pokepod.application.harness.cycle import BackgroundWork, HarnessCycle
+from pokepod.application.harness.deploy import DeployService
+from pokepod.application.harness.release import ReleaseService
+from pokepod.application.harness.jira import JiraService
+from pokepod.application.harness.passes import PassService
+from pokepod.application.harness.run_ticket import RunTicketService
+from pokepod.application.ports.delivery import PullRequests
+from pokepod.application.ports.execution import AgentRunner
+from pokepod.application.ports.forge import Forge
+from pokepod.application.ports.harness import ActivityLog, TaskRunner, Tracker
+from pokepod.application.ports.setup import AppEnvironment, BotAccounts, MachineChecks, RepoFinder
+from pokepod.application.settings import RepoSettings, Settings
+from pokepod.domain.board.errors import BoardError
+from pokepod.domain.board.events import TicketMoved
+from pokepod.domain.execution.model import ProviderNotAllowed
+from pokepod.application.tracker.handlers import on_ticket_moved
+from pokepod.application.tracker.intake import Intake
+from pokepod.application.tracker.outbox import OutboxService
+from pokepod.application.tracker.supervisor import Supervisor, no_agents_wired
+from pokepod.application.tracker.triggers import TriggerPipeline
+
+PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
+GATEWAY_COMMAND = [sys.executable, "-m", "pokepod.entrypoints.gateway"]
+CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the model of this name
+CLAUDE_CODE_NOT_ENABLED = "Claude Code runs are not enabled on this machine; set claude_code_access in the model config"
+JIRA = "jira"  # the plugin that provides the Jira item source
+JIRA_NOT_ENABLED = ("Jira is not installed or not enabled; enable the rAlexander89/jira plugin in the config "
+                    "to sync with Jira")
+
+
+class _NoRepoWorkspace:
+    """The workspace when no repo is linked: every use says so, the way a missing repo always has."""
+
+    def __getattr__(self, name: str):
+        def refuse(*args, **kwargs):
+            raise BoardError("no internal repo is linked; add one on the Links page")
+        return refuse
+
+
+def build_event_bus() -> EventBus:
+    """The subscriptions: who reacts to which domain event."""
+    bus = EventBus()
+    bus.subscribe(TicketMoved, on_ticket_moved)  # a move on the board queues the matching move in Jira
+    return bus
+
+
+@dataclass
+class Overrides:
+    """Replacements for the adapters that reach outside the machine. Tests give fakes; production gives none."""
+    agent_runner: AgentRunner | None = None  # runs an agent
+    forge: Forge | None = None  # the forge a repo is hosted on, and every PR link's forge
+    pull_requests: PullRequests | None = None  # reads a pull request's state
+    tracker: Tracker | None = None  # Jira, through the user's session
+    git_runner: Callable | None = None  # runs git and gh commands: (argv, cwd) -> CompletedProcess
+
+
+class NullLog:
+    def log(self, message: str) -> None:
+        pass
+
+
+class ClaudeSessionTracker:
+    """The Tracker port over the user's own Claude session, which holds the Jira connection."""
+
+    def __init__(self, **session: object):
+        self._kw = session
+
+    def fetch_sync_payload(self) -> dict:
+        return jira_session.fetch_sync_payload(**self._kw)
+
+    def create_blocking_links(self, pairs):
+        return jira_session.create_blocking_links(pairs, **self._kw)
+
+    def move_tickets_to_sprint(self, keys, sprint_id):
+        return jira_session.move_tickets_to_sprint(keys, sprint_id, **self._kw)
+
+    def move_to_sprint(self, key, sprint_id):
+        jira_session.move_to_sprint(key, sprint_id, **self._kw)
+
+    def fetch_observations(self, keys):
+        return jira_session.fetch_observations(keys, **self._kw)
+
+    def execute_sends(self, sends):
+        return jira_session.execute_sends(sends, **self._kw)
+
+
+class RestFirstTracker:
+    """The Tracker port over the tracker plugin's own API when it holds credentials, and over the agent connector
+    (the fallback) when it does not. Each call decides again, so saving credentials takes effect at once."""
+
+    def __init__(self, client, fallback: Tracker):
+        self._client = client
+        self._fallback = fallback
+
+    def _rest(self):
+        return self._client if self._client is not None and self._client.configured() else None
+
+    def fetch_sync_payload(self) -> dict:
+        c = self._rest()
+        return c.sync_payload() if c else self._fallback.fetch_sync_payload()
+
+    def create_blocking_links(self, pairs):
+        c = self._rest()
+        return c.link_blocks(pairs) if c else self._fallback.create_blocking_links(pairs)
+
+    def move_tickets_to_sprint(self, keys, sprint_id):
+        c = self._rest()
+        return c.move_to_sprint(keys, sprint_id) if c else self._fallback.move_tickets_to_sprint(keys, sprint_id)
+
+    def move_to_sprint(self, key, sprint_id):
+        if key not in self.move_tickets_to_sprint([key], sprint_id):
+            raise RuntimeError(f"Jira did not move {key} to the sprint")
+
+    def fetch_observations(self, keys):
+        c = self._rest()
+        return c.observe_items(keys) if c else self._fallback.fetch_observations(keys)
+
+    def execute_sends(self, sends):
+        c = self._rest()
+        return c.send_transitions(sends) if c else self._fallback.execute_sends(sends)
+
+
+def plugin_namespaces(report: LoadReport) -> tuple:
+    """The migration namespaces of the loaded plugins. Each one is confined to its own tables."""
+    from pokepod.adapters.persistence.sqlite.migrations import Namespace, Step
+    return tuple(Namespace(m.namespace, tuple(Step(v, n, f) for v, n, f in m.steps), plugin=True)
+                 for m in report.registry.migrations)
+
+
+class _DefinitionPrompts:
+    """The domain's PromptLibrary over a plugin's AgentDefinitions. An agent that does not exist is a missing file,
+    as it is for the prompts folder."""
+
+    def __init__(self, definitions):
+        self._definitions = definitions
+
+    def role_prompt(self, role: str) -> str:
+        try:
+            return self._definitions.system_prompt(role)
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
+    def tool_grants(self, role: str) -> tuple[str, ...]:
+        try:
+            return tuple(self._definitions.tool_grants(role))
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
+
+class NoSourceControl:
+    """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""
+
+    name = ""
+
+    def __init__(self, reason: str):
+        self._reason = reason
+
+    def __getattr__(self, method: str):
+        def refuse(*args, **kwargs):
+            raise BoardError(self._reason)
+        return refuse
+
+
+class NoItemSource:
+    """The Jira item source when the Jira plugin is not enabled. Every call says why, and none is made."""
+
+    def __init__(self, reason: str):
+        self._reason = reason
+
+    def __getattr__(self, method: str):
+        def refuse(*args, **kwargs):
+            raise BoardError(self._reason)
+        return refuse
+
+
+class Session:
+    """One board connection and the use cases over it. Close it (or leave its `with` block) when done."""
+
+    def __init__(self, container: "Container", conn: sqlite3.Connection):
+        self._c = container
+        self.conn = conn
+        registry = container.plugins.registry
+        self.tickets = TicketCommands(
+            lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events,
+            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish)
+        self.queries = SqliteBoardQueries(conn)
+        self.pause = SqlitePauseState(conn)
+        self.agent_runs = SqliteAgentRuns(conn)
+        self.sync = SqliteBoardSync(conn)
+        self.outbox = OutboxService(lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events)
+
+    # --- what depends on the linked repo -----------------------------------------------------------
+
+
+    def items(self, actor: str = "api") -> BoardItemSource:
+        """The board as the ItemSource contract. Writes it makes go through the outbox, as the board's own do."""
+        return BoardItemSource(SqliteTicketRepository(self.conn), self.queries, SqliteOutboxQueue(self.conn),
+                               clock=self._c.clock, actor=actor, origin="user")
+    def workspace(self, s: Settings) -> GitWorkspace:
+        if not s.repos:
+            return _NoRepoWorkspace()
+        runner = self._c.overrides.git_runner
+        return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, **({"runner": runner} if runner else {}))
+
+    _workspace = workspace
+
+    def forge(self, s: Settings) -> Forge:
+        """The source control the linked repo uses, as the user chose it. There is no default: a repo with no choice,
+        or a local repo, gets a forge whose calls say why they cannot be made."""
+        if self._c.overrides.forge is not None:
+            return self._c.overrides.forge
+        link = s.link()
+        if link is None or not link.forge:
+            return NoSourceControl("this repo has no source control chosen yet; choose one when you link it")
+        if link.forge == "local":
+            return NoSourceControl("this repo is local only, with no hosted source control")
+        runner = {"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}
+        try:
+            factory = self._c.plugins.registry.provider("SourceControl", link.forge)
+        except RegistrationError:
+            if link.forge in self._built_in_forges():
+                return self._built_in_forges()[link.forge](link, runner)
+            return NoSourceControl(f"source control {link.forge!r} is not installed; install its plugin or choose another")
+        return factory(**runner)
+
+    @staticmethod
+    def _built_in_forges() -> dict:
+        """Forges still in the core until their plugins are written. Only chosen by name, never by default."""
+        return {"gitlab": lambda link, runner: forges.GitLab(host=link.host, **runner)}
+
+    def prompt_library(self):
+        """The role instructions. From the agents plugin's table when it is enabled; from the prompts folder until the
+        workflow reads the table itself (see the plan's v0 notes)."""
+        try:
+            provider = self._c.plugins.registry.provider("AgentDefinitions")
+        except RegistrationError:
+            return FilePromptLibrary(PROMPTS_DIR)
+        return _DefinitionPrompts(provider())
+
+    def observer(self, s: Settings) -> DeployObserverService:
+        return DeployObserverService(commands=self.tickets, forge=self.forge(s), forge_for_url=self.forge_for_url)
+
+    def pipeline(self, s: Settings) -> PipelineService:
+        return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
+                               runs=self.agent_runs, workspace=self._workspace(s), deploys=self.observer(s))
+
+    def forge_for_url(self, url: str) -> Forge:
+        """A pull request link names its own forge."""
+        if self._c.overrides.forge is not None:
+            return self._c.overrides.forge
+        host = urlparse(url).hostname or ""
+        if host in ("", "github.com"):  # the link names GitHub: its plugin is the source control for it
+            return self._named_forge("github", link=None)
+        return forges.for_url(url, **({"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}))
+
+    def _named_forge(self, name: str, link) -> Forge:
+        runner = {"runner": self._c.overrides.git_runner} if self._c.overrides.git_runner else {}
+        try:
+            factory = self._c.plugins.registry.provider("SourceControl", name)
+        except RegistrationError:
+            built_in = self._built_in_forges()
+            if name in built_in:
+                return built_in[name](link, runner)
+            return NoSourceControl(f"source control {name!r} is not installed; install its plugin or choose another")
+        return factory(**runner)
+
+    def agents(self, s: Settings) -> AgentRunService:
+        return AgentRunService(
+            commands=self.tickets, queries=self.queries, runs=self.agent_runs, workspace=self._workspace(s),
+            runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
+            prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
+            usage=self._c.usage_log())
+
+    def passes(self, s: Settings) -> PassService:
+        return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
+                           log=self._c.log, runner_secret=self._c.runner_secret,
+                           notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock())
+
+    def run_ticket(self, s: Settings) -> RunTicketService:
+        return RunTicketService(commands=self.tickets, pipeline=self.pipeline(s), pause=self.pause,
+                                passes=self.passes(s))
+
+    def merge(self, s: Settings) -> MergeService:
+        return MergeService(commands=self.tickets, workspace=self._workspace(s), tests=ShellTestRunner(s.runs_dir))
+
+    def merge_bot(self, s: Settings) -> MergeBot:
+        return MergeBot(commands=self.tickets, workspace=self._workspace(s), pull_requests=self.pull_requests)
+
+    def publish(self, s: Settings) -> PublishService:
+        link = s.link()
+        target = PublishTarget(self.forge(s), link.remote if link else "",
+                               hosted=not (link is not None and link.forge == "local"))
+
+        def merge_pr(url: str) -> bool:
+            return self.forge_for_url(url).merge_pr(url)
+
+        return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
+                              target=target, bot=self.merge_bot(s), merge_pr=merge_pr)
+
+    @property
+    def pull_requests(self) -> PullRequests:
+        return self._c.overrides.pull_requests or _PullRequests(_cached_status(lambda url: self.forge_for_url(url).pr_status(url)))
+
+    def deploy_graph(self, s: Settings) -> DeployGraphService:
+        link = s.link()
+        repo = link.remote if link is not None and link.forge != "local" and link.remote else None
+        return DeployGraphService(observer=self.observer(s), forge=self.forge(s) if repo else None, repo=repo,
+                                  cache=self._c.deploy_cache, clock=self._c.clock)
+
+    def deploy(self, s: Settings) -> DeployService:
+        return DeployService(commands=self.tickets, workspace=self._workspace(s), observer=self.observer(s))
+
+    def release(self, s: Settings) -> ReleaseService:
+        link = s.link()
+        hosted = link is not None and link.forge not in ("", "local") and bool(link.remote)
+        return ReleaseService(queries=self.queries, workspace=self._workspace(s), observer=self.observer(s),
+                              forge=self.forge(s) if hosted else None,
+                              sprints=self.sprint_manager(),
+                              cache=self._c.deploy_cache, clock=self._c.clock)
+
+    def tracker(self, s: Settings) -> Tracker:
+        if self._c.overrides.tracker is not None:
+            return self._c.overrides.tracker
+        connector = ClaudeSessionTracker(access=s.claude_code_access, workdir=s.runs_dir / "jira-session",
+                                         model=s.model, claude_bin=self._c.claude_bin())
+        return RestFirstTracker(self.tracker_client(), connector)
+
+    def tracker_client(self):
+        """The TrackerClient the tracker plugin provides (the tracker's own API), or None when it is not enabled."""
+        try:
+            return self._c.plugins.registry.provider("TrackerClient", JIRA)()
+        except RegistrationError:
+            return None
+
+    def jira(self, s: Settings) -> JiraService:
+        return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
+                           commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock,
+                           sprints=self.sprint_manager(), board_sync=self.sync)
+
+    def sprint_manager(self):
+        """The SprintManager the Jira plugin provides (reads, creates and closes sprints through Jira's REST API), or None
+        when the plugin is not enabled."""
+        try:
+            return self._c.plugins.registry.provider("SprintManager", JIRA)()
+        except RegistrationError:
+            return None
+
+    def jira_items(self, s: Settings):
+        """The Jira item source the plugin provides, given what the core supplies. Without the plugin, or without
+        the Claude Code runner it reads through, the source refuses with the reason."""
+        registry = self._c.plugins.registry
+        try:
+            factory = registry.provider("ItemSource", JIRA)
+        except RegistrationError:
+            return NoItemSource(JIRA_NOT_ENABLED)
+        try:
+            runner_factory = registry.provider("AgentRunner", CLAUDE_CODE)
+        except RegistrationError:
+            return NoItemSource(f"the Jira sync reads through the {CLAUDE_CODE} plugin, which is not installed or "
+                                "not enabled; enable it in the config")
+        agent_runner = runner_factory(gateway_command=GATEWAY_COMMAND, claude_bin=self._c.claude_bin())
+        return factory(agent_runner=agent_runner, tickets=SqliteTicketRepository(self.conn),
+                       outbox=SqliteOutboxQueue(self.conn), sync=self.sync,
+                       scratch_dir=str(s.runs_dir / "jira-items"), model=s.model,
+                       actor="api", origin="user", clock=self._c.clock)
+
+    def pickup(self) -> PickupService:
+        return PickupService(commands=self.tickets, queries=self.queries,
+                             dev=RoleGateway(self.tickets, self.queries, "dev"))
+
+    def cycle(self, s: Settings, tasks: TaskRunner) -> HarnessCycle:
+        return HarnessCycle(
+            settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
+            observer=self.observer(s), merge=self.merge(s), publish=self.publish(s), tasks=tasks,
+            work=self._c.background_work(s), log=self._c.log)
+
+
+class _PullRequests:
+    def __init__(self, status: Callable[[str], dict]):
+        self.status = status
+
+
+def _cached_status(read: Callable[[str], dict], seconds: float = 30.0,
+                   now: Callable[[], float] = time.time) -> Callable[[str], dict]:
+    """A pull request's status, read from its forge at most once per `seconds`. A page load does not call the forge
+    every time."""
+    cache: dict[str, tuple[float, dict]] = {}
+
+    def status(url: str) -> dict:
+        hit = cache.get(url)
+        if hit and now() - hit[0] < seconds:
+            return hit[1]
+        result = read(url)
+        cache[url] = (now(), result)
+        return result
+
+    return status
+
+
+class Container:
+    def __init__(self, db_path: Path, config_path: Path, *, clock: Callable[[], float] = time.time,
+                 log: ActivityLog | None = None, runner_secret: str | None = None,
+                 claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
+                 plugins: "LoadReport | None" = None):
+        self.db_path = Path(db_path)
+        self.config_path = Path(config_path)
+        self.clock = clock
+        self.log: ActivityLog = log or NullLog()
+        self.runner_secret = os.environ.get("POKEPOD_RUNNER_SECRET", "") if runner_secret is None else runner_secret
+        self.claude_bin = claude_bin or (lambda: shutil.which(claude_cli.CLAUDE_BIN))
+        self.overrides = overrides or Overrides()
+        if plugins is None:  # the plugins the config enables; none until the user enables some
+            plugins = load_for_config(workspace_config.load(self.config_path))
+        self.plugins: LoadReport = plugins
+        from pokepod.adapters.persistence.sqlite.schema import open_plugin_store
+        self.plugins.registry.store_factory = lambda identity: open_plugin_store(self.db_path, identity)
+        from pokepod.adapters.persistence.sqlite.notifications import NotificationLog
+        self._notice_log = NotificationLog(self.db_path, clock=self.clock)
+        self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
+        # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
+        require_current(self.db_path, plugin_namespaces(self.plugins))
+        self.events = build_event_bus()
+        self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
+        from pokepod.application.harness.trail import OperationLog
+        self.operations = OperationLog(self.clock)  # the latest long operation, for the page to follow
+
+    @staticmethod
+    def default_config_path() -> Path:
+        return workspace_config.default_path()
+
+    def config(self) -> workspace_config.Config:
+        return workspace_config.load(self.config_path)
+
+    def save_config(self, cfg: workspace_config.Config) -> None:
+        workspace_config.save(cfg, self.config_path)
+
+    def settings(self) -> Settings:
+        c = self.config()
+        return Settings(
+            repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
+            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
+            app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
+            model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
+            bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
+
+    # --- what is not tied to one board connection ----------------------------------------------------
+
+    @property
+    def bots(self) -> BotAccounts:
+        return FileBotAccounts()
+
+    @property
+    def local_app(self) -> AppEnvironment:
+        return LocalAppEnvironment()
+
+    @property
+    def machine_checks(self) -> MachineChecks:
+        return MacMachineChecks()
+
+    @property
+    def repo_finder(self) -> RepoFinder:
+        return GitRepoFinder()
+
+    def usage_log(self) -> SqliteUsageLog:
+        return SqliteUsageLog(self.db_path, clock=self.clock)
+
+    def backfill_usage(self) -> tuple[int, int]:
+        """Record tokens for past runs from their logs: (recorded, left without a count)."""
+        return backfill(self.usage_log())
+
+    def lifecycle(self) -> SqliteLifecycleLog:
+        return SqliteLifecycleLog(self.db_path, clock=self.clock)
+
+    def model(self, cfg, env: dict):
+        """The language-model adapter the config names: one of the core's, or a plugin's from the registry."""
+        if cfg.provider in models.known_providers():
+            return models.build_model(cfg, env=env)
+        if cfg.provider == CLAUDE_CODE and not cfg.claude_code_access:
+            raise ProviderNotAllowed(CLAUDE_CODE_NOT_ENABLED)
+        try:
+            factory = self.plugins.registry.provider("ModelRunner", cfg.provider)
+        except RegistrationError:
+            raise ProviderNotAllowed(
+                f"model provider {cfg.provider!r} is not installed or not enabled; "
+                f"choose one of {models.known_providers()}, or enable its plugin in the config") from None
+        try:
+            runner = factory(claude_bin=self.claude_bin())
+        except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
+            raise ProviderNotAllowed(e.message) from e
+        return PluginModel(runner, name=cfg.provider, model=cfg.model)
+
+    def record_model_call(self, agent: str, response, *, ticket: str | None = None, provider: str | None = None) -> None:
+        record_call(self.usage_log(), agent, response, ticket=ticket, provider=provider)
+
+    @staticmethod
+    def run_toolbox(*, worktree, key: str, test_cmd: str = "") -> WorktreeToolbox:
+        return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd)
+
+    @staticmethod
+    def app_session(**settings) -> LocalAppSession:
+        return LocalAppSession(AppSettings(**settings))
+
+    def agent_runner(self, gateway_command: list[str], claude_bin: str | None):
+        """The agent runner, as the domain's AgentRunner: the plugin's, or one that refuses when no plugin is enabled."""
+        try:
+            factory = self.plugins.registry.provider("AgentRunner", CLAUDE_CODE)
+        except RegistrationError:
+            return NoAgentRunner(f"agent runs need the {CLAUDE_CODE} plugin, which is not installed or not enabled; "
+                                 "enable it in the config")
+        try:
+            runner = factory(gateway_command=gateway_command, claude_bin=claude_bin)
+        except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
+            return NoAgentRunner(e.message)
+        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+
+    def runs(self) -> SqliteRunRegistry:
+        return SqliteRunRegistry(self.db_path)
+
+    def workflows(self) -> LangGraphEngine:
+        return LangGraphEngine(self.db_path)
+
+    @staticmethod
+    def issue_reader() -> integrations.JiraClient:
+        return integrations.JiraClient()
+
+    @staticmethod
+    def check_repo(link):
+        return integrations.check_repo(link)
+
+    def trigger_pipeline(self, fetch_changelog: Callable[[str], dict],
+                         search_keys: Callable[[], list[str]]) -> TriggerPipeline:
+        """Jira webhook and poll triggers, routed to the supervisor. It has its own stores in the database file."""
+        changes = SqliteChangeLog(self.db_path, clock=self.clock)
+        log = SqliteLifecycleLog(self.db_path, clock=self.clock)
+
+        def status_to_stage() -> dict[str, str]:
+            with self.session() as s:
+                return s.queries.status_to_stage()
+
+        return TriggerPipeline(
+            changes=changes, intake=Intake(changes, fetch_changelog, self.clock),
+            supervisor=Supervisor(log, status_to_stage, no_agents_wired), search_keys=search_keys, clock=self.clock)
+
+    def retry_actions(self) -> dict:
+        """What a notice can try again, by name. Each is a plain call; it raises on failure."""
+        return {"jira.sync": self._sync_jira_now}
+
+    def _sync_jira_now(self) -> None:
+        with self.session() as s:
+            s.jira(self.settings()).sync()
+
+    def notices(self) -> "NoticeQueries":
+        """The notices the user has not acknowledged, through the port."""
+        return self._notice_log
+
+    @contextmanager
+    def session(self) -> Iterator[Session]:
+        conn = connect(self.db_path)
+        try:
+            yield Session(self, conn)
+        finally:
+            conn.close()
+
+    def background_work(self, s: Settings) -> BackgroundWork:
+        """Long actions that each open their own session, so they can run on a worker thread."""
+
+        def jira_sync() -> None:
+            with self.session() as session:
+                session.jira(s).sync()
+
+        def link_pending(pairs: list[tuple[str, str]]) -> None:
+            with self.session() as session:
+                session.jira(s).link_pending(pairs)
+
+        def run_pass() -> None:
+            with self.session() as session:
+                session.passes(s).run_pass()
+
+        return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass)

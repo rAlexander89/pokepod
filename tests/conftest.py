@@ -1,25 +1,25 @@
 import pytest
 
 from tests.builders import make_container, make_repo
-from wf.adapters.persistence.sqlite.schema import connect, upgrade
+from pokepod.adapters.persistence.sqlite.schema import connect, upgrade
 
 
 @pytest.fixture(autouse=True)
 def _never_touch_the_real_database(tmp_path, monkeypatch):
-    """Every test runs in its own temp folder, with WF_DB pointing there. A default path such as ./wf.sqlite
+    """Every test runs in its own temp folder, with POKEPOD_DB pointing there. A default path such as ./pokepod.sqlite
     then resolves inside tmp_path, never to the user's database in the repository."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("WF_DB", str(tmp_path / "wf.sqlite"))
+    monkeypatch.setenv("POKEPOD_DB", str(tmp_path / "pokepod.sqlite"))
     for key in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"):  # never the developer's real Jira
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("WF_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
+    monkeypatch.setenv("POKEPOD_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
 
 
 @pytest.fixture
 def conn(tmp_path):
     """A connection to a fresh board database, for tests of the SQLite adapters."""
-    upgrade(tmp_path / "wf.sqlite")
-    c = connect(tmp_path / "wf.sqlite")
+    upgrade(tmp_path / "pokepod.sqlite")
+    c = connect(tmp_path / "pokepod.sqlite")
     yield c
     c.close()
 
@@ -39,12 +39,12 @@ def container(tmp_path, repo):
 # --- the use cases and adapters over `conn`, for tests that exercise them against SQLite ---------------
 
 from tests.builders import clock  # noqa: E402
-from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork  # noqa: E402
-from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries  # noqa: E402
-from wf.adapters.persistence.sqlite.board_sync import SqliteBoardSync  # noqa: E402
-from wf.application.board.tickets import TicketCommands  # noqa: E402
-from wf.application.tracker.outbox import OutboxService  # noqa: E402
-from wf.bootstrap import Session, build_event_bus  # noqa: E402
+from pokepod.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork  # noqa: E402
+from pokepod.adapters.persistence.sqlite.board_queries import SqliteBoardQueries  # noqa: E402
+from pokepod.adapters.persistence.sqlite.board_sync import SqliteBoardSync  # noqa: E402
+from pokepod.application.board.tickets import TicketCommands  # noqa: E402
+from pokepod.application.tracker.outbox import OutboxService  # noqa: E402
+from pokepod.bootstrap import Session, build_event_bus  # noqa: E402
 
 
 @pytest.fixture

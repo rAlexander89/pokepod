@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from wf.adapters.runner.toolbox import AppSettings, LocalAppSession
+from pokepod.adapters.runner.toolbox import AppSettings, LocalAppSession
 
 PAGES = {
     # Fits a phone, but a 900px box forces a sideways scroll on phone-width viewports.
@@ -104,7 +104,7 @@ def test_an_app_already_answering_at_the_fixed_address_is_borrowed_not_restarted
 
 
 def local_app_answers(url: str) -> bool:
-    from wf.adapters.env import local_app
+    from pokepod.adapters.env import local_app
     return local_app.answers(url, timeout=1)
 
 

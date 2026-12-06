@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from wf.adapters.config import workspace as cfgmod
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.config import workspace as cfgmod
+from pokepod.entrypoints.web.app import create_app
 from tests.builders import migrated, board_over, payload, sync, ticket
 
 
@@ -98,7 +98,7 @@ def test_the_event_stream_opens_and_sends_the_board(client):
                 break
 
 def test_a_card_that_changes_column_is_sent_as_a_move():
-    from wf.entrypoints.web.viewmodels.pipeline import board_events
+    from pokepod.entrypoints.web.viewmodels.pipeline import board_events
     prev = {"ABC-1": ("in_dev", "<article>a</article>")}
     now = {"ABC-1": ("pr_open", "<article>a</article>")}
     events = board_events(prev, {}, now, {})
@@ -107,7 +107,7 @@ def test_a_card_that_changes_column_is_sent_as_a_move():
 
 
 def test_board_events_send_only_what_changed():
-    from wf.entrypoints.web.viewmodels.pipeline import board_events
+    from pokepod.entrypoints.web.viewmodels.pipeline import board_events
     prev = {"ABC-1": ("in_dev", "<a>1</a>"), "ABC-2": ("in_dev", "<a>2</a>"), "ABC-3": ("qa", "<a>3</a>")}
     now = {"ABC-1": ("in_dev", "<a>1 changed</a>"), "ABC-2": ("in_dev", "<a>2</a>"), "ABC-4": ("qa", "<a>4</a>")}
     kinds = sorted((e["type"], e["key"]) for e in board_events(prev, {}, now, {}))
@@ -127,7 +127,7 @@ def test_a_flagged_ticket_shows_its_flag_and_the_reason_on_the_page(tmp_path):
 
 
 def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
-    from wf.entrypoints.web import app as web_app  # noqa: F401
+    from pokepod.entrypoints.web import app as web_app  # noqa: F401
     r = client.get("/board/ticket/ABC-1/pr-card")
     assert r.status_code == 200 and "No repo linked." in r.text
     assert client.get("/board/ticket/NOPE-1/pr-card").status_code == 404
@@ -135,7 +135,7 @@ def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
 
 def test_the_pr_card_template_shows_the_verdict_and_escapes_reasons():
     from types import SimpleNamespace
-    from wf.entrypoints.web.rendering import templates
+    from pokepod.entrypoints.web.rendering import templates
     ctx = dict(empty="", key="K-1", branch="agent/K-1", head="a" * 40, pr="https://h/p/1", summary="2 files changed",
                approved="qa", last_run="ok", merged=False,
                verdict=SimpleNamespace(ok=False, reasons=["checks <b>failed</b>"]))
@@ -195,7 +195,7 @@ def test_the_promote_bar_is_served_on_its_own_for_the_page_to_refresh(client):
 def test_the_sprints_page_sends_you_to_settings_to_connect_jira(client):
     page = client.get("/board/sprints").text
     assert "Connect Jira in Settings" in page and 'href="/settings"' in page and 'type="password"' not in page
-    assert "connect Jira in Settings so wf can close sprints" in page  # the close button says why it is disabled
+    assert "connect Jira in Settings so pokepod can close sprints" in page  # the close button says why it is disabled
 
 def test_a_refused_close_shows_up_as_a_failed_step_on_the_sprints_page_with_the_reason(client):
     client.post("/agents/sprint/close", data={"sprint_id": "101"}, follow_redirects=False)  # no confirm box

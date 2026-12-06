@@ -1,8 +1,8 @@
 """Import rules for the layered architecture (see docs/architecture-plan.md).
 
-Layers, inside src/wf:
-  domain       imports only wf.domain and the stdlib; no I/O, clock, or environment
-  application  imports wf.domain and wf.application; no I/O libraries
+Layers, inside src/pokepod:
+  domain       imports only pokepod.domain and the stdlib; no I/O, clock, or environment
+  application  imports pokepod.domain and pokepod.application; no I/O libraries
   adapters     imports application and domain, never entrypoints or bootstrap
   entrypoints  imports application, domain, and bootstrap, never adapters
   bootstrap.py the composition root: the one module that knows which adapter implements each port
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "wf"
+SRC = Path(__file__).resolve().parents[1] / "src" / "pokepod"
 LAYERS = ("domain", "application", "adapters", "entrypoints", "plugin_api")
 
 # Libraries that do I/O. The domain and application layers must not import them.
@@ -26,12 +26,12 @@ IO_SUBMODULES = {"urllib.request", "urllib.error", "urllib.response"}
 IMPURE_ATTRS = {("time", "time"), ("time", "monotonic"), ("time", "sleep"), ("os", "environ"), ("os", "getenv"),
                 ("datetime", "now"), ("datetime", "utcnow")}
 
-# What each layer may import from within wf.
-ALLOWED_WF = {
-    "domain": ("wf.domain",),
-    "application": ("wf.domain", "wf.application", "wf.plugin_api"),  # the host implements the plugin contracts
-    "adapters": ("wf.domain", "wf.application", "wf.adapters", "wf.plugin_api"),
-    "entrypoints": ("wf.domain", "wf.application", "wf.bootstrap", "wf.entrypoints"),
+# What each layer may import from within pokepod.
+ALLOWED_POKEPOD = {
+    "domain": ("pokepod.domain",),
+    "application": ("pokepod.domain", "pokepod.application", "pokepod.plugin_api"),  # the host implements the plugin contracts
+    "adapters": ("pokepod.domain", "pokepod.application", "pokepod.adapters", "pokepod.plugin_api"),
+    "entrypoints": ("pokepod.domain", "pokepod.application", "pokepod.bootstrap", "pokepod.entrypoints"),
     "plugin_api": (),  # the contracts a plugin imports: standard library only, so it can ship on its own
 }
 
@@ -42,8 +42,8 @@ def _imports(tree: ast.AST) -> list[str]:
         if isinstance(node, ast.Import):
             names += [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            if node.module == "wf":  # "from wf import board": the imported name is the module
-                names += [f"wf.{a.name}" for a in node.names]
+            if node.module == "pokepod":  # "from pokepod import board": the imported name is the module
+                names += [f"pokepod.{a.name}" for a in node.names]
             else:
                 names.append(node.module)
     return names
@@ -62,8 +62,8 @@ def violations(layer: str, source: str) -> list[str]:
         top = name.split(".")[0]
         if pure and (top in IO_MODULES or any(name == m or name.startswith(m + ".") for m in IO_SUBMODULES)):
             found.append(f"imports the I/O library {name}")
-        if top == "wf":
-            allowed = ALLOWED_WF[layer]
+        if top == "pokepod":
+            allowed = ALLOWED_POKEPOD[layer]
             if not _under(name, allowed):
                 found.append(f"imports {name}, outside {', '.join(allowed)}")
     if pure:
@@ -90,27 +90,27 @@ def test_a_domain_module_may_not_import_io_or_adapters():
     assert violations("domain", "import urllib.request\n")
     assert not violations("domain", "from urllib.parse import urlsplit\n")
     assert violations("domain", "import subprocess as sp\n")
-    assert violations("domain", "from wf.adapters import sqlite\n")
-    assert violations("domain", "from wf import board\n")
-    assert violations("domain", "from wf.application.ports import x\n")
+    assert violations("domain", "from pokepod.adapters import sqlite\n")
+    assert violations("domain", "from pokepod import board\n")
+    assert violations("domain", "from pokepod.application.ports import x\n")
     assert violations("domain", "import time\nx = time.time()\n")
     assert violations("domain", "import os\nx = os.environ['A']\n")
-    assert not violations("domain", "from wf.domain.board import Ticket\nimport dataclasses\n")
+    assert not violations("domain", "from pokepod.domain.board import Ticket\nimport dataclasses\n")
 
 
 def test_an_application_module_may_use_the_domain_and_its_ports_only():
-    assert not violations("application", "from wf.domain.board import Ticket\nfrom wf.application.ports import x\n")
-    assert violations("application", "from wf.adapters.sqlite import Repo\n")
+    assert not violations("application", "from pokepod.domain.board import Ticket\nfrom pokepod.application.ports import x\n")
+    assert violations("application", "from pokepod.adapters.sqlite import Repo\n")
     assert violations("application", "import httpx\n")
 
 
 def test_adapters_and_entrypoints_keep_their_sides():
-    assert not violations("adapters", "import sqlite3\nfrom wf.application.ports import x\n")
-    assert violations("adapters", "from wf.entrypoints.web import app\n")
-    assert violations("adapters", "from wf import bootstrap\n")
-    assert not violations("entrypoints", "from wf.application import use_cases\nfrom wf.bootstrap import Container\n")
-    assert violations("entrypoints", "from wf.adapters.sqlite import Repo\n")
-    assert violations("application", "from wf.bootstrap import Container\n")
+    assert not violations("adapters", "import sqlite3\nfrom pokepod.application.ports import x\n")
+    assert violations("adapters", "from pokepod.entrypoints.web import app\n")
+    assert violations("adapters", "from pokepod import bootstrap\n")
+    assert not violations("entrypoints", "from pokepod.application import use_cases\nfrom pokepod.bootstrap import Container\n")
+    assert violations("entrypoints", "from pokepod.adapters.sqlite import Repo\n")
+    assert violations("application", "from pokepod.bootstrap import Container\n")
 
 
 # --- the code ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ def test_only_entrypoints_may_import_the_composition_root():
     for path in _modules():
         layer = _layer_of(path)
         if layer in ("domain", "application", "adapters"):
-            assert "wf.bootstrap" not in _imports(ast.parse(path.read_text())), str(path.relative_to(SRC))
+            assert "pokepod.bootstrap" not in _imports(ast.parse(path.read_text())), str(path.relative_to(SRC))
 
 
 @pytest.mark.parametrize("layer", LAYERS)
@@ -157,14 +157,14 @@ def _context_of(path: Path) -> str | None:
 
 
 def test_domain_contexts_depend_only_on_the_shared_kernel():
-    """Each bounded context stands alone: it may import wf.domain.shared and itself, never another context."""
+    """Each bounded context stands alone: it may import pokepod.domain.shared and itself, never another context."""
     breaches = {}
     for path in _modules():
         ctx = _context_of(path)
         if ctx is None:
             continue
         for name in _imports(ast.parse(path.read_text())):
-            if name.startswith("wf.domain.") and name.split(".")[2] not in (ctx, "shared"):
+            if name.startswith("pokepod.domain.") and name.split(".")[2] not in (ctx, "shared"):
                 breaches.setdefault(str(path.relative_to(SRC)), []).append(name)
     assert not breaches, breaches
 
@@ -173,7 +173,7 @@ def test_the_shared_kernel_imports_nothing_from_a_context():
     for path in _modules():
         if path.relative_to(SRC).parts[:2] == ("domain", "shared"):
             for name in _imports(ast.parse(path.read_text())):
-                assert not (name.startswith("wf.domain.") and name.split(".")[2] != "shared"), (path, name)
+                assert not (name.startswith("pokepod.domain.") and name.split(".")[2] != "shared"), (path, name)
 
 
 def test_every_domain_package_is_a_known_context():

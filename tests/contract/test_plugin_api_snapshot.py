@@ -9,7 +9,7 @@ import inspect
 import sys
 from pathlib import Path
 
-import wf.plugin_api as api
+import pokepod.plugin_api as api
 
 SNAPSHOT = Path(__file__).with_name("plugin_api_snapshot.txt")
 

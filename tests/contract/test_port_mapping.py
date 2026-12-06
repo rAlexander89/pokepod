@@ -6,7 +6,7 @@ Status for each method:
         table is updated when the gap closes
   new   no implementation yet (impl is None)
 
-The implementations live in wf.adapters.contracts. Each wraps existing code: the board, the forge, the git
+The implementations live in pokepod.adapters.contracts. Each wraps existing code: the board, the forge, the git
 workspace, the model port. Nothing here changes behavior.
 """
 
@@ -15,12 +15,12 @@ import typing
 
 import pytest
 
-from wf import plugin_api as api
-from wf.adapters.contracts.items import BoardItemSource
-from wf.adapters.contracts.models import ModelPortRunner
-from wf.adapters.contracts.source_control import ForgeSourceControl
-from wf.adapters.contracts.workspace import GitWorkspaceAdapter
-from wf_claude_code import ClaudeCodeRunner
+from pokepod import plugin_api as api
+from pokepod.adapters.contracts.items import BoardItemSource
+from pokepod.adapters.contracts.models import ModelPortRunner
+from pokepod.adapters.contracts.source_control import ForgeSourceControl
+from pokepod.adapters.contracts.workspace import GitWorkspaceAdapter
+from pokepod_claude_code import ClaudeCodeRunner
 
 SAME, GAP, NEW = "same", "gap", "new"
 
@@ -56,7 +56,7 @@ MAP = [
     ("ModelRunner", "complete", ModelPortRunner, "complete", SAME, "the model port; per-request model not supported"),
 
     ("AgentRunner", "run", ClaudeCodeRunner, "run", SAME,
-     "the claude-code plugin's runner. The host's contract adapter (wf.adapters.contracts.agents) refuses a run "
+     "the claude-code plugin's runner. The host's contract adapter (pokepod.adapters.contracts.agents) refuses a run "
      "with a gateway scope, since the contract has no field for it; tool grants are not enforced until the engine's "
      "dispatch exists"),
 

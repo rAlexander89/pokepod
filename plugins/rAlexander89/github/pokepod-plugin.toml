@@ -1,0 +1,16 @@
+name = "github"
+version = "0.1.0"
+api = ">=0.1,<0.2"            # the plugin API range it was written against
+provides = ["SourceControl"]  # ports it implements
+capabilities = ["network", "subprocess"]  # declared for the consent prompt; not enforced in v1
+display_name = "GitHub"
+description = "Pull requests, merges, CI status, and the GitHub webhook, through the gh CLI."
+source = "https://github.com/rAlexander89/pokepod-plugin-github"
+
+[author]
+slug = "rAlexander89"       # the first half of the plugin's identity
+name = "<your name>"
+twitter = "lda_trb"
+linkedin = "https://www.linkedin.com/in/ryan-acosta-1aa428198/"
+source_control = "github"
+source_control_username = "rAlexander89"

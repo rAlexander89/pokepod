@@ -2,10 +2,10 @@
 import pytest
 
 from tests.fakes import MemoryBoardState, MemoryBoardUnitOfWork
-from wf.application.board.tickets import TicketCommands
-from wf.bootstrap import build_event_bus
-from wf.domain.board.errors import BoardError
-from wf.domain.board.events import TicketEvent, approvals_at, approvals_since_stage, changed_since, perf_requested
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.bootstrap import build_event_bus
+from pokepod.domain.board.errors import BoardError
+from pokepod.domain.board.events import TicketEvent, approvals_at, approvals_since_stage, changed_since, perf_requested
 
 
 @pytest.fixture
@@ -142,7 +142,7 @@ def test_history_questions_are_pure():
 # --- the outbox -------------------------------------------------------------------------------
 
 from tests.fakes import MemoryBoardState as _State  # noqa: E402
-from wf.application.tracker.outbox import OutboxService  # noqa: E402
+from pokepod.application.tracker.outbox import OutboxService  # noqa: E402
 
 
 @pytest.fixture
@@ -197,7 +197,7 @@ def test_an_ack_makes_a_sent_item_final_and_a_stuck_one_can_be_retried(commands,
 # --- the pipeline service, with every port in memory ------------------------------------------------
 
 from tests.fakes import MemoryAgentRuns, MemoryBoardQueries, MemoryPauseState  # noqa: E402
-from wf.application.delivery.pipeline import PipelineService  # noqa: E402
+from pokepod.application.delivery.pipeline import PipelineService  # noqa: E402
 
 
 class FakeWorkspace:

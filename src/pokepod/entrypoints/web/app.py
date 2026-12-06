@@ -1,0 +1,210 @@
+"""Web app: links (internal repos and Jira boards), workflow runs, the board, and the agents pipeline.
+
+Pages are server-rendered from view models. htmx swaps fragments for form posts; Alpine handles local UI
+state. Config comes from POKEPOD_CONFIG and the SQLite file from POKEPOD_DB.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from pokepod.application.plugins.registry import RegistrationError
+from pokepod.application.ports.tracker import IssueReader, TrackerError
+from pokepod.bootstrap import Container
+from pokepod.domain.tracker.changelog import issue_key_from_webhook
+from pokepod.entrypoints.web import activity
+from pokepod.entrypoints.web.rendering import go, redirect, render
+from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
+from pokepod.entrypoints.web.viewmodels.runs import RunsViewModel, RunStatusViewModel, RunViewModel, start_run
+from pokepod.entrypoints.web.viewmodels.usage import SprintUsageViewModel, TicketUsageViewModel, UsageViewModel
+
+
+def create_app(
+    config_path: Path | None = None,
+    db_path: Path | None = None,
+    jira: IssueReader | None = None,
+    webhook_token: str | None = None,
+    plugins=None,
+    api_token: str | None = None,
+) -> FastAPI:
+    config_path = Path(config_path or Container.default_config_path())
+    db_path = Path(db_path or os.environ.get("POKEPOD_DB", "pokepod.sqlite"))
+    container = Container(db_path, config_path, log=activity.Activity(), plugins=plugins)
+    jr = jira or container.issue_reader()
+    pipeline = container.trigger_pipeline(
+        fetch_changelog=lambda key: jr.get_issue_changelog(key),
+        search_keys=lambda: [],  # the poll is run by `pokepod poll`, not by the web app
+    )
+    token = webhook_token if webhook_token is not None else os.environ.get("POKEPOD_WEBHOOK_TOKEN", "")
+
+    app = FastAPI(title="pokepod")
+
+    @app.get("/")
+    def root():
+        return redirect("/runs")
+
+    # --- links ---------------------------------------------------------------
+
+    @app.get("/links", response_class=HTMLResponse)
+    def links_page(request: Request):
+        return render(request, LinksViewModel.load(container))
+
+    @app.post("/links/repo", response_class=HTMLResponse)
+    def add_repo(request: Request, name: str = Form(...), repo_path: str = Form(...)):
+        return render(request, LinksPanelViewModel.add_repo(container, name, repo_path))
+
+    @app.post("/links/repo/remove", response_class=HTMLResponse)
+    def remove_repo(request: Request, name: str = Form(...)):
+        return render(request, LinksPanelViewModel.remove_repo(container, name))
+
+    @app.post("/links/board", response_class=HTMLResponse)
+    def add_board(request: Request, provider: str = Form(...), ref: str = Form(...), label: str = Form("")):
+        return render(request, LinksPanelViewModel.add_board(container, provider, ref, label))
+
+    @app.post("/links/board/remove", response_class=HTMLResponse)
+    def remove_board(request: Request, provider: str = Form(...), ref: str = Form(...)):
+        return render(request, LinksPanelViewModel.remove_board(container, provider, ref))
+
+    @app.post("/links/check", response_class=HTMLResponse)
+    def check_links(request: Request):
+        return render(request, CheckViewModel.run(container, jr))
+
+    # --- jira webhook --------------------------------------------------------
+
+    @app.post("/webhooks/jira")
+    async def jira_webhook(request: Request, token_param: str = ""):
+        # Fails closed: with no token configured, every request is refused.
+        if not token or token_param != token:
+            raise HTTPException(403, "bad token")
+        payload = await request.json()
+        key = issue_key_from_webhook(payload)
+        if key is None:
+            pipeline.changes.mark_webhook()
+            return {"routed": 0}
+        try:
+            decisions = pipeline.on_webhook(key)
+        except TrackerError as e:
+            raise HTTPException(502, str(e))
+        return {"routed": len(decisions), "actions": [d.action for d in decisions]}
+
+    # --- runs ----------------------------------------------------------------
+
+    @app.post("/notices/{notice_id}/retry")
+    def retry_notice(notice_id: int, request: Request):
+        notices = container.notices()
+        notice = next((n for n in notices.open_notices() if n["id"] == notice_id), None)
+        retry = container.retry_actions().get(notice["action"]) if notice and notice["action"] else None
+        if notice is not None and retry is not None:
+            try:
+                retry()
+            except Exception as e:  # the failure becomes the open notice; the old one is resolved below
+                notices.resolve_action(notice["action"])
+                notices.raise_notice("error", notice["source"], str(e), action=notice["action"])
+            else:
+                notices.resolve_action(notice["action"])
+                notices.raise_notice("success", notice["source"], f"{notice['source']}: try again succeeded",
+                                     action=notice["action"])
+        return redirect(request.headers.get("referer") or "/runs")
+
+    @app.post("/notices/{notice_id}/dismiss")
+    def dismiss_notice(notice_id: int, request: Request):
+        container.notices().acknowledge(notice_id)
+        return redirect(request.headers.get("referer") or "/runs")
+
+    @app.get("/notifications", response_class=HTMLResponse)
+    def notifications_page(request: Request):
+        from pokepod.entrypoints.web.viewmodels.notifications import NotificationsViewModel
+        return render(request, NotificationsViewModel.load(container))
+
+    @app.get("/usage", response_class=HTMLResponse)
+    def usage_page(request: Request):
+        return render(request, UsageViewModel.load(container))
+
+    @app.get("/usage/sprint/{sprint}", response_class=HTMLResponse)
+    def sprint_usage_page(request: Request, sprint: str):
+        vm = SprintUsageViewModel.load(container, sprint)
+        if vm is None:
+            raise HTTPException(404, "no runs in this sprint")
+        return render(request, vm)
+
+    @app.get("/usage/{key}", response_class=HTMLResponse)
+    def ticket_usage_page(request: Request, key: str):
+        vm = TicketUsageViewModel.load(container, key)
+        if vm is None:
+            raise HTTPException(404, "no runs for this ticket")
+        return render(request, vm)
+
+    @app.get("/runs", response_class=HTMLResponse)
+    def runs_page(request: Request):
+        return render(request, RunsViewModel.load(container))
+
+    @app.get("/runs/{run_id}", response_class=HTMLResponse)
+    def run_page(request: Request, run_id: str):
+        vm = RunStatusViewModel.load(container, run_id)
+        if vm is None:
+            raise HTTPException(404, "no such run")
+        return render(request, RunViewModel(run=vm.run, snap=vm.snap))
+
+    @app.post("/runs")
+    def start(request: Request, brief: str = Form(..., alias="request")):
+        brief = brief.strip()
+        if not brief:
+            raise HTTPException(422, "request is empty")
+        return go(request, f"/runs/{start_run(container, brief)}")
+
+    @app.post("/runs/{run_id}/decision", response_class=HTMLResponse)
+    def decide(request: Request, run_id: str, approved: str = Form(...)):
+        vm = RunStatusViewModel.decide(container, run_id, approved == "yes")
+        if vm is None:
+            raise HTTPException(404, "no such run")
+        return render(request, vm)
+
+    from pokepod.entrypoints.web.board_views import mount_board
+
+    app.state.notices = container.notices()  # every page shows the open count from this port
+    mount_board(app, container)
+    from pokepod.entrypoints.web.settings_views import mount_settings
+    mount_settings(app, container)
+    from pokepod.entrypoints.web.agents_views import mount_agents
+
+    mount_agents(app, container)
+    from pokepod.entrypoints.web.api import mount_api
+
+    mount_api(app, container, api_token if api_token is not None else os.environ.get("POKEPOD_API_TOKEN") or None)
+    mount_plugin_routes(app, container.plugins.registry.routes)  # last: the core's paths are taken first
+    mount_plugin_screens(app, container.plugins.registry.screens)
+    return app
+
+
+def mount_plugin_screens(app: FastAPI, screens) -> None:
+    """Each plugin screen is a page at its path, with a navigation tab. The core's own paths are taken first."""
+    from fastapi.responses import HTMLResponse
+    from pokepod.entrypoints.web.rendering import templates
+    served = {getattr(r, "path", None) for r in app.routes}
+    tabs = []
+    for screen in screens:
+        if screen.path in served:
+            raise RegistrationError(f"{screen.plugin} cannot serve {screen.path}: the core already serves it")
+
+        def page(request: Request, _handler=screen.handler):
+            return HTMLResponse(_handler(request))
+
+        app.add_api_route(screen.path, page, methods=["GET"], response_class=HTMLResponse)
+        served.add(screen.path)
+        tabs.append((screen.tab, screen.path))
+    templates.env.globals["plugin_tabs"] = tabs
+
+
+def mount_plugin_routes(app: FastAPI, routes) -> None:
+    """Serve the paths the plugins registered. A path the core already serves is an error, not an overwrite."""
+    served = {(getattr(r, "path", None), m) for r in app.routes for m in (getattr(r, "methods", None) or ())}
+    for route in routes:
+        taken = [m for m in route.methods if (route.path, m) in served]
+        if taken:
+            raise RegistrationError(f"{route.plugin} cannot serve {route.path} {taken}: the core already serves it")
+        app.add_api_route(route.path, route.handler, methods=list(route.methods))
+        served.update((route.path, m) for m in route.methods)

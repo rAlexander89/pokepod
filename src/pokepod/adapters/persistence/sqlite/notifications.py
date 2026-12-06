@@ -1,0 +1,62 @@
+"""The notice log: the SQLite adapter for the notice ports. Notices are kept with their kind, source, and message."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Callable
+
+from pokepod.adapters.persistence.sqlite.schema import connect
+from pokepod.application.ports.notifications import NOTICE_KINDS, NoticeQueries, NoticeSink
+
+
+class NotificationLog(NoticeSink, NoticeQueries):
+    def __init__(self, db_path: Path, clock: Callable[[], float] = time.time):
+        self._db = Path(db_path)
+        self._clock = clock
+
+    def raise_notice(self, kind: str, source: str, message: str, action: str = "", ticket: str = "",
+                     stage: str = "") -> None:
+        if kind not in NOTICE_KINDS:
+            raise ValueError(f"a notice is one of {NOTICE_KINDS}, not {kind!r}")
+        conn = connect(self._db)
+        try:
+            with conn:
+                conn.execute("insert into notification (created_at, kind, source, message, action, ticket, stage) "
+                             "values (?, ?, ?, ?, ?, ?, ?)",
+                             (int(self._clock()), kind, source, message, action, ticket, stage))
+        finally:
+            conn.close()
+
+    def open_notices(self) -> list[dict]:
+        conn = connect(self._db)
+        try:
+            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage from notification "
+                                "where acknowledged_at is null order by id desc").fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def acknowledge(self, notice_id: int) -> bool:
+        conn = connect(self._db)
+        try:
+            with conn:
+                cur = conn.execute("update notification set acknowledged_at = ? where id = ? and acknowledged_at is null",
+                                   (int(self._clock()), notice_id))
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+    def resolve_action(self, action: str) -> int:
+        if not action:
+            return 0
+        conn = connect(self._db)
+        try:
+            with conn:
+                cur = conn.execute(
+                    "update notification set acknowledged_at = ? where action = ? and acknowledged_at is null "
+                    "and kind in ('error', 'warning')", (int(self._clock()), action))
+            return cur.rowcount
+        finally:
+            conn.close()
+

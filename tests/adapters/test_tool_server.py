@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from wf import plugin_api as api
-from wf.adapters.tools import CATALOGUE, ToolServer, build_table, serve
-from wf.adapters.tools.server import wire_name, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, NOT_GRANTED, PARSE_ERROR
+from pokepod import plugin_api as api
+from pokepod.adapters.tools import CATALOGUE, ToolServer, build_table, serve
+from pokepod.adapters.tools.server import wire_name, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, NOT_GRANTED, PARSE_ERROR
 
 
 def drive(server, *messages):
@@ -225,7 +225,7 @@ def test_build_table_refuses_a_name_that_is_not_a_contract_operation():
 
 def test_every_catalogue_name_is_a_valid_tool_name_for_mcp():
     import re
-    from wf.adapters.tools.server import WIRE_NAME
+    from pokepod.adapters.tools.server import WIRE_NAME
     for spec in CATALOGUE.values():
         assert WIRE_NAME.match(wire_name(spec.name)), spec.name
         assert "." not in wire_name(spec.name)

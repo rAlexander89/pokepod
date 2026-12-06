@@ -1,0 +1,426 @@
+"""The tools an agent run uses on its own machine: its git worktree, the project's app, and the app's login."""
+
+from __future__ import annotations
+
+import http.cookiejar
+import os
+import shlex
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+from pokepod.adapters.env import local_app
+from pokepod.adapters.workspace.git import GitWorkspace
+from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
+
+
+class WorktreeToolbox:
+    def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = ""):
+        self._worktree = worktree
+        self._key = key
+        self._test_cmd = test_cmd
+
+    def head(self) -> str:
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self._worktree, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def stray_commits(self) -> tuple[bool, list[str]]:
+        return GitWorkspace(self._worktree).stray_commits(self._key)
+
+    def run_tests(self) -> dict:
+        if not self._test_cmd or self._worktree is None:
+            raise ValueError("no test command is configured for this run")
+        proc = subprocess.run(shlex.split(self._test_cmd), cwd=self._worktree, capture_output=True, text=True,
+                              timeout=900, check=False)
+        return {"exit_code": proc.returncode, "output_tail": (proc.stdout + proc.stderr)[-4000:]}
+
+    def commit(self, message: str) -> str:
+        wt = self._worktree
+        if wt is None:
+            raise ValueError("no worktree for this run")
+        subprocess.run(["git", "add", "-A"], cwd=wt, check=True, capture_output=True)
+        proc = subprocess.run(["git", "commit", "-m", message], cwd=wt, capture_output=True, text=True, check=False)
+        if proc.returncode != 0 and "nothing to commit" not in (proc.stdout + proc.stderr):
+            raise RuntimeError(proc.stderr.strip() or "git commit failed")
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+
+# Viewports for screenshot_page: name -> (width, height, phone-like). Outside the worktree, so no commit picks them up.
+VIEWPORTS: dict[str, tuple[int, int, bool]] = {
+    "desktop": (1280, 800, False),
+    "tablet": (768, 1024, False),
+    "mobile": (375, 812, True),
+    "narrow": (320, 640, True),
+}
+
+
+def _same_host(url: str, base: str) -> bool:
+    """True for the app's own host on any port (the app's API often runs on a second port). Other hosts are refused."""
+    from urllib.parse import urlsplit
+    a, b = urlsplit(url), urlsplit(base)
+    return a.scheme in ("http", "https") and a.hostname == b.hostname
+
+
+def _allowed(request, base: str) -> bool:
+    """The app's own host, and any GET for a page's scripts and styles (cookies never go to other hosts).
+    Anything else that leaves the app (a POST, a write) is refused."""
+    return _same_host(request.url, base) or request.method == "GET"
+
+
+def _port_taken(url: str) -> bool:
+    """True when something is listening on this local address (any HTTP answer, or a refused-free socket)."""
+    import socket as _socket
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    host, port = parts.hostname or "127.0.0.1", parts.port or (443 if parts.scheme == "https" else 80)
+    with _socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex((host, port)) == 0
+
+
+@dataclass(frozen=True)
+class AppSettings:
+    role: str
+    worktree: Path | None = None
+    app_cmd: str = ""  # the project's own command to start its app; "{port}" is replaced
+    app_url: str = ""  # an app already running; used instead of starting one
+    bot_email: str = ""
+    bot_credentials: Path | None = None
+    bot_app: str = "http://127.0.0.1:3002"  # the local app; bots sign in through its login form
+    runner_secret: str = ""  # sent to runner_secret_host only
+    runner_secret_host: str = ""  # the dev deploy's hostname, nothing else
+    screens_dir: str = ""  # where screenshot_page saves PNGs; a new temp folder when empty
+
+
+class LocalAppSession:
+    """The app as one run uses it. Holds the process it started and the bot's session cookies."""
+
+    def __init__(self, settings: AppSettings):
+        self._s = settings
+        self._app: subprocess.Popen | None = None
+        self._port: int | None = None
+        self._external: str | None = None
+        self._bot_jar = None
+
+    def _headers(self, url: str) -> dict[str, str]:
+        return runner_headers(url, self._s.role, self._s.runner_secret, self._s.runner_secret_host)
+
+    def start_app(self) -> dict:
+        s = self._s
+        if s.app_url and not s.app_cmd and local_app.answers(s.app_url):
+            # Only with no start command: borrow the app that is already running.
+            self._external = s.app_url.rstrip("/")
+            return {"url": self._external, "running": "already running"}
+        if not s.app_cmd or s.worktree is None:
+            raise ValueError("no app command is configured for this project")
+        if self._app is not None and self._app.poll() is None:
+            return {"url": f"http://127.0.0.1:{self._port}"}
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        cmd = s.app_cmd.replace("{port}", str(port))
+        # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
+        fixed = bool(s.app_url) and "{port}" not in s.app_cmd
+        if fixed:
+            url = s.app_url.rstrip("/")
+            # A process left from an earlier run may still hold the port: wait for it to go, never test it.
+            # One app at a time on these ports, across every process: hold a file lock until stop_app.
+            import fcntl
+            lock_path = Path(tempfile.gettempdir()) / "pokepod-app-fixed-address.lock"
+            self._lock_fd = open(lock_path, "w")
+            lock_deadline = time.time() + 900
+            while True:
+                try:
+                    fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.time() > lock_deadline:
+                        self._lock_fd.close()
+                        raise RuntimeError("another run has held the app ports for 15 minutes; try again")
+                    time.sleep(3)
+            # make go also needs the service ports; all of them must be free before we start.
+            service_urls = [url, "http://127.0.0.1:8091", "http://127.0.0.1:8092", "http://127.0.0.1:8093"]
+            deadline_free = time.time() + 90
+            while True:
+                busy = [u for u in service_urls if _port_taken(u)]
+                if not busy:
+                    break
+                if time.time() > deadline_free:
+                    raise RuntimeError(f"still in use from another process: {', '.join(busy)}; stop it, then start again")
+                time.sleep(2)
+        log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
+        self._log_path = log_path
+        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree, start_new_session=True,
+                                     stdout=log_fd, stderr=subprocess.STDOUT)
+        os.close(log_fd)
+        self._port = None if fixed else port
+        if not fixed:
+            url = f"http://127.0.0.1:{port}"
+        deadline = time.time() + (300 if fixed else 60)  # make go builds and starts four services
+        while time.time() < deadline:
+            if self._app.poll() is not None:
+                raise RuntimeError(f"the app exited during startup (code {self._app.returncode})")
+            try:
+                urllib.request.urlopen(url + "/", timeout=2).close()
+                if fixed:
+                    time.sleep(3)  # it must still answer a few seconds later, not just once
+                    urllib.request.urlopen(url + "/", timeout=5).close()
+                    self._external = url  # the tools fetch and screenshot this address
+                return {"url": url, "log": self._log_path}
+            except Exception:
+                time.sleep(0.5)
+        self.stop_app()
+        raise RuntimeError(f"the app did not answer at {url} in time")
+
+    def _base_url(self) -> str:
+        if self._external is not None:
+            return self._external
+        if self._app is None or self._app.poll() is not None or self._port is None:
+            raise ValueError("the app is not running; call start_app first")
+        return f"http://127.0.0.1:{self._port}"
+
+    def screenshot_page(self, path: str, viewports: list[str] | None = None) -> dict:
+        """Render a page in a headless Chromium at each viewport, full length, and save a PNG of each.
+
+        Each result says whether the page scrolls sideways at that width.
+        """
+        from playwright.sync_api import sync_playwright  # imported here: only this tool needs the browser
+
+        names = list(viewports) if viewports else list(VIEWPORTS)
+        unknown = [n for n in names if n not in VIEWPORTS]
+        if unknown:
+            raise ValueError(f"unknown viewport(s) {unknown}; choose from {list(VIEWPORTS)}")
+        base = self._base_url()
+        url = f"{base}{path}"
+        out_dir = Path(self._s.screens_dir) if self._s.screens_dir else Path(tempfile.mkdtemp(prefix="pokepod-screens-"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+
+        results = []
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                for name in names:
+                    width, height, mobile = VIEWPORTS[name]
+                    ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                              has_touch=mobile, device_scale_factor=2)  # 2x: small icons stay legible
+
+
+                    if cookies:
+                        ctx.add_cookies(cookies)
+                    page = ctx.new_page()
+                    resp = page.goto(url, wait_until="load", timeout=60000)
+                    page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                    shot = out_dir / f"{stamp}-{name}.png"
+                    page.screenshot(path=str(shot), full_page=True)
+                    m = page.evaluate("() => ({sw: document.documentElement.scrollWidth, "
+                                      "cw: document.documentElement.clientWidth, "
+                                      "h: document.documentElement.scrollHeight})")
+                    results.append({"viewport": name, "width": width, "height": height,
+                                    "http_status": resp.status if resp else None, "path": str(shot),
+                                    "page_height": m["h"], "horizontal_overflow": m["sw"] > m["cw"]})
+                    ctx.close()
+            finally:
+                browser.close()
+        return {"url": url, "screenshots": results}
+
+    def inspect_interaction(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        """Click an element, then tab to it: report its outline and border at rest, after a click, and on keyboard focus.
+
+        Saves a PNG of the element after the click. The requests are the same as screenshot_page's: local only.
+        """
+        from playwright.sync_api import sync_playwright
+
+        if viewport not in VIEWPORTS:
+            raise ValueError(f"unknown viewport {viewport!r}; choose from {list(VIEWPORTS)}")
+        width, height, mobile = VIEWPORTS[viewport]
+        base = self._base_url()
+        url = f"{base}{path}"
+        out_dir = Path(self._s.screens_dir) if self._s.screens_dir else Path(tempfile.mkdtemp(prefix="pokepod-screens-"))
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+        style_js = ("(el) => { const c = getComputedStyle(el); return {outlineStyle: c.outlineStyle, "
+                    "outlineColor: c.outlineColor, outlineWidth: c.outlineWidth, borderTopColor: c.borderTopColor, "
+                    "borderTopWidth: c.borderTopWidth, boxShadow: c.boxShadow}; }")
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                          has_touch=mobile, device_scale_factor=1)
+
+                if cookies:
+                    ctx.add_cookies(cookies)
+                page = ctx.new_page()
+                resp = page.goto(url, wait_until="load", timeout=60000)
+                page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                el = page.locator(selector).first
+                if el.count() == 0:
+                    raise ValueError(f"no element matches {selector!r} on {path}")
+                at_rest = el.evaluate(style_js)
+                el.click()
+                page.wait_for_timeout(300)
+                after_click = el.evaluate(style_js)
+                shot = out_dir / f"{stamp}-{viewport}-click.png"
+                el.screenshot(path=str(shot))
+                # Keyboard: reset focus, then tab until the element has focus.
+                page.evaluate("() => document.activeElement && document.activeElement.blur()")
+                keyboard = None
+                reached = False
+                for _ in range(60):
+                    page.keyboard.press("Tab")
+                    if el.evaluate("(e) => document.activeElement === e"):
+                        reached = True
+                        keyboard = el.evaluate(style_js)
+                        break
+                return {"url": url, "selector": selector, "http_status": resp.status if resp else None,
+                        "at_rest": at_rest, "after_click": after_click, "keyboard_focus_reached": reached,
+                        "keyboard_focus": keyboard, "click_screenshot": str(shot)}
+            finally:
+                browser.close()
+
+    def measure_scroll(self, path: str, selector: str, viewport: str = "desktop") -> dict:
+        """Scroll an element from top to bottom in the browser and time each frame: smooth scrolling has few long frames."""
+        from playwright.sync_api import sync_playwright
+
+        if viewport not in VIEWPORTS:
+            raise ValueError(f"unknown viewport {viewport!r}; choose from {list(VIEWPORTS)}")
+        width, height, mobile = VIEWPORTS[viewport]
+        base = self._base_url()
+        url = f"{base}{path}"
+        cookies = [{"name": c.name, "value": c.value, "url": base} for c in (self._bot_jar or [])]
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(viewport={"width": width, "height": height}, is_mobile=mobile,
+                                          has_touch=mobile, device_scale_factor=1)
+
+                if cookies:
+                    ctx.add_cookies(cookies)
+                page = ctx.new_page()
+                page.goto(url, wait_until="load", timeout=60000)
+                page.wait_for_timeout(3000)  # let the page scripts fill in its data
+                if page.locator(selector).count() == 0:
+                    raise ValueError(f"no element matches {selector!r} on {path}")
+                result = page.evaluate("""async (sel) => {
+                    const el = document.querySelector(sel);
+                    const style = getComputedStyle(el).scrollBehavior;
+                    el.scrollTop = 0;
+                    const gaps = [];
+                    let last = performance.now();
+                    const steps = 90;
+                    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+                    for (let i = 1; i <= steps; i++) {
+                        await new Promise(r => requestAnimationFrame(() => {
+                            const now = performance.now();
+                            gaps.push(now - last); last = now;
+                            el.scrollTop = (max * i) / steps;
+                            r();
+                        }));
+                    }
+                    const sorted = gaps.slice(1).sort((a, b) => a - b);
+                    const pct = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] || 0;
+                    return { scrollBehavior: style, scrollable: max, frames: sorted.length,
+                             p95FrameMs: Math.round(pct(0.95) * 10) / 10,
+                             longFrames: sorted.filter(g => g > 33).length };
+                }""", selector)
+                return {"url": url, "selector": selector, "viewport": viewport, **result}
+            finally:
+                browser.close()
+
+    def fetch_local(self, path: str) -> dict:
+        url = f"{self._base_url()}{path}"
+        req = urllib.request.Request(url, headers=self._headers(url))
+        if self._bot_jar is not None:
+            self._bot_jar.add_cookie_header(req)  # the bot's session, so pages render signed in
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return {"status": resp.status, "body": resp.read(MAX_FETCH_BYTES).decode(errors="replace")}
+        except urllib.error.HTTPError as e:
+            return {"status": e.code, "body": e.read(MAX_FETCH_BYTES).decode(errors="replace")}
+
+    def stop_app(self) -> dict:
+        self._external = None  # an app we only borrowed is never stopped
+        lock = getattr(self, "_lock_fd", None)
+        if lock is not None:
+            try:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                lock.close()
+            except Exception:
+                pass
+            self._lock_fd = None
+        if self._app is not None and self._app.poll() is None:
+            # The app was started in its own session: stop the whole group, so its services stop too.
+            try:
+                os.killpg(self._app.pid, signal.SIGTERM)
+                self._app.wait(timeout=20)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(self._app.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self._app = None
+        return {"stopped": True}
+
+    # --- the bot's login --------------------------------------------------------------------
+
+    def _password(self) -> str:
+        path = self._s.bot_credentials
+        if path is None or not path.exists():
+            raise ValueError("no credentials file is configured for this run")
+        return bot_password(path.read_text(), self._s.role)
+
+    def _opener(self):
+        if self._bot_jar is None:
+            self._bot_jar = http.cookiejar.CookieJar()
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None  # keep the 303 so the login result is visible
+
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self._bot_jar), NoRedirect)
+
+    def _form(self, path: str, form: dict) -> tuple[int, str]:
+        data = urllib.parse.urlencode(form).encode()
+        target = self._s.bot_app.rstrip("/") + path
+        req = urllib.request.Request(target, data=data, method="POST", headers=self._headers(target))
+        try:
+            with self._opener().open(req, timeout=20) as resp:
+                return resp.status, resp.headers.get("Location", "")
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location", "")
+
+    def bot_login(self) -> dict:
+        s = self._s
+        if not s.bot_email:
+            raise ValueError("this run has no bot account")
+        status, location = self._form("/login", {"email": s.bot_email, "password": self._password()})
+        if status != 303 or location.startswith("/login"):
+            raise PermissionError(f"login failed for {s.bot_email} (HTTP {status})")
+        # The session cookie must open a page that needs a login.
+        try:
+            target = s.bot_app.rstrip("/") + "/search"
+            req = urllib.request.Request(target, headers=self._headers(target))
+            with self._opener().open(req, timeout=20) as resp:
+                if resp.status != 200:
+                    raise PermissionError("logged in, but the session is not accepted")
+        except urllib.error.HTTPError as e:
+            raise PermissionError(f"logged in, but the session check failed (HTTP {e.code})")
+        return {"logged_in": True, "email": s.bot_email}
+
+    def bot_logout(self) -> dict:
+        status, _ = self._form("/logout", {})
+        self._bot_jar = None
+        return {"logged_out": status in (200, 303)}

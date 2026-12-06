@@ -1,5 +1,5 @@
 from tests.builders import migrated
-from wf.entrypoints import cli
+from pokepod.entrypoints import cli
 
 
 def run(tmp_path, *args):
@@ -8,12 +8,12 @@ def run(tmp_path, *args):
 
 def test_link_list_unlink(tmp_path, capsys):
     migrated(tmp_path)
-    assert run(tmp_path, "link", "repo", "api", "/srv/wf/api.git") == 0
+    assert run(tmp_path, "link", "repo", "api", "/srv/pokepod/api.git") == 0
     assert run(tmp_path, "link", "board", "jira", "12", "--label", "Platform") == 0
     capsys.readouterr()
     assert run(tmp_path, "list") == 0
     out = capsys.readouterr().out
-    assert "repo   api" in out and "/srv/wf/api.git" in out
+    assert "repo   api" in out and "/srv/pokepod/api.git" in out
     assert "board  jira   12  (Platform)" in out
 
     assert run(tmp_path, "unlink", "jira", "12") == 0
@@ -28,9 +28,9 @@ def test_bad_input_returns_error_code(tmp_path, capsys):
 
 def test_relinking_is_idempotent(tmp_path, capsys):
     migrated(tmp_path)
-    run(tmp_path, "link", "repo", "api", "/srv/wf/api.git")
+    run(tmp_path, "link", "repo", "api", "/srv/pokepod/api.git")
     capsys.readouterr()
-    assert run(tmp_path, "link", "repo", "api", "/srv/wf/api.git") == 0
+    assert run(tmp_path, "link", "repo", "api", "/srv/pokepod/api.git") == 0
     assert "already linked" in capsys.readouterr().out
 
 
@@ -45,7 +45,7 @@ def test_run_and_resume_through_cli(tmp_path, capsys):
 
 
 def test_a_linked_repo_keeps_its_forge_and_host_when_the_config_is_read_again(tmp_path):
-    from wf.adapters.config import workspace as cfgmod
+    from pokepod.adapters.config import workspace as cfgmod
     path = tmp_path / "workflow.json"
     cfg = cfgmod.Config()
     cfg.add_repo("a", "/x", "g/a", forge="gitlab", host="git.example.com")

@@ -9,17 +9,17 @@ import json
 import pytest
 
 from tests.builders import make_container, migrated
-from wf import plugin_api as api
-from wf.adapters.config import workspace as cfgio
-from wf.adapters.config.workspace import Config, ModelConfig
-from wf.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
-from wf.adapters.contracts.models import PluginModel
-from wf.adapters.plugins import discovery
-from wf.application.plugins.loader import load
-from wf.domain.execution.agent_run import AgentRunRequest
-from wf.domain.execution.model import ModelError, ProviderNotAllowed
-from wf.entrypoints import cli
-from wf_claude_code import Plugin
+from pokepod import plugin_api as api
+from pokepod.adapters.config import workspace as cfgio
+from pokepod.adapters.config.workspace import Config, ModelConfig
+from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
+from pokepod.adapters.contracts.models import PluginModel
+from pokepod.adapters.plugins import discovery
+from pokepod.application.plugins.loader import load
+from pokepod.domain.execution.agent_run import AgentRunRequest
+from pokepod.domain.execution.model import ModelError, ProviderNotAllowed
+from pokepod.entrypoints import cli
+from pokepod_claude_code import Plugin
 
 PLUGIN = "rAlexander89/claude-code"
 
@@ -91,8 +91,8 @@ def test_without_the_plugin_the_model_is_refused_with_the_reason(tmp_path):
 
 def test_the_core_providers_still_come_from_the_core(tmp_path):
     container = make_container(tmp_path, plugins=load([], enabled=[]))
-    cfg = ModelConfig(provider="anthropic-api", model="m", api_key_env="WF_KEY")
-    with pytest.raises(ModelError, match="WF_KEY is not set"):
+    cfg = ModelConfig(provider="anthropic-api", model="m", api_key_env="POKEPOD_KEY")
+    with pytest.raises(ModelError, match="POKEPOD_KEY is not set"):
         container.model(cfg, env={})
 
 
@@ -128,8 +128,8 @@ def test_the_gateway_scope_reaches_the_plugin_as_its_env(tmp_path):
             return api.AgentRunResult(status="completed", output="done", exit_code=0)
 
     runner = PluginAgentRunner(Spy(), not_enabled="no")
-    runner.run(_run_request(tmp_path, gateway_env={"WF_ROLE": "dev", "WF_KEY": "ABC-1"}))
-    assert calls[0].env == {"WF_ROLE": "dev", "WF_KEY": "ABC-1"}
+    runner.run(_run_request(tmp_path, gateway_env={"POKEPOD_ROLE": "dev", "POKEPOD_KEY": "ABC-1"}))
+    assert calls[0].env == {"POKEPOD_ROLE": "dev", "POKEPOD_KEY": "ABC-1"}
 
 
 def test_the_domain_request_maps_onto_the_plugin_request_and_back(tmp_path):
@@ -234,7 +234,7 @@ def test_cli_run_claude_runs_through_the_plugin_when_enabled(tmp_path, capsys, m
     import shutil
     import subprocess
 
-    from wf_claude_code import runner as plugin_runner
+    from pokepod_claude_code import runner as plugin_runner
 
     migrated(tmp_path)
     path = _config_with_plugin(tmp_path, access=True)

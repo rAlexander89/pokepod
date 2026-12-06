@@ -2,9 +2,9 @@
 
 import pytest
 
-from wf import plugin_api as api
-from wf.application.plugins.loader import load
-from wf.application.plugins.registry import RegistrationError
+from pokepod import plugin_api as api
+from pokepod.application.plugins.loader import load
+from pokepod.application.plugins.registry import RegistrationError
 
 
 class Plugin:
@@ -26,14 +26,14 @@ def names(report):
 
 
 def test_an_enabled_plugin_loads_and_registers():
-    b = Plugin("wf-jira")
-    report = load([("wf-jira", b)], enabled=["wf-jira"])
-    assert names(report) == ["wf-jira"] and b.registered and report.rejected == {}
+    b = Plugin("pokepod-jira")
+    report = load([("pokepod-jira", b)], enabled=["pokepod-jira"])
+    assert names(report) == ["pokepod-jira"] and b.registered and report.rejected == {}
 
 
 def test_a_disabled_plugin_is_not_loaded_and_not_reported():
-    b = Plugin("wf-jira")
-    report = load([("wf-jira", b)], enabled=[])
+    b = Plugin("pokepod-jira")
+    report = load([("pokepod-jira", b)], enabled=[])
     assert not b.registered and report.loaded == [] and report.rejected == {}
 
 
@@ -66,8 +66,8 @@ def test_something_that_is_not_a_plugin_is_refused():
 
 
 def test_a_broken_entry_point_is_reported_when_enabled():
-    report = load([], enabled=["wf-jira"], broken={"wf-jira": "could not load: ImportError"})
-    assert report.rejected == {"wf-jira": "could not load: ImportError"}
+    report = load([], enabled=["pokepod-jira"], broken={"pokepod-jira": "could not load: ImportError"})
+    assert report.rejected == {"pokepod-jira": "could not load: ImportError"}
 
 
 def test_a_plugin_that_fails_to_register_does_not_stop_the_others():
@@ -86,14 +86,14 @@ def test_registrations_are_recorded_under_their_plugin():
         host.provide("ItemSource", "jira", lambda: "jira-source")
         host.command("jira", lambda p: None, lambda a: 0)
         host.subscribe("item.transitioned", lambda e: None, priority=5)
-        host.migrations("wf-jira", [(1, "table", lambda c: None)])
+        host.migrations("pokepod-jira", [(1, "table", lambda c: None)])
 
-    report = load([("wf-jira", Plugin("wf-jira", on_register=register))], enabled=["wf-jira"])
+    report = load([("pokepod-jira", Plugin("pokepod-jira", on_register=register))], enabled=["pokepod-jira"])
     reg = report.registry
     assert reg.provider("ItemSource")() == "jira-source"
-    assert "jira" in reg.commands and reg.commands["jira"][0] == "wf-jira"
-    assert reg.subscribers("item.transitioned")[0].plugin == "wf-jira"
-    assert reg.migrations[0].namespace == "wf-jira"
+    assert "jira" in reg.commands and reg.commands["jira"][0] == "pokepod-jira"
+    assert reg.subscribers("item.transitioned")[0].plugin == "pokepod-jira"
+    assert reg.migrations[0].namespace == "pokepod-jira"
 
 
 def test_two_plugins_cannot_provide_the_same_name_for_a_port():

@@ -2,7 +2,7 @@ import pytest
 import json
 import subprocess
 
-from wf.adapters.forge import forge as forge
+from pokepod.adapters.forge import forge as forge
 
 URL = "https://git.example.com/acme/app/-/merge_requests/7"
 

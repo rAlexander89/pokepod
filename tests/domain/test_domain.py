@@ -1,7 +1,7 @@
 """The domain rules, tested with no database, git, or network."""
-from wf.domain.board import moves, stages
-from wf.domain.delivery import checks, roles, routing
-from wf.domain.tracker import changelog
+from pokepod.domain.board import moves, stages
+from pokepod.domain.delivery import checks, roles, routing
+from pokepod.domain.tracker import changelog
 
 
 def test_the_user_may_move_anything_and_others_only_listed_moves():
@@ -72,7 +72,7 @@ def test_changelog_keeps_only_status_changes_and_the_poll_waits_two_hours():
 
 
 def test_pickup_skip_reasons_in_priority_order():
-    from wf.domain.delivery.pickup import skip_reason
+    from pokepod.domain.delivery.pickup import skip_reason
     assert skip_reason("closed", ["blocked"], None) == "not in an active sprint"
     assert skip_reason("active", ["blocked", "needs-human"], None) == "flagged: blocked, needs-human"
     assert skip_reason("active", [], None) == "no Jira status is mapped to in_dev"
@@ -80,15 +80,15 @@ def test_pickup_skip_reasons_in_priority_order():
 
 
 def test_every_stage_has_an_owner_so_routing_never_fails():
-    from wf.domain.board.stages import STAGES
-    from wf.domain.delivery.routing import STAGE_OWNERS, route
+    from pokepod.domain.board.stages import STAGES
+    from pokepod.domain.delivery.routing import STAGE_OWNERS, route
     assert set(STAGES) <= set(STAGE_OWNERS)
     for stage in STAGES:
         assert route("Any", frozenset(), {"Any": stage}).action in ("dispatch", "merge", "none")
 
 
 def test_a_flagged_ticket_is_never_advanced():
-    from wf.domain.delivery.pipeline import AdvanceFacts, advance_move
+    from pokepod.domain.delivery.pipeline import AdvanceFacts, advance_move
     ok = AdvanceFacts("regression", head="a" * 40, approved_since_regression=frozenset({"qa"}))
     assert advance_move(ok) is not None
     assert advance_move(AdvanceFacts("regression", flagged=True, head="a" * 40,
@@ -97,8 +97,8 @@ def test_a_flagged_ticket_is_never_advanced():
 
 
 def test_run_history_rules_read_a_tickets_runs_newest_first():
-    from wf.domain.execution import run_history as h
-    from wf.domain.execution.run_history import AgentRunRecord as R
+    from pokepod.domain.execution import run_history as h
+    from pokepod.domain.execution.run_history import AgentRunRecord as R
 
     def run(stage="in_dev", role="dev", at=1, code=0, timed_out=False):
         return R("K-1", stage, role, at, code, timed_out, "out")

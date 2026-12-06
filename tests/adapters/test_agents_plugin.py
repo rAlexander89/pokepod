@@ -1,18 +1,18 @@
-"""The agents plugin through the engine: enabled, its table is made by `wf upgrade`; disabled, it is not; and the
+"""The agents plugin through the engine: enabled, its table is made by `pokepod upgrade`; disabled, it is not; and the
 startup check refuses a database the plugin has not been upgraded for."""
 
 import json
 
 import pytest
 
-from wf.adapters.config import workspace as cfgio
-from wf.adapters.persistence.sqlite import migrations
-from wf.adapters.plugins import discovery
-from wf.bootstrap import Container
-from wf.domain.workspace.config import Config
-from wf.entrypoints import cli
-from wf_agents import IDENTITY, Plugin
-from wf_agents.schema import TABLE
+from pokepod.adapters.config import workspace as cfgio
+from pokepod.adapters.persistence.sqlite import migrations
+from pokepod.adapters.plugins import discovery
+from pokepod.bootstrap import Container
+from pokepod.domain.workspace.config import Config
+from pokepod.entrypoints import cli
+from pokepod_agents import IDENTITY, Plugin
+from pokepod_agents.schema import TABLE
 
 
 class FakeEntryPoint:
@@ -48,25 +48,25 @@ def table_exists(db, name):
 
 
 def test_upgrade_creates_the_agents_table_when_the_plugin_is_enabled(tmp_path, monkeypatch, installed):
-    db = tmp_path / "wf.sqlite"
-    monkeypatch.setenv("WF_DB", str(db))
+    db = tmp_path / "pokepod.sqlite"
+    monkeypatch.setenv("POKEPOD_DB", str(db))
     cfg = config_with(tmp_path, enabled=True)
     assert cli.main(["--config", str(cfg), "upgrade"]) == 0
     assert table_exists(db, TABLE)
 
 
 def test_upgrade_without_the_plugin_makes_no_agents_table(tmp_path, monkeypatch, installed):
-    db = tmp_path / "wf.sqlite"
-    monkeypatch.setenv("WF_DB", str(db))
+    db = tmp_path / "pokepod.sqlite"
+    monkeypatch.setenv("POKEPOD_DB", str(db))
     cfg = config_with(tmp_path, enabled=False)
     assert cli.main(["--config", str(cfg), "upgrade"]) == 0
     assert not table_exists(db, TABLE)
 
 
 def test_a_database_without_the_plugin_steps_is_refused_when_the_plugin_is_enabled(tmp_path, monkeypatch, installed):
-    from wf.adapters.persistence.sqlite.schema import upgrade
-    from wf.adapters.persistence.sqlite.migrations import NotCurrent
-    db = tmp_path / "wf.sqlite"
+    from pokepod.adapters.persistence.sqlite.schema import upgrade
+    from pokepod.adapters.persistence.sqlite.migrations import NotCurrent
+    db = tmp_path / "pokepod.sqlite"
     upgrade(db)  # the core only
     cfg = config_with(tmp_path, enabled=True)
     with pytest.raises(NotCurrent, match="rAlexander89/agents"):
@@ -74,7 +74,7 @@ def test_a_database_without_the_plugin_steps_is_refused_when_the_plugin_is_enabl
 
 
 def test_the_plugin_may_not_migrate_under_another_identity():
-    from wf.application.plugins.loader import load
+    from pokepod.application.plugins.loader import load
     class Sneaky:
         manifest = Plugin.manifest
 

@@ -29,20 +29,20 @@ ships as its own public repository and package. A user installs the plugins they
 
 | Plugin | Provides |
 |---|---|
-| `wf-jira` | Jira as an `ItemSource`: the REST client, the optional Claude-session transport, the webhook route, the sync payload, the write outbox. |
-| `wf-github` | GitHub as a `SourceControl`: the `gh`-based forge, PR status, the webhook route, deploy status reads. |
-| `wf-claude-code` | Claude Code as a `ModelRunner` and `AgentRunner`: the CLI runner, the MCP gateway the agents call, the usage events. |
-| `wf-workflow` | The agent and workflow definitions: agents, workflows, the transition guard, the default workflow (today's five-step pipeline), and instance upgrades. |
+| `pokepod-jira` | Jira as an `ItemSource`: the REST client, the optional Claude-session transport, the webhook route, the sync payload, the write outbox. |
+| `pokepod-github` | GitHub as a `SourceControl`: the `gh`-based forge, PR status, the webhook route, deploy status reads. |
+| `pokepod-claude-code` | Claude Code as a `ModelRunner` and `AgentRunner`: the CLI runner, the MCP gateway the agents call, the usage events. |
+| `pokepod-workflow` | The agent and workflow definitions: agents, workflows, the transition guard, the default workflow (today's five-step pipeline), and instance upgrades. |
 
-**Later (not in v1):** `wf-slack`, `wf-webhooks` (generic inbound and outbound), `wf-usage` (token accounting; the
-usage events are in `wf-claude-code` for now), `wf-orchestrator` (several workflows at once), `wf-gitlab`,
-`wf-ollama`, `wf-anthropic` (Anthropic API).
+**Later (not in v1):** `pokepod-slack`, `pokepod-webhooks` (generic inbound and outbound), `pokepod-usage` (token accounting; the
+usage events are in `pokepod-claude-code` for now), `pokepod-orchestrator` (several workflows at once), `pokepod-gitlab`,
+`pokepod-ollama`, `pokepod-anthropic` (Anthropic API).
 
 **Rules for every plugin:**
 
 - One distribution per integration. A plugin holds all of that integration's pieces.
 - A plugin never imports another plugin's code. It uses ports, events, and its declared requirements.
-- A plugin declares what it requires with a version range, for example `requires: {"wf-workflow": ">=1,<2"}`.
+- A plugin declares what it requires with a version range, for example `requires: {"pokepod-workflow": ">=1,<2"}`.
   Discovery refuses to load it when a range fails, and says why.
 - A plugin's settings live in its own namespace in `workflow.json`. Secrets come from the environment or the OS
   keychain, never from config.
@@ -70,24 +70,24 @@ runtime handles cross a plugin boundary.
 
 ## Example: a Jira change through the system
 
-1. `wf-jira`'s webhook route receives an update and normalizes it to the core's `ItemSnapshot` type.
-2. The core proposes a transition. `transition.guard` handlers run; `wf-workflow` checks the move against its states
+1. `pokepod-jira`'s webhook route receives an update and normalizes it to the core's `ItemSnapshot` type.
+2. The core proposes a transition. `transition.guard` handlers run; `pokepod-workflow` checks the move against its states
    and agent rules. A refusal stops the move and returns the reason.
 3. The core commits the transition and its outbox rows in one transaction.
 4. The core emits `item.transitioned` after the commit.
-5. `wf-jira` drains its outbox and writes the status back to Jira. `wf-slack`, when installed, posts from the same event.
+5. `pokepod-jira` drains its outbox and writes the status back to Jira. `pokepod-slack`, when installed, posts from the same event.
 
 ## Compatibility and dependencies
 
-- **Core and API.** `wf-plugin-api` follows semantic versioning. Within a major version it only grows. A removal takes
+- **Core and API.** `pokepod-plugin-api` follows semantic versioning. Within a major version it only grows. A removal takes
   one minor release of deprecation warnings first.
 - **Plugins.** Each plugin follows semantic versioning. A change its dependents cannot absorb is a major bump. Dependents
   then update their declared range on their own schedule.
 - **Plugins are not forced to stay compatible forever.** A plugin may break at a major version. What is guaranteed is
   that the break is declared: a dependent with a range that excludes the new version is refused at load, with the
   reason shown, and never fails silently.
-- **Lock file.** `wf.lock` records the exact core and plugin versions. An install can be reproduced.
-- **No automatic installs.** `wf update --check` (opt-in) shows what is newer. Nothing installs by itself.
+- **Lock file.** `pokepod.lock` records the exact core and plugin versions. An install can be reproduced.
+- **No automatic installs.** `pokepod update --check` (opt-in) shows what is newer. Nothing installs by itself.
 
 ## The workflow plugin
 
@@ -111,7 +111,7 @@ definition never reinterprets a run in progress.
 **Instance upgrades.** A user's workflow instance stores the definition version it was created with, and its settings.
 Upgrading is explicit:
 
-- `wf workflow upgrade <id> --to <version>` always runs a dry run first, listing which items move where.
+- `pokepod workflow upgrade <id> --to <version>` always runs a dry run first, listing which items move where.
 - Each definition version declares an upgrade step from the previous one: a state mapping and a settings migration.
 - An item in a state the new version removes needs a mapping. Without one, the upgrade stops.
 - The upgrade runs in one transaction, after a database backup, and is recorded in the activity log.
@@ -123,7 +123,7 @@ migration never changes how a workflow behaves.
 ## Versions of the Jira and GitHub plugins
 
 Each plugin with settings follows the same pattern as the workflow plugin: a settings version, and a migration per
-version applied by `wf upgrade`. Jira's status mapping is the main example.
+version applied by `pokepod upgrade`. Jira's status mapping is the main example.
 
 ## Config
 
@@ -133,10 +133,10 @@ version applied by `wf upgrade`. Jira's status mapping is the main example.
 {
   "schema_version": 2,
   "plugins": {
-    "wf-workflow":    {"enabled": true, "settings": {"definition": "default", "instance": "main"}},
-    "wf-jira":        {"enabled": true, "settings": {"transport": "rest", "site": "<set by user>"}},
-    "wf-github":      {"enabled": true, "settings": {}},
-    "wf-claude-code": {"enabled": true, "settings": {}}
+    "pokepod-workflow":    {"enabled": true, "settings": {"definition": "default", "instance": "main"}},
+    "pokepod-jira":        {"enabled": true, "settings": {"transport": "rest", "site": "<set by user>"}},
+    "pokepod-github":      {"enabled": true, "settings": {}},
+    "pokepod-claude-code": {"enabled": true, "settings": {}}
   },
   "providers": {"item-source": "jira", "source-control": "github", "model": "claude-code"}
 }
@@ -147,7 +147,7 @@ version applied by `wf upgrade`. Jira's status mapping is the main example.
 The engine exposes a versioned JSON API and an event stream. Every UI is a client of it: the built-in web app, a user's
 Go/templ/htmx server, a plain HTML, JS, and CSS folder, or anything else. A UI never reads the store or imports engine code.
 
-- **Document.** An OpenAPI description covers every endpoint and is versioned like `wf-plugin-api`. Clients are generated
+- **Document.** An OpenAPI description covers every endpoint and is versioned like `pokepod-plugin-api`. Clients are generated
   from it.
 - **Reads.** Board, item, run, activity, and usage queries, returning view-ready JSON.
 - **Commands.** Transition an item, comment, start or stop a run, approve a step. Each command passes the same guards
@@ -162,17 +162,17 @@ Go/templ/htmx server, a plain HTML, JS, and CSS folder, or anything else. A UI n
   scripts unless the user opts in, and the API as the only connection out.
 - **Theming.** The core defines design tokens (CSS variables). A theme is a token file plus an optional user stylesheet.
   Themes never run scripts.
-- **Stability.** The API is declared stable together with `wf-plugin-api` at 1.0. Before then it changes only in the
+- **Stability.** The API is declared stable together with `pokepod-plugin-api` at 1.0. Before then it changes only in the
   phase that adds the change.
 
 ## Browser testing behind Cloudflare Access (later)
 
 Agents run regression logins in a headless browser against a staging host the owner controls. The engine gets a
-`wf-browser` plugin (a browser port, Playwright or similar). No Cloudflare or Terraform plugin exists.
+`pokepod-browser` plugin (a browser port, Playwright or similar). No Cloudflare or Terraform plugin exists.
 
 - **Access tokens are created outside the engine.** A Cloudflare Access service token, scoped to the staging host
   only, is created and rotated by Terraform in the owner's infrastructure repository. A person reviews and runs each change.
-- **The engine only reads the token.** `wf-browser` takes the two header values (`CF-Access-Client-Id`,
+- **The engine only reads the token.** `pokepod-browser` takes the two header values (`CF-Access-Client-Id`,
   `CF-Access-Client-Secret`) from the system keychain through the `keyring` library (macOS Keychain, Windows Credential
   Manager, or Linux Secret Service), with environment variables as a fallback, and attaches them to the session. It never calls Cloudflare.
 - **Agents never manage access.** They cannot create, rotate, or revoke tokens, or change Access policies.
@@ -182,39 +182,39 @@ Agents run regression logins in a headless browser against a staging host the ow
 
 ## Trust
 
-Plugins are ordinary Python with the same access as `wf`. The core never downloads or installs one. The README says so.
+Plugins are ordinary Python with the same access as `pokepod`. The core never downloads or installs one. The README says so.
 
 ## Proving it
 
 - **Contract tests.** Each port has a test suite that every provider must pass. The first-party providers pass them,
-  and so does a fake provider in `wf.plugin_testing`.
-- **Import lint.** Plugins may import only `wf.plugin_api` from `wf`. A test enforces it, and plugins may not import
+  and so does a fake provider in `pokepod.plugin_testing`.
+- **Import lint.** Plugins may import only `pokepod.plugin_api` from `pokepod`. A test enforces it, and plugins may not import
   each other.
 - **Default-behavior test.** A fresh install with the shipped plugins runs the same flows as today's `main`.
-- **Example plugin.** `examples/wf-example`: a small plugin that uses every hook point and mechanism. It is the author
+- **Example plugin.** `examples/pokepod-example`: a small plugin that uses every hook point and mechanism. It is the author
   template and an end-to-end test.
 
 ## Phases
 
 Each phase ends with the full suite green and a PR.
 
-0. **Contracts on paper.** The contracts as Protocols and dataclasses in `wf.plugin_api`, plus the snapshot test and the
+0. **Contracts on paper.** The contracts as Protocols and dataclasses in `pokepod.plugin_api`, plus the snapshot test and the
    port mapping test. No behavior change. Done.
-1. **Migrations.** One runner, the core namespace, `wf upgrade` with backup, dry run, and the newer-database guard.
+1. **Migrations.** One runner, the core namespace, `pokepod upgrade` with backup, dry run, and the newer-database guard.
    Done when a database from `main` and a fresh one migrate to the same schema, running twice changes nothing, and a
    saved database from each release migrates in the tests. Done.
 2. **Core records and rename.** Generic `ItemRef`, `Event`, and the workflow id on scoped tables, with an implicit
    `default`. Ports renamed to generic names, with current adapters kept working behind them. Done: workflow scoping
    is migration step 6; the board, forge, workspace, and model port each have a contract adapter in
-   `wf.adapters.contracts`, checked by the mapping test. Left: `AgentRunner` (needs tool grants, phase 3),
+   `pokepod.adapters.contracts`, checked by the mapping test. Left: `AgentRunner` (needs tool grants, phase 3),
    `Workspace.release`, and `ToolLifecycle`. The core still uses its own record types internally; that changes when a
    plugin needs it.
 3. **Host, part one.** Discovery, `requires` checks, `provide`, `subscribe` (after commit), the outbox, the two hook
-   points, `command`, `migrations`. The contract test kit and the example plugin. Done: `wf.plugin_api.Host`,
+   points, `command`, `migrations`. The contract test kit and the example plugin. Done: `pokepod.plugin_api.Host`,
    `application/plugins` (registry, loader with checks and ordering, hook runners), `adapters/plugins` (entry-point
    discovery), `transition.guard` checked in `TicketCommands.move_stage` (lowest priority first, fails closed),
    `item.transitioned` delivered after commit, `model.around` as a chain over the contract model runner, the example
-   plugin in `examples/wf-example`, and `application/plugins/testing.py`. Left for the next slice: the CLI does not yet
+   plugin in `examples/pokepod-example`, and `application/plugins/testing.py`. Left for the next slice: the CLI does not yet
    add plugin commands (needs the config's `plugins` section, phase 5); `model.around` is not on the live model path
    until phase 6 moves the model calls onto the contract; no plugin is loaded by default.
 4. **Host, part two.** `screen`, `route`, `cycle_step`. The example plugin gains a screen and a step. The UI API (above)
@@ -225,32 +225,32 @@ Each phase ends with the full suite green and a PR.
    until configured, and an OpenAPI document at /openapi.json. Writes act as the user actor. Left: `screen` (templates),
    the event stream, the static UI mount with its content security policy, and rebuilding the built-in web app on the
    API.
-5. **Config and lock.** `schema_version` for `workflow.json`, the `plugins` and `providers` sections, `wf.lock`, and
+5. **Config and lock.** `schema_version` for `workflow.json`, the `plugins` and `providers` sections, `pokepod.lock`, and
    migration of an old `workflow.json`. Moved here from phase 2 so the lock and the plugin section track real plugins
    from the start. Done: config format 2 adds
-   `plugins` (enabled, settings) and `providers`; a format 1 file loads unchanged and `wf upgrade` rewrites it with a
-   backup; `wf.lock` is written by `wf lock` from the loaded plugins and refuses if any enabled plugin is refused; an
-   enabled plugin that is not installed is refused; `wf plugins list` shows each plugin's status; a plugin's commands
+   `plugins` (enabled, settings) and `providers`; a format 1 file loads unchanged and `pokepod upgrade` rewrites it with a
+   backup; `pokepod.lock` is written by `pokepod lock` from the loaded plugins and refuses if any enabled plugin is refused; an
+   enabled plugin that is not installed is refused; `pokepod plugins list` shows each plugin's status; a plugin's commands
    appear in the CLI once it is enabled, and cannot shadow a core command. The Container loads what the config enables.
-6. **Extract the four plugins**, one PR each: `wf-github`, `wf-jira`, `wf-claude-code`, `wf-workflow`. Each moves its
+6. **Extract the four plugins**, one PR each: `pokepod-github`, `pokepod-jira`, `pokepod-claude-code`, `pokepod-workflow`. Each moves its
    code, tests, and migrations, and passes the contract tests.
-7. **Instance upgrades.** `wf workflow upgrade` with dry run, mappings, and the active-run guard.
+7. **Instance upgrades.** `pokepod workflow upgrade` with dry run, mappings, and the active-run guard.
 8. **Publish.** Each plugin moves to its own public repository with its own version. Before publishing: remove sample
    keys and internal hostnames (for example, `gitlab.local` and `ABC`/`FKST-29` in docs and tests), keep `runs/`, the
-   databases, `workflow.json`, and credential files out of every repository, and make `wf-plugin-api` its own
-   installable package. `wf plugins list` and `wf plugins check` ship here.
+   databases, `workflow.json`, and credential files out of every repository, and make `pokepod-plugin-api` its own
+   installable package. `pokepod plugins list` and `pokepod plugins check` ship here.
 9. **Later plugins**, in their own plans.
 
 ## Layout, identity, and the descriptor
 
-- **Layout.** `plugins/<author>/<name>/`, each with its own `pyproject.toml`, `wf-plugin.toml`, package, and tests.
+- **Layout.** `plugins/<author>/<name>/`, each with its own `pyproject.toml`, `pokepod-plugin.toml`, package, and tests.
   The first-party plugins are authored by `rAlexander89`, so GitHub is `plugins/rAlexander89/github/`, with identity
   `rAlexander89/github`.
 - **Identity.** A plugin is `author/name`. The config key, the lock file, and the CLI use that form.
-- **No plugin dependencies.** A plugin cannot name another plugin. It depends only on `wf.plugin_api` and on its own
+- **No plugin dependencies.** A plugin cannot name another plugin. It depends only on `pokepod.plugin_api` and on its own
   Python libraries (declared in `pyproject.toml`). Two plugins work together through the ports the user configures and
   the events the core delivers. The `requires` field has been removed from the manifest.
-- **The descriptor is `wf-plugin.toml`.** It holds what the install screen and the host need, and it is read without
+- **The descriptor is `pokepod-plugin.toml`.** It holds what the install screen and the host need, and it is read without
   running plugin code:
 
 ```toml
@@ -261,7 +261,7 @@ provides = ["SourceControl"]  # ports it implements
 capabilities = ["network", "subprocess"]  # declared for the consent prompt; not enforced in v1
 display_name = "GitHub"
 description = "Pull requests, merges, CI status, and the GitHub webhook, through the gh CLI."
-source = "https://github.com/rAlexander89/wf-plugin-github"
+source = "https://github.com/rAlexander89/pokepod-plugin-github"
 
 [author]
 slug = "rAlexander89"       # the first half of the plugin's identity
@@ -276,7 +276,7 @@ source_control_username = "rAlexander89"
 used by the host to make any decision.
 
 **Install.** A plugin is installed from a repository link or an uploaded folder. The install screen reads the
-descriptor, shows the capabilities and the source, and asks for consent. The commit is pinned in `wf.lock`. There is
+descriptor, shows the capabilities and the source, and asks for consent. The commit is pinned in `pokepod.lock`. There is
 no resolver: with no dependencies between plugins, the install is one plugin at a time.
 
 ## Architecture for the agent runs, the tool server, and Jira
@@ -332,7 +332,7 @@ once their interfaces have settled (phase 8).
 
 **Steps, in order:**
 
-1. **GitHub** (`plugins/wf-github`). Done in the code: the GitHub
+1. **GitHub** (`plugins/pokepod-github`). Done in the code: the GitHub
    forge, its status reader, its check summaries, and the webhook route are in `plugins/rAlexander89/github/`
    (identity `rAlexander89/github`, entry point `rAlexander89.github`). The core no longer contains GitHub code;
    GitLab remains a core forge until its plugin exists. A repo that names `github` gets the plugin when it is
@@ -341,32 +341,32 @@ once their interfaces have settled (phase 8).
      separator, and author names cannot contain dots. Verified: the packaging tool accepts the dotted name.
    - **Waking the loop.** The host has `wake()`. The web app points it at the auto loop's signal, so a plugin's webhook
      never reaches into core internals.
-   - **Imports.** A plugin imports only `wf.plugin_api` from `wf`. An import-lint test enforces this for every plugin's
+   - **Imports.** A plugin imports only `pokepod.plugin_api` from `pokepod`. An import-lint test enforces this for every plugin's
      code (its tests may use the core).
    - **Install for development.** `.venv/bin/pip install -e plugins/rAlexander89/github`. Plugin tests run with
      `pytest`, which includes `plugins/`.
    - **Still to do before this step is complete:** enable the plugin in the live `workflow.json`, and restart the
      servers. Both wait on your go-ahead for the config. Prepared: the engine has no default
-   source control. A repo's `forge` is the name the user chose at onboarding (`wf init --forge NAME` without a
+   source control. A repo's `forge` is the name the user chose at onboarding (`pokepod init --forge NAME` without a
    terminal). The built-in `github` and `gitlab` forges are still in the core, chosen by name only, until their
    plugins exist. `local` means plain git with no hosted remote. A repo with no choice, or a local repo, gets a forge
    whose calls say why they cannot be made. Move the GitHub forge and its status and webhook code. The core selects a
    `source-control` provider through the registry and config instead of constructing `GitHub` directly. GitLab stays in
    the core for now, since it is a separate vendor and moves in its own step.
-2. **Claude Code** (`plugins/wf-claude-code`). Move the model adapter, the agent runner, and the gateway. The gateway
+2. **Claude Code** (`plugins/pokepod-claude-code`). Move the model adapter, the agent runner, and the gateway. The gateway
    becomes a route the plugin registers, and calls the core's `RunTools` through the contracts.
-3. **Jira** (`plugins/wf-jira`). Needs a design decision first: whether Jira's tables are plugin-owned (with the core
+3. **Jira** (`plugins/pokepod-jira`). Needs a design decision first: whether Jira's tables are plugin-owned (with the core
    holding a generic item table), or stay in the core as the board's storage. See the questions below.
-4. **Workflow** (`plugins/wf-workflow`). Last, because it is the most entangled. The stage set and roles become
+4. **Workflow** (`plugins/pokepod-workflow`). Last, because it is the most entangled. The stage set and roles become
    the workflow plugin's definition, and the core's board code refers to states by name, not by the stage enum.
 
 **Rules that apply throughout:**
 
-- A plugin imports only `wf.plugin_api`. Anything else it needs from the core is either moved into the plugin or
+- A plugin imports only `pokepod.plugin_api`. Anything else it needs from the core is either moved into the plugin or
   added to the contracts first. An import-lint test enforces this, the same way the architecture test enforces the
   core's layers.
 - The core keeps no vendor names after each step. The architecture test gets a check for the vendor names that
-  must leave `src/wf` for each plugin.
+  must leave `src/pokepod` for each plugin.
 - Each plugin's tests move with it. The core's contract adapters that the plugin replaces are deleted, and the mapping
   test is updated to point at the plugin's implementation.
 - Each step is reversible until the next one starts: the commit can be reverted without touching the other steps.
@@ -375,10 +375,10 @@ once their interfaces have settled (phase 8).
 **Questions before step 1:**
 
 1. Layout: `plugins/<name>/` inside this repo, as proposed?
-2. The import rule: plugins may import `wf.plugin_api` only. Shared helpers, such as `pairs_state` in
+2. The import rule: plugins may import `pokepod.plugin_api` only. Shared helpers, such as `pairs_state` in
    `domain/delivery/checks.py`, move into the plugin that uses them, or into `plugin_api` if more than one plugin needs
    them. Agreed?
-3. The live `workflow.json` will need a `plugins` section that enables `wf-github` once it moves. I'll propose that
+3. The live `workflow.json` will need a `plugins` section that enables `pokepod-github` once it moves. I'll propose that
    change to you before editing your config.
 4. Jira's storage (step 3) is the biggest open design question. I'll bring options to you when we get there.
 
@@ -394,7 +394,7 @@ Answered:
 6. **Event handlers:** run after commit, not inside the transaction.
 7. **Hook points:** two in v1 (`transition.guard`, `model.around`).
 8. **Dependencies:** declared with version ranges. Plugins may break at a major version and must say so.
-9. **Shipped plugins for v1:** `wf-jira`, `wf-github`, `wf-claude-code`, and `wf-workflow`.
+9. **Shipped plugins for v1:** `pokepod-jira`, `pokepod-github`, `pokepod-claude-code`, and `pokepod-workflow`.
 10. **UI:** a versioned JSON API and event stream. Any UI stack is a client. Browser-only UIs are served as static
     folders under a strict content security policy. Theming uses design tokens.
 11. **Tools are contract operations.** Agents call operations such as `item.comment` or `change.open`, so workflow
@@ -428,12 +428,12 @@ Newest first. Each line names the commit; the suite was green at each (937 tests
   non-secret values, a status line. Secrets are never read back; blank means keep the saved one. The Jira connection is
   the first box.
 - `bdd636d` The Jira plugin implements a new `SprintManager` port: it checks the site, email and API token with Jira and
-  keeps them in an owner-only file (`~/.config/wf/jira.env`, or `WF_JIRA_CREDENTIALS`; environment variables win), and it
+  keeps them in an owner-only file (`~/.config/pokepod/jira.env`, or `POKEPOD_JIRA_CREDENTIALS`; environment variables win), and it
   creates, reads and closes sprints over REST, because the Atlassian connector has no tool for that. Closing creates the
   next sprint if none is upcoming (name = trailing number + 1), moves not-Done tickets into it, closes, and syncs.
 - `63abc7b`, `bf52fd9`, `c50c067`, `9e9ee99` Promote main to prod from the Sprints page: one standing button that starts
   the repo's `deploy-prod.yml` for GitHub's main. It is blocked while any sprint is active. The bar shows that run's steps
-  (step 1 > step 2 > ... > Deployed) in grey, yellow, green and red. It shows only a deploy wf started. The per-ticket prod
+  (step 1 > step 2 > ... > Deployed) in grey, yellow, green and red. It shows only a deploy pokepod started. The per-ticket prod
   button is gone.
 - `ef0aa92` The GitHub plugin lists a repo's workflows with one `gh` call per workflow; these now run side by side, are
   cached for 60 seconds, and every `gh` call times out after a minute.
@@ -480,7 +480,7 @@ Gaps found, not yet fixed:
   not follow it.
 - Not yet run live: creating the next sprint, moving not-Done tickets through the connector, and completing the sprint
   (only the walk to Done ran against the real Jira); and the bar's colouring through a whole deploy (watched mid-run once).
-- Settings has one box. Add boxes for the GitHub plugin (the webhook secret is read from `WF_GITHUB_WEBHOOK_SECRET`; hook
+- Settings has one box. Add boxes for the GitHub plugin (the webhook secret is read from `POKEPOD_GITHUB_WEBHOOK_SECRET`; hook
   714127090 points at a dead tunnel) and for the Claude Code plugin.
 
 Hygiene:
@@ -495,6 +495,6 @@ Next, in order:
 2. Close the next sprint for real with the panel open, and fix whatever the create and move steps show.
 3. Read the board's sprints over REST in `reconcile_sprints` (sync and sends are already REST).
 4. Add the GitHub and Claude Code settings boxes.
-5. Continue the plan's own phases: 6 (extract `wf-workflow`), 7 (instance upgrades), 8 (publish: remove sample keys such
-   as `FKST-29` and `gitlab.local` from docs and tests, and make `wf-plugin-api` its own package).
+5. Continue the plan's own phases: 6 (extract `pokepod-workflow`), 7 (instance upgrades), 8 (publish: remove sample keys such
+   as `FKST-29` and `gitlab.local` from docs and tests, and make `pokepod-plugin-api` its own package).
 

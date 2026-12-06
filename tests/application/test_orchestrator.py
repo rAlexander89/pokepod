@@ -1,10 +1,10 @@
 import pytest
 
 from tests.builders import migrated
-from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog as LifecycleStore
-from wf.application.tracker.supervisor import Supervisor as _Supervisor, no_agents_wired
-from wf.domain.delivery.routing import route
-from wf.domain.tracker.changelog import StatusChange
+from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog as LifecycleStore
+from pokepod.application.tracker.supervisor import Supervisor as _Supervisor, no_agents_wired
+from pokepod.domain.delivery.routing import route
+from pokepod.domain.tracker.changelog import StatusChange
 
 # Test data only. In a real run the mapping comes from the board, per team.
 MAPPING = {
@@ -135,7 +135,7 @@ def test_loop_guard_is_per_ticket(tmp_path):
 
 
 def test_cli_route_and_kill(tmp_path, capsys):
-    from wf.entrypoints import cli
+    from pokepod.entrypoints import cli
     import json
 
     db = migrated(tmp_path)

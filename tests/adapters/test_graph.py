@@ -1,5 +1,5 @@
 from tests.builders import migrated
-from wf.adapters.workflow import langgraph as graph
+from pokepod.adapters.workflow import langgraph as graph
 
 
 def test_happy_path_runs_all_stages(tmp_path):

@@ -7,24 +7,24 @@ from pathlib import Path
 import pytest
 
 from tests.builders import clock, payload, sync, ticket
-from wf import plugin_api as api
-from wf.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork
-from wf.application.board.tickets import TicketCommands
-from wf.application.events import EventBus
-from wf.application.plugins.hooks import EventDelivery, InterceptedRunner
-from wf.application.plugins.registry import Registry
-from wf.application.plugins.testing import register
-from wf.domain.board.errors import BoardError
+from pokepod import plugin_api as api
+from pokepod.adapters.persistence.sqlite.board import SqliteBoardUnitOfWork
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.application.events import EventBus
+from pokepod.application.plugins.hooks import EventDelivery, InterceptedRunner
+from pokepod.application.plugins.registry import Registry
+from pokepod.application.plugins.testing import register
+from pokepod.domain.board.errors import BoardError
 
-EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "wf-example"
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "pokepod-example"
 
 
 @pytest.fixture
 def example():
     sys.path.insert(0, str(EXAMPLES))
     try:
-        import wf_example
-        return wf_example
+        import pokepod_example
+        return pokepod_example
     finally:
         sys.path.remove(str(EXAMPLES))
 
@@ -176,10 +176,10 @@ def test_the_example_plugin_registers_everything_it_declares(example):
     reg = report.registry
     assert reg.provider("Greeter", "polite")().greet("x") == "hello, x"
     assert "example" in reg.commands
-    assert reg.subscribers("item.transitioned")[0].plugin == "wf-example"
-    assert reg.migrations[0].namespace == "wf-example"
-    assert [h.plugin for h in reg.guards] == ["wf-example"]
-    assert [h.plugin for h in reg.interceptors] == ["wf-example"]
+    assert reg.subscribers("item.transitioned")[0].plugin == "pokepod-example"
+    assert reg.migrations[0].namespace == "pokepod-example"
+    assert [h.plugin for h in reg.guards] == ["pokepod-example"]
+    assert [h.plugin for h in reg.interceptors] == ["pokepod-example"]
 
 
 def test_the_example_guard_refuses_its_bot_and_allows_people(example):
@@ -190,11 +190,11 @@ def test_the_example_guard_refuses_its_bot_and_allows_people(example):
 
 def test_the_example_migration_creates_its_own_table(example, tmp_path):
     import sqlite3
-    from wf.adapters.persistence.sqlite import migrations
+    from pokepod.adapters.persistence.sqlite import migrations
     reg = register(example.Example()).registry
-    ns = migrations.Namespace("wf-example", tuple(migrations.Step(v, n, f) for v, n, f in reg.migrations[0].steps),
+    ns = migrations.Namespace("pokepod-example", tuple(migrations.Step(v, n, f) for v, n, f in reg.migrations[0].steps),
                               plugin=True)
     c = sqlite3.connect(str(tmp_path / "x.sqlite"), isolation_level=None)
     migrations.apply(c, [(ns, ns.steps[0])])
-    assert c.execute("select count(*) from wf_example__notes").fetchone() == (0,)
+    assert c.execute("select count(*) from pokepod_example__notes").fetchone() == (0,)
     c.close()

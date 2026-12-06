@@ -4,8 +4,8 @@ import subprocess
 import pytest
 
 from tests.builders import payload, sync, ticket
-from wf.adapters.tracker import jira_session
-from wf.domain.execution.model import ProviderNotAllowed
+from pokepod.adapters.tracker import jira_session
+from pokepod.domain.execution.model import ProviderNotAllowed
 
 
 def fake(result_text, calls, returncode=0, is_error=False):

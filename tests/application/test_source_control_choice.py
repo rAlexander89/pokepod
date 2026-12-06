@@ -3,10 +3,10 @@
 import pytest
 
 from tests.builders import make_container
-from wf.application.plugins.loader import load
-from wf.domain.board.errors import BoardError
-from wf_github import Plugin
-from wf_github.forge import GitHub
+from pokepod.application.plugins.loader import load
+from pokepod.domain.board.errors import BoardError
+from pokepod_github import Plugin
+from pokepod_github.forge import GitHub
 
 
 def forge_for(tmp_path, repo, forge, plugins=None):
@@ -18,7 +18,7 @@ def forge_for(tmp_path, repo, forge, plugins=None):
 def test_a_repo_with_no_choice_refuses_to_act(tmp_path, repo):
     f = forge_for(tmp_path, repo, "")
     with pytest.raises(BoardError, match="no source control chosen yet"):
-        f.open_pr("acme/app", "wf/x", "t", "b", base="main")
+        f.open_pr("acme/app", "pokepod/x", "t", "b", base="main")
 
 
 def test_a_local_repo_has_no_source_control(tmp_path, repo):
@@ -33,7 +33,7 @@ def test_a_chosen_source_control_is_the_installed_plugin(tmp_path, repo):
 
 
 def test_a_github_repo_with_no_plugin_enabled_says_so(tmp_path, repo):
-    from wf.application.plugins.loader import LoadReport
+    from pokepod.application.plugins.loader import LoadReport
     f = forge_for(tmp_path, repo, "github", plugins=LoadReport())
     with pytest.raises(BoardError, match="'github' is not installed"):
         f.runs("acme/app", "main")
@@ -46,6 +46,6 @@ def test_a_source_control_that_is_not_installed_says_so(tmp_path, repo):
 
 
 def test_an_unknown_name_in_the_config_is_refused_by_the_config(tmp_path):
-    from wf.domain.workspace.config import Config, ConfigError
+    from pokepod.domain.workspace.config import Config, ConfigError
     with pytest.raises(ConfigError, match="source control name"):
         Config().add_repo("app", "/tmp/app", forge="Not A Name")

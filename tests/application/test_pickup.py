@@ -2,8 +2,8 @@
 import pytest
 
 from tests.builders import payload, sprint, sync, ticket, ticket_row
-from wf.application.delivery.pickup import GatewayError, RoleGateway
-from wf.domain.board.errors import BoardError
+from pokepod.application.delivery.pickup import GatewayError, RoleGateway
+from pokepod.domain.board.errors import BoardError
 
 
 def ready(key, **extra):

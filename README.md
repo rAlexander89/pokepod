@@ -1,4 +1,4 @@
-# wf
+# pokepod
 
 A local multi-agent workflow for software teams. Agents work on tickets from your
 issue tracker in an internal sprint board, with a person making the decisions that
@@ -34,61 +34,61 @@ pip install -e ".[dev]"
 python -m pytest
 ```
 
-New here? Run `wf init`. It asks you to connect the Atlassian MCP in Claude Code, then looks
+New here? Run `pokepod init`. It asks you to connect the Atlassian MCP in Claude Code, then looks
 at the git repos under the folders you name. It lists the ones you commit to most, with the
 org/repo each pushes to, and you pick the ones to link.
 
 ```bash
-wf init --root ~/code              # interactive
-wf init --mcp-connected --root ~/code --pick 1,3   # scripted
+pokepod init --root ~/code              # interactive
+pokepod init --mcp-connected --root ~/code --pick 1,3   # scripted
 ```
 
 Commands that exist now:
 
 ```bash
-wf link repo api /srv/wf/api.git   # link an internal repo
-wf link board jira 12              # link a Jira board
-wf list                            # show linked repos and boards
-wf check                           # verify each link resolves
-wf doctor                          # check this machine for the Claude Code flow
-wf model status                    # show the model provider and access
-wf sync payload.json               # apply a sprint payload from the Claude session
-wf board                           # the active sprint, grouped by stage
-wf backlog                         # your backlog (tickets in no sprint), grouped by stage
-wf sprints --state active          # list sprints
-wf route "Ready for dev"           # which owner a Jira status routes to
-wf status                          # when the board last synced, and what is blocked
-wf move ABC-1 pr_open --actor dev --reason "opened PR"   # move a ticket to a mapped stage
-wf flag ABC-1 needs-human --actor dev --reason "scope unclear"
-wf flag ABC-1 needs-human --actor user --clear           # only the user clears a flag
+pokepod link repo api /srv/pokepod/api.git   # link an internal repo
+pokepod link board jira 12              # link a Jira board
+pokepod list                            # show linked repos and boards
+pokepod check                           # verify each link resolves
+pokepod doctor                          # check this machine for the Claude Code flow
+pokepod model status                    # show the model provider and access
+pokepod sync payload.json               # apply a sprint payload from the Claude session
+pokepod board                           # the active sprint, grouped by stage
+pokepod backlog                         # your backlog (tickets in no sprint), grouped by stage
+pokepod sprints --state active          # list sprints
+pokepod route "Ready for dev"           # which owner a Jira status routes to
+pokepod status                          # when the board last synced, and what is blocked
+pokepod move ABC-1 pr_open --actor dev --reason "opened PR"   # move a ticket to a mapped stage
+pokepod flag ABC-1 needs-human --actor dev --reason "scope unclear"
+pokepod flag ABC-1 needs-human --actor user --clear           # only the user clears a flag
 ```
 
 To look at the board in a browser:
 
 ```bash
-WF_DB=wf.sqlite WF_CONFIG=workflow.json python -m uvicorn --factory wf.entrypoints.web.app:create_app --port 8000
+POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
 ```
 
 Then open http://127.0.0.1:8000/board. Pages: the active sprint, the backlog, each ticket,
 and the Jira outbox.
 
-`wf sync` takes the JSON payload that the Claude session builds from the Atlassian MCP.
+`pokepod sync` takes the JSON payload that the Claude session builds from the Atlassian MCP.
 See `docs/sync-format.md`.
 
 ## How it is built, and how to extend it
 
-`wf` is built with four patterns, chosen so that you can change or add a part without touching the rest:
+`pokepod` is built with four patterns, chosen so that you can change or add a part without touching the rest:
 
 - **Hexagonal architecture (ports and adapters).** The core knows nothing about SQLite, git, GitHub, Jira, or Claude.
-  It talks to the outside through *ports* (small `typing.Protocol`s in `src/wf/application/ports`), and each outside
-  system is an *adapter* that implements one (`src/wf/adapters`). The CLI, the web app, and the agent gateway are
-  *entrypoints* that call the core (`src/wf/entrypoints`).
+  It talks to the outside through *ports* (small `typing.Protocol`s in `src/pokepod/application/ports`), and each outside
+  system is an *adapter* that implements one (`src/pokepod/adapters`). The CLI, the web app, and the agent gateway are
+  *entrypoints* that call the core (`src/pokepod/entrypoints`).
 - **Domain-driven design.** The domain is split into bounded contexts (board, delivery, execution, tracker, workspace)
   that share a small vocabulary (`Stage`, `Role`, `Actor`, `TicketKey`). Rules are pure functions and aggregates in
-  `src/wf/domain`, with no I/O. A `Ticket` records typed domain events for every change.
+  `src/pokepod/domain`, with no I/O. A `Ticket` records typed domain events for every change.
 - **Inversion of control.** The core never creates an adapter. Frameworks (FastAPI, the CLI parser, the MCP loop) call
   into use cases, and use cases call the ports they were given.
-- **Dependency injection.** Use cases take their ports as constructor arguments. One module, `src/wf/bootstrap.py`,
+- **Dependency injection.** Use cases take their ports as constructor arguments. One module, `src/pokepod/bootstrap.py`,
   decides which adapter fills each port. There is no DI library; the wiring is plain code.
 
 Dependencies point inward: `entrypoints` and `adapters` depend on `application`, which depends on `domain`.
@@ -98,11 +98,11 @@ Where to start when you want to:
 
 | You want to | Do this |
 |---|---|
-| Change a rule (who may move a ticket, when a PR is good to merge) | Edit the pure function in the right `src/wf/domain/<context>/` package and its unit test. |
-| Add a behavior | Add a use case class in `src/wf/application/<context>/` that takes ports. Test it with the in-memory fakes in `tests/fakes.py`. |
-| Support another system (another tracker, forge, model, or database) | Add a port in `src/wf/application/ports/` if none fits, write an adapter in `src/wf/adapters/`, add a contract test in `tests/contract/`, and wire it in `bootstrap.py`. |
-| Add a screen | Add a view model in `src/wf/entrypoints/web/viewmodels/`, a template bound to it, and a route that renders it. |
-| Add a command | Add it to `src/wf/entrypoints/cli.py`; it asks the container for use cases. |
+| Change a rule (who may move a ticket, when a PR is good to merge) | Edit the pure function in the right `src/pokepod/domain/<context>/` package and its unit test. |
+| Add a behavior | Add a use case class in `src/pokepod/application/<context>/` that takes ports. Test it with the in-memory fakes in `tests/fakes.py`. |
+| Support another system (another tracker, forge, model, or database) | Add a port in `src/pokepod/application/ports/` if none fits, write an adapter in `src/pokepod/adapters/`, add a contract test in `tests/contract/`, and wire it in `bootstrap.py`. |
+| Add a screen | Add a view model in `src/pokepod/entrypoints/web/viewmodels/`, a template bound to it, and a route that renders it. |
+| Add a command | Add it to `src/pokepod/entrypoints/cli.py`; it asks the container for use cases. |
 
 Read `docs/architecture.md` for the layers, the domain model, the ports, and the testing approach.
 
@@ -113,7 +113,7 @@ Credentials are never written to it.
 
 - **Jira:** `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` in the environment, for
   link checks.
-- **Model:** the provider is set with `wf model set`. The Anthropic API key is read
+- **Model:** the provider is set with `pokepod model set`. The Anthropic API key is read
   from the variable named in the config, never stored in it.
 
 ## Layout
@@ -124,11 +124,11 @@ Credentials are never written to it.
 | `docs/plan.md` | Product decisions and the history of how the flow was built. |
 | `docs/mac-setup.md` | Setup for the Claude Code flow on Apple Silicon Macs. |
 | `prompts/` | The system prompt for each agent role. Project rules come from configuration. |
-| `src/wf/domain/` | The model and the rules: pure code, no I/O. |
-| `src/wf/application/` | Use cases, and the ports they depend on. |
-| `src/wf/adapters/` | SQLite, git, forges, Jira, models, runners, config files. |
-| `src/wf/entrypoints/` | The CLI, the web app, and the MCP gateway. |
-| `src/wf/bootstrap.py` | The composition root: wires adapters to ports. |
+| `src/pokepod/domain/` | The model and the rules: pure code, no I/O. |
+| `src/pokepod/application/` | Use cases, and the ports they depend on. |
+| `src/pokepod/adapters/` | SQLite, git, forges, Jira, models, runners, config files. |
+| `src/pokepod/entrypoints/` | The CLI, the web app, and the MCP gateway. |
+| `src/pokepod/bootstrap.py` | The composition root: wires adapters to ports. |
 | `tests/` | The test suite, including the architecture rules in `test_architecture.py`. |
 
 ## License

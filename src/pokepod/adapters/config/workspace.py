@@ -1,0 +1,63 @@
+"""Workspace config on disk: a JSON file of identifiers. Credentials come from the environment and are
+never written here. The types and rules are in `pokepod.domain.workspace.config`."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from pokepod.domain.workspace.config import (  # noqa: F401
+    BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, PluginConfig, Config,
+    ConfigError, ModelConfig, RepoLink,
+)
+
+
+@dataclass(frozen=True)
+class ConfigUpgrade:
+    path: Path
+    from_version: int | None   # None when there was no file
+    to_version: int
+    backup: Path | None       # set when the file was rewritten
+
+
+def upgrade_config(path: Path, clock: Callable[[], float] = time.time) -> ConfigUpgrade:
+    """Bring the config file to the current format. A backup is written before the file is rewritten; a file
+    already at the current format is left alone."""
+    path = Path(path)
+    if not path.exists():
+        return ConfigUpgrade(path, None, CONFIG_FORMAT_VERSION, None)
+    raw = json.loads(path.read_text())
+    cfg = Config.from_dict(raw)  # refuses a file this pokepod cannot read
+    if cfg.schema_version == CONFIG_FORMAT_VERSION:
+        return ConfigUpgrade(path, cfg.schema_version, cfg.schema_version, None)
+    from_version = cfg.schema_version
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(clock()))
+    backup = path.with_name(f"{path.name}.bak-{stamp}")
+    shutil.copy2(path, backup)
+    cfg.schema_version = CONFIG_FORMAT_VERSION
+    save(cfg, path)
+    return ConfigUpgrade(path, from_version, CONFIG_FORMAT_VERSION, backup)
+
+
+def default_path() -> Path:
+    return Path(os.environ.get("POKEPOD_CONFIG", "workflow.json"))
+
+
+def load(path: Path) -> Config:
+    if not path.exists():
+        return Config()
+    try:
+        return Config.from_dict(json.loads(path.read_text()))
+    except (json.JSONDecodeError, KeyError) as e:
+        raise ConfigError(f"{path} is not a valid workflow config: {e}") from e
+
+
+def save(cfg: Config, path: Path) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(cfg.to_dict(), indent=2) + "\n")
+    tmp.replace(path)

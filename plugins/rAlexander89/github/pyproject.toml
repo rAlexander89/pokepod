@@ -1,18 +1,18 @@
 [project]
-name = "wf-plugin-github"
+name = "pokepod-plugin-github"
 version = "0.1.0"
-description = "GitHub for wf: pull requests, CI status, webhooks, and deploys."
+description = "GitHub for pokepod: pull requests, CI status, webhooks, and deploys."
 requires-python = ">=3.11"
 dependencies = ["fastapi>=0.110"]  # the webhook route; the plugin has no other third-party dependency
 
 # The entry point's name is the plugin's identity with "/" written as "." (author.name). The author's name
 # cannot contain a dot, so the mapping back to author/name is unambiguous.
-[project.entry-points."wf.plugins"]
-"rAlexander89.github" = "wf_github:Plugin"
+[project.entry-points."pokepod.plugins"]
+"rAlexander89.github" = "pokepod_github:Plugin"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["wf_github*"]
+include = ["pokepod_github*"]

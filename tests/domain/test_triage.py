@@ -1,8 +1,8 @@
-from wf.application.delivery import workflow
-from wf.domain.board.moves import may_move
-from wf.domain.delivery import pipeline as rules
-from wf.domain.execution import agent_run
-from wf.domain.shared.stage import Stage, WORKFLOW_ORDER
+from pokepod.application.delivery import workflow
+from pokepod.domain.board.moves import may_move
+from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.execution import agent_run
+from pokepod.domain.shared.stage import Stage, WORKFLOW_ORDER
 
 
 def ticket(key="ABC-1", stage="ready_for_qa", flags=("needs-human",), sprint="active"):
@@ -65,7 +65,7 @@ def test_triage_picks_up_a_ticket_idle_after_a_run_that_gave_no_verdict():
 
 
 def test_a_triage_run_is_not_the_stages_last_run():
-    from wf.domain.execution import run_history as rh
+    from pokepod.domain.execution import run_history as rh
     runs = [rh.AgentRunRecord("A-1", "ready_for_qa", "triage", 300, 0, False, ""),
             rh.AgentRunRecord("A-1", "ready_for_qa", "qa", 100, 0, False, "")]
     work = rh.without_triage(runs)

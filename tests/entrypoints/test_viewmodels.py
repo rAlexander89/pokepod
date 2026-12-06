@@ -2,15 +2,15 @@
 import pytest
 
 from tests.builders import migrated, backlog_ticket, board_over, make_container, payload, sprint, sync, ticket
-from wf.entrypoints.web.rendering import render_to_string
-from wf.entrypoints.web.viewmodels.base import ViewModel
-from wf.entrypoints.web.viewmodels.board import (
+from pokepod.entrypoints.web.rendering import render_to_string
+from pokepod.entrypoints.web.viewmodels.base import ViewModel
+from pokepod.entrypoints.web.viewmodels.board import (
     BacklogViewModel, BoardViewModel, ItemViewModel, OutboxViewModel, group_by_stage,
 )
-from wf.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
-from wf.entrypoints.web.viewmodels.pipeline import CardViewModel, ColumnViewModel, PipelineViewModel
-from wf.entrypoints.web.viewmodels.runs import RunStatusViewModel
-from wf.entrypoints.web.viewmodels.ticket import TicketViewModel
+from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
+from pokepod.entrypoints.web.viewmodels.pipeline import CardViewModel, ColumnViewModel, PipelineViewModel
+from pokepod.entrypoints.web.viewmodels.runs import RunStatusViewModel
+from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
 
 @pytest.fixture

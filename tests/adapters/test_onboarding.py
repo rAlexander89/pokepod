@@ -3,9 +3,9 @@ import subprocess
 import pytest
 
 from tests.builders import migrated
-from wf.adapters.workspace import onboarding as onboarding
-from wf.entrypoints import cli
-from wf.adapters.config import workspace as cfgmod
+from pokepod.adapters.workspace import onboarding as onboarding
+from pokepod.entrypoints import cli
+from pokepod.adapters.config import workspace as cfgmod
 
 
 def git(path, *args):

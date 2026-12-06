@@ -9,7 +9,7 @@ the session only calls Jira.
 
 1. **List what's waiting.**
    ```bash
-   wf outbox pending --db wf.sqlite
+   pokepod outbox pending --db pokepod.sqlite
    ```
    This prints the queued moves (JSON). Each one has a `ticket_key`.
 
@@ -29,7 +29,7 @@ the session only calls Jira.
 
 3. **Plan.**
    ```bash
-   wf outbox plan observations.json --db wf.sqlite > plan.json
+   pokepod outbox plan observations.json --db pokepod.sqlite > plan.json
    ```
    The result lists `send` items (each with a `transition_id`), and `need` for tickets
    that weren't in the observations. Anything else is decided already:
@@ -47,13 +47,13 @@ the session only calls Jira.
 
 5. **Report.**
    ```bash
-   wf outbox ack results.json --db wf.sqlite
+   pokepod outbox ack results.json --db pokepod.sqlite
    ```
 
 ## Rules the outbox enforces
 
 - A queued move is sent at most once. Once an item is `sending`, planning skips it, and
-  only a failed or stuck item can be put back with `wf outbox retry ID`.
+  only a failed or stuck item can be put back with `pokepod outbox retry ID`.
 - A newer move for the same ticket supersedes older queued moves, so Jira never gets a
   stale move.
 - The Jira agent only moves tickets assigned to the user. Those are the only tickets the

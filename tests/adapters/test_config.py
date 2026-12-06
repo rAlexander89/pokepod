@@ -1,10 +1,10 @@
 import pytest
-from wf.adapters.config import workspace as c
+from pokepod.adapters.config import workspace as c
 
 
 def test_add_repo_dedupes_and_validates():
     cfg = c.Config()
-    assert cfg.add_repo("api", "/srv/wf/api.git") is True
+    assert cfg.add_repo("api", "/srv/pokepod/api.git") is True
     assert cfg.add_repo("api", "/elsewhere") is False
     with pytest.raises(c.ConfigError):
         cfg.add_repo("Not A Name", "/srv/x")
@@ -23,7 +23,7 @@ def test_board_refs_must_be_numeric_jira_ids():
 
 def test_remove(tmp_path):
     cfg = c.Config()
-    cfg.add_repo("api", "/srv/wf/api.git")
+    cfg.add_repo("api", "/srv/pokepod/api.git")
     cfg.add_board("jira", "12")
     assert cfg.remove_repo("api") is True
     assert cfg.remove_repo("api") is False
@@ -33,7 +33,7 @@ def test_remove(tmp_path):
 def test_save_and_load_roundtrip(tmp_path):
     path = tmp_path / "workflow.json"
     cfg = c.Config()
-    cfg.add_repo("api", "/srv/wf/api.git")
+    cfg.add_repo("api", "/srv/pokepod/api.git")
     cfg.add_board("jira", "12", label="Platform")
     c.save(cfg, path)
     loaded = c.load(path)
@@ -54,7 +54,7 @@ def test_load_missing_file_is_empty(tmp_path):
             "api_key_env": "ANTHROPIC_API_KEY",
             "claude_code_access": False,
         },
-        "agents": {"runs_dir": "~/wf-runs", "test_cmd": "make test", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": False},
+        "agents": {"runs_dir": "~/pokepod-runs", "test_cmd": "make test", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": False},
         "bots": {"enabled": False, "domain": "", "roles": [], "credentials_file": ""},
     }
 

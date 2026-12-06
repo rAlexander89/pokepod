@@ -4,11 +4,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests.fakes import MemoryBoardState, MemoryBoardUnitOfWork
-from wf.application.board.tickets import TicketCommands
-from wf.bootstrap import build_event_bus
-from wf.application.delivery.merge import MergeBot, MergeService
-from wf.domain.delivery import merge_gate
-from wf.domain.delivery.merge_gate import MergeBlocked, PullRequestFacts, approval_block, stage_block, verdict
+from pokepod.application.board.tickets import TicketCommands
+from pokepod.bootstrap import build_event_bus
+from pokepod.application.delivery.merge import MergeBot, MergeService
+from pokepod.domain.delivery import merge_gate
+from pokepod.domain.delivery.merge_gate import MergeBlocked, PullRequestFacts, approval_block, stage_block, verdict
 
 HEAD = "abcdef1234567890"
 GOOD_PR = {"ok": True, "merged": False, "state": "OPEN", "checks": "passed", "commit_subjects": ["K-1: add it"],

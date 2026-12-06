@@ -5,10 +5,10 @@ import pytest
 
 from tests.builders import migrated, GIT_ENV
 from tests.builders import PROJECT, payload, sync, ticket
-from wf.adapters.config import workspace as cfgmod
-from wf.application.settings import Settings
-from wf.bootstrap import Container
-from wf.domain.board.errors import BoardError
+from pokepod.adapters.config import workspace as cfgmod
+from pokepod.application.settings import Settings
+from pokepod.bootstrap import Container
+from pokepod.domain.board.errors import BoardError
 
 
 class Log:

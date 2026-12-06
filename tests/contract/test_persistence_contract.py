@@ -2,17 +2,17 @@
 import pytest
 
 from tests import fakes
-from wf.adapters.persistence.sqlite.schema import connect
-from wf.adapters.persistence.sqlite.agent_runs import SqliteAgentRuns
-from wf.adapters.persistence.sqlite.changes import SqliteChangeLog
-from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
-from wf.adapters.persistence.sqlite.pause import SqlitePauseState
-from wf.adapters.persistence.sqlite.runs import SqliteRunRegistry
-from wf.adapters.persistence.sqlite.usage import SqliteUsageLog
-from wf.domain.delivery.routing import Decision
-from wf.domain.execution.run_history import AgentRunRecord
-from wf.domain.execution.usage import UsageRecord
-from wf.domain.tracker.changelog import StatusChange
+from pokepod.adapters.persistence.sqlite.schema import connect
+from pokepod.adapters.persistence.sqlite.agent_runs import SqliteAgentRuns
+from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
+from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
+from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
+from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
+from pokepod.domain.delivery.routing import Decision
+from pokepod.domain.execution.run_history import AgentRunRecord
+from pokepod.domain.execution.usage import UsageRecord
+from pokepod.domain.tracker.changelog import StatusChange
 
 
 @pytest.fixture(params=["sqlite", "memory"])
@@ -143,7 +143,7 @@ def test_a_timed_out_run_has_no_exit_code_and_is_kept(agent_runs):
 # --- the ticket repository -----------------------------------------------------------------
 
 from tests.builders import migrated, PROJECT, payload, sync, ticket  # noqa: E402
-from wf.adapters.persistence.sqlite.board import SqliteTicketRepository  # noqa: E402
+from pokepod.adapters.persistence.sqlite.board import SqliteTicketRepository  # noqa: E402
 
 
 @pytest.fixture(params=["sqlite", "memory"])

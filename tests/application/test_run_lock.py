@@ -1,6 +1,6 @@
-from wf.adapters.runner.run_lock import FileRunLock
-from wf.application.harness.passes import PassService
-from wf.application.settings import Settings
+from pokepod.adapters.runner.run_lock import FileRunLock
+from pokepod.application.harness.passes import PassService
+from pokepod.application.settings import Settings
 
 
 class FakeAgents:

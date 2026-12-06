@@ -12,16 +12,16 @@ import pytest
 from tests.builders import (migrated, 
     GIT_ENV, PROJECT_WITH_MERGED, git, insert_ticket, make_container, payload, set_stage, sync, ticket, ticket_row,
 )
-from wf.adapters.contracts.agents import PluginAgentRunner
-from wf_claude_code import ClaudeCodeRunner
-from wf.application.delivery.publish import PublishBlocked
-from wf.bootstrap import Overrides, Session
-from wf.domain.board.errors import BoardError
-from wf.domain.delivery import roles
-from wf.domain.delivery.merge_gate import MergeBlocked
-from wf.domain.execution import agent_run
-from wf.domain.execution.model import ProviderNotAllowed
-from wf.domain.execution.run_history import AgentRunRecord
+from pokepod.adapters.contracts.agents import PluginAgentRunner
+from pokepod_claude_code import ClaudeCodeRunner
+from pokepod.application.delivery.publish import PublishBlocked
+from pokepod.bootstrap import Overrides, Session
+from pokepod.domain.board.errors import BoardError
+from pokepod.domain.delivery import roles
+from pokepod.domain.delivery.merge_gate import MergeBlocked
+from pokepod.domain.execution import agent_run
+from pokepod.domain.execution.model import ProviderNotAllowed
+from pokepod.domain.execution.run_history import AgentRunRecord
 
 
 def fake_claude(calls):
@@ -39,7 +39,7 @@ class World:
         sync(conn, payload(projects=[PROJECT_WITH_MERGED], tickets=[ticket("ABC-1", status="Ready for dev")]))
         self.conn, self.repo, self.tmp_path, self.calls = conn, repo, tmp_path, []
         runner = PluginAgentRunner(
-            ClaudeCodeRunner(gateway_command=[sys.executable, "-m", "wf.entrypoints.gateway"],
+            ClaudeCodeRunner(gateway_command=[sys.executable, "-m", "pokepod.entrypoints.gateway"],
                              claude_bin="/bin/echo", runner=fake_claude(self.calls)),
             not_enabled="Claude Code runs are not enabled on this machine")
         self.container = make_container(tmp_path, repo=repo, overrides=Overrides(
@@ -125,7 +125,7 @@ def test_dev_run_gets_its_own_branch_worktree_and_scoped_gateway(tmp_path, repo,
     assert "--strict-mcp-config" in argv
     assert "Edit" in argv[argv.index("--tools") + 1:argv.index("--allowedTools")]
     env = env_of(res)
-    assert env["WF_ROLE"] == "dev" and env["WF_KEY"] == "ABC-1" and env["WF_TEST_CMD"] == "pytest -q"
+    assert env["POKEPOD_ROLE"] == "dev" and env["POKEPOD_KEY"] == "ABC-1" and env["POKEPOD_TEST_CMD"] == "pytest -q"
 
 
 def test_read_only_roles_cannot_edit(world):
@@ -145,15 +145,15 @@ def test_regression_runs_against_the_dev_url_and_its_bot_signs_in_there(tmp_path
                   bots_domain="example.com", bots_credentials="/tmp/c.env")
     world.set_stage("regression")
     env = env_of(world.run_agent("qa"))
-    assert env["WF_APP_URL"] == "https://dev.example.com"
-    assert env["WF_BOT_APP"] == "https://dev.example.com"
+    assert env["POKEPOD_APP_URL"] == "https://dev.example.com"
+    assert env["POKEPOD_BOT_APP"] == "https://dev.example.com"
 
 
 def test_other_stages_keep_the_local_app(tmp_path, repo, conn):
     world = World(tmp_path, repo, conn, app_url="http://127.0.0.1:3002", regression_url="https://dev.example.com")
     env = env_of(world.run_agent("dev"))
-    assert env["WF_APP_URL"] == "http://127.0.0.1:3002"
-    assert "WF_BOT_APP" not in env
+    assert env["POKEPOD_APP_URL"] == "http://127.0.0.1:3002"
+    assert "POKEPOD_BOT_APP" not in env
 
 
 def test_the_regression_brief_says_earlier_approvals_do_not_count(world):
@@ -175,7 +175,7 @@ def test_a_dev_run_starts_from_the_latest_main(tmp_path):
     subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, check=True)
     local = tmp_path / "local"
     subprocess.run(["git", "clone", "-q", str(origin), str(local)], check=True)
-    from wf.adapters.workspace.git import GitWorkspace
+    from pokepod.adapters.workspace.git import GitWorkspace
     workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
     wt = workspace.ensure_worktree("ABC-9")
     (seed / "b.txt").write_text("two\n")
@@ -248,16 +248,16 @@ def test_refinement_stops_after_seven_product_rounds_and_asks_a_person(world):
 
 
 def test_the_removed_needs_refinement_stage_is_gone_from_the_workflow():
-    from wf.domain.board import stages
-    from wf.domain.delivery.routing import STAGE_OWNERS
+    from pokepod.domain.board import stages
+    from pokepod.domain.delivery.routing import STAGE_OWNERS
     assert "needs_refinement" not in stages.STAGES
     assert "needs_refinement" not in STAGE_OWNERS
     assert "needs_refinement" not in roles.STAGE_ROLE
 
 
 def test_the_removed_hotfix_review_stage_is_gone_from_the_workflow():
-    from wf.domain.board import stages
-    from wf.domain.delivery.routing import STAGE_OWNERS
+    from pokepod.domain.board import stages
+    from pokepod.domain.delivery.routing import STAGE_OWNERS
     assert "hotfix_review" not in stages.STAGES
     assert "hotfix_review" not in STAGE_OWNERS
     assert "hotfix_review" not in roles.STAGE_ROLE
@@ -483,9 +483,9 @@ def test_diff_range_uses_the_merge_commit_once_merged(world):
 # --- the gateway's approvals move tickets on ------------------------------------------------
 
 def gateway_for(world, role, worktree):
-    from wf.entrypoints import gateway
-    return gateway.Gateway(gateway.Scope({"WF_ROLE": role, "WF_KEY": "ABC-1",
-                                          "WF_DB": str(migrated(world.tmp_path)), "WF_WORKTREE": str(worktree)}))
+    from pokepod.entrypoints import gateway
+    return gateway.Gateway(gateway.Scope({"POKEPOD_ROLE": role, "POKEPOD_KEY": "ABC-1",
+                                          "POKEPOD_DB": str(migrated(world.tmp_path)), "POKEPOD_WORKTREE": str(worktree)}))
 
 
 def test_pr_review_approval_moves_the_ticket_to_perf_review(world):

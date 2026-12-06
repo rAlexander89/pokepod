@@ -5,7 +5,7 @@ Decisions here are current. Items marked **open** still need a decision.
 
 ## 1. What this is
 
-`wf` is a local, multi-agent workflow. Agents take tickets from a team's Jira sprint
+`pokepod` is a local, multi-agent workflow. Agents take tickets from a team's Jira sprint
 and work them in internal git repositories. A person makes the decisions that matter:
 what goes into a sprint, when code goes to prod, and anything the agents can't settle.
 No person reviews code before it merges.
@@ -78,7 +78,7 @@ user's statuses, by name and Jira category.
   Routing never guesses.
 - A status that matches more than one stage is left out of the mapping and reported.
 
-The mapping is saved with the snapshot. `wf` shows it, and it is part of every route
+The mapping is saved with the snapshot. `pokepod` shows it, and it is part of every route
 decision.
 
 ## 5. The sprint board
@@ -138,7 +138,7 @@ repo's AI instructions file.
   set on the machine.
 
 Runs strip `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child process, so a
-subscription run never bills an API key by accident. `wf doctor` checks this.
+subscription run never bills an API key by accident. `pokepod doctor` checks this.
 
 The first flow targets Apple Silicon Macs. See `docs/mac-setup.md`.
 
@@ -156,21 +156,21 @@ The container runner and the Linux runtime are not built yet.
 ## 10. Build order
 
 1. Done: the board schema in SQLite, and the sync payload from the session (`docs/sync-format.md`).
-2. Done: automatic status mapping (`src/wf/domain/board/stages.py`). Unmapped stages are blocked, and
+2. Done: automatic status mapping (`src/pokepod/domain/board/stages.py`). Unmapped stages are blocked, and
    routing uses the mapping in place of the old fixed status table.
-3. Partly done: `wf status` reports when the board last synced, whether it's stale, and
+3. Partly done: `pokepod status` reports when the board last synced, whether it's stale, and
    what is blocked. The MCP connection itself can only be checked inside the Claude
    session, so the session checks it before it runs a sync.
 4. Done: remove project-specific code and docs.
-5. Done: the sprint board. `wf sync`, `wf board`, `wf backlog`, and `wf sprints` work
-   against the payload. `wf move` lets the harness or an agent role move a ticket to a
-   mapped stage, and every move is logged. `wf flag` lets agents flag a ticket for a
+5. Done: the sprint board. `pokepod sync`, `pokepod board`, `pokepod backlog`, and `pokepod sprints` work
+   against the payload. `pokepod move` lets the harness or an agent role move a ticket to a
+   mapped stage, and every move is logged. `pokepod flag` lets agents flag a ticket for a
    human, and only the user can clear a flag.
 6. Not yet: gateway tools for agents, then the run loop.
-7. Done: the Jira outbox (`src/wf/application/tracker/outbox.py`, `docs/outbox.md`). Stage moves are queued in
+7. Done: the Jira outbox (`src/pokepod/application/tracker/outbox.py`, `docs/outbox.md`). Stage moves are queued in
    SQLite. The Jira agent plans them against the observed Jira state, sends at most once,
    and records each result. Comments and field updates are not built yet.
-8. Done: the board UI (`src/wf/entrypoints/web/board_views.py`). Pages for the active sprint, the
+8. Done: the board UI (`src/pokepod/entrypoints/web/board_views.py`). Pages for the active sprint, the
    backlog, one ticket, and the Jira outbox. The user can clear flags and retry outbox
    items there. Agents don't use these pages. The gateway will call `move` and
    `flag` on behalf of an agent, and check its role first.
@@ -182,7 +182,7 @@ The container runner and the Linux runtime are not built yet.
 - Whether a ticket can belong to two open sprints.
 - Scheduled sync, which needs a Jira API token on the harness.
 - **Allowed moves per role.** The table of (role, from-stage, to-stage) is in
-  `src/wf/domain/board/moves.py` (`ALLOWED_MOVES`) and is enforced when a move is made. It was derived
+  `src/pokepod/domain/board/moves.py` (`ALLOWED_MOVES`) and is enforced when a move is made. It was derived
   from the agent prompts and is not a complete list of guardrails. It is expected to grow
   as the project does. The actor is still a label the caller gives, so the gateway must
   set it before any agent connects.

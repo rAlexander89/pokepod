@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from wf.application.harness.jira import JiraService
-from wf.application.harness.release import ClosePlan
-from wf.application.harness.trail import OperationLog, Trail
-from wf.domain.board.errors import BoardError
+from pokepod.application.harness.jira import JiraService
+from pokepod.application.harness.release import ClosePlan
+from pokepod.application.harness.trail import OperationLog, Trail
+from pokepod.domain.board.errors import BoardError
 
 NOW = [100.0]
 

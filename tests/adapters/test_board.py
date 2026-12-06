@@ -6,10 +6,10 @@ import pytest
 from tests.builders import (migrated,   # noqa: F401
     NOW, PROJECT, STATUSES, backlog_ticket, clock, payload, sprint, sync, ticket, ticket_row,
 )
-from wf.adapters.persistence.sqlite.schema import CORE, connect, upgrade
-from wf.application.board.status import board_status
-from wf.domain.board.errors import BoardError
-from wf.entrypoints import cli
+from pokepod.adapters.persistence.sqlite.schema import CORE, connect, upgrade
+from pokepod.application.board.status import board_status
+from pokepod.domain.board.errors import BoardError
+from pokepod.entrypoints import cli
 
 
 # --- schema -----------------------------------------------------------------------
@@ -379,7 +379,7 @@ def test_assignee_name_and_links_are_stored(conn):
 
 
 def test_a_status_named_open_is_not_a_stage(conn):
-    from wf.adapters.persistence.sqlite.board_sync import _stage_for
+    from pokepod.adapters.persistence.sqlite.board_sync import _stage_for
     assert _stage_for(conn, "ABC", "Open") is None
     assert _stage_for(conn, "ABC", "Backlog") == "backlog"
     assert _stage_for(conn, "ABC", "PR open") == "pr_open"

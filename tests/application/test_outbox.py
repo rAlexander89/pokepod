@@ -3,8 +3,8 @@ import json
 import pytest
 
 from tests.builders import migrated, STATUSES, payload, sync, ticket
-from wf.domain.board.errors import BoardError
-from wf.entrypoints import cli
+from pokepod.domain.board.errors import BoardError
+from pokepod.entrypoints import cli
 
 
 @pytest.fixture

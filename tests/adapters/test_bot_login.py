@@ -8,9 +8,9 @@ import pytest
 
 from pathlib import Path
 
-from wf.adapters.runner.prompts import FilePromptLibrary
-from wf.domain.execution.agent_run import compose_system_prompt
-from wf.entrypoints import gateway as gateway_server
+from pokepod.adapters.runner.prompts import FilePromptLibrary
+from pokepod.domain.execution.agent_run import compose_system_prompt
+from pokepod.entrypoints import gateway as gateway_server
 
 PASSWORD = "Sup3r-secret!pw"
 
@@ -77,8 +77,8 @@ def creds(tmp_path):
 
 def gw(api, creds, db, role="qa", email="qa@example.com"):
     return gateway_server.Gateway(gateway_server.Scope({
-        "WF_ROLE": role, "WF_KEY": "ABC-1", "WF_DB": str(db), "WF_BOT_EMAIL": email,
-        "WF_BOT_CREDENTIALS": str(creds), "WF_BOT_APP": api}))
+        "POKEPOD_ROLE": role, "POKEPOD_KEY": "ABC-1", "POKEPOD_DB": str(db), "POKEPOD_BOT_EMAIL": email,
+        "POKEPOD_BOT_CREDENTIALS": str(creds), "POKEPOD_BOT_APP": api}))
 
 
 def test_bot_logs_in_and_the_password_is_never_returned(api, creds, db):
@@ -96,7 +96,7 @@ def test_wrong_bot_password_is_refused_without_leaking_it(api, creds, db):
 
 
 def test_a_run_without_a_bot_account_cannot_log_in(api, creds, db):
-    g = gateway_server.Gateway(gateway_server.Scope({"WF_ROLE": "qa", "WF_KEY": "ABC-1", "WF_DB": str(db)}))
+    g = gateway_server.Gateway(gateway_server.Scope({"POKEPOD_ROLE": "qa", "POKEPOD_KEY": "ABC-1", "POKEPOD_DB": str(db)}))
     with pytest.raises(ValueError, match="no bot account"):
         g.bot_login({})
 

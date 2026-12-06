@@ -6,13 +6,13 @@ import json
 import pytest
 
 from tests.builders import make_container, ticket_row
-from wf import plugin_api as api
-from wf.application.plugins.loader import load
-from wf.domain.board.errors import BoardError
-from wf_jira import JiraItemSource
-from wf_jira import Plugin as JiraPlugin
-from wf_jira.connector import CONNECTOR_MESSAGE
-from wf_jira.prompts import READ_TOOLS
+from pokepod import plugin_api as api
+from pokepod.application.plugins.loader import load
+from pokepod.domain.board.errors import BoardError
+from pokepod_jira import JiraItemSource
+from pokepod_jira import Plugin as JiraPlugin
+from pokepod_jira.connector import CONNECTOR_MESSAGE
+from pokepod_jira.prompts import READ_TOOLS
 
 JIRA = "rAlexander89/jira"
 CLAUDE_CODE = "rAlexander89/claude-code"
@@ -44,7 +44,7 @@ class FakeClaudeCodePlugin:
 
     manifest = api.Manifest(
         name=CLAUDE_CODE, version="0.1.0", api=">=0.1,<0.2",
-        source="https://github.com/rAlexander89/wf-plugin-claude-code", provides=("AgentRunner",), settings_version=1)
+        source="https://github.com/rAlexander89/pokepod-plugin-claude-code", provides=("AgentRunner",), settings_version=1)
 
     def __init__(self, runner):
         self.runner = runner

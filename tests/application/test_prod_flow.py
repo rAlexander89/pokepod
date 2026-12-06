@@ -1,7 +1,7 @@
 """The promote bar's steps: the latest prod deploy as step 1 > step 2 > ... > Deployed."""
-from wf.application.harness.release import ReleaseService
-from wf.application.settings import RepoSettings, Settings
-from wf.domain.delivery import deploys
+from pokepod.application.harness.release import ReleaseService
+from pokepod.application.settings import RepoSettings, Settings
+from pokepod.domain.delivery import deploys
 
 RUN = {"id": "7", "name": "Deploy to prod", "sha": "a" * 40, "status": "completed", "conclusion": "success", "url": "run-url"}
 
@@ -65,7 +65,7 @@ class Forge:
 
 
 class Observer:
-    """Notes on one ticket: the promote that wf started (its commit) and the workflow it used."""
+    """Notes on one ticket: the promote that pokepod started (its commit) and the workflow it used."""
     def __init__(self, workflow=None, started=("a" * 40,)): self.workflow, self.started = workflow, started
     def latest(self, key, prefix):
         if prefix == "release:workflow:":
@@ -103,7 +103,7 @@ def test_the_flow_uses_the_workflow_name_recorded_when_it_was_started():
     assert states(flow) == [("go", "success")]
 
 
-def test_a_prod_deploy_wf_did_not_start_is_not_shown():
+def test_a_prod_deploy_pokepod_did_not_start_is_not_shown():
     """The run on GitHub is from a hand-started deploy of another commit; the bar is for watching a promote from here."""
     other = {**RUN, "sha": "c" * 40}
     assert service(Forge([other], {"7": [job(step("a"))]})).flow(settings()) is None

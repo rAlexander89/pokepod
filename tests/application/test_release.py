@@ -1,8 +1,8 @@
 """Promoting main to prod: the repo's deploy-prod.yml, for GitHub's main, with no sprint condition."""
 import pytest
 
-from wf.application.harness.release import ReleaseRefused, ReleaseService
-from wf.application.settings import RepoSettings, Settings
+from pokepod.application.harness.release import ReleaseRefused, ReleaseService
+from pokepod.application.settings import RepoSettings, Settings
 
 SHA = "b" * 40
 DEPLOY = {"file": "deploy-prod.yml", "name": "Deploy to prod", "dispatchable": True, "takes_commit": True}

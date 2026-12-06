@@ -2,11 +2,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated
-from wf.adapters.persistence.sqlite.changes import SqliteChangeLog as ChangeStore
-from wf.application.tracker.intake import Intake
-from wf.domain.tracker.changelog import issue_key_from_webhook, parse_changelog, poll_due
-from wf.adapters.tracker.integrations import Check
-from wf.entrypoints.web.app import create_app
+from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog as ChangeStore
+from pokepod.application.tracker.intake import Intake
+from pokepod.domain.tracker.changelog import issue_key_from_webhook, parse_changelog, poll_due
+from pokepod.adapters.tracker.integrations import Check
+from pokepod.entrypoints.web.app import create_app
 
 BODY = {
     "key": "ENG-7",

@@ -2,8 +2,8 @@ import json
 import subprocess
 import urllib.error
 
-from wf.adapters.config.workspace import BoardLink, RepoLink
-from wf.adapters.tracker.integrations import JiraClient, check_repo
+from pokepod.adapters.config.workspace import BoardLink, RepoLink
+from pokepod.adapters.tracker.integrations import JiraClient, check_repo
 
 
 def fake_git(stdout="", returncode=0):
@@ -18,9 +18,9 @@ def fake_git(stdout="", returncode=0):
 
 def test_local_repo_check_uses_git_on_the_path():
     runner, calls = fake_git(stdout="true\n")
-    res = check_repo(RepoLink("api", "/srv/wf/api.git"), runner=runner)
+    res = check_repo(RepoLink("api", "/srv/pokepod/api.git"), runner=runner)
     assert res.ok and "bare repository" in res.detail
-    assert calls[0] == ["git", "-C", "/srv/wf/api.git", "rev-parse", "--is-bare-repository"]
+    assert calls[0] == ["git", "-C", "/srv/pokepod/api.git", "rev-parse", "--is-bare-repository"]
 
 
 def test_local_repo_check_reports_a_missing_repo():

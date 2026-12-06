@@ -1,8 +1,8 @@
 """The Jira trigger path (intake, supervisor, pipeline) with in-memory logs: no database."""
 from tests.fakes import MemoryChangeLog, MemoryLifecycleLog
-from wf.application.tracker.intake import Intake
-from wf.application.tracker.supervisor import Supervisor
-from wf.application.tracker.triggers import TriggerPipeline
+from pokepod.application.tracker.intake import Intake
+from pokepod.application.tracker.supervisor import Supervisor
+from pokepod.application.tracker.triggers import TriggerPipeline
 
 MAPPING = {"Ready for dev": "ready_for_dev", "QA Approved": "qa_approved", "Done": "deployed"}
 

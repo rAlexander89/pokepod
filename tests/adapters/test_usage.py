@@ -1,9 +1,9 @@
 import pytest
 
 from tests.builders import migrated
-from wf.adapters.persistence.sqlite.usage import SqliteUsageLog as UsageLedger
-from wf.domain.execution.usage import UsageRecord
-from wf.entrypoints.cli import format_audit
+from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog as UsageLedger
+from pokepod.domain.execution.usage import UsageRecord
+from pokepod.entrypoints.cli import format_audit
 
 
 def test_empty_ledger_says_so(tmp_path):
@@ -42,7 +42,7 @@ def test_negative_counts_rejected(tmp_path):
 
 
 def test_cli_usage_prints_audit(tmp_path, capsys):
-    from wf.entrypoints import cli
+    from pokepod.entrypoints import cli
 
     db = migrated(tmp_path)
     UsageLedger(db).record(UsageRecord("product", "m", input_tokens=100, output_tokens=20))

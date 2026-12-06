@@ -3,10 +3,10 @@ record it, so the board keeps the closed sprint's tickets."""
 import pytest
 
 from tests.builders import clock, payload, sprint, sync, ticket, ticket_row
-from wf.adapters.persistence.sqlite.board_sync import SqliteBoardSync
-from wf.application.harness.jira import JiraService
-from wf.application.harness.release import ClosePlan, ReleaseRefused, ReleaseService, next_sprint_name
-from wf.domain.board.errors import BoardError
+from pokepod.adapters.persistence.sqlite.board_sync import SqliteBoardSync
+from pokepod.application.harness.jira import JiraService
+from pokepod.application.harness.release import ClosePlan, ReleaseRefused, ReleaseService, next_sprint_name
+from pokepod.domain.board.errors import BoardError
 
 
 # --- the plan ----------------------------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ def test_nothing_is_written_without_jira_connected():
 
 # --- the board must keep a closed sprint's tickets ---------------------------------------------------------------
 
-def test_a_closed_sprints_tickets_survive_the_next_sync_once_wf_has_recorded_the_close(conn):
+def test_a_closed_sprints_tickets_survive_the_next_sync_once_pokepod_has_recorded_the_close(conn):
     """The sync only reads open sprints, so a closed sprint's tickets are absent from it. They must not be dropped."""
     sync(conn, payload(tickets=[ticket("ABC-1"), ticket("ABC-2")]))
     closed = {**sprint("101", "closed"), "complete_date": 500}
@@ -182,7 +182,7 @@ def test_reconcile_records_a_sprint_jira_has_closed_and_leaves_the_rest(conn):
                                       "complete_date": 600},
                               "102": {**sprint("102", "future"), "goal": None, "start_date": None, "end_date": None,
                                       "complete_date": None}})
-    from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
+    from pokepod.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
     jira = JiraService(tracker=None, items=None, queries=SqliteBoardQueries(conn), commands=None, outbox=None,
                        log=Log(), clock=clock, sprints=sprints, board_sync=SqliteBoardSync(conn))
     jira.reconcile_sprints()
@@ -193,7 +193,7 @@ def test_reconcile_records_a_sprint_jira_has_closed_and_leaves_the_rest(conn):
 
 def test_reconcile_does_nothing_without_credentials(conn):
     sync(conn, payload(tickets=[ticket("ABC-1")]))
-    from wf.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
+    from pokepod.adapters.persistence.sqlite.board_queries import SqliteBoardQueries
     jira = JiraService(tracker=None, items=None, queries=SqliteBoardQueries(conn), commands=None, outbox=None,
                        log=Log(), clock=clock, sprints=Manager(configured=False), board_sync=SqliteBoardSync(conn))
     jira.reconcile_sprints()
@@ -204,7 +204,7 @@ def test_reconcile_does_nothing_without_credentials(conn):
 
 # --- walking the Done tickets to Done in Jira --------------------------------------------------------------------
 
-def test_a_done_ticket_wf_has_not_yet_finished_in_jira_is_part_of_the_plan_and_one_it_has_is_not():
+def test_a_done_ticket_pokepod_has_not_yet_finished_in_jira_is_part_of_the_plan_and_one_it_has_is_not():
     plan = svc([row("3", "active", [("A-1", "deployed"), ("A-2", "deployed")])], done=["A-2"]).close_plan("3")
     assert plan.done_keys == ["A-1"]
     plan = svc([row("3", "active", [("A-1", "deployed")])], done=["A-1"]).close_plan("3")
@@ -285,7 +285,7 @@ def test_a_ticket_that_cannot_be_walked_stops_everything_before_the_close_and_sa
 
 
 def OperationLog_for_test():
-    from wf.application.harness.trail import OperationLog
+    from pokepod.application.harness.trail import OperationLog
     return OperationLog(clock)
 
 

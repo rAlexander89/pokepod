@@ -23,7 +23,7 @@ interactive shell is the usual reason a login ends up on API billing.
 ## 3. Install the workflow
 
 ```bash
-cd wf
+cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
@@ -32,13 +32,13 @@ pip install -e ".[dev]"
 ## 4. Enable access on this machine (operator-provisioned users only)
 
 ```bash
-wf model set --provider claude-code --model <model-name> --enable-claude-code
+pokepod model set --provider claude-code --model <model-name> --enable-claude-code
 ```
 
 ## 5. Check the machine
 
 ```bash
-wf doctor
+pokepod doctor
 ```
 
 Every line should be `ok`, or `warn` for the key-variable line. Fix any `FAIL` line

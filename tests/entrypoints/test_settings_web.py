@@ -3,11 +3,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.builders import migrated
-from wf import plugin_api as api
-from wf.adapters.config import workspace as cfgmod
-from wf.application.plugins.loader import load
-from wf.application.plugins.registry import PluginHost as Host, Registry, RegistrationError
-from wf.entrypoints.web.app import create_app
+from pokepod import plugin_api as api
+from pokepod.adapters.config import workspace as cfgmod
+from pokepod.application.plugins.loader import load
+from pokepod.application.plugins.registry import PluginHost as Host, Registry, RegistrationError
+from pokepod.entrypoints.web.app import create_app
 
 SECRET = "tok-should-never-appear-123"
 

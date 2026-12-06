@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from tests.builders import make_container, payload, sync, ticket
-from wf.bootstrap import Overrides, Session
+from pokepod.bootstrap import Overrides, Session
 
 SHA = "a" * 40
 PR = "https://github.com/o/r/pull/9"

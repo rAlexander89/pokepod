@@ -4,7 +4,7 @@ The Atlassian MCP runs inside the user's Claude session, so the session does the
 queries and passes the results to the tool as one JSON file:
 
 ```bash
-wf sync payload.json --db wf.sqlite
+pokepod sync payload.json --db pokepod.sqlite
 ```
 
 This payload only brings data in. Writes to Jira are the job of the Jira agent, which is
@@ -68,7 +68,7 @@ separate from the sync (see `docs/plan.md`, section 2).
 ## What the tool does with it
 
 - **Mapping:** statuses are matched to internal stages by name. Stages without exactly one
-  matching status are reported as blocked. See `src/wf/domain/board/stages.py`.
+  matching status are reported as blocked. See `src/pokepod/domain/board/stages.py`.
 - **Active sync:** tickets missing from the payload, or moved out of an active sprint, are
   marked removed. Their rows and history are kept.
 - **Past sync:** never overwrites a ticket whose current sprint is active.

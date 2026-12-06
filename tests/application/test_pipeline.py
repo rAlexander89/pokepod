@@ -2,12 +2,12 @@ import json
 import urllib.parse
 
 from tests.builders import migrated
-from wf.adapters.persistence.sqlite.changes import SqliteChangeLog
-from wf.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
-from wf.adapters.tracker.integrations import JiraClient
-from wf.application.tracker.intake import Intake
-from wf.application.tracker.supervisor import Supervisor, no_agents_wired
-from wf.application.tracker.triggers import TriggerPipeline
+from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
+from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
+from pokepod.adapters.tracker.integrations import JiraClient
+from pokepod.application.tracker.intake import Intake
+from pokepod.application.tracker.supervisor import Supervisor, no_agents_wired
+from pokepod.application.tracker.triggers import TriggerPipeline
 
 BODY = {
     "changelog": {

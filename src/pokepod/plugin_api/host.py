@@ -1,0 +1,83 @@
+"""What a plugin is given when it loads. A plugin declares what it adds, through the host, and nothing else."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+
+from .hooks import ModelInterceptor, TransitionGuard
+from .manifest import Manifest
+from .records import SettingField  # noqa: F401  (named in the settings_box signature)
+
+
+class Host(Protocol):
+    """The registration surface. One host is handed to one plugin; registrations are recorded under its name."""
+
+    def provide(self, port: str, name: str, factory: Callable[[], Any]) -> None:
+        """Offer an implementation of a port under a name. Config picks which name serves the port."""
+        ...
+
+    def command(self, name: str, add_parser: Callable[[Any], None], run: Callable[[Any], int]) -> None:
+        """Add `pokepod <name>`. `add_parser` receives the subparser; `run` receives the parsed arguments."""
+        ...
+
+    def subscribe(self, event_name: str, handler: Callable[[Any], None], priority: int = 0) -> None:
+        """React to an event after it commits. Lower priority runs first; ties break by plugin name."""
+        ...
+
+    def migrations(self, namespace: str, steps: Sequence[tuple[int, str, Callable[[Any], None]]]) -> None:
+        """Numbered steps for this plugin's own tables: (version, name, apply)."""
+        ...
+
+    def route(self, path: str, handler: Callable[..., Any], methods: Sequence[str] = ("GET",)) -> None:
+        """Serve a path from the web app. The path must not be one the core already serves."""
+        ...
+
+    def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
+        """A page of its own, with a tab in the navigation. The handler returns the page's HTML."""
+        ...
+
+    def store(self) -> Any:
+        """A database connection that can reach only this plugin's tables. The engine enforces it."""
+        ...
+
+    def settings_box(self, id: str, title: str, fields: Sequence["SettingField"],
+                     save: Callable[[Mapping[str, str]], str | None], *,
+                     values: Callable[[], Mapping[str, str]] | None = None,
+                     status: Callable[[], str] | None = None, help: str = "") -> None:
+        """A box on the Settings page, for the values this plugin uses. `fields` are its inputs. `save` receives the
+        values the user entered, by field name, and returns a short message to show or raises ContractError to refuse
+        them; it must not put a secret in either. `values` gives the current value of each non-secret field, and
+        `status` a one-line state such as "Connected". A secret is never read back to the page."""
+        ...
+
+    def notify(self, kind: str, message: str, action: str = "") -> None:
+        """Raise a notice to the user. kind is "error", "warning", or "info". The message is recorded with its kind and
+        the plugin that raised it, and shown on the Notifications page until it is acknowledged."""
+        ...
+
+    def wake(self) -> None:
+        """Ask the auto loop to check now, rather than at its next scheduled pass. A webhook uses this."""
+        ...
+
+    def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
+        """Run on each pass of the auto loop, after the core's own work. A step that raises is logged; the loop goes on."""
+        ...
+
+    def transition_guard(self, guard: "TransitionGuard") -> None:
+        """Add a guard to `transition.guard`: it may refuse a stage move after the core's own rules pass."""
+        ...
+
+    def model_interceptor(self, interceptor: "ModelInterceptor") -> None:
+        """Add an interceptor to `model.around`: it wraps every model call."""
+        ...
+
+
+@runtime_checkable
+class Plugin(Protocol):
+    """A plugin's entry point resolves to an object with this shape."""
+    manifest: Manifest
+
+    def register(self, host: Host) -> None: ...
+
+
+Settings = Mapping[str, Any]
