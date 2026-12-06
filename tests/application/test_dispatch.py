@@ -13,10 +13,13 @@ class Forge:
     name = "github"
 
     def __init__(self):
-        self.opened = []
+        self.opened, self.bases, self.retargeted = [], [], []
 
     def open_pr(self, repo, branch, title, body, base="main"):
-        self.opened.append((repo, branch, title)); return "https://h/p/1"
+        self.opened.append((repo, branch, title)); self.bases.append(base); return "https://h/p/1"
+
+    def retarget_pr(self, url, base):
+        self.retargeted.append((url, base)); return True
 
 
 @pytest.fixture
@@ -120,3 +123,38 @@ def test_a_pull_request_the_org_merged_makes_the_ticket_done(board_parts):
     assert publisher(state, commands, Forge()).mark_merged() == [] and state.tickets["K-1"].stage == "dispatched"
     assert publisher(state, commands, Forge(), prs=Prs(merged=True)).mark_merged() == ["K-1"]
     assert state.tickets["K-1"].stage == "done"
+
+
+def stacked(state, commands):
+    state.add_ticket("K-2", "ready_to_dispatch", summary="two")
+    commands.record_note("K-2", "harness", "stack", "K-1")
+    commands.record_note("K-2", "harness", "ppdev", "ok:" + "h" * 40)
+
+
+def test_a_stacked_ticket_waits_for_its_parent_pull_request_then_targets_the_parents_branch(board_parts):
+    state, commands = board_parts
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    stacked(state, commands)
+    forge = Forge()
+    with pytest.raises(PublishBlocked, match="stacked on K-1: dispatch K-1 first"):
+        publisher(state, commands, forge).open_pull_request("K-2", confirm=True)
+    publisher(state, commands, forge).open_pull_request("K-1", confirm=True)
+    publisher(state, commands, forge).open_pull_request("K-2", confirm=True)
+    assert forge.bases == ["main", "pp-K-1"]
+
+
+def test_once_the_parent_is_merged_the_stacked_pull_request_can_be_retargeted_to_main(board_parts):
+    state, commands = board_parts
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    stacked(state, commands)
+    forge = Forge()
+    publisher(state, commands, forge).open_pull_request("K-1", confirm=True)
+    publisher(state, commands, forge).open_pull_request("K-2", confirm=True)
+    svc = publisher(state, commands, forge)
+    assert svc.stacked_on("K-2") == "K-1" and not svc.needs_retarget("K-2")
+    state.tickets["K-1"].stage = "done"
+    assert svc.stacked_on("K-2") is None and svc.needs_retarget("K-2")
+    with pytest.raises(PublishBlocked, match="confirm"):
+        svc.retarget("K-2", confirm=False)
+    svc.retarget("K-2", confirm=True)
+    assert forge.retargeted == [("https://h/p/1", "main")] and not svc.needs_retarget("K-2")

@@ -55,6 +55,9 @@ class GitHub:
             raise RuntimeError(proc.stderr.strip()[-300:])
         return proc.stdout.strip().splitlines()[-1]
 
+    def retarget_pr(self, url: str, base: str) -> bool:
+        return self.runner(["gh", "pr", "edit", url, "--base", base], Path(".")).returncode == 0
+
     def merge_pr(self, url: str) -> bool:
         return self.runner(["gh", "pr", "merge", url, "--merge"], Path(".")).returncode == 0
 

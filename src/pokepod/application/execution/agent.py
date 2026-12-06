@@ -14,6 +14,7 @@ from pokepod.application.ports.execution import AgentRunner, PromptLibrary
 from pokepod.application.delivery import workflow
 from pokepod.application.ports.persistence import AgentRunRepository, UsageLog
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.delivery.roles import stack_parent
 from pokepod.domain.execution import agent_run
 from pokepod.domain.execution.agent_run import AgentResult, AgentRunRequest
 from pokepod.domain.execution.run_history import AgentRunRecord
@@ -46,8 +47,15 @@ class AgentRunService:
         if detail is None:
             raise BoardError(f"no ticket {key}")
         stage = detail["ticket"]["stage"]
+        parent = None
+        if self._workspace.branch_head(key) is None:  # a new branch: stack it on its one unfinished prerequisite
+            parent = stack_parent(self._commands.blockers(key), self._queries.stage_by_key())
+            if parent and self._workspace.branch_head(parent) is None:
+                parent = None
         try:
-            worktree = self._workspace.ensure_worktree(key)
+            worktree = self._workspace.ensure_worktree(key, parent)
+            if parent:
+                self._commands.record_note(key, "harness", "stack", parent)
         except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
             self._commands.set_flag(key, "blocked", "harness", str(e))
             return AgentResult(key, stage, role, None)

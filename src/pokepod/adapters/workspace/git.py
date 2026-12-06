@@ -37,7 +37,7 @@ class GitWorkspace:
             raise RuntimeError("this workspace has no runs directory, so it has no worktrees")
         return self._worktrees / key
 
-    def ensure_worktree(self, key: str) -> Path:
+    def ensure_worktree(self, key: str, parent: str | None = None) -> Path:
         branch = branch_for(key)
         worktrees = self._worktrees.resolve() if self._worktrees is not None else self._worktree(key)
         path = worktrees / key
@@ -46,6 +46,8 @@ class GitWorkspace:
         worktrees.mkdir(parents=True, exist_ok=True)
         if self._git("branch", "--list", branch):
             self._git("worktree", "add", str(path), branch)
+        elif parent and self._git("branch", "--list", branch_for(parent)):
+            self._git("worktree", "add", "--no-track", "-b", branch, str(path), branch_for(parent))  # stacked
         else:
             base = "main"  # a repo with no hosted remote: its local main is the main
             if self._has_origin():

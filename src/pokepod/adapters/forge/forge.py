@@ -74,6 +74,14 @@ class GitLab:
                        {"source_branch": branch, "target_branch": base, "title": title, "description": body})
         return (mr or {}).get("web_url", "")
 
+    def retarget_pr(self, url: str, base: str) -> bool:
+        try:
+            project, iid = self._mr_parts(url)
+            self._api(f"/projects/{self._project(project)}/merge_requests/{iid}", "PUT", {"target_branch": base})
+            return True
+        except RuntimeError:
+            return False
+
     def merge_pr(self, url: str) -> bool:
         try:
             project, iid = self._mr_parts(url)

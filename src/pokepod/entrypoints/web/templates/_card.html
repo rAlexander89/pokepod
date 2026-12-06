@@ -4,6 +4,7 @@
   <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
   {% if t.flag_reason %}<div class="reason">{{ t.flag_reason }}</div>{% endif %}
+  {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
   <div class="row chips">
     {% if not t.in_sprint and not t.done %}<span class="chip warn">not in sprint</span>{% endif %}
     {% for f in t.flag_list %}<span class="chip bad">{{ f }}</span>{% endfor %}
@@ -25,6 +26,11 @@
     {% if t.flag_list %}
     <form method="post" action="/board/ticket/{{ t.key }}/flag/clear">
       <input type="hidden" name="flag" value="{{ t.flag_list[0] }}"><button>Clear flag</button>
+    </form>
+    {% endif %}
+    {% if t.can_retarget %}
+    <form method="post" action="/agents/retarget/{{ t.key }}" class="row" data-confirm-title="Retarget {{ t.key }}?" data-confirm="The pull request underneath was merged. This points {{ t.key }}'s pull request at main." data-confirm-label="Retarget to main">
+      <button class="primary" {% if state.running %}disabled{% endif %}>Retarget to main</button>
     </form>
     {% endif %}
     {% if t.can_publish %}

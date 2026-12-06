@@ -4,6 +4,7 @@
 <div class="item">Changes: {{ summary }}</div>
 <div class="item">Approved at this commit: {{ approved }}</div>
 <div class="item">pp-dev: {{ pp_dev }}</div>
+{% if stack %}<div class="item">Pull request: {{ stack }}</div>{% endif %}
 <div class="item">Last dev run: {{ last_run }}</div>
 <div class="item"><a href="/board/ticket/{{ key }}/diff" target="_blank">View the diff</a></div>
 {% if pr %}<div class="item">Pull request on the org's repo: <a href="{{ pr }}" target="_blank">{{ pr }}</a>

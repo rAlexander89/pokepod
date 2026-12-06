@@ -44,6 +44,15 @@ def missing_approvals(approved: set[str] | frozenset[str]) -> frozenset[str]:
     return REQUIRED_APPROVALS - set(approved)
 
 
+def stack_parent(blockers: list[str], stage_of: dict[str, str]) -> str | None:
+    """The ticket whose branch a dependent one is stacked on: its only unfinished prerequisite, once that one has passed
+    the internal pipeline. With none, or with several unfinished, the ticket starts from main."""
+    open_ones = [b for b in blockers if stage_of.get(b) != "done"]
+    if len(open_ones) == 1 and stage_of.get(open_ones[0]) in ("ready_to_dispatch", "dispatched"):
+        return open_ones[0]
+    return None
+
+
 def unmet_blockers(blockers: list[str], stage_of: dict[str, str]) -> list[str]:
     """Prerequisites of a ticket that are not on dev yet."""
     return [b for b in blockers if stage_of.get(b) not in DONE_FOR_BLOCKING]

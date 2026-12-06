@@ -22,8 +22,8 @@ class Workspace(Protocol):
         """The commit the ticket's branch points at, or None if the branch does not exist."""
         ...
 
-    def ensure_worktree(self, key: str) -> Path:
-        """The ticket's worktree on its branch, created from the internal main if needed."""
+    def ensure_worktree(self, key: str, parent: str | None = None) -> Path:
+        """The ticket's worktree on its branch. A new branch starts from main, or from the parent ticket's branch."""
         ...
 
     def bring_up_to_date(self, key: str) -> list[str]:

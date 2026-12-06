@@ -74,6 +74,11 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.publish(key, confirm)
         return redirect("/agents")
 
+    @app.post("/agents/retarget/{key}")
+    def retarget_ticket(key: str, confirm: str = Form("")):
+        commands.retarget(key, confirm)
+        return redirect("/agents")
+
     @app.post("/agents/jira/sync")
     def jira_sync(next: str = Form("/agents")):
         commands.jira_sync()

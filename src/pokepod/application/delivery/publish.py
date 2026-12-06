@@ -55,6 +55,13 @@ class PublishService:
         if not self._workspace.remote_url():
             raise PublishBlocked("the repo has no origin remote; nothing is created automatically")
         branch = branch_for(key)
+        parent = self.stacked_on(key)
+        base, stack_line = "main", ""
+        if parent:  # stacked: the pull request goes underneath the parent's, so that one has to exist first
+            parent_pr = self._commands.last_note(parent, "pr")
+            if not parent_pr:
+                raise PublishBlocked(f"{key} is stacked on {parent}: dispatch {parent} first")
+            base, stack_line = branch_for(parent), f"Stacked on {parent}: {parent_pr}\n\n"
         head = self._workspace.branch_head(key)
         if head is None or self._commands.last_note(key, integration.NOTE) != integration.passed_note(head):
             raise PublishBlocked(f"{key} has not passed in pp-dev at its current commit yet")
@@ -71,15 +78,46 @@ class PublishService:
         pushed, error = self._workspace.push_branch(key)
         if not pushed:
             raise PublishBlocked(f"could not push {branch}: {error}")
-        body = (f"Ticket {key}: {ticket.summary}\n\nPassed internal review and QA.\n\n"
+        body = (f"Ticket {key}: {ticket.summary}\n\n{stack_line}Passed internal review and QA.\n\n"
                 f"{ATTRIBUTION}")
         try:
-            url = self._target.forge.open_pr(self._target.project, branch, f"{key}: {ticket.summary}", body)
+            url = self._target.forge.open_pr(self._target.project, branch, f"{key}: {ticket.summary}", body, base)
         except RuntimeError as e:
             raise PublishBlocked(f"could not open the PR: {e}")
         self._commands.record_note(key, HARNESS, "pr", url)
         self._commands.move_stage(key, "dispatched", HARNESS, f"pull request opened: {url}")
         return url
+
+    def stacked_on(self, key: str) -> str | None:
+        """The ticket this one's pull request sits on, while that one is not done. None once it targets main."""
+        parent = self._commands.last_note(key, "stack")
+        if not parent:
+            return None
+        below = self._commands.get(parent)
+        return None if below is None or below.stage == "done" else parent
+
+    def was_stacked(self, key: str) -> bool:
+        return bool(self._commands.last_note(key, "stack"))
+
+    def needs_retarget(self, key: str) -> bool:
+        """A dispatched pull request still aimed at a parent branch whose pull request the org has since merged."""
+        parent = self._commands.last_note(key, "stack")
+        mine = self._commands.get(key)
+        below = self._commands.get(parent) if parent else None
+        return bool(below and mine and below.stage == "done" and mine.stage == "dispatched"
+                    and self._commands.last_note(key, "pr") and not self._commands.last_note(key, "retargeted"))
+
+    def retarget(self, key: str, *, confirm: bool) -> None:
+        """Aim a stacked pull request at main, once the one underneath it was merged. Only when the person asks."""
+        if not confirm:
+            raise PublishBlocked("retargeting needs an explicit confirm")
+        if not self.needs_retarget(key):
+            raise PublishBlocked(f"{key} has nothing to retarget")
+        url = self._commands.last_note(key, "pr")
+        if not self._target.forge.retarget_pr(url, "main"):
+            raise PublishBlocked(f"could not retarget {url} to main")
+        self._commands.record_note(key, HARNESS, "retargeted", url)
+        self._commands.add_comment(key, HARNESS, f"pull request retargeted to main: {url}")
 
     def mark_merged(self) -> list[str]:
         """Dispatched tickets whose pull request the org has merged are done. Returns their keys."""

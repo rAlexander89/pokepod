@@ -103,3 +103,25 @@ def test_a_ticket_that_passes_is_ready_to_dispatch(pod):
     _, _, state, service, notices, ticket = pod
     ticket("K-1", "one.txt", "1\n")
     assert service.try_ticket("K-1", "true") and state.tickets["K-1"].stage == "ready_to_dispatch"
+
+
+def test_a_dependent_ticket_branches_from_its_parents_branch(pod):
+    repo, _, state, service, notices, ticket = pod
+    ticket("K-1", "one.txt", "1\n")
+    state.add_ticket("K-2", "in_dev", summary="two")
+    from pokepod.adapters.workspace.git import GitWorkspace
+    ws = GitWorkspace(repo, runs_dir=repo.parent / "runs")
+    wt = ws.ensure_worktree("K-2", "K-1")
+    assert (wt / "one.txt").read_text() == "1\n"
+    assert git(wt, "rev-parse", "HEAD") == git(repo, "rev-parse", "pp-K-1")
+
+
+def test_the_stack_parent_is_the_one_unfinished_prerequisite_that_passed_the_pipeline():
+    from pokepod.domain.delivery.roles import stack_parent
+    assert stack_parent(["A"], {"A": "ready_to_dispatch"}) == "A"
+    assert stack_parent(["A"], {"A": "dispatched"}) == "A"
+    assert stack_parent(["A"], {"A": "done"}) is None
+    assert stack_parent(["A"], {"A": "in_dev"}) is None
+    assert stack_parent(["A", "B"], {"A": "dispatched", "B": "ready_to_dispatch"}) is None
+    assert stack_parent(["A", "B"], {"A": "done", "B": "dispatched"}) == "B"
+    assert stack_parent([], {}) is None

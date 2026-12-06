@@ -39,6 +39,14 @@ def short_count(n: int) -> str:
     return f"{n / 1_000:.0f}K" if n >= 1_000 else str(n)
 
 
+def stack_text(publisher, key: str) -> str:
+    """Where a ticket's pull request goes in the real world: on top of another ticket's, or straight to main."""
+    below = publisher.stacked_on(key)
+    if below:
+        return f"Stacked on {below}"
+    return "Targets main" if publisher.was_stacked(key) else ""
+
+
 @dataclass
 class CardViewModel(ViewModel):
     """One ticket's card. The card template binds to it as `t`."""
@@ -53,6 +61,8 @@ class CardViewModel(ViewModel):
     role: str | None = None
     can_publish: bool = False
     pr_url: str = ""  # the pull request dispatched to the repo, once there is one
+    stack: str = ""  # "Stacked on K-1" or "Targets main", for a ticket built on another one's branch
+    can_retarget: bool = False  # the pull request underneath was merged: this one can now be aimed at main
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
 
@@ -139,6 +149,7 @@ class PipelineBoardViewModel(ViewModel):
         hosted = link is not None and link.forge not in ("", "local")
         with container.session() as s:
             pipeline = s.pipeline(settings)
+            publisher = s.publish(settings)
             paused_at = s.pause.paused_since()
             by_stage: dict[str, list[CardViewModel]] = {}
             for r in sorted(s.queries.pipeline_rows(), key=lambda r: r["key"]):
@@ -151,6 +162,7 @@ class PipelineBoardViewModel(ViewModel):
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags,
                     pr_url=s.tickets.last_note(r["key"], "pr") or "",
+                    stack=stack_text(publisher, r["key"]), can_retarget=publisher.needs_retarget(r["key"]),
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
@@ -303,6 +315,19 @@ class PipelineCommands:
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:
         return f"/board/ticket/{key}?notice={quote(notice)}"
+
+    def retarget(self, key: str, confirm: str) -> None:
+        if confirm != "yes":
+            return self.log(f"{key}: retargeting needs the confirm box ticked")
+        settings = self.c.settings()
+
+        def work():
+            with self.c.session() as s:
+                s.publish(settings).retarget(key, confirm=True)
+            self.log(f"{key}: pull request now targets main")
+
+        if not activity.start(f"retarget {key}", work):
+            self.log("another action is already running")
 
     def publish(self, key: str, confirm: str) -> None:
         if confirm != "yes":

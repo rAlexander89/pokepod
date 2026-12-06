@@ -51,17 +51,18 @@ Each phase ends with all tests passing and its own commit.
 | `qa_approved` | `qa_approved` | Waiting to be tried in `pp-dev` |
 | `merged` | `ready_to_dispatch` | Passed in `pp-dev`. Waiting for me |
 | `regression`, `performance` | removed | There is no deployed copy to check |
-| stacked tickets | see "Stacked PRs" | Next |
+| stacked tickets | see "Stacked PRs" | Done |
 | `deployed` | `dispatched`, then `done` | PR open on the org repo, then merged by the org |
 
 - Remove deploy watching, prod promotion, sprint closing and carry-over (sync already follows Jira's sprints), the
   merge bot, and the local merge that runs `git checkout main`.
 - Tickets that were in `deployed` become `done`. Agent instructions lost their dev-deploy and sprint-regression sections.
 
-### 5b. Stacked PRs (next)
+### 5b. Stacked PRs (done)
 - A ticket that depends on one unfinished ticket branches from that ticket's `pp-<KEY>` branch and records the parent.
-- Its PR targets the parent's branch, and is dispatched only after the parent's PR is. When the parent is merged, the
-  PR is retargeted to `main`. Cards and the PR card say "Stacked on X" or "Targets main".
+- Its PR targets the parent's branch, and is dispatched only after the parent's PR is. When the org merges the parent,
+  a "Retarget to main" button appears on the child (never automatic). Cards and the PR card say "Stacked on X" or
+  "Targets main".
 
 ### 6. Internal PR page
 - Diff with line comments from the bots, review threads and verdicts, stored in SQLite.
@@ -80,7 +81,7 @@ Each phase ends with all tests passing and its own commit.
 | Handle org review comments and CI failures after handoff? | Yes |
 | Who moves the org ticket to "in progress"? | I do, and that starts the pod |
 | Rename the old `agent/FKST-*` branches in Fokist? | Yes |
-| Where does a dependent ticket branch from? | The branch of the ticket it depends on, noted in its PR |
+| Where does a dependent ticket branch from? | Its one unfinished prerequisite's branch, once that passed pp-dev (decided, built) |
 
 ## Check before using it at work
 

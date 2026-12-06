@@ -53,7 +53,10 @@ class Workspace:
     def __init__(self, error=None):
         self.error = error
 
-    def ensure_worktree(self, key):
+    def branch_head(self, key):
+        return "a" * 40
+
+    def ensure_worktree(self, key, parent=None):
         if self.error:
             raise RuntimeError(self.error)
         return Path("/wt") / key
