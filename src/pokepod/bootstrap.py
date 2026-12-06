@@ -65,17 +65,12 @@ from pokepod.adapters.workspace.onboarding import GitRepoFinder
 from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
-from pokepod.application.delivery.deploy_graph import DeployGraphService
 from pokepod.application.delivery.integration import IntegrationService
-from pokepod.application.delivery.merge import MergeBot, MergeService
-from pokepod.application.delivery.observer import DeployObserverService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
 from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.delivery.publish import PublishService, PublishTarget
 from pokepod.application.execution.agent import AgentRunService
 from pokepod.application.harness.cycle import BackgroundWork, HarnessCycle
-from pokepod.application.harness.deploy import DeployService
-from pokepod.application.harness.release import ReleaseService
 from pokepod.application.harness.jira import JiraService
 from pokepod.application.harness.passes import PassService
 from pokepod.application.harness.run_ticket import RunTicketService
@@ -312,12 +307,9 @@ class Session:
             return FilePromptLibrary(PROMPTS_DIR)
         return _DefinitionPrompts(provider())
 
-    def observer(self, s: Settings) -> DeployObserverService:
-        return DeployObserverService(commands=self.tickets, forge=self.forge(s), forge_for_url=self.forge_for_url)
-
     def pipeline(self, s: Settings) -> PipelineService:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
-                               runs=self.agent_runs, workspace=self._workspace(s), deploys=self.observer(s))
+                               runs=self.agent_runs, workspace=self._workspace(s))
 
     def forge_for_url(self, url: str) -> Forge:
         """A pull request link names its own forge."""
@@ -355,15 +347,9 @@ class Session:
         return RunTicketService(commands=self.tickets, pipeline=self.pipeline(s), pause=self.pause,
                                 passes=self.passes(s))
 
-    def merge(self, s: Settings) -> MergeService:
-        return MergeService(commands=self.tickets, workspace=self._workspace(s), tests=ShellTestRunner(s.runs_dir))
-
     def integration(self, s: Settings) -> IntegrationService:
         return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
                                   tests=ShellTestRunner(s.runs_dir), notices=self._c._notice_log)
-
-    def merge_bot(self, s: Settings) -> MergeBot:
-        return MergeBot(commands=self.tickets, workspace=self._workspace(s), pull_requests=self.pull_requests)
 
     def publish(self, s: Settings) -> PublishService:
         link = s.link()
@@ -371,28 +357,11 @@ class Session:
                                hosted=link is None or link.forge not in ("", "local"))
 
         return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
-                              target=target)
+                              target=target, pull_requests=self.pull_requests)
 
     @property
     def pull_requests(self) -> PullRequests:
         return self._c.overrides.pull_requests or _PullRequests(_cached_status(lambda url: self.forge_for_url(url).pr_status(url)))
-
-    def deploy_graph(self, s: Settings) -> DeployGraphService:
-        link = s.link()
-        repo = link.remote if link is not None and link.forge != "local" and link.remote else None
-        return DeployGraphService(observer=self.observer(s), forge=self.forge(s) if repo else None, repo=repo,
-                                  cache=self._c.deploy_cache, clock=self._c.clock)
-
-    def deploy(self, s: Settings) -> DeployService:
-        return DeployService(commands=self.tickets, workspace=self._workspace(s), observer=self.observer(s))
-
-    def release(self, s: Settings) -> ReleaseService:
-        link = s.link()
-        hosted = link is not None and link.forge not in ("", "local") and bool(link.remote)
-        return ReleaseService(queries=self.queries, workspace=self._workspace(s), observer=self.observer(s),
-                              forge=self.forge(s) if hosted else None,
-                              sprints=self.sprint_manager(),
-                              cache=self._c.deploy_cache, clock=self._c.clock)
 
     def tracker(self, s: Settings) -> Tracker:
         if self._c.overrides.tracker is not None:
@@ -447,7 +416,7 @@ class Session:
     def cycle(self, s: Settings, tasks: TaskRunner) -> HarnessCycle:
         return HarnessCycle(
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
-            observer=self.observer(s), integration=self.integration(s), publish=self.publish(s), tasks=tasks,
+            integration=self.integration(s), publish=self.publish(s), tasks=tasks,
             work=self._c.background_work(s), log=self._c.log)
 
 
@@ -497,8 +466,6 @@ class Container:
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
-        from pokepod.application.harness.trail import OperationLog
-        self.operations = OperationLog(self.clock)  # the latest long operation, for the page to follow
 
     @staticmethod
     def default_config_path() -> Path:

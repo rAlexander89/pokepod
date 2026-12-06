@@ -1,6 +1,6 @@
 # Pocket Pod: refactor plan
 
-Written 2026-12-05. Phases 0 to 4 are done on the `pocket-pod` branch.
+Written 2026-12-05. Phases 0 to 5 are done on the `pocket-pod` branch.
 
 ## What we are building
 
@@ -45,17 +45,23 @@ Each phase ends with all tests passing and its own commit.
 - A collision or a test failure flags the ticket for me and raises a notice naming the tickets involved.
 - A ticket can be dispatched only after its current commit passed there.
 
-### 5. Remove what belongs to the org (next)
+### 5. Remove what belongs to the org (done)
 | Today | Becomes | Meaning |
 |---|---|---|
 | `qa_approved` | `qa_approved` | Waiting to be tried in `pp-dev` |
 | `merged` | `ready_to_dispatch` | Passed in `pp-dev`. Waiting for me |
 | `regression`, `performance` | removed | There is no deployed copy to check |
+| stacked tickets | see "Stacked PRs" | Next |
 | `deployed` | `dispatched`, then `done` | PR open on the org repo, then merged by the org |
 
 - Remove deploy watching, prod promotion, sprint closing and carry-over (sync already follows Jira's sprints), the
   merge bot, and the local merge that runs `git checkout main`.
-- Tickets now in `deployed` become `done`. Agent instructions lose their dev-deploy and sprint-regression sections.
+- Tickets that were in `deployed` become `done`. Agent instructions lost their dev-deploy and sprint-regression sections.
+
+### 5b. Stacked PRs (next)
+- A ticket that depends on one unfinished ticket branches from that ticket's `pp-<KEY>` branch and records the parent.
+- Its PR targets the parent's branch, and is dispatched only after the parent's PR is. When the parent is merged, the
+  PR is retargeted to `main`. Cards and the PR card say "Stacked on X" or "Targets main".
 
 ### 6. Internal PR page
 - Diff with line comments from the bots, review threads and verdicts, stored in SQLite.

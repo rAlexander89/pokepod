@@ -19,7 +19,7 @@ class Queries:
     def __init__(self, state): self.state = state
 
     def keys_in_stages(self, stages):
-        return [{"key": k} for k, t in sorted(self.state.tickets.items()) if t.stage in stages]
+        return [{"key": k, "stage": t.stage} for k, t in sorted(self.state.tickets.items()) if t.stage in stages]
 
 
 class Notices:
@@ -46,12 +46,18 @@ def pod(tmp_path):
     service = IntegrationService(commands=commands, queries=Queries(state), workspace=workspace,
                                  tests=ShellTestRunner(tmp_path / "runs"), notices=notices)
 
-    def ticket(key, name, text):
+    def approve(key):
+        for role in ("pr_review", "perf_review", "qa"):
+            commands.record_approval(key, role, git(repo, "rev-parse", f"pp-{key}"))
+
+    def ticket(key, name, text, approved=True):
         state.add_ticket(key, "qa_approved", summary=key)
         wt = workspace.ensure_worktree(key)
         (wt / name).write_text(text)
         git(wt, "add", "-A")
         git(wt, "commit", "-qm", f"{key}: change {name}")
+        if approved:
+            approve(key)
 
     return repo, tmp_path, state, service, notices, ticket
 
@@ -84,3 +90,16 @@ def test_failing_tests_on_the_combination_tell_the_person(pod):
     assert service.try_ticket("K-1", "true")
     assert not service.try_ticket("K-2", "test ! -f one.txt")
     assert "on top of K-1" in notices.raised[0][1] and state.tickets["K-2"].flags == ["needs-human"]
+
+
+def test_a_ticket_without_all_three_approvals_at_its_commit_is_not_tried(pod):
+    _, _, state, service, notices, ticket = pod
+    ticket("K-1", "one.txt", "1\n", approved=False)
+    assert not service.try_ticket("K-1", "true")
+    assert "missing approval from perf_review, pr_review, qa" in notices.raised[0][1]
+
+
+def test_a_ticket_that_passes_is_ready_to_dispatch(pod):
+    _, _, state, service, notices, ticket = pod
+    ticket("K-1", "one.txt", "1\n")
+    assert service.try_ticket("K-1", "true") and state.tickets["K-1"].stage == "ready_to_dispatch"

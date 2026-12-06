@@ -53,7 +53,7 @@ def test_a_move_to_the_same_stage_does_nothing(commands, state):
 
 def test_moves_are_refused_for_the_wrong_actor_unknown_stage_unknown_or_removed_tickets(commands, state):
     with pytest.raises(BoardError, match="may not move"):
-        commands.move_stage("K-1", "deployed", "dev", "skip")
+        commands.move_stage("K-1", "done", "dev", "skip")
     with pytest.raises(BoardError, match="unknown stage"):
         commands.move_stage("K-9", "nowhere", "user", "x")  # the stage is checked before the ticket
     with pytest.raises(BoardError, match="no ticket K-9"):
@@ -208,20 +208,11 @@ class FakeWorkspace:
         return self.heads.get(key)
 
 
-class FakeDeploys:
-    def __init__(self, deployed=()):
-        self.deployed = set(deployed)
-
-    def dev_deployed(self, key):
-        return key in self.deployed
-
-
 @pytest.fixture
 def pipeline(state, commands):
     state.sprint_state.update({"K-1": "active", "K-2": "active"})
     svc = PipelineService(commands=commands, queries=MemoryBoardQueries(state), pause=MemoryPauseState(),
-                          runs=MemoryAgentRuns(), workspace=FakeWorkspace({"K-1": "a" * 40, "K-2": "b" * 40}),
-                          deploys=FakeDeploys())
+                          runs=MemoryAgentRuns(), workspace=FakeWorkspace({"K-1": "a" * 40, "K-2": "b" * 40}))
     return svc
 
 
@@ -235,14 +226,13 @@ def test_advance_moves_a_reviewed_ticket_on_and_a_sprint_backlog_ticket_into_ref
     assert ("stage", "harness", "pr_open", "ready_for_perf_review") in kinds(state, "K-2")
 
 
-def test_advance_does_nothing_while_paused_and_waits_for_the_deploy(pipeline, state):
-    state.tickets["K-1"].stage = "merged"
-    assert pipeline.advance() == []
-    pipeline._deploys.deployed.add("K-1")
+def test_advance_does_nothing_while_paused(pipeline, commands, state):
+    state.tickets["K-2"].stage = "pr_open"
+    commands.record_approval("K-2", "pr_review", "b" * 40)
     pipeline._pause.pause("by a person", 5)
-    assert pipeline.advance() == [] and state.tickets["K-1"].stage == "merged"
+    assert pipeline.advance() == [] and state.tickets["K-2"].stage == "pr_open"
     pipeline._pause.resume(6)
-    assert pipeline.advance() == ["K-1"] and state.tickets["K-1"].stage == "regression"
+    assert pipeline.advance() == ["K-2"] and state.tickets["K-2"].stage == "ready_for_perf_review"
 
 
 def test_an_approval_of_an_old_commit_does_not_advance_a_ticket(pipeline, commands, state):

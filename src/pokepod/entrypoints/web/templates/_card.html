@@ -18,7 +18,7 @@
   </div>
   {% endif %}
   <div class="row between c-foot">
-    <span class="when {% if t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.done %}Done on dev{% elif t.flag_list %}Needs you{% elif t.can_publish %}Ready to dispatch{% elif t.pr_url %}PR dispatched{% elif state.running and state.running.startswith(t.key ~ ' ') %}Running now{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
+    <span class="when {% if t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.done %}Merged by the org{% elif t.flag_list %}Needs you{% elif t.can_publish %}Ready to dispatch{% elif t.pr_url %}Waiting for the org{% elif state.running and state.running.startswith(t.key ~ ' ') %}Running now{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
     {% if t.initials and not t.done %}<span class="face {{ t.tone }}" title="{{ t.role_name }}">{{ t.initials }}</span>{% endif %}
   </div>
   <div class="row c-actions">
@@ -26,9 +26,6 @@
     <form method="post" action="/board/ticket/{{ t.key }}/flag/clear">
       <input type="hidden" name="flag" value="{{ t.flag_list[0] }}"><button>Clear flag</button>
     </form>
-    {% endif %}
-    {% if t.can_merge %}
-    <form method="post" action="/agents/merge/{{ t.key }}"><button class="primary" {% if state.running %}disabled{% endif %}>Merge to main</button></form>
     {% endif %}
     {% if t.can_publish %}
     <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="Dispatch {{ t.key }}?" data-confirm="This pushes pp-{{ t.key }} and opens a pull request under your name: {{ t.summary }}. Pocket Pod does not merge it." data-confirm-label="Dispatch PR">

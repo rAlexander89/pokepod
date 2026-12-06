@@ -22,7 +22,6 @@ from pokepod.bootstrap import (
     upgrade, upgrade_config, workspace_config, write_lock,
 )
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.delivery.merge_gate import MergeBlocked
 from pokepod.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
 from pokepod.domain.delivery.routing import route
 from pokepod.domain.execution.agent_run import AgentRunRequest
@@ -525,8 +524,7 @@ def _settings_for(args, container: Container) -> Settings:
 
 def cmd_agents_tick(args) -> int:
     container = _container(args)
-    # a hand-run pass does not use the deployed-dev regression url
-    settings = dataclasses.replace(_settings_for(args, container), regression_url="")
+    settings = _settings_for(args, container)
     try:
         with container.session() as s:
             actions = s.passes(settings).plan(dry_run=not args.apply)
@@ -536,19 +534,6 @@ def cmd_agents_tick(args) -> int:
     print(json.dumps(actions, indent=2))
     if not args.apply:
         print("dry run: nothing was run. Re-run with --apply to run these agents.", file=sys.stderr)
-    return 0
-
-
-def cmd_agents_merge(args) -> int:
-    container = _container(args)
-    settings = _settings_for(args, container)
-    try:
-        with container.session() as s:
-            head = s.merge(settings).merge(args.key, settings.test_cmd)
-    except (MergeBlocked, BoardError) as e:
-        print(f"blocked: {e}", file=sys.stderr)
-        return 2
-    print(f"{args.key} merged at {head[:8]}")
     return 0
 
 
@@ -762,7 +747,7 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     wfp.add_argument("--text", action="store_true", help="plain text instead of JSON")
     wfp.set_defaults(func=cmd_workflow)
 
-    ag = sub.add_parser("agents", help="run the agents: tick over the board, merge, or publish")
+    ag = sub.add_parser("agents", help="run the agents: tick over the board, or dispatch a pull request")
     ag_sub = ag.add_subparsers(dest="agents_cmd", required=True)
     at = ag_sub.add_parser("tick", help="run the role for each ticket that needs one (dry run unless --apply)")
     at.add_argument("--apply", action="store_true")
@@ -773,15 +758,7 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     at.add_argument("--db", default=None)
     at.add_argument("--config", default=None)
     at.set_defaults(func=cmd_agents_tick)
-    am = ag_sub.add_parser("merge", help="merge an approved ticket into the internal main")
-    am.add_argument("key")
-    am.add_argument("--repo", default=None)
-    am.add_argument("--runs", default=None)
-    am.add_argument("--test-cmd", default=None, help="default: config")
-    am.add_argument("--db", default=None)
-    am.add_argument("--config", default=None)
-    am.set_defaults(func=cmd_agents_merge)
-    ap = ag_sub.add_parser("publish", help="open a real GitHub PR for a fully passed ticket (needs --confirm)")
+    ap = ag_sub.add_parser("publish", help="dispatch: push the ticket's branch and open a real pull request (needs --confirm)")
     ap.add_argument("key")
     ap.add_argument("--repo", default=None)
     ap.add_argument("--confirm", action="store_true")

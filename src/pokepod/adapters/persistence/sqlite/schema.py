@@ -274,6 +274,13 @@ def _step_10(conn: sqlite3.Connection) -> None:
     conn.execute("delete from stage_mapping where stage = 'hotfix_review'")
 
 
+def _step_11(conn: sqlite3.Connection) -> None:
+    """The org-side stages are gone. Tickets that were merged, in regression or performance, or deployed are done: the
+    org merged them. The old mapping rows go; the next sync rebuilds them."""
+    conn.execute("update ticket set stage = 'done' where stage in ('merged', 'regression', 'performance', 'deployed')")
+    conn.execute("delete from stage_mapping where stage in ('merged', 'regression', 'performance', 'deployed')")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -285,6 +292,7 @@ CORE = Namespace("core", (
     Step(8, "notification.action: what a notice can try again", _step_8),
     Step(9, "notification.ticket and notification.stage: where an error came from", _step_9),
     Step(10, "move hotfix_review to in_refinement", _step_10),
+    Step(11, "merged, regression, performance and deployed tickets are done", _step_11),
 ))
 
 

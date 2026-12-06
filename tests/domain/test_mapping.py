@@ -14,9 +14,9 @@ def test_common_status_names_match_one_stage():
         "In review": "pr_in_review",
         "Ready for QA": "ready_for_qa",
         "QA approved": "qa_approved",
-        "Merged to main": "merged",
-        "Regression testing": "regression",
-        "Deployed to dev": "deployed",
+        "Ready to dispatch": "ready_to_dispatch",
+        "Dispatched": "dispatched",
+        "Done": "done",
     }
     for name, stage in cases.items():
         assert stages_for(name) == [stage], name

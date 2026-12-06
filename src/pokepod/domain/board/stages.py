@@ -27,10 +27,9 @@ STAGE_PATTERNS: list[tuple[Stage, str]] = [
     (Stage.READY_FOR_PERF_REVIEW, r"\bready for perf(ormance)? review\b|\bperf review\b"),
     (Stage.READY_FOR_QA, r"\bready for qa\b|\bready for test(ing)?\b"),
     (Stage.QA_APPROVED, r"\bqa approved\b|\bqa passed\b"),
-    (Stage.MERGED, r"\bmerged\b"),
-    (Stage.REGRESSION, r"\bregression\b"),
-    (Stage.PERFORMANCE, r"\bperformance\b"),
-    (Stage.DEPLOYED, r"\bdeployed to dev\b|\bdone\b"),
+    (Stage.READY_TO_DISPATCH, r"\bready to dispatch\b"),
+    (Stage.DISPATCHED, r"\bdispatched\b"),
+    (Stage.DONE, r"^done$|\bdeployed to dev\b"),
 ]
 STAGES = [stage for stage, _ in STAGE_PATTERNS]
 _COMPILED = [(stage, re.compile(pattern)) for stage, pattern in STAGE_PATTERNS]

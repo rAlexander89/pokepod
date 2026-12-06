@@ -27,8 +27,7 @@ org Jira (your tickets) -> your internal board -> refinement -> dev -> bot revie
 ## Not built yet
 
 An internal pull request page with line comments, moving the org
-ticket to "ready for review" at dispatch, and handling your org's review comments. Some parts of the older, wider
-workflow (deploy watching, prod promotion, sprint closing) are still in the code. See `docs/pocket-pod-plan.md`.
+ticket to "ready for review" at dispatch, and handling your org's review comments. See `docs/pocket-pod-plan.md`.
 
 ## Requirements
 

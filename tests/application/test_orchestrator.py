@@ -16,9 +16,9 @@ MAPPING = {
     "PR in review": "pr_in_review",
     "Ready for QA": "ready_for_qa",
     "QA approved": "qa_approved",
-    "Merged to main": "merged",
-    "Regression testing": "regression",
-    "Deployed to prod": "deployed",
+    "Ready to dispatch": "ready_to_dispatch",
+    "Dispatched": "dispatched",
+    "Done": "done",
 }
 
 
@@ -42,9 +42,9 @@ def change(status, key="ENG-1", frm="x"):
         ("PR in review", "dispatch", "pr_review"),
         ("Ready for QA", "dispatch", "qa"),
         ("QA approved", "merge", "harness:merge"),
-        ("Merged to main", "none", None),
-        ("Regression testing", "dispatch", "qa"),
-        ("Deployed to prod", "none", None),
+        ("Ready to dispatch", "none", None),
+        ("Dispatched", "none", None),
+        ("Done", "none", None),
     ],
 )
 def test_each_status_routes_to_its_stage_owner(status, action, owner):

@@ -47,7 +47,7 @@ def test_each_change_records_one_typed_event_that_reads_as_a_history_line():
 def test_a_refused_change_records_nothing():
     t = ticket()
     with pytest.raises(BoardError):
-        t.move_to(Stage.DEPLOYED, Role.DEV, "skip", 1)
+        t.move_to(Stage.DONE, Role.DEV, "skip", 1)
     assert t.flag("needs-human", Role.QA, "r", 2) is True and t.flag("needs-human", Role.QA, "r", 3) is False
     assert len(t.pull_events()) == 1
 
@@ -100,5 +100,5 @@ def test_value_objects_validate_and_stay_strings():
     assert CommitSha("ABCDEF1234567").short == "ABCDEF12"
     with pytest.raises(InvalidCommit):
         CommitSha("not a hash")
-    assert Stage.IN_DEV == "in_dev" and WORKFLOW_ORDER[0] is Stage.BACKLOG and WORKFLOW_ORDER[-1] is Stage.DEPLOYED
+    assert Stage.IN_DEV == "in_dev" and WORKFLOW_ORDER[0] is Stage.BACKLOG and WORKFLOW_ORDER[-1] is Stage.DONE
     assert Role.QA == "qa" and Actor.USER == "user"

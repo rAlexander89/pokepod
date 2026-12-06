@@ -12,9 +12,6 @@ STAGE_NOTES = {
     "in_refinement": ("This is refinement. Product and Staff take turns on this ticket. Product shapes the work "
                       "with the user's intent; Staff checks it technically. Staff moves the ticket to Ready for dev "
                       "when the two agree. Until then, leave your reasons in a comment for the other agent."),
-    "regression": ("This is the regression stage on dev. Run the regression against the dev app. "
-                   "Approvals from earlier stages do not count here. If the regression passes, "
-                   "call approve_ticket to record it. If it fails, flag_ticket with what failed."),
 }
 
 REVIEW_STAGES = ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa")

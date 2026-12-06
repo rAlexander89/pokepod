@@ -91,62 +91,18 @@ class BacklogViewModel(ViewModel):
 
 @dataclass
 class SprintsViewModel(ViewModel):
-    """Every sprint, with the button that deploys the most recently closed one to prod."""
+    """Every sprint on the board, read-only: how many of its tickets the org has merged."""
     template = "sprints.html"
     active = "sprints"
     sprints: list = field(default_factory=list)
-    state: dict = field(default_factory=dict)
     sync: dict = field(default_factory=dict)
-    carry: object = None  # the CarryOver waiting to be sent to Jira, if any
-    promote: object = None  # the PromoteStatus of the "promote main to prod" button
-    flow: dict | None = None  # the latest prod deploy as steps, for the promote bar
-    jira_connected: bool = True  # pokepod can create and close sprints
-    trail: dict | None = None  # the latest long operation (closing a sprint), steps and calls
 
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
-        settings = container.settings()
         with container.session() as s:
-            try:
-                promote = s.release(settings).promote_status(settings)
-                flow = s.release(settings).flow(settings)
-                sprints = s.release(settings).sprints(settings)
-            except Exception as e:  # the forge could not be read: say so, do not break the page
-                return cls(sprints=[], state={"error": str(e)}, sync=sync_line(s))
-            return cls(sprints=sprints, sync=sync_line(s), carry=s.release(settings).carry_over(), promote=promote,
-                       flow=flow, jira_connected=s.release(settings).jira_connected(),
-                       trail=container.operations.snapshot())
-
-
-@dataclass
-class TrailViewModel(ViewModel):
-    """The progress panel alone: the latest operation's steps, the requests they sent and the answers. It refreshes
-    itself while the operation runs, and reloads the page once when it finishes."""
-    template = "_trail.html"
-    trail: dict | None = None
-
-    @classmethod
-    def load(cls, container) -> "TrailViewModel":
-        return cls(trail=container.operations.snapshot())
-
-
-@dataclass
-class PromoteViewModel(ViewModel):
-    """The promote bar alone: the button and the steps of the latest prod deploy. It refreshes itself while one runs."""
-    template = "_promote.html"
-    promote: object = None
-    flow: dict | None = None
-
-    @classmethod
-    def load(cls, container) -> "PromoteViewModel":
-        settings = container.settings()
-        with container.session() as s:
-            release = s.release(settings)
-            try:
-                return cls(promote=release.promote_status(settings), flow=release.flow(settings))
-            except Exception as e:  # the forge could not be read: show that in the bar, do not break the page
-                from pokepod.application.harness.release import PromoteStatus
-                return cls(promote=PromoteStatus("blocked", f"could not read GitHub: {e}"))
+            sprints = [{"name": r["name"], "sprint_state": r["state"], "total": len(r["tickets"]),
+                        "done": sum(1 for t in r["tickets"] if t["stage"] == "done")} for r in s.queries.sprint_rows()]
+            return cls(sprints=sprints, sync=sync_line(s))
 
 
 @dataclass
@@ -210,16 +166,3 @@ class OutboxViewModel(ViewModel):
                 s.outbox.retry(item_id)
         except BoardError:
             pass
-
-
-@dataclass
-class DeployPanelViewModel(ViewModel):
-    """The dev deploy of a ticket's merge, as a graph of its jobs."""
-    template = "_deploy.html"
-    deploy: dict | None = None
-
-    @classmethod
-    def load(cls, container, key: str) -> "DeployPanelViewModel":
-        settings = container.settings()
-        with container.session() as s:
-            return cls(deploy=s.deploy_graph(settings).dev_deploy(key))

@@ -23,7 +23,7 @@ def test_triage_looks_at_a_flag_once():
 
 
 def test_triage_ignores_tickets_that_are_not_stuck_on_work():
-    for stage in ("backlog", "qa_approved", "merged", "deployed"):
+    for stage in ("backlog", "qa_approved", "ready_to_dispatch", "dispatched", "done"):
         assert rules.plan_triage([ticket(stage=stage)], {"ABC-1": rules.TriageFacts()}) == []
     assert rules.plan_triage([ticket(flags=())], {"ABC-1": rules.TriageFacts()}) == []
     assert rules.plan_triage([ticket(sprint="closed")], {"ABC-1": rules.TriageFacts()}) == []
@@ -32,8 +32,8 @@ def test_triage_ignores_tickets_that_are_not_stuck_on_work():
 def test_triage_may_send_a_ticket_back_but_never_forward():
     assert may_move("triage", Stage.READY_FOR_QA, Stage.IN_DEV)
     assert may_move("triage", Stage.READY_FOR_DEV, Stage.IN_REFINEMENT)
-    assert not may_move("triage", Stage.READY_FOR_QA, Stage.MERGED)
-    assert not may_move("triage", Stage.IN_DEV, Stage.DEPLOYED)
+    assert not may_move("triage", Stage.READY_FOR_QA, Stage.DISPATCHED)
+    assert not may_move("triage", Stage.IN_DEV, Stage.DONE)
     assert not may_move("triage", Stage.IN_DEV, Stage.IN_DEV)
 
 

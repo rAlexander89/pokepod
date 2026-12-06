@@ -226,7 +226,6 @@
     'state': function (m) { Panels.state(m); },
     'live': function (m) { Panels.live(m); },
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
-    'deploy': function (m) { var el = document.getElementById('deploy-panel'); if (el) el.innerHTML = m.html; }
   };
   var ticketEl = document.getElementById('ticket-live');
   var es = new EventSource('/events' + (ticketEl ? '?ticket=' + encodeURIComponent(ticketEl.dataset.key) : ''));

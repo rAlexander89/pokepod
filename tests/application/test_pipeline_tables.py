@@ -2,7 +2,7 @@
 import pytest
 
 from tests.builders import PROJECT_WITH_MERGED, insert_ticket, payload, set_stage, sync, ticket
-from pokepod.domain.delivery import merge_gate, roles, routing
+from pokepod.domain.delivery import roles, routing
 from pokepod.domain.execution.run_history import AgentRunRecord
 
 
@@ -17,10 +17,9 @@ def test_stage_owner_table():
         "ready_for_perf_review": "perf_review",
         "ready_for_qa": "qa",
         "qa_approved": "harness:merge",
-        "merged": None,
-        "regression": "qa",
-        "performance": "performance",
-        "deployed": None,
+        "ready_to_dispatch": None,
+        "dispatched": None,
+        "done": None,
     }
     assert routing.HOTFIX_LABEL == "hotfix"
 
@@ -34,9 +33,6 @@ def test_stage_role_table():
         "pr_in_review": "pr_review",
         "ready_for_perf_review": "perf_review",
         "ready_for_qa": "qa",
-        "merged": None,
-        "regression": "qa",
-        "performance": "performance",
     }
     assert roles.REFINEMENT_STAGES == ("in_refinement",)
 
@@ -44,9 +40,9 @@ def test_stage_role_table():
 def test_thresholds_and_stage_groups():
     assert roles.MAX_RUNS_PER_STAGE == 3
     assert roles.MAX_REFINEMENT_ROUNDS == 7
-    assert roles.DONE_FOR_BLOCKING == ("merged", "regression", "performance", "deployed")
+    assert roles.DONE_FOR_BLOCKING == ("ready_to_dispatch", "dispatched", "done")
     assert roles.PAUSABLE == ("in_dev", "pr_open", "pr_in_review")
-    assert roles.REQUIRED_APPROVALS == {"pr_review", "perf_review", "qa"} == merge_gate.REQUIRED_APPROVALS
+    assert roles.REQUIRED_APPROVALS == {"pr_review", "perf_review", "qa"}
 
 
 @pytest.fixture

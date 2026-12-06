@@ -152,12 +152,6 @@
   </div>
 
   <div>
-    <h2>Deploy to dev</h2>
-    <div class="panel" id="deploy-panel" hx-get="/board/ticket/{{ ticket.key }}/deploy-panel"
-         hx-trigger="load" hx-swap="innerHTML">
-      <div class="muted">Loading the deploy…</div>
-    </div>
-
     {% if failures %}
     <h2>Failures</h2>
     <div class="panel">
@@ -183,9 +177,6 @@
         {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ e.detail[:200] }}{% endif %}
         {%- elif e.kind == 'unflag' -%}{{ e.from_value }} cleared
         {%- elif e.kind == 'approve' -%}Approved {{ v[:8] }}
-        {%- elif e.kind == 'observe' and v.startswith('prod:success:') -%}Deployed to prod ({{ v.split(':')[2][:8] }})
-        {%- elif e.kind == 'observe' and v.startswith('prod:started:') -%}Prod deploy started ({{ v.split(':')[2][:8] }})
-        {%- elif e.kind == 'observe' and v.startswith('prod:failure:') -%}Prod deploy failed ({{ v.split(':')[2][:8] }})
         {%- elif e.kind == 'observe' and v.startswith('release:workflow:') -%}Release workflow: {{ v[17:] }}
         {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
         {%- else -%}{{ v }}{%- endif -%}

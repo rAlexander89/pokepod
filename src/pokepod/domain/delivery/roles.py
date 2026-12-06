@@ -1,4 +1,4 @@
-"""Which role runs in each stage, the limits that end a loop, and the merge approvals."""
+"""Which role runs in each stage, the limits that end a loop, and the approvals a ticket needs."""
 
 from __future__ import annotations
 
@@ -14,18 +14,15 @@ STAGE_ROLE: dict[Stage, Role | None] = {
     Stage.PR_IN_REVIEW: Role.PR_REVIEW,
     Stage.READY_FOR_PERF_REVIEW: Role.PERF_REVIEW,
     Stage.READY_FOR_QA: Role.QA,
-    Stage.MERGED: None,  # the harness moves it on to regression
-    Stage.REGRESSION: Role.QA,
-    Stage.PERFORMANCE: Role.PERFORMANCE,
 }
 
 REFINEMENT_STAGES = (Stage.IN_REFINEMENT,)
 MAX_RUNS_PER_STAGE = 3  # loop guard: a ticket that fails this often in a row needs a human
 MAX_REFINEMENT_ROUNDS = 7  # product rounds without the staff bot's agreement: a person is asked
-DONE_FOR_BLOCKING = (Stage.MERGED, Stage.REGRESSION, Stage.PERFORMANCE, Stage.DEPLOYED)  # a prerequisite is on dev
+DONE_FOR_BLOCKING = (Stage.READY_TO_DISPATCH, Stage.DISPATCHED, Stage.DONE)  # a prerequisite's code is finished
 PAUSABLE = (Stage.IN_DEV, Stage.PR_OPEN, Stage.PR_IN_REVIEW)  # dev-owned work a kicked-back prerequisite interrupts
 
-# A ticket merges only when each of these roles approved its current commit.
+# A ticket is dispatched only when each of these roles approved its current commit.
 REQUIRED_APPROVALS = frozenset({Role.PR_REVIEW, Role.PERF_REVIEW, Role.QA})
 
 

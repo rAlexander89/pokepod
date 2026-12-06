@@ -165,19 +165,6 @@ class GitWorkspace:
     def worktree_head(self, key: str) -> str:
         return self._git("rev-parse", "HEAD", cwd=self._worktree(key))
 
-    def merge_branch(self, key: str) -> None:
-        branch = branch_for(key)
-        self._git("checkout", "main")
-        self._git("merge", "--no-ff", branch, "-m", f"Merge {branch} ({key})")
-
-    def main_head(self) -> str:
-        return self._git("rev-parse", "main")
-
-    def remote_main_head(self) -> str | None:
-        run_git(["git", "fetch", "-q", "origin", "main"], self._repo)
-        proc = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo)
-        return proc.stdout.strip() or None if proc.returncode == 0 else None
-
     def remote_url(self) -> str | None:
         """The repo's origin URL, or None if it has none. Always asks git directly."""
         proc = run_git(["git", "remote", "get-url", "origin"], self._repo)

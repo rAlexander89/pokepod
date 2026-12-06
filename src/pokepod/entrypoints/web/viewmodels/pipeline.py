@@ -6,8 +6,6 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
-from pokepod.application.delivery import integration
-from pokepod.application.harness.release import ReleaseRefused
 from pokepod.application.harness.run_ticket import NotStarted
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import STAGE_ROLE
@@ -23,7 +21,7 @@ from pokepod.entrypoints.web.viewmodels.base import ViewModel
 LANES = (("plan", "Plan", "blue", ("backlog", "in_refinement", "ready_for_dev")),
          ("build", "Build", "lav", ("in_dev",)),
          ("check", "Check", "sand", ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved")),
-         ("merged", "Merged", "sage", ("merged", "regression", "performance", "deployed")))
+         ("dispatch", "Dispatch", "sage", ("ready_to_dispatch", "dispatched", "done")))
 AGENTS = (("product", "PM", "Product", "blue"), ("staff", "ST", "Staff", "lav"), ("dev", "DV", "Dev", "sage"),
           ("pr_review", "PR", "PR review", "sand"), ("perf_review", "PF", "Performance review", "blue"),
           ("qa", "QA", "QA", "lav"), ("performance", "PE", "Performance", "sage"), ("triage", "TR", "Triage", "sand"))
@@ -53,7 +51,6 @@ class CardViewModel(ViewModel):
     flag_reason: str = ""
     in_sprint: bool = False
     role: str | None = None
-    can_merge: bool = False
     can_publish: bool = False
     pr_url: str = ""  # the pull request dispatched to the repo, once there is one
     last: dict | None = None
@@ -75,7 +72,7 @@ class CardViewModel(ViewModel):
 
     @property
     def done(self) -> bool:
-        return self.stage == "deployed"
+        return self.stage == "done"
 
     @property
     def needs_person(self) -> bool:
@@ -152,8 +149,7 @@ class PipelineBoardViewModel(ViewModel):
                     key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
                     idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
-                    can_publish=r["stage"] == "qa_approved" and hosted and not flags and not s.tickets.last_note(r["key"], "pr")
-                    and (s.tickets.last_note(r["key"], integration.NOTE) or "").startswith("ok:"),
+                    can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags,
                     pr_url=s.tickets.last_note(r["key"], "pr") or "",
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
@@ -307,102 +303,6 @@ class PipelineCommands:
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:
         return f"/board/ticket/{key}?notice={quote(notice)}"
-
-    def carry_over(self, confirm: str) -> None:
-        """Move the not-Done tickets of closed sprints into the next upcoming sprint, in one Jira write."""
-        if confirm != "yes":
-            return self.log("moving tickets to the next sprint needs the confirm box ticked")
-        settings = self.c.settings()
-        with self.c.session() as s:
-            carry = s.release(settings).carry_over()
-        if carry is None:
-            return self.log("carry over: no not-done tickets in a closed sprint")
-        if carry.target is None:
-            return self.log("carry over: there is no upcoming sprint to move them to")
-
-        def work():
-            with self.c.session() as s:
-                s.jira(settings).move_tickets_to_sprint(carry.keys, carry.target)
-
-        if not activity.start(f"move {len(carry.keys)} ticket(s) to {carry.target['name']}", work):
-            self.log("another action is already running")
-
-    def close_sprint(self, sprint_id: str, confirm: str) -> None:
-        """Close an active sprint in Jira, moving its not-Done tickets to the next sprint first. The page follows it."""
-        ops = self.c.operations
-        if confirm != "yes":
-            ops.refused("Close sprint", "Tick the confirm box first.")
-            return self.log("closing a sprint needs the confirm box ticked")
-        settings = self.c.settings()
-        try:
-            with self.c.session() as s:
-                plan = s.release(settings).close_plan(sprint_id)
-        except ReleaseRefused as e:
-            ops.refused("Close sprint", str(e))
-            return self.log(f"close sprint refused: {e}")
-        from pokepod.application.harness.jira import JiraService
-        trail = ops.begin(f"Close {plan.sprint['name']}", JiraService.close_steps(plan))
-
-        def work():
-            with self.c.session() as s:
-                s.jira(settings).close_sprint(plan, trail)
-
-        if not activity.start(f"close {plan.sprint['name']}", work):
-            trail.fail(trail.steps[0].name, "another action is already running")
-            trail.finish(False, "another action is already running")
-            self.log("another action is already running")
-
-    def finish_sprint_tickets(self, sprint_id: str, confirm: str) -> None:
-        """Move a closed sprint's Done tickets to Done in Jira (they are still unfinished there). The page follows it."""
-        ops = self.c.operations
-        title = "Move Done tickets to Done in Jira"
-        if confirm != "yes":
-            ops.refused(title, "Tick the confirm box first.")
-            return self.log("moving tickets to Done in Jira needs the confirm box ticked")
-        settings = self.c.settings()
-        try:
-            with self.c.session() as s:
-                sprint, keys = s.release(settings).finish_plan(sprint_id)
-        except ReleaseRefused as e:
-            ops.refused(title, str(e))
-            return self.log(f"{title}: refused: {e}")
-        from pokepod.application.harness.jira import JiraService
-        trail = ops.begin(title, JiraService.finish_steps(sprint["name"], keys))
-
-        def work():
-            try:
-                with self.c.session() as s:
-                    s.jira(settings).finish_tickets(sprint, keys, trail)
-            except Exception:
-                raise
-
-        if not activity.start(title, work):
-            trail.fail(trail.steps[0].name, "another action is already running")
-            trail.finish(False, "another action is already running")
-            self.log("another action is already running")
-
-    def release(self, confirm: str) -> None:
-        """The one manual step: a person promotes GitHub's main to prod."""
-        if confirm != "yes":
-            return self.log("deploy to prod needs the confirm box ticked")
-        settings = self.c.settings()
-        try:
-            with self.c.session() as s:
-                sha = s.release(settings).release(settings)
-            self.log(f"promote of main to prod started at {sha[:8]} (by you)")
-        except ReleaseRefused as e:
-            self.log(f"deploy to prod refused: {e}")
-
-    def merge(self, key: str) -> None:
-        settings = self.c.settings()
-
-        def work():
-            with self.c.session() as s:
-                head = s.merge(settings).merge(key, settings.test_cmd)
-            self.log(f"{key} merged into main at {head[:8]}")
-
-        if not activity.start(f"merge {key}", work):
-            self.log("another action is already running")
 
     def publish(self, key: str, confirm: str) -> None:
         if confirm != "yes":

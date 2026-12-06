@@ -22,7 +22,6 @@ from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
 from pokepod.entrypoints.web.viewmodels.pr_card import PrCardViewModel
-from pokepod.entrypoints.web.viewmodels.board import DeployPanelViewModel
 from pokepod.entrypoints.web.viewmodels.ticket import TicketFlowViewModel
 
 signals = auto_loop.Signals()
@@ -69,31 +68,6 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     @app.post("/agents/run/{key}")
     def run_one(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.run_one(key)), status_code=303)
-
-    @app.post("/agents/carry-over")
-    def carry_over(confirm: str = Form("")):
-        commands.carry_over(confirm)
-        return redirect("/board/sprints")
-
-    @app.post("/agents/sprint/finish")
-    def finish_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
-        commands.finish_sprint_tickets(sprint_id, confirm)
-        return redirect("/board/sprints")
-
-    @app.post("/agents/sprint/close")
-    def close_sprint(sprint_id: str = Form(""), confirm: str = Form("")):
-        commands.close_sprint(sprint_id, confirm)
-        return redirect("/board/sprints")
-
-    @app.post("/agents/release")
-    def release_sprint(confirm: str = Form("")):
-        commands.release(confirm)
-        return redirect("/board/sprints")
-
-    @app.post("/agents/merge/{key}")
-    def merge_ticket(key: str):
-        commands.merge(key)
-        return redirect("/agents")
 
     @app.post("/agents/publish/{key}")
     def publish_ticket(key: str, confirm: str = Form("")):
@@ -149,7 +123,6 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_state = None
             prev_live = None
             prev_flow = None
-            prev_deploy = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -181,10 +154,6 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                                 if flow != prev_flow:
                                     msgs.append({"type": "flow", "html": flow})
                                     prev_flow = flow
-                            deploy = render_to_string(DeployPanelViewModel.load(container, ticket))
-                            if deploy != prev_deploy:
-                                msgs.append({"type": "deploy", "html": deploy})
-                                prev_deploy = deploy
                     prev_cards, prev_cols = cards, cols
                 except Exception as e:  # keep the stream alive; the next pass tries again
                     msgs.append({"type": "error", "message": str(e)})

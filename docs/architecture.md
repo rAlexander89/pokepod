@@ -42,7 +42,7 @@ shared kernel and itself, never another context. `tests/test_architecture.py` en
 |---|---|
 | **Stage** (`Stage`) | A step in the internal workflow: backlog, in_refinement, ready_for_dev, in_dev, pr_open, ..., deployed. A Jira status maps to at most one stage. |
 | **Role** (`Role`) | An agent role: product, staff, dev, oncall, pr_review, perf_review, qa, performance. |
-| **Actor** (`Actor`) | Who leaves a mark on a ticket that is not a role: user, harness, sync, outbox, jira-agent, observer, merge_bot. |
+| **Actor** (`Actor`) | Who leaves a mark on a ticket that is not a role: user, harness, sync, outbox, jira-agent. |
 | **Ticket key** (`TicketKey`) | A validated `PROJECT-123`. |
 | **Commit** (`CommitSha`) | A git commit. An approval covers exactly one. |
 | **Sprint state** (`SprintState`) | future, active, closed. Only an active sprint's tickets are worked. |
@@ -52,7 +52,7 @@ shared kernel and itself, never another context. `tests/test_architecture.py` en
 | Context | Aggregates and entities | Value objects and events | Domain services (pure rules) |
 |---|---|---|---|
 | **board** (core) | `Ticket` (aggregate root: stage, flags, order, Jira status, history) | `TicketEvent`; domain events `TicketMoved`, `TicketFlagged`, `FlagCleared`, `TicketCommented`, `ApprovalRecorded`, `PerfCheckRequested`, `TicketReordered`, `TicketBlocked`, `SentToJira`; `Flag` | who may move a ticket (`moves`), Jira status to stage mapping (`stages`), the sync payload's shape (`payload`), questions about history (`events`) |
-| **delivery** | | `Move`, `AdvanceFacts`, `TicketFacts`, `IdleFacts`, `PullRequestFacts`, `Verdict`, `Owner` | pipeline decisions (`pipeline`), routing, the merge gate and the merge bot's verdict (`merge_gate`), pickup, deploys and publishing, roles and limits (`roles`), CI check summaries |
+| **delivery** | | `Move`, `AdvanceFacts`, `TicketFacts`, `IdleFacts`, `PullRequestFacts`, `Verdict`, `Owner` | pipeline decisions (`pipeline`), routing, pickup, the pp-dev check and dispatching, roles and limits (`roles`), CI check summaries |
 | **execution** | `AgentRunRecord` (one run of one role on a ticket) | `AgentResult`, `AgentRunRequest`, `RunResult`, `UsageRecord`, model request and response | reading a ticket's runs: whose turn, when to stop (`run_history`); the brief, system prompt, and gateway environment (`agent_run`); the gateway's rules (`gateway_rules`) |
 | **tracker** | | `StatusChange`, `Observation`, `OutboxDecision`, `OutboxStatus` | parsing a changelog and deciding when to poll (`changelog`); what to do with each queued Jira move (`outbox_rules`); webhook tokens |
 | **workspace** | `Config` (repos, boards, model, agents, bots) | `RepoLink`, `BoardLink`, `ModelConfig`, `AgentsConfig`, `BotsConfig` | validation of what may be linked |

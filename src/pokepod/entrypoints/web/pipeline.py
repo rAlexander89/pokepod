@@ -14,11 +14,10 @@ STAGE_INFO: dict[str, tuple[str, str]] = {
     "pr_in_review": ("PR in review", "PR review"),
     "ready_for_qa": ("Ready for QA", "QA"),
     "ready_for_perf_review": ("Performance review", "Performance review"),
-    "qa_approved": ("QA approved", "pp-dev, then you"),
-    "merged": ("Merged to main", "Harness"),
-    "regression": ("Regression", "QA"),
-    "performance": ("Performance", "Performance bot"),
-    "deployed": ("Done (on dev)", "Done"),
+    "qa_approved": ("QA approved", "pp-dev check"),
+    "ready_to_dispatch": ("Ready to dispatch", "You"),
+    "dispatched": ("PR dispatched", "The org"),
+    "done": ("Done", "Merged by the org"),
 }
 
 
@@ -42,103 +41,50 @@ def progress(current: str | None) -> list[dict]:
     return stages
 
 
-# The steps a ticket goes through after it leaves the dev stages, in order. Each step is
-# tied to the internal stage that means "this step is happening now".
+# The steps a ticket goes through, in order. Each is "happening now" at the stages listed with it.
 FLOW = [
-    ("dev_work", "Dev", "in_dev"),
-    ("pr_review", "Internal PR review", "pr_open"),
-    ("perf_code", "Performance review (code)", "ready_for_perf_review"),
-    ("qa", "QA", "ready_for_qa"),
-    ("github", "GitHub PR", None),
-    ("main", "In main (GitHub)", None),
-    ("dev", "Deployed to dev", None),
-    ("regression", "Regression on dev", "regression"),
+    ("dev_work", "Dev", ("in_dev",)),
+    ("pr_review", "Internal PR review", ("pr_open", "pr_in_review")),
+    ("perf_code", "Performance review (code)", ("ready_for_perf_review",)),
+    ("qa", "QA", ("ready_for_qa",)),
+    ("ppdev", "Tried in pp-dev", ("qa_approved",)),
+    ("dispatch", "Dispatch PR", ("ready_to_dispatch",)),
+    ("org", "Merged by the org", ("dispatched",)),
 ]
-_ORDER = [stage for _, _, stage in FLOW if stage]
+_RANK = ["in_dev", "pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved",
+         "ready_to_dispatch", "dispatched", "done"]
 
 
-def flow_states(stage: str | None, *, last_run_failed: bool, perf_requested: bool,
-                pr_url: str | None, pr_merged: bool, pr_checks: str = "none", pr_closed: bool = False,
-                prod_ready: bool = False, flagged: bool = False, dev_deployed: bool = False,
-                prod_deployed: bool = False, dev_failed: bool = False, dev_running: bool = False) -> list[dict]:
-    """Each step with its state: done (green), current (yellow), failed (red), skipped, or todo.
+def flow_states(stage: str | None, *, last_run_failed: bool, flagged: bool = False, pr_checks: str = "none",
+                pr_closed: bool = False) -> list[dict]:
+    """Each step with its state: done (green), current (yellow), failed (red), or todo.
 
-    A step is failed only where the ticket is now and its last agent run failed. Performance is
-    skipped unless the dev asked for it. "Deployed to dev" stays todo until the GitHub merge
-    lands on main; the dev deploy is not yet reported back to the workflow.
+    A step is failed only where the ticket is now and its last agent run failed or it is flagged.
     """
-    pos = _ORDER.index(stage) if stage in _ORDER else -1
+    rank = _RANK.index(stage) if stage in _RANK else -1
     out = []
     for key, label, at in FLOW:
-        state = "todo"
-        if key == "performance" and not perf_requested and (stage is None or pos >= _ORDER.index("regression")):
-            state = "skipped"
-        elif key == "github":
-            # The GitHub PR is only opened once internal review and QA have passed.
-            if pr_merged:
-                state = "done"
-            elif not pr_url or stage != "qa_approved":
-                state = "todo"
-            elif pr_closed or pr_checks == "failed":
-                state = "failed"
-            else:
-                state = "current"
-        elif key == "main":
-            state = "done" if pr_merged else "todo"
-        elif key == "dev":
-            if dev_deployed or stage in ("regression", "performance", "deployed"):
-                state = "done"
-            elif dev_running:
-                state = "current"
-            elif dev_failed:
-                state = "failed"
-            else:
-                state = "todo"
-        elif key == "dev_work":
-            if stage == "in_dev":
-                state = "failed" if (flagged or last_run_failed) else "current"
-            elif stage in ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved", "merged", "regression",
-                           "performance", "deployed"):
-                state = "done"
-        elif key == "perf_code":
-            if stage == "ready_for_perf_review":
-                state = "failed" if (last_run_failed or flagged) else "current"
-            elif stage in ("ready_for_qa", "qa_approved", "merged", "regression", "performance", "deployed"):
-                state = "done"
-        elif key == "pr_review" and stage in ("ready_for_perf_review", "ready_for_qa", "qa_approved", "merged", "regression", "performance", "deployed"):
+        first = min(_RANK.index(s) for s in at)
+        if stage in at:
+            bad = last_run_failed or flagged or (key == "org" and (pr_closed or pr_checks == "failed"))
+            state = "failed" if bad else "current"
+        elif stage == "done" or (rank > first and stage in _RANK):
             state = "done"
-        elif key == "qa":
-            if stage == "ready_for_qa":
-                state = "failed" if last_run_failed else "current"
-            elif stage in ("qa_approved", "merged", "regression", "performance", "deployed"):
-                state = "done"
-        elif at is not None and stage == at:
-            state = "failed" if last_run_failed else "current"
-        elif at is not None and pos >= 0 and _ORDER.index(at) < pos:
-            state = "done"
-        elif at is not None and stage == "deployed":
-            state = "done"
-        if key == "prod":
-            state = "done" if prod_deployed else ("current" if (stage == "deployed" or prod_ready) else "todo")
+        else:
+            state = "todo"
         out.append({"key": key, "label": label, "state": state})
     return out
 
 
 IN_PROGRESS_STAGES = {"backlog", "in_refinement", "ready_for_dev", "in_dev",
                       "pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved"}
-DEVELOPMENT_STAGES = {"merged", "regression", "performance"}
+DEVELOPMENT_STAGES = {"ready_to_dispatch", "dispatched"}
 
 
 def stage_marker(stage: str | None) -> tuple[str, str]:
-    """The single status marker for a ticket: (label, css class).
-
-    Done is the end of the individual flow: deployed to dev and checked. Deployed to Prod is set by
-    the sprint-level release flow, not by the ticket.
-    """
-    if stage == "released":
-        return "Deployed to Prod", "prod"
-    if stage == "deployed":
+    """The single status marker for a ticket: (label, css class)."""
+    if stage == "done":
         return "Done", "done"
     if stage in DEVELOPMENT_STAGES:
-        return "Stage: Development", "dev"
+        return "Stage: Dispatch", "dev"
     return "Stage: In Progress", "wip"

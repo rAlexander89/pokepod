@@ -11,11 +11,10 @@ from dataclasses import dataclass
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
-from pokepod.application.ports.delivery import Workspace
+from pokepod.application.ports.delivery import PullRequests, Workspace
 from pokepod.application.ports.forge import Forge
 from pokepod.domain.board.errors import BoardError
 from pokepod.application.delivery import integration
-from pokepod.domain.delivery import deploys
 from pokepod.domain.delivery.branches import branch_for
 
 HARNESS = "harness"
@@ -36,19 +35,19 @@ class PublishTarget:
 
 class PublishService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, workspace: Workspace,
-                 target: PublishTarget):
+                 target: PublishTarget, pull_requests: PullRequests):
         self._commands = commands
         self._queries = queries
         self._workspace = workspace
         self._target = target
+        self._prs = pull_requests
 
     def open_pull_request(self, key: str, *, confirm: bool) -> str:
         ticket = self._commands.get(key)
         if ticket is None:
             raise PublishBlocked(f"no ticket {key}")
-        reason = deploys.publish_stage_block(key, ticket.stage)
-        if reason:
-            raise PublishBlocked(reason)
+        if ticket.stage != "ready_to_dispatch":
+            raise PublishBlocked(f"{key} is in {ticket.stage}; it must pass QA and the pp-dev check first")
         if not confirm:
             raise PublishBlocked("publishing to GitHub needs an explicit confirm")
         if not self._target.hosted:  # before the push: a local repo's code never leaves the machine
@@ -79,4 +78,16 @@ class PublishService:
         except RuntimeError as e:
             raise PublishBlocked(f"could not open the PR: {e}")
         self._commands.record_note(key, HARNESS, "pr", url)
+        self._commands.move_stage(key, "dispatched", HARNESS, f"pull request opened: {url}")
         return url
+
+    def mark_merged(self) -> list[str]:
+        """Dispatched tickets whose pull request the org has merged are done. Returns their keys."""
+        done = []
+        for row in self._queries.keys_in_stages(("dispatched",)):
+            key = row["key"]
+            url = self._commands.last_note(key, "pr")
+            if url and self._prs.status(url).get("merged"):
+                self._commands.move_stage(key, "done", HARNESS, "the org merged the pull request")
+                done.append(key)
+        return done

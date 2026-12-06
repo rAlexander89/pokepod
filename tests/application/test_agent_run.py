@@ -19,9 +19,10 @@ def detail(stage="in_dev", comments=()):
 
 def test_the_brief_has_the_ticket_notes_for_the_stage_and_the_last_ten_comments():
     comments = [{"author": f"a{i}", "body": f"c{i}"} for i in range(12)] + [{"author": "z", "body": ""}]
-    text = agent_run.brief(detail("regression", comments))
-    assert text.startswith("Ticket K-1: add search\nStatus in Jira: In Dev. Internal stage: regression.")
-    assert "This is the regression stage on dev." in text and "Acceptance criteria:\nit works" in text
+    text = agent_run.brief(detail("in_refinement", comments))
+    assert text.startswith("Ticket K-1: add search\nStatus in Jira: In Dev. Internal stage: in_refinement.")
+    assert "This is refinement." in text and "Acceptance criteria:\nit works" in text
+    assert agent_run.REVIEW_NOTE in agent_run.brief(detail("pr_open"))
     assert "- a2: c2" in text and "- a1: c1" not in text and "z:" not in text
     assert "(none)" in agent_run.brief({"ticket": {**detail()["ticket"], "description": None}})
 
@@ -83,26 +84,25 @@ class Queries:
 @pytest.fixture
 def parts():
     state = MemoryBoardState()
-    state.add_ticket("K-1", "regression")
+    state.add_ticket("K-1", "ready_for_qa")
     commands = TicketCommands(lambda: MemoryBoardUnitOfWork(state), lambda: 1000.0, build_event_bus())
     runs, runner, ws = MemoryAgentRuns(), Runner(), Workspace()
-    svc = AgentRunService(commands=commands, queries=Queries(detail("regression")), runs=runs, workspace=ws,
+    svc = AgentRunService(commands=commands, queries=Queries(detail("ready_for_qa")), runs=runs, workspace=ws,
                           runner=runner, prompts=Prompts(), runs_dir=Path("/runs"), clock=lambda: 1000.0)
     return state, svc, runs, runner, ws
 
 
 def test_a_run_briefs_the_role_scopes_the_gateway_and_is_recorded(parts):
     state, svc, runs, runner, ws = parts
-    result = svc.run("qa", "K-1", access=True, model="m", app_url="http://local", regression_url="https://dev.test",
-                     bot_domain="bots.test", bot_credentials="/c", runner_secret="s")
+    result = svc.run("qa", "K-1", access=True, model="m", app_url="http://local",
+                     bot_domain="bots.test", bot_credentials="/c")
     req = runner.requests[0]
     assert req.role == "qa" and req.access and req.model == "m" and req.worktree == Path("/wt/K-1")
     assert req.run_dir == Path("/runs/runs/K-1/qa-1000") and req.system_prompt.startswith("you are qa")
     assert "qa@bots.test" in req.system_prompt and req.prompt.startswith("Ticket K-1")
-    assert req.gateway_env["POKEPOD_APP_URL"] == "https://dev.test"  # regression runs against dev
-    assert req.gateway_env["POKEPOD_RUNNER_SECRET_HOST"] == "dev.test"
-    assert (result.stage, result.role, result.run.exit_code) == ("regression", "qa", 0)
-    assert [(r.role, r.stage) for r in runs.runs_for("K-1")] == [("qa", "regression")]
+    assert req.gateway_env["POKEPOD_APP_URL"] == "http://local"
+    assert (result.stage, result.role, result.run.exit_code) == ("ready_for_qa", "qa", 0)
+    assert [(r.role, r.stage) for r in runs.runs_for("K-1")] == [("qa", "ready_for_qa")]
 
 
 def test_a_branch_that_cannot_start_from_main_flags_the_ticket(parts):
@@ -131,7 +131,7 @@ GRANTS = {
 def test_a_run_gets_the_tools_its_definition_grants(parts, role):
     state, svc, runs, runner, ws = parts
     svc._prompts = Prompts(GRANTS)
-    svc.run(role, "K-1", access=True, model="m", regression_url="https://dev.test")
+    svc.run(role, "K-1", access=True, model="m")
     req = runner.requests[-1]
     assert req.tools == GRANTS[role]
     assert req.gateway_env["POKEPOD_TOOLS"] == ",".join(GRANTS[role])
@@ -155,13 +155,12 @@ def test_a_definition_with_no_grants_keeps_the_runners_profile(parts):
 
 def test_the_runner_gets_the_whole_task_not_just_the_ticket_brief(parts):
     state, svc, runs, runner, ws = parts
-    svc._queries = Queries(detail("regression", [{"author": "qa", "body": "my old verdict"},
+    svc._queries = Queries(detail("ready_for_qa", [{"author": "qa", "body": "my old verdict"},
                                                  {"author": "dev", "body": "fixed it"}]))
-    svc.run("qa", "K-1", access=True, model="m", regression_url="https://dev.test")
+    svc.run("qa", "K-1", access=True, model="m")
     first = runner.requests[-1].prompt
     assert "- dev: fixed it" in first and "my old verdict" not in first  # a role reviews afresh
     assert "Previous qa run on this ticket: none." in first
-    assert "Deployed to dev at main commit unknown." in first
     svc.run("qa", "K-1", access=True, model="m")
     assert "Previous qa run on this ticket: ok" in runner.requests[-1].prompt
 

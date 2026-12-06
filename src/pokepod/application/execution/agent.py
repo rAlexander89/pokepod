@@ -38,13 +38,8 @@ class AgentRunService:
         return agent_run.compose_system_prompt(self._prompts.role_prompt(role), bot_email, credentials_path)
 
     def run(self, role: str, key: str, *, access: bool, model: str, test_cmd: str = "", app_cmd: str = "",
-            app_url: str = "", bot_domain: str = "", bot_credentials: str = "", regression_url: str = "",
+            app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
             runner_secret: str = "", timeout: float = 3600.0) -> AgentResult:
-        ticket = self._commands.get(key)
-        on_dev = bool(regression_url) and ticket is not None and ticket.stage == "regression"
-        if on_dev:
-            app_url = regression_url  # the final regression runs against the deployed dev app
-            app_cmd = ""  # nothing is started locally: QA checks the deployed app only
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -76,12 +71,6 @@ class AgentRunService:
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.started_at))
             task += (f"\n\nPrevious {role} run on this ticket: {outcome}, started {when} at stage {last.stage}. "
                      "Decide this run on what you check now; the outcome above is what happened last time.")
-        if on_dev:
-            notes = self._commands.notes(key, "observe")
-            merge = next((n.split(":", 1)[1] for n in notes if n.startswith("merge:")), "")
-            dev = next((n.split(":", 2)[2] for n in notes if n.startswith("dev:success:")), "")
-            task += (f"\n\nDeployed to dev at main commit {dev or 'unknown'}. This ticket's merge commit is "
-                     f"{merge or 'unknown'}; the change is on dev when that commit is in main's history.")
         now = int(self._clock())
         tools = tuple(self._prompts.tool_grants(role) or ())
         result = self._runner.run(AgentRunRequest(
@@ -92,7 +81,7 @@ class AgentRunService:
             gateway_env=agent_run.gateway_env(
                 role=role, key=key, db_path=self._queries.database_path(), worktree=worktree, test_cmd=test_cmd,
                 app_cmd=app_cmd, app_url=app_url, bot_email=bot_email, credentials_path=cred_path,
-                regression_url=regression_url, on_dev=on_dev, runner_secret=runner_secret, tools=tools)))
+                regression_url="", on_dev=False, runner_secret=runner_secret, tools=tools)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
         u = result.usage

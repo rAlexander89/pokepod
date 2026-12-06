@@ -20,7 +20,7 @@ DUTIES: dict[str, str] = {
     "perf_review": "checks the change for performance problems",
     "qa": "tests the change in the running app, approves it, or sends it back to dev",
     "performance": "optimizes performance when a performance check is requested",
-    "harness": "moves tickets between the automatic stages, opens the GitHub pull request, and merges it when checks pass",
+    "harness": "moves tickets between the automatic stages, tries finished tickets together in pp-dev, and opens the pull request when the person dispatches it",
     "triage": "diagnoses a stuck ticket, writes a note, and sends it back to an earlier stage",
 }
 
@@ -67,5 +67,5 @@ def text(grants_by_role: dict[str, tuple[str, ...] | None] | None = None) -> str
         tools = (grants_by_role or {}).get(actor)
         lines.append(f"- {actor}: {duty}" + (f". Tools: {', '.join(tools)}" if tools else ""))
     lines += ["", "Triage may send a ticket back to: " + ", ".join(sorted(str(s) for s in TRIAGE_TARGETS))
-              + ". It cannot move a ticket forward to merged or deployed."]
+              + ". It cannot dispatch a ticket."]
     return "\n".join(lines)

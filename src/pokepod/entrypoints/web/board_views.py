@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import redirect, render
 from pokepod.entrypoints.web.viewmodels.board import (
-    BacklogViewModel, BoardViewModel, DeployPanelViewModel, ItemViewModel, OutboxViewModel, PromoteViewModel, SprintsViewModel, TrailViewModel,
+    BacklogViewModel, BoardViewModel, ItemViewModel, OutboxViewModel, SprintsViewModel,
 )
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
@@ -26,14 +26,6 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def sprints_page(request: Request):
         return render(request, SprintsViewModel.load(container))
 
-    @app.get("/board/sprints/trail", response_class=HTMLResponse)
-    def trail_panel(request: Request):
-        return render(request, TrailViewModel.load(container))
-
-    @app.get("/board/sprints/promote", response_class=HTMLResponse)
-    def promote_bar(request: Request):
-        return render(request, PromoteViewModel.load(container))
-
     @app.get("/board/item/{key}", response_class=HTMLResponse)
     def item_page(request: Request, key: str):
         vm = ItemViewModel.load(container, key)
@@ -43,10 +35,6 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def ticket_page(request: Request, key: str, notice: str = ""):
         vm = TicketViewModel.load(container, key, notice)
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
-
-    @app.get("/board/ticket/{key}/deploy-panel", response_class=HTMLResponse)
-    def deploy_panel(request: Request, key: str):
-        return render(request, DeployPanelViewModel.load(container, key))
 
     @app.post("/board/ticket/{key}/send-back")
     def send_back(key: str, to: str = Form(...), reason: str = Form(...)):

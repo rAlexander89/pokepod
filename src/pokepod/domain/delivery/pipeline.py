@@ -15,7 +15,7 @@ from pokepod.domain.delivery.roles import (
 )
 
 # Stages whose next step the harness decides without an agent.
-ADVANCE_STAGES = ("pr_open", "pr_in_review", "merged", "regression", "performance")
+ADVANCE_STAGES = ("pr_open", "pr_in_review")
 
 
 @dataclass(frozen=True)
@@ -38,57 +38,20 @@ class AdvanceFacts:
     stage: str
     flagged: bool = False  # a person has to clear a flag before the harness moves the ticket
     head: str | None = None  # the branch's current commit, None if the branch does not exist
-    dev_deployed: bool = False
     approved_at_head: frozenset[str] = frozenset()
-    approved_since_regression: frozenset[str] = frozenset()
-    approved_since_performance: frozenset[str] = frozenset()
-    perf_requested: bool = False
 
 
 def advance_move(f: AdvanceFacts) -> Move | None:
     """The move the harness makes for a ticket in one of ADVANCE_STAGES, or None.
 
-    - a merged ticket goes to regression once it is deployed to dev
-    - a QA approval of the current commit after regression began passes it (to performance if the dev
-      asked for a check, else to deployed)
-    - a performance approval of the current commit after performance began passes it
-    - a PR review approval of the current commit sends the ticket on to the performance review
-    A flagged ticket is held, whatever it has been approved for: a later flag means a person has to look.
+    A PR review approval of the current commit sends the ticket on to the performance review. A flagged ticket is
+    held, whatever it has been approved for: a later flag means a person has to look.
     """
-    if f.flagged:
-        return None
-    if f.stage == "merged":
-        return Move("regression", "deployed to dev; regression on dev") if f.dev_deployed else None
-    if f.head is None:
-        return None
-    short = f.head[:8]
-    if f.stage == "regression":
-        if "qa" not in f.approved_since_regression:
-            return None
-        if f.perf_requested:
-            return Move("performance", "regression passed; performance requested")
-        return Move("deployed", f"regression passed at {short}; deployed to dev")
-    if f.stage == "performance":
-        if "performance" in f.approved_since_performance:
-            return Move("deployed", f"performance passed at {short}")
+    if f.flagged or f.head is None:
         return None
     if f.stage in ("pr_open", "pr_in_review") and "pr_review" in f.approved_at_head:
-        return Move("ready_for_perf_review", f"PR review approved at {short}")
+        return Move("ready_for_perf_review", f"PR review approved at {f.head[:8]}")
     return None
-
-
-def prod_ready(head: str | None, approved_since_regression: frozenset[str] | set[str], perf_requested: bool,
-               approved_since_performance: frozenset[str] | set[str]) -> bool:
-    """Regression passed on the current commit (and performance, if the dev asked for it).
-
-    Only then does the Deploy to prod button appear. Approvals count only after the ticket entered the stage
-    they belong to.
-    """
-    if head is None or "qa" not in approved_since_regression:
-        return False
-    if perf_requested:
-        return "performance" in approved_since_performance
-    return True
 
 
 # --- one pass of the loop ----------------------------------------------------------------------
@@ -127,7 +90,7 @@ class PlannedAction:
 
 # The stages where a flagged ticket is stuck on work, and so is worth triage.
 TRIAGE_STAGES = ("in_refinement", "ready_for_dev", "in_dev", "pr_open", "pr_in_review",
-                 "ready_for_perf_review", "ready_for_qa", "regression", "performance")
+                 "ready_for_perf_review", "ready_for_qa")
 
 
 @dataclass(frozen=True)
@@ -201,7 +164,7 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts]) -> list[
                 actions.append(action)
                 continue
             if f.unmet_blockers:
-                action.skipped = f"waiting for {', '.join(f.unmet_blockers)} to merge to dev"
+                action.skipped = f"waiting for {', '.join(f.unmet_blockers)} to be finished"
                 actions.append(action)
                 continue
         if t.stage == Stage.IN_DEV and dev_busy != t.key:
@@ -254,7 +217,7 @@ def idle_reason(f: IdleFacts) -> dict | None:
                 "can_run": True}
     elif f.stage == "ready_for_dev":
         if f.unmet_blockers:
-            return {"why": f"Waiting for {', '.join(f.unmet_blockers)} to reach dev first.", "can_run": False}
+            return {"why": f"Waiting for {', '.join(f.unmet_blockers)} to be finished first.", "can_run": False}
     elif f.finished_and_unchanged:
         return {"why": f"The {f.role} agent finished its last run here and nothing has changed since. "
                        "It won't run again until something changes or you run it.", "can_run": True}

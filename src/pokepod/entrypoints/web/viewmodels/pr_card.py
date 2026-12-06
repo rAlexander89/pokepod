@@ -1,9 +1,10 @@
-"""A ticket's internal pull request: its branch, head commit, approvals, and the merge bot's verdict."""
+"""A ticket's internal pull request: its branch, head commit, approvals, and whether it has been dispatched."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pokepod.application.delivery import integration
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import run_history
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
@@ -20,15 +21,16 @@ class PrCardViewModel(ViewModel):
     summary: str = ""
     approved: str = ""
     last_run: str = ""
-    merged: bool = False
-    verdict: object = None
+    stage: str = ""
+    pp_dev: str = ""  # whether the commit has passed in pp-dev
 
     @classmethod
     def load(cls, container, key: str) -> "PrCardViewModel | None":
         """None when there is no such ticket."""
         settings = container.settings()
         with container.session() as s:
-            if s.tickets.get(key) is None:
+            ticket = s.tickets.get(key)
+            if ticket is None:
                 return None
             if not settings.repos:
                 return cls(empty="No repo linked.")
@@ -40,13 +42,13 @@ class PrCardViewModel(ViewModel):
             pr = s.tickets.last_note(key, "pr")
             approvals = sorted(s.tickets.approvals_at(key, head))
             tests = run_history.last_exit_code(s.agent_runs.runs_for(key), "dev")
-            bot = s.merge_bot(settings)
+            passed = s.tickets.last_note(key, integration.NOTE) == integration.passed_note(head)
             return cls(
                 key=key, branch=branch_for(key), head=head, pr=pr,
                 summary=stat[-1] if stat else "no changes against main",
                 approved=", ".join(approvals) if approvals else "none at this commit",
                 last_run="ok" if tests == 0 else "not ok" if tests is not None else "none",
-                merged=bool(pr) and bot.is_merged(pr), verdict=bot.assess(key))
+                stage=ticket.stage, pp_dev="passed at this commit" if passed else "not yet at this commit")
 
     @staticmethod
     def diff(container, key: str) -> str:

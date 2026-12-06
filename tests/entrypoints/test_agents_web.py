@@ -133,85 +133,25 @@ def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
     assert client.get("/board/ticket/NOPE-1/pr-card").status_code == 404
 
 
-def test_the_pr_card_template_shows_the_verdict_and_escapes_reasons():
-    from types import SimpleNamespace
+def test_the_pr_card_template_shows_the_pp_dev_result_and_the_org_pull_request():
     from pokepod.entrypoints.web.rendering import templates
     ctx = dict(empty="", key="K-1", branch="pp-K-1", head="a" * 40, pr="https://h/p/1", summary="2 files changed",
-               approved="qa", last_run="ok", merged=False,
-               verdict=SimpleNamespace(ok=False, reasons=["checks <b>failed</b>"]))
+               approved="qa", last_run="ok", pp_dev="passed <b>x</b>", stage="dispatched")
     html = templates.get_template("_pr_card.html").render(**ctx)
-    assert "Merge bot: not good to merge" in html and "checks &lt;b&gt;failed&lt;/b&gt;" in html
-    assert 'href="https://h/p/1"' in html and "pp-K-1" in html
-    good = templates.get_template("_pr_card.html").render(**{**ctx, "verdict": SimpleNamespace(ok=True, reasons=[])})
-    assert "good to merge" in good and "not good" not in good
-    done = templates.get_template("_pr_card.html").render(**{**ctx, "merged": True})
-    assert "Merged to GitHub main" in done
+    assert "passed &lt;b&gt;x&lt;/b&gt;" in html and 'href="https://h/p/1"' in html and "pp-K-1" in html
+    assert "merged" not in html
+    done = templates.get_template("_pr_card.html").render(**{**ctx, "stage": "done"})
+    assert "merged" in done
 
 
 def test_the_pipeline_board_has_no_deploy_button(client):
     assert "Deploy to prod" not in client.get("/agents").text
 
 
-def test_the_sprints_index_lists_sprints_and_offers_no_deploy_for_one_that_is_open(client):
+def test_the_sprints_page_only_lists_what_was_read_from_jira(client):
     page = client.get("/board/sprints").text
-    assert "Sprints" in page and "Sprint" in page
-    assert "Close sprint" in page and "<button class=\"primary\">Deploy to prod" not in page
-
-
-def test_the_release_needs_the_confirm_box(client):
-    r = client.post("/agents/release", data={}, follow_redirects=False)
-    assert r.status_code == 303
-    assert "needs the confirm box" in client.get("/agents/state").text
-
-
-def test_a_confirmed_release_that_is_blocked_is_refused_and_says_why(client):
-    client.post("/agents/release", data={"confirm": "yes"}, follow_redirects=False)
-    log = client.get("/agents/state").text
-    assert "deploy to prod refused" in log
-
-
-def test_carry_over_needs_the_confirm_box(client):
-    client.post("/agents/carry-over", data={}, follow_redirects=False)
-    assert "needs the confirm box" in client.get("/agents/state").text
-
-
-def test_closing_a_sprint_needs_the_confirm_box(client):
-    client.post("/agents/sprint/close", data={"sprint_id": "101"}, follow_redirects=False)
-    assert "needs the confirm box" in client.get("/agents/state").text
-
-
-def test_the_sprints_page_has_the_promote_button_and_says_why_it_is_disabled(client):
-    page = client.get("/board/sprints").text
-    assert "Promote main to prod" in page
-    assert "main is promoted when no sprint is active." in page  # the fixture's sprint is active
-    assert "disabled" in page.split("Promote main to prod</button>")[0].rsplit("<button", 1)[1]
-
-
-def test_the_promote_bar_is_served_on_its_own_for_the_page_to_refresh(client):
-    r = client.get("/board/sprints/promote")
-    assert r.status_code == 200 and 'id="promote-bar"' in r.text and "Promote main to prod" in r.text
-
-
-def test_the_sprints_page_sends_you_to_settings_to_connect_jira(client):
-    page = client.get("/board/sprints").text
-    assert "Connect Jira in Settings" in page and 'href="/settings"' in page and 'type="password"' not in page
-    assert "connect Jira in Settings so pokepod can close sprints" in page  # the close button says why it is disabled
-
-def test_a_refused_close_shows_up_as_a_failed_step_on_the_sprints_page_with_the_reason(client):
-    client.post("/agents/sprint/close", data={"sprint_id": "101"}, follow_redirects=False)  # no confirm box
-    page = client.get("/board/sprints").text
-    assert 'id="trail"' in page and "Tick the confirm box first." in page and "failed" in page
-
-
-def test_the_progress_panel_is_served_on_its_own_for_the_page_to_follow(client):
-    client.post("/agents/sprint/close", data={"sprint_id": "101", "confirm": "yes"}, follow_redirects=False)
-    r = client.get("/board/sprints/trail")
-    assert r.status_code == 200 and 'id="trail"' in r.text
-    assert "location.reload()" in r.text or "trailRunning" in r.text  # it reloads the page once when it finishes
-
-
-def test_moving_done_tickets_to_done_in_jira_needs_the_confirm_box_and_a_closed_sprint(client):
-    client.post("/agents/sprint/finish", data={"sprint_id": "101"}, follow_redirects=False)
-    assert "Tick the confirm box first." in client.get("/board/sprints").text
-    client.post("/agents/sprint/finish", data={"sprint_id": "101", "confirm": "yes"}, follow_redirects=False)
-    assert "not closed" in client.get("/board/sprints").text
+    assert "Sprints" in page and "Sync from Jira" in page
+    for gone in ("Close sprint", "Promote main to prod", "Deploy to prod", "carry"):
+        assert gone not in page
+    assert client.post("/agents/release", data={}, follow_redirects=False).status_code in (404, 405)
+    assert client.get("/board/sprints/trail").status_code == 404

@@ -5,24 +5,24 @@ from pokepod.domain.tracker import changelog
 
 
 def test_the_user_may_move_anything_and_others_only_listed_moves():
-    assert moves.may_move("user", "deployed", "backlog")
+    assert moves.may_move("user", "done", "backlog")
     assert moves.may_move("dev", "ready_for_dev", "in_dev")
-    assert not moves.may_move("dev", "in_dev", "deployed")
+    assert not moves.may_move("dev", "in_dev", "done")
     assert not moves.may_move("qa", None, "in_dev")
 
 
 def test_a_status_maps_to_one_stage_and_ambiguity_is_left_out():
     assert stages.stages_for("Ready for Development") == ["ready_for_dev"]
-    rows, problems = stages.map_project(["To Do", "In Refinement", "Done", "Merged"])
+    rows, problems = stages.map_project(["To Do", "In Refinement", "Done", "Ready to dispatch"])
     by_stage = {r.stage: r.status_name for r in rows}
-    assert by_stage["backlog"] == "To Do" and by_stage["deployed"] == "Done" and by_stage["merged"] == "Merged"
-    assert by_stage["regression"] is None and not problems
-    _, problems = stages.map_project(["Performance Regression"])
+    assert by_stage["backlog"] == "To Do" and by_stage["done"] == "Done" and by_stage["ready_to_dispatch"] == "Ready to dispatch"
+    assert by_stage["dispatched"] is None and not problems
+    _, problems = stages.map_project(["Ready for dev in review"])
     assert problems
 
 
 def test_routing_hotfix_goes_to_oncall_and_unmapped_is_unknown():
-    mapping = {"Ready for dev": "ready_for_dev", "QA Approved": "qa_approved", "Done": "deployed"}
+    mapping = {"Ready for dev": "ready_for_dev", "QA Approved": "qa_approved", "Done": "done"}
     assert routing.route("Ready for dev", {"hotfix"}, mapping).owner == "oncall"
     assert routing.route("QA Approved", frozenset(), mapping).action == "merge"
     assert routing.route("Done", frozenset(), mapping).action == "none"
@@ -43,7 +43,7 @@ def test_merge_needs_every_required_approval():
 
 
 def test_a_prerequisite_is_met_once_it_is_on_dev():
-    stage_of = {"A-1": "in_dev", "A-2": "merged", "A-3": "deployed"}
+    stage_of = {"A-1": "in_dev", "A-2": "ready_to_dispatch", "A-3": "done"}
     assert roles.unmet_blockers(["A-1", "A-2", "A-3", "A-9"], stage_of) == ["A-1", "A-9"]
 
 
@@ -89,11 +89,10 @@ def test_every_stage_has_an_owner_so_routing_never_fails():
 
 def test_a_flagged_ticket_is_never_advanced():
     from pokepod.domain.delivery.pipeline import AdvanceFacts, advance_move
-    ok = AdvanceFacts("regression", head="a" * 40, approved_since_regression=frozenset({"qa"}))
+    ok = AdvanceFacts("pr_open", head="a" * 40, approved_at_head=frozenset({"pr_review"}))
     assert advance_move(ok) is not None
-    assert advance_move(AdvanceFacts("regression", flagged=True, head="a" * 40,
-                                     approved_since_regression=frozenset({"qa"}))) is None
-    assert advance_move(AdvanceFacts("merged", flagged=True, dev_deployed=True)) is None
+    assert advance_move(AdvanceFacts("pr_open", flagged=True, head="a" * 40,
+                                     approved_at_head=frozenset({"pr_review"}))) is None
 
 
 def test_run_history_rules_read_a_tickets_runs_newest_first():

@@ -20,7 +20,6 @@ from pokepod.application.delivery.publish import PublishBlocked
 from pokepod.bootstrap import Overrides, Session
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import roles
-from pokepod.domain.delivery.merge_gate import MergeBlocked
 from pokepod.domain.execution import agent_run
 from pokepod.domain.execution.model import ProviderNotAllowed
 from pokepod.domain.execution.run_history import AgentRunRecord
@@ -58,14 +57,8 @@ class World:
     def passes(self):
         return self.session.passes(self.settings)
 
-    def merge(self):
-        return self.session.merge(self.settings)
-
     def publish(self):
         return self.session.publish(self.settings)
-
-    def observer(self):
-        return self.session.observer(self.settings)
 
     def run_agent(self, role):
         return self.passes().run_agent(role, "ABC-1")
@@ -93,9 +86,6 @@ class World:
 
     def ran(self, stage, role, at, code=0):
         self.session.agent_runs.record(AgentRunRecord("ABC-1", stage, role, at, code, False, "x"))
-
-    def dev_deployed(self):
-        self.tickets.record_note("ABC-1", "observer", "observe", "dev:success:" + "a" * 40, once=True)
 
 
 @pytest.fixture
@@ -142,26 +132,15 @@ def test_prompt_comes_from_the_role_file(world):
     assert system.startswith("# Dev agent")
 
 
-def test_regression_runs_against_the_dev_url_and_its_bot_signs_in_there(tmp_path, repo, conn):
-    world = World(tmp_path, repo, conn, app_url="http://127.0.0.1:3002", regression_url="https://dev.example.com",
-                  bots_domain="example.com", bots_credentials="/tmp/c.env")
-    world.set_stage("regression")
-    env = env_of(world.run_agent("qa"))
-    assert env["POKEPOD_APP_URL"] == "https://dev.example.com"
-    assert env["POKEPOD_BOT_APP"] == "https://dev.example.com"
 
 
 def test_other_stages_keep_the_local_app(tmp_path, repo, conn):
-    world = World(tmp_path, repo, conn, app_url="http://127.0.0.1:3002", regression_url="https://dev.example.com")
+    world = World(tmp_path, repo, conn, app_url="http://127.0.0.1:3002")
     env = env_of(world.run_agent("dev"))
     assert env["POKEPOD_APP_URL"] == "http://127.0.0.1:3002"
     assert "POKEPOD_BOT_APP" not in env
 
 
-def test_the_regression_brief_says_earlier_approvals_do_not_count(world):
-    world.set_stage("regression")
-    detail = world.session.queries.ticket_detail("ABC-1")
-    assert "Approvals from earlier stages do not count here" in agent_run.brief(detail)
 
 
 def hosted_clone(tmp_path):
@@ -255,13 +234,13 @@ def test_only_one_ticket_is_in_development_at_a_time(world):
     assert two["skipped"] == "dev is busy with ABC-1"
 
 
-def test_a_ticket_waits_for_its_prerequisite_to_merge_to_dev(world):
-    world.set_stage("deployed")  # the fixture's ticket is not in development
+def test_a_ticket_waits_for_its_prerequisite_to_be_finished(world):
+    world.set_stage("done")  # the fixture's ticket is not in development
     insert_ticket(world.conn, "ABC-5", "ready_for_dev")
     insert_ticket(world.conn, "ABC-6", "pr_open")
     world.tickets.add_block("ABC-6", "ABC-5", actor="staff", reason="needs the first")
     row = next(a for a in world.passes().plan(dry_run=True) if a["key"] == "ABC-5")
-    assert row["skipped"] == "waiting for ABC-6 to merge to dev"
+    assert row["skipped"] == "waiting for ABC-6 to be finished"
 
 
 def test_the_dev_takes_the_sprint_order_first_and_unordered_last(world):
@@ -321,8 +300,8 @@ def test_pause_stops_a_pass_and_stage_moves_then_resume_restarts_them(world):
 # --- idle reasons ----------------------------------------------------------------------
 
 def test_a_finished_stage_is_not_run_again_until_something_changes(world):
-    world.set_stage("regression")
-    world.ran("regression", "qa", 4000000000)
+    world.set_stage("ready_for_qa")
+    world.ran("ready_for_qa", "qa", 4000000000)
     assert [a["key"] for a in world.passes().plan(dry_run=True)] == []  # it ran, and nothing happened since
     assert "finished its last run" in world.pipeline().idle_reason("ABC-1")["why"]
     world.conn.execute("insert into ticket_event (ticket_key, at, actor, kind) values ('ABC-1', 4000000100, 'user', 'comment')")
@@ -357,7 +336,7 @@ def test_idle_reason_is_none_when_the_next_pass_will_pick_it_up(world):
 
 
 def test_a_done_ticket_has_no_stall_notice(world):
-    world.set_stage("deployed")
+    world.set_stage("done")
     assert world.pipeline().idle_reason("ABC-1") is None
 
 
@@ -388,46 +367,14 @@ def test_a_flagged_ticket_stays_put_even_with_an_approval_at_head(world):
     assert world.pipeline().advance() == [] and world.stage() == "pr_open"
 
 
-def test_merged_goes_to_regression_only_after_the_dev_deploy(world):
-    world.branch_with_change()
-    world.set_stage("merged")
-    assert world.pipeline().advance() == []
-    assert world.stage() == "merged"
-    world.dev_deployed()
-    assert world.pipeline().advance() == ["ABC-1"]
-    assert world.stage() == "regression"
 
 
-def test_regression_pass_moves_to_deployed_on_dev(world):
-    world.branch_with_change()
-    world.set_stage("regression")
-    world.approve("qa")
-    world.pipeline().advance()
-    assert world.stage() == "deployed"
 
 
-def test_regression_pass_goes_to_performance_when_the_dev_asked(world):
-    world.branch_with_change()
-    world.set_stage("regression")
-    world.tickets.request_perf_check("ABC-1", "dev", "changes a hot path")
-    world.approve("qa")
-    world.pipeline().advance()
-    assert world.stage() == "performance"
-    assert not world.session.deploy(world.settings).prod_ready("ABC-1")  # performance still has to pass
 
 
-def test_performance_pass_makes_the_ticket_ready_to_deploy(world):
-    world.branch_with_change()
-    world.set_stage("performance")
-    world.tickets.request_perf_check("ABC-1", "dev", "hot path")
-    world.approve("qa", "performance")
-    assert world.session.deploy(world.settings).prod_ready("ABC-1")
 
 
-def test_a_deploy_needs_a_regression_pass_on_the_current_commit(world):
-    world.branch_with_change()
-    world.set_stage("regression")
-    assert not world.session.deploy(world.settings).prod_ready("ABC-1")
 
 
 def test_only_the_dev_can_request_a_perf_check(world):
@@ -435,22 +382,6 @@ def test_only_the_dev_can_request_a_perf_check(world):
         world.tickets.request_perf_check("ABC-1", "qa", "x")
 
 
-def test_an_approval_from_before_regression_does_not_count_as_a_regression_pass(tmp_path, repo, conn):
-    class Ticking:
-        now = 1000.0
-
-        def __call__(self):
-            return self.now
-
-    clock = Ticking()
-    world = World(tmp_path, repo, conn, clock=clock)
-    world.branch_with_change()
-    world.set_stage("ready_for_qa")
-    world.approve("qa")
-    clock.now = 1001.0  # the ticket enters regression after the approval
-    world.tickets.move_stage("ABC-1", "regression", actor="user", reason="x")
-    world.pipeline().advance()
-    assert world.stage() == "regression"
 
 
 def test_a_sprint_backlog_ticket_goes_to_refinement(world):
@@ -467,51 +398,14 @@ def test_a_kicked_back_prerequisite_pauses_the_work_that_depends_on_it(world):
     assert world.stage("ABC-8") == "ready_for_dev" and world.stage("ABC-7") == "in_dev"
 
 
-# --- the merge gate ---------------------------------------------------------------------
-
-def test_merge_blocked_without_all_approvals(world):
-    world.branch_with_change()
-    world.set_stage("qa_approved")
-    world.approve("qa")
-    with pytest.raises(MergeBlocked, match="pr_review"):
-        world.merge().merge("ABC-1", "true")
 
 
-def test_merge_blocked_on_an_old_head(world):
-    wt = world.branch_with_change()
-    world.set_stage("qa_approved")
-    world.approve("qa", "pr_review")
-    (wt / "app.txt").write_text("v3\n")
-    git(["commit", "-qam", "more"], wt)  # new head, approvals are stale
-    with pytest.raises(MergeBlocked, match="missing approval"):
-        world.merge().merge("ABC-1", "true")
 
 
-def test_merge_blocked_when_tests_fail(world):
-    world.branch_with_change()
-    world.set_stage("qa_approved")
-    world.approve("qa", "pr_review", "perf_review")
-    with pytest.raises(MergeBlocked, match="tests fail"):
-        world.merge().merge("ABC-1", "false")
 
 
-def test_merge_succeeds_with_all_approvals_and_passing_tests(world):
-    world.branch_with_change()
-    world.set_stage("qa_approved")
-    world.approve("qa", "pr_review", "perf_review")
-    world.merge().merge("ABC-1", "true")
-    assert world.stage() == "merged"
-    assert (world.repo / "app.txt").read_text() == "v2\n"
 
 
-def test_a_local_repo_merges_on_its_own_and_counts_as_dev(world):
-    world.branch_with_change()
-    world.set_stage("qa_approved")
-    world.approve("qa", "pr_review", "perf_review")
-    assert world.merge().merge_local_when_clear(["ABC-1"], "true") == ["ABC-1"]
-    assert world.stage() == "merged"
-    assert world.observer().dev_deployed("ABC-1")
-    assert (world.repo / "app.txt").read_text() == "v2\n"
 
 
 def test_diff_range_uses_the_merge_commit_once_merged(world):
@@ -551,12 +445,12 @@ def test_code_performance_review_approval_moves_the_ticket_to_qa(world):
 # --- publishing a pull request -----------------------------------------------------------
 
 def test_github_refuses_before_the_pipeline_passes(world):
-    with pytest.raises(PublishBlocked, match="must pass QA first"):
+    with pytest.raises(PublishBlocked, match="must pass QA and the pp-dev check first"):
         world.publish().open_pull_request("ABC-1", confirm=True)
 
 
 def test_github_needs_confirm_and_a_configured_remote(world):
-    world.set_stage("merged")
+    world.set_stage("ready_to_dispatch")
     with pytest.raises(PublishBlocked, match="confirm"):
         world.publish().open_pull_request("ABC-1", confirm=False)
     with pytest.raises(PublishBlocked, match="no origin remote"):
@@ -573,7 +467,7 @@ def test_github_pushes_the_branch_opens_the_pr_and_records_the_link(tmp_path, re
         return subprocess.CompletedProcess(argv, 0, stdout="https://example.invalid/pr/1\n", stderr="")
 
     world = World(tmp_path, repo, conn, git_runner=fake)
-    world.set_stage("merged")
+    world.set_stage("ready_to_dispatch")
     git(["remote", "add", "origin", "git@example.invalid:o/r.git"], repo)
     world.tickets.record_note("ABC-1", "harness", "ppdev", "ok:" + "h" * 40)
     url = world.publish().open_pull_request("ABC-1", confirm=True)

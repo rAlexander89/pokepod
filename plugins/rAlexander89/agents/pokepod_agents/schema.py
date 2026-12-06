@@ -83,8 +83,32 @@ def _review_the_diff(conn: sqlite3.Connection) -> None:
              int(time.time())))
 
 
+# The org merges and deploys now, so QA no longer has dev-deploy or sprint-regression sections.
+SPRINT_REGRESSION = re.compile(r"\*\*9\. Sprint regression\*\*.*?(?=\*\*10\. Links\*\*)", re.S)
+DEV_DEPLOY = re.compile(r"^- Dev deploys the merge commit on main[^\n]*\n", re.M)
+TWO_WAYS = "You check the work the Dev agent produces in two ways: per ticket, and across a whole sprint after its tickets merge."
+ONE_WAY = "You check the work the Dev agent produces, one ticket at a time, on its own branch."
+FORWARD = "You cannot move it to merged or deployed."
+
+
+def _no_org_side_work(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email "
+        f"from {TABLE} d where version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email in (tuple(r) for r in rows):
+        new = DEV_DEPLOY.sub("", SPRINT_REGRESSION.sub("", prompt)).replace(TWO_WAYS, ONE_WAY)
+        new = new.replace(FORWARD, "You cannot move it forward to the dispatch stages.")
+        if new == prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time())))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
     (3, "reviewers read the diff; nothing is merged automatically", _review_the_diff),
+    (4, "no dev-deploy or sprint-regression instructions", _no_org_side_work),
 )

@@ -1,5 +1,5 @@
-"""One cycle of the auto loop: read Jira if it changed, watch the merge and deploys, link, advance, publish,
-merge, and start a pass when a ticket is ready.
+"""One cycle of the auto loop: read Jira if it changed, see which dispatched pull requests the org merged, try finished
+tickets in pp-dev, link, advance, and start a pass when a ticket is ready.
 
 The loop itself (waiting, waking on a webhook) belongs to the entrypoint. This is what one wake-up does.
 """
@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Callable
 
 from pokepod.application.delivery.integration import IntegrationService
-from pokepod.application.delivery.observer import DeployObserverService
 from pokepod.application.delivery.publish import PublishService
 from pokepod.application.harness.jira import JiraService
 from pokepod.application.harness.passes import PassService
@@ -31,14 +30,13 @@ class BackgroundWork:
 
 class HarnessCycle:
     def __init__(self, *, settings: Settings, pause: PauseState, queries: BoardQueries, passes: PassService,
-                 jira: JiraService, observer: DeployObserverService, integration: IntegrationService,
+                 jira: JiraService, integration: IntegrationService,
                  publish: PublishService, tasks: TaskRunner, work: BackgroundWork, log: ActivityLog):
         self._settings = settings
         self._pause = pause
         self._queries = queries
         self._passes = passes
         self._jira = jira
-        self._observer = observer
         self._integration = integration
         self._publish = publish
         self._tasks = tasks
@@ -46,22 +44,9 @@ class HarnessCycle:
         self._log = log
 
     def observe(self) -> None:
-        """Watch the merge and the dev and prod deploys on the forge. Runs every cycle, pass or no pass."""
-        slug = self._settings.repo_slug()
-        for row in self._queries.keys_in_stages(("merged",)):
-            key = row["key"]
-            if self._observer.latest(key, "merge:") is None:
-                sha = self._observer.merge_sha(key)
-                if sha:
-                    self._log.log(f"{key}: merged to main at {sha[:8]}")
-            state = self._observer.observe_dev(key, slug)
-            if state == "success":
-                self._log.log(f"{key}: deployed to dev")
-            elif state == "failed":
-                self._log.log(f"{key}: dev deploy FAILED")
-        for row in self._queries.keys_in_stages(("deployed",)):
-            if self._observer.observe_prod(row["key"], slug) == "success":
-                self._log.log(f"{row['key']}: deployed to prod (observed)")
+        """Read the pull requests that were dispatched: one the org merged is done. Read-only on the forge."""
+        for key in self._publish.mark_merged():
+            self._log.log(f"{key}: the org merged its pull request")
 
     def run_once(self, *, jira_changed: bool) -> bool:
         """One wake-up. Returns True if a Jira change is still waiting to be read (the sync could not start)."""

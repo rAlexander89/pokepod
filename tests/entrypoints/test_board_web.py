@@ -146,17 +146,15 @@ def test_send_back_moves_the_ticket_and_leaves_the_reason_for_the_agent(setup):
 
 def test_only_one_step_is_in_progress_at_a_time():
     from pokepod.entrypoints.web import pipeline as p
-    for stage in ["in_dev", "pr_open", "pr_in_review", "ready_for_qa", "qa_approved", "merged", "regression", "performance", "deployed"]:
+    for stage in ["in_dev", "pr_open", "pr_in_review", "ready_for_qa", "qa_approved", "ready_to_dispatch", "dispatched", "done"]:
         for pr in (None, "https://x/pr/1"):
-            flow = p.flow_states(stage, last_run_failed=False, perf_requested=True, pr_url=pr, pr_merged=False,
-                                 pr_checks="pending", flagged=False)
+            flow = p.flow_states(stage, last_run_failed=False, pr_checks="pending", flagged=False)
             current = [f["key"] for f in flow if f["state"] == "current"]
             assert len(current) <= 1, (stage, pr, current)
 
 
-def test_the_stage_marker_ends_at_done_and_prod_is_the_release():
+def test_the_stage_marker_ends_at_done():
     from pokepod.entrypoints.web import pipeline as p
     assert p.stage_marker("in_dev")[0] == "Stage: In Progress"
-    assert p.stage_marker("regression")[0] == "Stage: Development"
-    assert p.stage_marker("deployed")[0] == "Done"
-    assert p.stage_marker("released")[0] == "Deployed to Prod"
+    assert p.stage_marker("dispatched")[0] == "Stage: Dispatch"
+    assert p.stage_marker("done")[0] == "Done"

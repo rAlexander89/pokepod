@@ -34,7 +34,7 @@ MAX_DISPATCHES_PER_STATUS = 10  # loop guard; a ticket bouncing this often needs
 #   "perf_review"   the performance reviewer of the code
 #   "performance"   the performance agent, when the dev asked for a check
 #   "qa"            the QA agent
-#   "harness:merge" the harness merges to the internal main once all three approvals exist
+#   "harness:merge" the harness tries the ticket in pp-dev once all three approvals exist
 STAGE_OWNERS: dict[Stage, Owner | None] = {
     Stage.BACKLOG: None,
     Stage.IN_REFINEMENT: Owner.PLANNING,
@@ -45,10 +45,9 @@ STAGE_OWNERS: dict[Stage, Owner | None] = {
     Stage.READY_FOR_PERF_REVIEW: Owner.PERF_REVIEW,
     Stage.READY_FOR_QA: Owner.QA,
     Stage.QA_APPROVED: Owner.HARNESS_MERGE,
-    Stage.MERGED: None,  # CI deploys the internal main to the dev environment
-    Stage.REGRESSION: Owner.QA,
-    Stage.PERFORMANCE: Owner.PERFORMANCE,
-    Stage.DEPLOYED: None,  # the performance agent picks these up later
+    Stage.READY_TO_DISPATCH: None,  # waiting for the person
+    Stage.DISPATCHED: None,  # waiting for the org to merge
+    Stage.DONE: None,
 }
 
 

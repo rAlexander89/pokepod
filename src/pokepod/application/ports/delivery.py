@@ -52,16 +52,6 @@ class Workspace(Protocol):
         """The commit checked out in the ticket's worktree."""
         ...
 
-    def merge_branch(self, key: str) -> None:
-        """Merge the ticket's branch into the internal main, with a merge commit."""
-        ...
-
-    def main_head(self) -> str: ...
-
-    def remote_main_head(self) -> str | None:
-        """The commit GitHub's main points at, after fetching it; None when there is no origin/main."""
-        ...
-
     def remote_url(self) -> str | None:
         """The repo's origin URL, or None if it has none."""
         ...
@@ -72,14 +62,6 @@ class Workspace(Protocol):
 
     def stray_commits(self, key: str) -> tuple[bool, list[str]]:
         """(ok, stray): ok when every commit the branch adds to the remote main carries the ticket key."""
-        ...
-
-
-class DeployObserver(Protocol):
-    """What has reached the deployed environments."""
-
-    def dev_deployed(self, key: str) -> bool:
-        """True once the ticket's merge has been deployed to dev."""
         ...
 
 

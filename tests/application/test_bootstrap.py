@@ -67,8 +67,8 @@ def test_a_session_builds_every_use_case(container):
     s = container.settings()
     with container.session() as session:
         sync(session.conn, payload(projects=[PROJECT], tickets=[ticket("ABC-1", status="Ready for dev")]))
-        for build in (session.pipeline, session.agents, session.passes, session.run_ticket, session.merge,
-                      session.merge_bot, session.publish, session.deploy, session.jira, session.observer):
+        for build in (session.pipeline, session.agents, session.passes, session.run_ticket,
+                      session.integration, session.publish, session.jira):
             assert build(s) is not None
         assert [i["key"] for i in session.pickup().plan().to_dict()["pick"]] == ["ABC-1"]
         assert [a["key"] for a in session.passes(s).plan(dry_run=True)] == ["ABC-1"]  # the dev would take it

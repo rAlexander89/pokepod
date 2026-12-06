@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
-from pokepod.application.ports.delivery import DeployObserver, Workspace
+from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.delivery import pipeline as rules
 from pokepod.domain.execution import run_history
@@ -19,20 +19,19 @@ HARNESS = "harness"
 
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
-                 runs: AgentRunRepository, workspace: Workspace, deploys: DeployObserver):
+                 runs: AgentRunRepository, workspace: Workspace):
         self._commands = commands
         self._queries = queries
         self._pause = pause
         self._runs = runs
         self._workspace = workspace
-        self._deploys = deploys
 
     # --- advancing --------------------------------------------------------------------------
 
     def advance(self) -> list[str]:
         """Move tickets along the steps that need no agent judgement. Returns the keys moved.
 
-        Deploying to prod is a person's step; nothing here moves a ticket past regression.
+        Dispatching a pull request is a person's step; nothing here does it.
         While work is paused, no ticket moves.
         """
         if self._pause.is_paused():
@@ -58,20 +57,9 @@ class PipelineService:
         self._commands.move_stage(key, move.to_stage, HARNESS, move.reason)
 
     def _advance_facts(self, key: str, stage: str) -> rules.AdvanceFacts:
-        if stage == "merged":
-            return rules.AdvanceFacts(stage, dev_deployed=self._deploys.dev_deployed(key))
         head = self._workspace.branch_head(key)
         if head is None:
             return rules.AdvanceFacts(stage)
-        if stage == "regression":
-            return rules.AdvanceFacts(
-                stage, head=head,
-                approved_since_regression=frozenset(self._commands.approvals_since_stage(key, head, "regression")),
-                perf_requested=self._commands.perf_requested(key))
-        if stage == "performance":
-            return rules.AdvanceFacts(
-                stage, head=head,
-                approved_since_performance=frozenset(self._commands.approvals_since_stage(key, head, "performance")))
         return rules.AdvanceFacts(stage, head=head, approved_at_head=frozenset(self._commands.approvals_at(key, head)))
 
     # --- one pass ---------------------------------------------------------------------------

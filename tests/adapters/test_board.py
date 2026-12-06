@@ -40,14 +40,14 @@ def test_status_to_stage_comes_from_the_mapping(conn, queries):
         "Ready for dev": "ready_for_dev",
         "Dev in progress": "in_dev",
         "PR open": "pr_open",
-        "Deployed to dev": "deployed",
+        "Deployed to dev": "done",
     }
 
 
 def test_unmapped_stages_are_reported_with_a_reason(conn, queries):
     sync(conn, payload())
     unmapped = {(r["project_key"], r["stage"]) for r in queries.unmapped_stages()}
-    assert ("ABC", "in_refinement") in unmapped and ("ABC", "regression") in unmapped
+    assert ("ABC", "in_refinement") in unmapped and ("ABC", "ready_to_dispatch") in unmapped
     assert ("ABC", "ready_for_dev") not in unmapped
 
 
@@ -251,8 +251,8 @@ def test_move_stage_to_a_mapped_stage_is_logged(conn, tickets, queries):
 
 def test_move_to_an_internal_only_stage_is_recorded_and_queues_nothing_for_jira(conn, tickets):
     sync(conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
-    tickets.move_stage("ABC-1", "regression", actor="user", reason="x")
-    assert ticket_row(conn, "ABC-1")["stage"] == "regression"
+    tickets.move_stage("ABC-1", "ready_to_dispatch", actor="user", reason="x")
+    assert ticket_row(conn, "ABC-1")["stage"] == "ready_to_dispatch"
     assert conn.execute("select count(*) from outbox where ticket_key='ABC-1'").fetchone()[0] == 0
 
 
@@ -289,7 +289,7 @@ def test_status_reports_age_and_blocked_stages(conn, queries):
     sync(conn, payload(tickets=[ticket("ABC-1")]))
     s = board_status(queries, NOW + 3600)
     assert s["age_seconds"] == 3600 and s["active_tickets"] == 1
-    assert any(u["stage"] == "regression" for u in s["unmapped_stages"])
+    assert any(u["stage"] == "ready_to_dispatch" for u in s["unmapped_stages"])
 
 
 # --- who may move what --------------------------------------------------------------
@@ -332,7 +332,7 @@ def test_skipping_review_is_refused_for_every_agent(conn, tickets):
     sync(conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     for actor in ("dev", "qa", "staff", "product", "performance", "pr_review"):
         with pytest.raises(BoardError):
-            tickets.move_stage("ABC-1", "merged", actor=actor, reason="x")
+            tickets.move_stage("ABC-1", "dispatched", actor=actor, reason="x")
     assert ticket_row(conn, "ABC-1")["stage"] == "ready_for_dev"
 
 
@@ -346,8 +346,8 @@ def test_product_and_performance_move_no_stages(conn, tickets):
 def test_user_can_move_anywhere_mapped(conn, tickets):
     sync(conn, wide(tickets=[ticket("ABC-1", status="Ready for dev")]))
     tickets.move_stage("ABC-1", "pr_open", actor="user", reason="my call")
-    tickets.move_stage("ABC-1", "merged", actor="user", reason="my call")
-    assert ticket_row(conn, "ABC-1")["stage"] == "merged"
+    tickets.move_stage("ABC-1", "dispatched", actor="user", reason="my call")
+    assert ticket_row(conn, "ABC-1")["stage"] == "dispatched"
 
 
 def test_unknown_actor_is_refused(conn, tickets):

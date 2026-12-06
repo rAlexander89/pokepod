@@ -48,8 +48,7 @@ class TicketViewModel(ViewModel):
             events = [e for e in events if e not in noise]
             for c in detail["comments"]:
                 c["preview"] = (c["body"] or "").strip().splitlines()[0][:160] if c.get("body") else ""
-            observer = s.observer(settings)
-            failures = observer.failures(key) + [
+            failures = [
                 {"step": f"{r['role']} agent on {r['stage']}", "job": "agent run", "url": "",
                  "reasons": ["timed out" if r["timed_out"] else f"exit {r['exit_code']}"],
                  "output": r["output_path"], "stderr": r["output_path"].replace("output.jsonl", "stderr.log")}
@@ -69,21 +68,8 @@ class TicketViewModel(ViewModel):
                 flow=stage_view.flow_states(
                     stage,
                     last_run_failed=bool(runs and (runs[0]["exit_code"] != 0 or runs[0]["timed_out"])),
-                    perf_requested=s.tickets.perf_requested(key), pr_url=pr_url, pr_merged=gh.get("merged", False),
-                    dev_deployed=observer.dev_deployed(key), prod_deployed=observer.prod_deployed(key),
-                    dev_failed=bool((observer.latest(key, "dev:") or "").startswith("dev:failed")),
-                    dev_running=observer.dev_running(key), pr_checks=gh.get("checks", "none"),
-                    pr_closed=gh.get("ok") and gh.get("state") == "CLOSED", flagged=bool(t["flag_list"]),
-                    prod_ready=cls._prod_ready(s, settings, key, stage)))
-
-    @staticmethod
-    def _prod_ready(session, settings, key: str, stage: str | None) -> bool:
-        if stage not in ("regression", "performance"):
-            return False
-        try:
-            return session.deploy(settings).prod_ready(key)
-        except Exception:  # no repo linked, or git failed: the deploy button just stays hidden
-            return False
+                    pr_checks=gh.get("checks", "none"),
+                    pr_closed=gh.get("ok") and gh.get("state") == "CLOSED", flagged=bool(t["flag_list"])))
 
     # --- what a person can do ----------------------------------------------------------------
 
