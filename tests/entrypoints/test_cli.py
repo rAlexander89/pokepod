@@ -54,3 +54,12 @@ def test_a_linked_repo_keeps_its_forge_and_host_when_the_config_is_read_again(tm
     again = cfgmod.load(path)
     assert [(r.name, r.forge, r.host, r.remote) for r in again.repos] == [
         ("a", "gitlab", "git.example.com", "g/a"), ("b", "local", "", "")]
+
+
+def test_plugins_enable_turns_on_installed_plugins_and_refuses_unknown_ones(tmp_path, capsys):
+    from pokepod.adapters.config import workspace as cfgio
+    assert run(tmp_path, "plugins", "enable") == 1
+    assert run(tmp_path, "plugins", "enable", "nobody/nothing") == 1
+    assert run(tmp_path, "plugins", "enable", "--all") == 0
+    cfg = cfgio.load(tmp_path / "workflow.json")
+    assert "rAlexander89/jira" in cfg.enabled_plugins() and "rAlexander89/agents" in cfg.enabled_plugins()

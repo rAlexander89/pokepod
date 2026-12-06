@@ -871,6 +871,10 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     pl = sub.add_parser("plugins", help="see the plugins: loaded, refused, disabled, or not installed")
     pl_sub = pl.add_subparsers(dest="plugins_cmd", required=True)
     pl_sub.add_parser("list", help="list the plugins and their status").set_defaults(func=cmd_plugins_list)
+    pe = pl_sub.add_parser("enable", help="turn on installed plugins in the config")
+    pe.add_argument("names", nargs="*", help="plugin names, e.g. rAlexander89/jira")
+    pe.add_argument("--all", action="store_true", help="every installed plugin")
+    pe.set_defaults(func=cmd_plugins_enable)
     for name, (plugin, add_parser, run) in (plugin_commands or {}).items():
         if name in sub.choices:
             raise ConfigError(f"plugin {plugin} cannot add the command {name!r}: pokepod already has it")
@@ -943,6 +947,25 @@ def cmd_plugins_list(args) -> int:
         else:
             status = "installed, not enabled in the config"
         print(f"{name:24} {status}")
+    return 0
+
+
+def cmd_plugins_enable(args) -> int:
+    """Turn on installed plugins in the config: the named ones, or every installed one with --all."""
+    from pokepod.domain.workspace.config import PluginConfig
+    cfg_path = _cfg_path(args)
+    cfg = workspace_config.load(cfg_path)
+    installed = set(installed_names())
+    names = sorted(installed) if args.all else list(args.names)
+    unknown = [n for n in names if n not in installed]
+    if unknown or not names:
+        print(f"not installed: {', '.join(unknown)}" if unknown else "name a plugin, or use --all", file=sys.stderr)
+        return 1
+    for name in names:
+        current = cfg.plugins.get(name)
+        cfg.plugins[name] = PluginConfig(enabled=True, settings=current.settings if current else {})
+    workspace_config.save(cfg, cfg_path)
+    print("enabled: " + ", ".join(names) + ". Run `pokepod upgrade` to create their tables.")
     return 0
 
 

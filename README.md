@@ -6,87 +6,147 @@ You decide when a pull request goes to your organization.
 
 ```
 org Jira (your tickets) -> your internal board -> refinement -> dev -> bot review and QA
-  -> you dispatch a pull request to the org's repo
+  -> tried together on pp-dev -> you press "Dispatch PR" -> the org reviews and merges
 ```
 
-## What it does today
+Pocket Pod never merges and never deploys. Nothing reaches your organization's repo until you dispatch it.
 
-- **Reads your tickets from Jira**, using the Atlassian MCP connection in your Claude session.
-- **Keeps its own board** in SQLite, with each Jira status mapped to an internal stage.
-- **Works each ticket on its own branch**, `pp-<KEY>`, in a git worktree outside your checkout.
-- **Reviews and tests it** with separate agents that read the branch's diff.
-- **Tries finished tickets together** on `pp-dev`, a local branch that is never pushed, and runs your tests there. If
-  two tickets collide, or the tests fail on the combination, it tells you and names them.
-- **Sends nothing on its own to your org's repo.** "Dispatch PR" pushes the branch and opens a pull request under your
-  name. Pocket Pod never merges it.
-- **Fetches your org's `main` twice only:** when it creates a ticket's branch, and when you dispatch. If the branch no
-  longer applies, the ticket goes back to dev with the conflicts to resolve.
-- **Records runs and token use** per ticket, sprint, agent and stage.
-- **Runs agents through Claude Code** under your own subscription login. What an agent reads is sent to Claude.
+## How the workflow works
 
-## Not built yet
+Each ticket moves through these stages. Agents move it forward; only you move it past the end.
 
-An internal pull request page with line comments, moving the org
-ticket to "ready for review" at dispatch, and handling your org's review comments. See `docs/pocket-pod-plan.md`.
+| Stage | Who works it | What happens |
+|---|---|---|
+| `backlog` | nobody | Your assigned ticket, read from Jira. |
+| `in_refinement` | product, staff | They clarify the ticket and write acceptance criteria. |
+| `ready_for_dev` / `in_dev` | dev | One dev at a time works the ticket on its own branch, `pp-<KEY>`, in a git worktree outside your checkout. |
+| `pr_open` / `pr_in_review` | PR review | Reads the branch's diff and approves or sends it back with reasons. |
+| `ready_for_perf_review` | performance review | Reads the diff for performance problems. |
+| `ready_for_qa` | QA | Runs the app and the tests, checks the acceptance criteria, writes regression tests. |
+| `qa_approved` | the harness | Tries the ticket together with the others that passed, on `pp-dev`, and runs your tests there. |
+| `ready_to_dispatch` | you | It passed everything. You press **Dispatch PR**. |
+| `dispatched` | the org | The pull request is open on your org's repo. |
+| `done` | the org | The org merged it. Pocket Pod notices and closes the ticket. |
+
+The rules behind it:
+
+- **Only your tickets.** Every Jira read asks for `assignee = currentUser()`. A teammate's ticket never reaches your
+  machine. The "Only my tickets" box in Settings shows this and is fixed.
+- **One branch per ticket,** `pp-<KEY>`, made from a freshly fetched `main`.
+- **`pp-dev`** is a local branch that is never pushed. It is rebuilt from `main` on every check, and each finished
+  ticket is merged on top of the ones that already passed. If two tickets collide, or your tests fail on the
+  combination, the ticket is flagged for you and the notice names both tickets.
+- **Three approvals at the current commit** (PR review, performance review, QA) before a ticket is tried on `pp-dev`.
+  A new commit makes earlier approvals stale.
+- **Fetch only when it matters.** Your org's `main` is fetched when a ticket's branch is created and when you dispatch.
+  If the branch no longer applies, `main` is merged into the ticket's worktree, the ticket goes back to dev with the
+  conflicted files, and review and QA run again.
+- **Dispatch is a button.** It pushes `pp-<KEY>` to the repo's `origin` and opens the pull request under your name.
+  Nothing else pushes. A repo linked as `local` is never pushed.
+- **Stacked pull requests.** A ticket that depends on one unfinished ticket branches from that ticket's `pp-` branch.
+  Its PR targets the parent's branch, and is dispatched only after the parent's PR exists. When the org merges the
+  parent, a **Retarget to main** button appears on the child. Cards say "Stacked on X" or "Targets main".
+- **Flags** (needs-human, blocked) stop a ticket until you clear them.
+- **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
+- **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
 ## Requirements
 
+- A Mac (what it is built and tested on). Linux should work. Windows is not supported yet: some of the code uses Unix-only calls, so try WSL.
 - Python 3.11 or newer
-- git
-- The Atlassian MCP connected in your Claude session (required for discovery)
-- For the Claude Code provider: Claude Code, signed in with your subscription
+- git 2.38 or newer (the `pp-dev` check uses `git merge-tree --write-tree`)
+- [Claude Code](https://claude.com/claude-code), signed in. The agents run through it.
+- The Atlassian MCP connected in your Claude session, to read your tickets
+- Optional: the `gh` CLI signed in (to open GitHub pull requests), or a GitLab token
 
-## Getting started
+Pokepod's own clone and the repo it works on are two different folders. Link your work repo, never the pokepod folder.
+
+## Install
 
 ```bash
+git clone https://github.com/rAlexander89/pokepod
+cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
-python -m pytest
+pip install -e ".[dev]" \
+  -e plugins/rAlexander89/agents -e plugins/rAlexander89/claude-code \
+  -e plugins/rAlexander89/github -e plugins/rAlexander89/jira   # the core and its four plugins
+python -m playwright install chromium   # only QA's screenshots need this
+python -m pytest                        # optional: check your machine
 ```
 
-After pulling a newer version, run `pokepod upgrade` if the app says the database needs it. It backs the file up first.
-
-New here? Run `pokepod init`. It asks you to connect the Atlassian MCP in Claude Code, then looks
-at the git repos under the folders you name. It lists the ones you commit to most, with the
-org/repo each pushes to, and you pick the ones to link.
+Then turn the plugins on, set up this machine and link your work repo:
 
 ```bash
-pokepod init --root ~/code              # interactive
-pokepod init --mcp-connected --root ~/code --pick 1,3   # scripted
+pokepod plugins enable --all    # Jira, GitHub, Claude Code and the agents are plugins; they start off
+pokepod init --root ~/code      # connects the Atlassian MCP, finds your repos, and asks which to link
+pokepod doctor                  # checks Claude Code and the rest
 ```
 
-Commands that exist now:
+## Run it
 
 ```bash
-pokepod link repo api /srv/pokepod/api.git   # link an internal repo
-pokepod link board jira 12              # link a Jira board
-pokepod list                            # show linked repos and boards
-pokepod check                           # verify each link resolves
-pokepod doctor                          # check this machine for the Claude Code flow
-pokepod model status                    # show the model provider and access
-pokepod sync payload.json               # apply a sprint payload from the Claude session
-pokepod board                           # the active sprint, grouped by stage
-pokepod backlog                         # your backlog (tickets in no sprint), grouped by stage
-pokepod sprints --state active          # list sprints
-pokepod route "Ready for dev"           # which owner a Jira status routes to
-pokepod status                          # when the board last synced, and what is blocked
-pokepod move ABC-1 pr_open --actor dev --reason "opened PR"   # move a ticket to a mapped stage
-pokepod flag ABC-1 needs-human --actor dev --reason "scope unclear"
-pokepod flag ABC-1 needs-human --actor user --clear           # only the user clears a flag
+pokepod upgrade                 # creates the database the first time; applies new steps later
+POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json \
+  python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
 ```
 
-To look at the board in a browser:
+Open http://127.0.0.1:8000. In Settings, connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
+
+The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
+a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
+
+## Update
 
 ```bash
-POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
+git pull
+pip install -e ".[dev]" -e plugins/rAlexander89/agents -e plugins/rAlexander89/claude-code \
+  -e plugins/rAlexander89/github -e plugins/rAlexander89/jira   # only if dependencies changed
+pokepod upgrade                 # applies any new database steps
 ```
 
-Then open http://127.0.0.1:8000/board. Pages: the active sprint, the backlog, each ticket,
-and the Jira outbox.
+`pokepod upgrade` takes a consistent backup of your database first (`pokepod.sqlite.bak-<time>` next to it), then
+applies each waiting step in its own transaction. A step that fails rolls back and stops, and the backup is untouched.
+The app refuses to start on a database that is behind, and refuses one that is newer than the code, so a `git pull`
+can never leave it half-migrated. To undo an upgrade, stop the app and copy the backup over the database.
 
-`pokepod sync` takes the JSON payload that the Claude session builds from the Atlassian MCP.
-See `docs/sync-format.md`.
+Your data (`pokepod.sqlite`, `workflow.json`) is not tracked by git, so a pull never touches it.
+
+## Commands
+
+```bash
+pokepod init --root ~/code               # set up this machine and link repos
+pokepod link repo api /path/to/clone     # link a work repo
+pokepod link board jira 12               # link a Jira board
+pokepod list                             # show linked repos and boards
+pokepod check                            # verify each link resolves
+pokepod doctor                           # check this machine
+pokepod plugins list                     # which plugins are loaded
+pokepod plugins enable --all             # turn on every installed plugin
+pokepod upgrade [--dry-run]              # back up, then apply pending database steps
+pokepod board                            # the active sprint, grouped by stage
+pokepod backlog                          # tickets in no sprint
+pokepod sprints --state active           # list sprints
+pokepod status                           # last sync, what is in scope, what is blocked
+pokepod workflow                         # the stages, who runs each, and the moves between them
+pokepod agents tick [--apply]            # run the role for each ticket that needs one (dry run without --apply)
+pokepod agents publish ABC-1 --confirm   # dispatch: push pp-ABC-1 and open the pull request
+pokepod move ABC-1 pr_open --actor user --reason "why"
+pokepod flag ABC-1 needs-human --actor user --clear   # only you clear a flag
+pokepod usage                            # token use per agent
+pokepod kill                             # stop all agent dispatch
+pokepod --help                           # everything else
+```
+
+## Not built yet
+
+- `pokepod serve`, an install script, and `pokepod update`, so the steps above become one command each
+- Keeping your data in `~/.pokepod` instead of the folder you run from
+- An internal pull request page with line comments from the bots
+- Moving your org ticket to "ready for review" at dispatch, and handling your org's review comments
+- A native Windows port
+
+See `docs/pocket-pod-plan.md`.
 
 ## How it is built, and how to extend it
 
@@ -121,13 +181,25 @@ Read `docs/architecture.md` for the layers, the domain model, the ports, and the
 
 ## Configuration
 
-`workflow.json` holds identifiers only: linked repos and boards, and model settings.
-Credentials are never written to it.
+`workflow.json` holds identifiers only: linked repos (path, `org/repo`, and GitHub or GitLab), boards, model settings
+and which plugins are on. Credentials are never written to it.
 
-- **Jira:** `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN` in the environment, for
-  link checks.
-- **Model:** the provider is set with `pokepod model set`. The Anthropic API key is read
-  from the variable named in the config, never stored in it.
+- **Jira:** the Settings page saves your site, email and API token to an owner-only file on this machine. The token
+  is checked against Jira and never shown again.
+- **GitHub:** pull requests are opened with your `gh` login.
+- **Model:** agents run through Claude Code under your own login. An Anthropic API key, if you use one, is read from
+  the variable the config names and never stored.
+- **Where things live:** worktrees and run output go under `~/pokepod-runs`, outside your repos.
+
+## Forking
+
+MIT licensed: fork it, change it, ship your own. A fork's `origin` is your fork; add this repo as `upstream` to keep
+pulling updates:
+
+```bash
+git remote add upstream https://github.com/rAlexander89/pokepod
+git pull upstream main
+```
 
 ## Layout
 
