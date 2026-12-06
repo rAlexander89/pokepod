@@ -3,6 +3,11 @@
 {% block content %}
 <div id="ticket-status">
 <style>
+  .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
+  .thero h1 { margin:0 0 10px; }
+  .thero .chip, .thero .step { background:rgba(255,255,255,.72); }
+  .thero .step.current { background:var(--warn-bg); } .thero .step.failed { background:var(--bad-bg); }
+  .thero .strip { margin:14px 0 0; }
   .head { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }
   .strip { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 4px; }
   .step { font-size:12px; padding:4px 10px; border-radius:999px; background:var(--chip); color:var(--muted); }
@@ -44,6 +49,7 @@
 
 {% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel)">{{ notice }}</div>{% endif %}
 <div id="ticket-live" data-key="{{ ticket.key }}"></div>
+<section class="thero">
 <div class="head">
   <div>
     <div class="muted crumb"><a href="/agents">Board</a> <span aria-hidden="true">/</span> {{ ticket.key }}</div>
@@ -64,6 +70,7 @@
 </div>
 
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
+</section>
 
 {% if ticket.flag_list %}
 <div class="callout">

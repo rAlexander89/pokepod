@@ -6,6 +6,13 @@
 <p class="muted">{{ n(overall.total_input) }} in and {{ n(overall.output) }} out, over {{ n(overall.runs) }} runs.
 "In" includes cached input.{% if overall.uncounted %} {{ overall.uncounted }} run(s) reported no count and are left out.{% endif %}</p></div></div>
 {% if not overall.runs %}<p class="muted">No agent runs yet.</p>{% else %}
+{% from "_icons.html" import icon %}
+<div class="tiles">
+  <div class="tile"><i class="lav">{{ icon('activity') }}</i><span><b>Runs</b>{{ n(overall.runs) }}</span></div>
+  <div class="tile"><i class="blue">{{ icon('tokens') }}</i><span><b>Tokens in</b>{{ n(overall.total_input) }}</span></div>
+  <div class="tile"><i class="sage">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
+  <div class="tile"><i class="sand">{{ icon('queue') }}</i><span><b>Read from cache</b>{{ n(overall.cache_read) }}</span></div>
+</div>
 <h2>Total</h2>
 {{ totals("", [overall]) }}
 <h2>By sprint</h2>

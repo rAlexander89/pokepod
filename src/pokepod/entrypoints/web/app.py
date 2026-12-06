@@ -175,9 +175,35 @@ def create_app(
     from pokepod.entrypoints.web.api import mount_api
 
     mount_api(app, container, api_token if api_token is not None else os.environ.get("POKEPOD_API_TOKEN") or None)
+    wear_the_shell(app)
     mount_plugin_routes(app, container.plugins.registry.routes)  # last: the core's paths are taken first
     mount_plugin_screens(app, container.plugins.registry.screens)
     return app
+
+
+def wear_the_shell(app: FastAPI) -> None:
+    """A plugin page is its own HTML document. The core puts its <main> into the app shell, so every screen looks alike.
+
+    Only an HTML page that does not already carry the shell is changed; the core's own pages are left as they are.
+    """
+    import re
+    from starlette.responses import Response
+    from pokepod.entrypoints.web.rendering import templates
+
+    @app.middleware("http")
+    async def shell(request: Request, call_next):
+        response = await call_next(request)
+        if request.method != "GET" or not response.headers.get("content-type", "").startswith("text/html"):
+            return response
+        body = b"".join([chunk async for chunk in response.body_iterator]).decode()
+        main = re.search(r"<main[^>]*>(.*)</main>", body, re.S)
+        if 'class="app' in body or main is None:
+            return Response(body, status_code=response.status_code, headers={k: v for k, v in response.headers.items()
+                                                                              if k.lower() != "content-length"},
+                            media_type="text/html")
+        title = re.search(r"<title>(.*?)</title>", body, re.S)
+        return templates.TemplateResponse(request, "plugin_page.html", {
+            "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code)
 
 
 def mount_plugin_screens(app: FastAPI, screens) -> None:

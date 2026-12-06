@@ -101,6 +101,13 @@
     a { color:var(--link); }
     code, pre { font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
     pre { background:var(--chip); padding:10px; border-radius:8px; overflow:auto; max-height:260px; white-space:pre-wrap; }
+    .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:13px; margin:22px 0; }
+    .tile { display:flex; gap:14px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; text-decoration:none; color:var(--muted); font-size:12px; box-shadow:var(--shadow); }
+    .tile:hover { border-color:var(--accent-line); }
+    .tile b { display:block; color:var(--fg); font-size:13px; }
+    .tile i { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+    .blue { background:var(--blue); color:var(--blue-ink); } .lav { background:var(--lav); color:var(--lav-ink); }
+    .sand { background:var(--sand); color:var(--sand-ink); } .sage { background:var(--sage); color:var(--sage-ink); }
     @media (max-width:1240px) {
       .app.has-rail { grid-template-columns:200px minmax(0,1fr); grid-auto-rows:max-content; overflow-y:auto; }
       .app.has-rail .side { grid-row:span 2; position:sticky; top:0; height:calc(100vh - 30px); }
