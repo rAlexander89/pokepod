@@ -37,13 +37,14 @@ def test_save_and_load_roundtrip(tmp_path):
     cfg.add_board("jira", "12", label="Platform")
     c.save(cfg, path)
     loaded = c.load(path)
-    assert loaded.to_dict() == cfg.to_dict()
+    assert {**loaded.to_dict(), "plugins": {}} == cfg.to_dict()  # the bundled plugins are added on load
+    assert all(p.enabled for p in loaded.plugins.values()) and len(loaded.plugins) == 4
 
 
 def test_load_missing_file_is_empty(tmp_path):
     assert c.load(tmp_path / "nope.json").to_dict() == {
         "schema_version": 2,
-        "plugins": {},
+        "plugins": {name: {"enabled": True, "settings": {}} for name in c.bundled_plugins()},
         "providers": {},
         "repos": [],
         "boards": [],
@@ -72,3 +73,11 @@ def test_file_holds_no_credentials(tmp_path):
     cfg.add_board("jira", "12")
     c.save(cfg, path)
     assert "TOKEN" not in path.read_text().upper()
+
+
+def test_the_bundled_plugins_are_on_unless_the_file_turns_one_off(tmp_path):
+    path = tmp_path / "workflow.json"
+    path.write_text('{"schema_version": 2, "plugins": {"rAlexander89/jira": {"enabled": false}}}')
+    cfg = c.load(path)
+    assert "rAlexander89/jira" not in cfg.enabled_plugins()
+    assert set(cfg.enabled_plugins()) == set(c.bundled_plugins()) - {"rAlexander89/jira"}

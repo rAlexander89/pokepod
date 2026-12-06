@@ -96,7 +96,11 @@ def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overr
     config_path = tmp_path / "workflow.json"
     cfgmod.save(cfg, config_path)
     from pokepod.bootstrap import plugin_namespaces
-    upgrade(tmp_path / "pokepod.sqlite", extra=plugin_namespaces(plugins) if plugins is not None else ())
+    if plugins is None:  # the container loads what the config enables: the plugins that ship with pokepod
+        from pokepod.adapters.plugins.discovery import load_installed
+        from pokepod.domain.workspace.config import BUNDLED_PLUGINS
+        plugins = load_installed(list(BUNDLED_PLUGINS))
+    upgrade(tmp_path / "pokepod.sqlite", extra=plugin_namespaces(plugins))
     return Container(tmp_path / "pokepod.sqlite", config_path, clock=clock, runner_secret="", plugins=plugins,
                      claude_bin=lambda: "/bin/echo", overrides=overrides)
 
@@ -161,6 +165,9 @@ def insert_ticket(conn, key, stage, sort_order=None):
 
 def migrated(tmp_path: Path, name: str = "pokepod.sqlite") -> Path:
     """A database under tmp_path that has been upgraded to the current schema."""
+    from pokepod.adapters.plugins.discovery import load_installed
+    from pokepod.bootstrap import plugin_namespaces
+    from pokepod.domain.workspace.config import BUNDLED_PLUGINS
     path = tmp_path / name
-    upgrade(path)
+    upgrade(path, extra=plugin_namespaces(load_installed(list(BUNDLED_PLUGINS))))  # the plugins that are on by default
     return path

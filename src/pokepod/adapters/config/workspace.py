@@ -13,7 +13,7 @@ from typing import Callable
 
 from pokepod.domain.workspace.config import (  # noqa: F401
     BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, PluginConfig, Config,
-    ConfigError, ModelConfig, RepoLink,
+    ConfigError, ModelConfig, RepoLink, bundled_plugins,
 )
 
 
@@ -49,12 +49,18 @@ def default_path() -> Path:
 
 
 def load(path: Path) -> Config:
+    """The config in the file, or a new one when there is no file. The plugins that ship with pokepod are on unless the
+    file says `enabled: false` for them."""
     if not path.exists():
-        return Config()
-    try:
-        return Config.from_dict(json.loads(path.read_text()))
-    except (json.JSONDecodeError, KeyError) as e:
-        raise ConfigError(f"{path} is not a valid workflow config: {e}") from e
+        cfg = Config()
+    else:
+        try:
+            cfg = Config.from_dict(json.loads(path.read_text()))
+        except (json.JSONDecodeError, KeyError) as e:
+            raise ConfigError(f"{path} is not a valid workflow config: {e}") from e
+    for name, on in bundled_plugins().items():
+        cfg.plugins.setdefault(name, on)
+    return cfg
 
 
 def save(cfg: Config, path: Path) -> None:

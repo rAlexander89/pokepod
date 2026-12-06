@@ -79,7 +79,10 @@ def test_a_box_that_does_not_exist_is_refused(client):
 def test_with_no_plugin_boxes_the_page_says_so(tmp_path):
     db = migrated(tmp_path)
     cfg = tmp_path / "workflow.json"
-    cfgmod.save(cfgmod.Config(), cfg)
+    off = cfgmod.Config()
+    for name in cfgmod.bundled_plugins():
+        off.plugins[name] = cfgmod.PluginConfig(enabled=False)
+    cfgmod.save(off, cfg)
     page = TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t")).get("/settings").text
     assert "No plugin has added any settings." in page
 

@@ -19,15 +19,27 @@ dev = ["pytest>=8", "httpx>=0.27"]
 [project.scripts]
 pokepod = "pokepod.entrypoints.cli:main"
 
+# The four first-party plugins ship inside this package, so one install gives you all of them. They are still
+# ordinary plugins: found through this entry point group, loaded only when enabled, confined to their own tables.
+[project.entry-points."pokepod.plugins"]
+"rAlexander89.agents" = "pokepod_agents:Plugin"
+"rAlexander89.claude-code" = "pokepod_claude_code:Plugin"
+"rAlexander89.github" = "pokepod_github:Plugin"
+"rAlexander89.jira" = "pokepod_jira:Plugin"
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["src", "plugins/rAlexander89/agents", "plugins/rAlexander89/claude-code",
+         "plugins/rAlexander89/github", "plugins/rAlexander89/jira"]
+include = ["pokepod*", "pokepod_agents*", "pokepod_claude_code*", "pokepod_github*", "pokepod_jira*"]
+exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
 "pokepod.entrypoints.web" = ["templates/*.html"]
+pokepod_agents = ["seeds.json", "seeds/*", "templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins"]

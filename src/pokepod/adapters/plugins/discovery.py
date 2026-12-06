@@ -23,6 +23,8 @@ def discover(group: str = GROUP) -> tuple[list[tuple[str, object]], dict[str, st
     broken: dict[str, str] = {}
     for ep in entry_points(group=group):
         identity = identity_of(ep.name)
+        if any(identity == name for name, _ in found) or identity in broken:  # the same plugin installed twice
+            continue
         try:
             target = ep.load()
             found.append((identity, target() if isinstance(target, type) else target))  # an entry point names the class
@@ -36,7 +38,9 @@ def load_installed(enabled: list[str]) -> LoadReport:
     so a lock or a status never quietly leaves out something the config asked for."""
     candidates, broken = discover()
     present = {name for name, _ in candidates} | set(broken)
-    missing = {name: "enabled in the config but not installed" for name in enabled if name not in present}
+    from pokepod.domain.workspace.config import BUNDLED_PLUGINS  # these ship in this package, and start on
+    missing = {name: "enabled in the config but not installed" for name in enabled
+               if name not in present and name not in BUNDLED_PLUGINS}
     return load(candidates, enabled=enabled, broken={**broken, **missing})
 
 

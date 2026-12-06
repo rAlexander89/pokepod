@@ -68,17 +68,14 @@ git clone https://github.com/rAlexander89/pokepod
 cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]" \
-  -e plugins/rAlexander89/agents -e plugins/rAlexander89/claude-code \
-  -e plugins/rAlexander89/github -e plugins/rAlexander89/jira   # the core and its four plugins
+pip install -e ".[dev]"     # pokepod and its four plugins (Jira, GitHub, Claude Code, agents), all on
 python -m playwright install chromium   # only QA's screenshots need this
 python -m pytest                        # optional: check your machine
 ```
 
-Then turn the plugins on, set up this machine and link your work repo:
+Then set up this machine and link your work repo:
 
 ```bash
-pokepod plugins enable --all    # Jira, GitHub, Claude Code and the agents are plugins; they start off
 pokepod init --root ~/code      # connects the Atlassian MCP, finds your repos, and asks which to link
 pokepod doctor                  # checks Claude Code and the rest
 ```
@@ -100,8 +97,7 @@ a summary with the tickets and what they cost. Agents, under Agents, are editabl
 
 ```bash
 git pull
-pip install -e ".[dev]" -e plugins/rAlexander89/agents -e plugins/rAlexander89/claude-code \
-  -e plugins/rAlexander89/github -e plugins/rAlexander89/jira   # only if dependencies changed
+pip install -e ".[dev]"         # only if dependencies changed
 pokepod upgrade                 # applies any new database steps
 ```
 
@@ -122,7 +118,7 @@ pokepod list                             # show linked repos and boards
 pokepod check                            # verify each link resolves
 pokepod doctor                           # check this machine
 pokepod plugins list                     # which plugins are loaded
-pokepod plugins enable --all             # turn on every installed plugin
+pokepod plugins enable <name>            # turn a plugin back on (they all start on)
 pokepod upgrade [--dry-run]              # back up, then apply pending database steps
 pokepod board                            # the active sprint, grouped by stage
 pokepod backlog                          # tickets in no sprint

@@ -221,7 +221,8 @@ def test_cli_run_claude_refuses_when_the_plugin_is_not_enabled(tmp_path, capsys)
     migrated(tmp_path)
     path = tmp_path / "workflow.json"
     cfgio.save(Config.from_dict({"schema_version": 2,
-                                 "model": {"provider": "claude-code", "model": "m", "claude_code_access": True}}),
+                                 "model": {"provider": "claude-code", "model": "m", "claude_code_access": True},
+                                 "plugins": {"rAlexander89/claude-code": {"enabled": False}}}),
                path)
     code = cli.main(["--config", str(path), "run-claude", "--worktree", str(_worktree(tmp_path)),
                      "--prompt-file", str(_prompt(tmp_path)), "--system-prompt-file", str(_prompt(tmp_path)),

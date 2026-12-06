@@ -61,6 +61,14 @@ class AgentsConfig:
     auto_run: bool = False  # start the next pass by itself when a ticket is ready (after a flag clears, etc.)
 
 
+BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")
+
+
+def bundled_plugins() -> dict:
+    """The plugins that ship with pokepod. They start on; a config that says `enabled: false` turns one off."""
+    return {name: PluginConfig(enabled=True) for name in BUNDLED_PLUGINS}
+
+
 @dataclass
 class BotsConfig:
     enabled: bool = False  # set by `pokepod bots setup` once the user agrees
