@@ -100,9 +100,45 @@ class SprintsViewModel(ViewModel):
     @classmethod
     def load(cls, container) -> "SprintsViewModel":
         with container.session() as s:
-            sprints = [{"name": r["name"], "sprint_state": r["state"], "total": len(r["tickets"]),
+            sprints = [{"id": r["id"], "name": r["name"], "sprint_state": r["state"], "total": len(r["tickets"]),
                         "done": sum(1 for t in r["tickets"] if t["stage"] == "done")} for r in s.queries.sprint_rows()]
             return cls(sprints=sprints, sync=sync_line(s))
+
+
+def _day(epoch) -> str:
+    return time.strftime("%b %-d", time.localtime(epoch)) if epoch else ""
+
+
+@dataclass
+class SprintViewModel(ViewModel):
+    """One sprint: where it stands, its tickets, and what the agents spent on them."""
+    template = "sprint.html"
+    active = "sprints"
+    sprint: dict = field(default_factory=dict)
+    tickets: list = field(default_factory=list)  # each ticket with its tokens
+    done: int = 0
+    overall: object = None
+    by_agent: list = field(default_factory=list)
+
+    @property
+    def percent(self) -> int:
+        return round(100 * self.done / len(self.tickets)) if self.tickets else 0
+
+    @classmethod
+    def load(cls, container, sprint_id: str) -> "SprintViewModel | None":
+        from pokepod.domain.execution.usage import summarize, total
+        with container.session() as s:
+            row = next((r for r in s.queries.sprint_rows() if r["id"] == sprint_id), None)
+        if row is None:
+            return None
+        runs = [r for r in container.usage_log().run_usage() if r.sprint == sprint_id]
+        spent = {t.name: t for t in summarize([r for r in runs if r.key], lambda r: r.key)}
+        tickets = [{**t, "stage_label": (t["stage"] or "unmapped").replace("_", " ").capitalize(),
+                    "tokens": spent.get(t["key"])} for t in row["tickets"]]
+        info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
+                "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}
+        return cls(sprint=info, tickets=tickets, done=sum(1 for t in tickets if t["stage"] == "done"),
+                   overall=total(runs), by_agent=summarize(runs, lambda r: r.role))
 
 
 @dataclass

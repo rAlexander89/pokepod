@@ -14,7 +14,7 @@
   <tbody>
   {% for s in sprints %}
   <tr>
-    <td><b>{{ s.name }}</b></td>
+    <td><a href="/board/sprints/{{ s.id }}"><b>{{ s.name }}</b></a></td>
     <td><span class="chip {{ 'ok' if s.sprint_state == 'active' else '' }}">{{ s.sprint_state }}</span></td>
     <td>{{ s.done }} of {{ s.total }}</td>
   </tr>

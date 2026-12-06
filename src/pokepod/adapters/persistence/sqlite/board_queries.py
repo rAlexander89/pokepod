@@ -110,10 +110,10 @@ def sprint_rows(conn: sqlite3.Connection) -> list[dict]:
     """Every sprint, most recent first, each with its tickets' keys and stages."""
     out = []
     for s in conn.execute("select * from sprint order by coalesce(complete_date, end_date, start_date, 0) desc, id desc"):
-        tickets = [{"key": t["key"], "stage": t["stage"]} for t in conn.execute(
-            "select key, stage from ticket where sprint_id = ? and removed_at is null order by key", (s["id"],))]
+        tickets = [{"key": t["key"], "stage": t["stage"], "summary": t["summary"]} for t in conn.execute(
+            "select key, stage, summary from ticket where sprint_id = ? and removed_at is null order by key", (s["id"],))]
         out.append({"id": s["id"], "board_id": s["board_id"], "name": s["name"], "state": s["state"],
-                    "start_date": s["start_date"],
+                    "start_date": s["start_date"], "goal": s["goal"],
                     "end_date": s["end_date"], "complete_date": s["complete_date"], "tickets": tickets})
     return out
 

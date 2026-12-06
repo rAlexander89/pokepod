@@ -158,3 +158,12 @@ def test_the_stage_marker_ends_at_done():
     assert p.stage_marker("in_dev")[0] == "Stage: In Progress"
     assert p.stage_marker("dispatched")[0] == "Stage: Dispatch"
     assert p.stage_marker("done")[0] == "Done"
+
+
+def test_a_sprint_has_its_own_summary_page(setup):
+    c, _ = setup
+    assert '/board/sprints/101"' in c.get("/board/sprints").text
+    detail = c.get("/board/sprints/101")
+    assert detail.status_code == 200 and "Sprint 4" in detail.text and "ABC-1" in detail.text
+    assert "merged by the org" in detail.text and "No agent runs recorded" in detail.text
+    assert c.get("/board/sprints/nope").status_code == 404
