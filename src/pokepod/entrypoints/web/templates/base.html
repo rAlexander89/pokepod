@@ -235,11 +235,22 @@
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
   };
   var ticketEl = document.getElementById('ticket-live');
-  var es = new EventSource('/events' + (ticketEl ? '?ticket=' + encodeURIComponent(ticketEl.dataset.key) : ''));
-  es.onmessage = function (e) {
-    var m; try { m = JSON.parse(e.data); } catch (err) { return; }
-    var h = handlers[m.type]; if (h) h(m);
-  };
+  // A browser allows about six connections to one address, and a stream holds one for as long as it is open. So only
+  // the tab being looked at keeps its stream; a hidden tab closes it and opens a fresh one when it is shown again.
+  // Otherwise a few forgotten tabs use up all the connections and the next click on a link waits forever.
+  var es = null, url = '/events' + (ticketEl ? '?ticket=' + encodeURIComponent(ticketEl.dataset.key) : '');
+  function open() {
+    if (es) return;
+    es = new EventSource(url);
+    es.onmessage = function (e) {
+      var m; try { m = JSON.parse(e.data); } catch (err) { return; }
+      var h = handlers[m.type]; if (h) h(m);
+    };
+  }
+  function close() { if (es) { es.close(); es = null; } }
+  document.addEventListener('visibilitychange', function () { document.hidden ? close() : open(); });
+  window.addEventListener('pagehide', close);
+  if (!document.hidden) open();
 })();
 </script>
 
