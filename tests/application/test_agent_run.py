@@ -49,14 +49,13 @@ def test_the_gateway_environment_carries_the_scope_and_the_secret_goes_to_the_de
 
 
 class Workspace:
-    def __init__(self, sync_error=None):
-        self.sync_error, self.synced = sync_error, []
+    def __init__(self, error=None):
+        self.error = error
 
-    def ensure_worktree(self, key): return Path("/wt") / key
-    def sync_with_main(self, key):
-        self.synced.append(key)
-        if self.sync_error:
-            raise RuntimeError(self.sync_error)
+    def ensure_worktree(self, key):
+        if self.error:
+            raise RuntimeError(self.error)
+        return Path("/wt") / key
 
 
 class Runner:
@@ -103,17 +102,15 @@ def test_a_run_briefs_the_role_scopes_the_gateway_and_is_recorded(parts):
     assert req.gateway_env["POKEPOD_APP_URL"] == "https://dev.test"  # regression runs against dev
     assert req.gateway_env["POKEPOD_RUNNER_SECRET_HOST"] == "dev.test"
     assert (result.stage, result.role, result.run.exit_code) == ("regression", "qa", 0)
-    assert [(r.role, r.stage) for r in runs.runs_for("K-1")] == [("qa", "regression")] and ws.synced == []  # only dev syncs
+    assert [(r.role, r.stage) for r in runs.runs_for("K-1")] == [("qa", "regression")]
 
 
-def test_a_dev_run_syncs_with_main_first_and_a_failed_sync_flags_the_ticket(parts):
+def test_a_branch_that_cannot_start_from_main_flags_the_ticket(parts):
     state, svc, runs, runner, _ = parts
-    svc._workspace = Workspace(sync_error="could not rebase")
+    svc._workspace = Workspace(error="could not fetch the latest main")
     result = svc.run("dev", "K-1", access=True, model="m")
     assert result.run is None and runner.requests == []
     assert state.tickets["K-1"].flags == ["blocked"] and runs.runs_for("K-1") == []
-    svc._workspace = Workspace()
-    assert svc.run("dev", "K-1", access=True, model="m").run is not None and svc._workspace.synced == ["K-1"]
 
 
 def test_an_unknown_ticket_is_refused(parts):

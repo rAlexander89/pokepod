@@ -46,27 +46,47 @@ class GitWorkspace:
         if self._git("branch", "--list", branch):
             self._git("worktree", "add", str(path), branch)
         else:
-            has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
-            base = "origin/main" if has_origin else "main"
-            self._git("worktree", "add", "-b", branch, str(path), base)
+            base = "main"  # a repo with no hosted remote: its local main is the main
+            if self._has_origin():
+                self.fetch_main()  # a new ticket starts from the latest main, never an old copy
+                base = "origin/main"
+            self._git("worktree", "add", "--no-track", "-b", branch, str(path), base)
         return path
 
-    def sync_with_main(self, key: str) -> None:
-        """Fetch GitHub's main and rebase the ticket's branch onto it. The rebase is undone if it conflicts."""
-        if run_git(["git", "remote", "get-url", "origin"], self._repo).returncode != 0:
-            return  # a repo with no hosted remote: its local main is the main
-        worktree = self._worktree(key)
-        fetch = run_git(["git", "fetch", "-q", "origin", "main"], self._repo)
+    def _has_origin(self) -> bool:
+        return run_git(["git", "remote", "get-url", "origin"], self._repo).returncode == 0
+
+    def fetch_main(self) -> None:
+        """Fetch the org's main. Called only when a branch is created and when a pull request is dispatched."""
+        fetch = self._run(["git", "fetch", "-q", "origin", "main"], self._repo)
         if fetch.returncode != 0:
             raise RuntimeError(f"could not fetch the latest main: {fetch.stderr.strip()[-200:]}")
-        rebase = run_git(["git", "rebase", "origin/main"], worktree)
-        if rebase.returncode != 0:
-            run_git(["git", "rebase", "--abort"], worktree)
-            raise RuntimeError("could not rebase onto the latest main; a person needs to resolve the conflict")
+
+    def bring_up_to_date(self, key: str) -> list[str]:
+        """Check the ticket's branch against the latest main. [] when it still applies cleanly, and nothing changes.
+
+        Otherwise main is merged into the ticket's worktree and the conflicted files are returned: the markers are left
+        there for dev to resolve and commit. A merge, not a rebase, so a branch already pushed needs no force push.
+        """
+        if not self._has_origin():
+            return []
+        self.fetch_main()
+        check = self._run(["git", "merge-tree", "--write-tree", "origin/main", branch_for(key)], self._repo)
+        if check.returncode == 0:
+            return []
+        if check.returncode != 1:
+            raise RuntimeError(f"could not check {branch_for(key)} against main: {check.stderr.strip()[-200:]}")
+        worktree = self.ensure_worktree(key)
+        merge = run_git(["git", "merge", "--no-ff", "origin/main", "-m", f"{key}: merge main"], worktree)
+        files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
+        if not files:
+            run_git(["git", "merge", "--abort"], worktree)
+            raise RuntimeError(f"could not merge main into {branch_for(key)}: "
+                               f"{(merge.stderr or merge.stdout).strip()[-200:]}")
+        return files
 
     def _main_ref(self) -> str:
-        """GitHub's main when we have it: the local main can lag it by many commits."""
-        run_git(["git", "fetch", "-q", "origin", "main"], self._repo)  # best effort; a stale origin/main still beats main
+        """The org's main as last fetched, when there is one: the local main can lag it by many commits."""
         has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
         return "origin/main" if has_origin else "main"
 
@@ -129,9 +149,7 @@ class GitWorkspace:
         return proc.returncode == 0, proc.stderr.strip()[-300:]
 
     def stray_commits(self, key: str) -> tuple[bool, list[str]]:
-        fetched = self._run(["git", "fetch", "-q", "origin", "main"], self._repo)
-        if fetched.returncode != 0 and self._run(
-                ["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode != 0:
+        if self._run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode != 0:
             return False, ["could not compare with GitHub's main: no origin/main to compare against"]
         log = self._run(["git", "log", "--format=%s", f"origin/main..{branch_for(key)}"], self._repo)
         if log.returncode != 0:

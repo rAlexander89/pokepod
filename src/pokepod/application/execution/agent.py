@@ -51,13 +51,11 @@ class AgentRunService:
         if detail is None:
             raise BoardError(f"no ticket {key}")
         stage = detail["ticket"]["stage"]
-        worktree = self._workspace.ensure_worktree(key)
-        if role == "dev":
-            try:
-                self._workspace.sync_with_main(key)
-            except RuntimeError as e:
-                self._commands.set_flag(key, "blocked", "harness", str(e))
-                return AgentResult(key, stage, role, None)
+        try:
+            worktree = self._workspace.ensure_worktree(key)
+        except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
+            self._commands.set_flag(key, "blocked", "harness", str(e))
+            return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
         if str(role) == "triage":
             roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]

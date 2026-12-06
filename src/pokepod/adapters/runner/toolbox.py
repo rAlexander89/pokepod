@@ -21,6 +21,12 @@ from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 
 
+def _has_conflict_markers(path: Path) -> bool:
+    if not path.is_file():
+        return False  # deleted to resolve it
+    return any(line.startswith(("<<<<<<< ", ">>>>>>> ")) for line in path.read_text(errors="replace").splitlines())
+
+
 class WorktreeToolbox:
     def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = ""):
         self._worktree = worktree
@@ -52,6 +58,16 @@ class WorktreeToolbox:
         wt = self._worktree
         if wt is None:
             raise ValueError("no worktree for this run")
+        merging = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "MERGE_HEAD"], cwd=wt,
+                                 capture_output=True, check=False).returncode == 0
+        if merging:
+            unmerged = subprocess.run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt, capture_output=True,
+                                      text=True, check=True).stdout.split()
+            marked = [f for f in unmerged if _has_conflict_markers(wt / f)]
+            if marked:
+                raise RuntimeError(f"resolve the conflict markers first: {', '.join(marked)}")
+            if self._key not in message:  # every commit the branch adds carries the ticket key
+                message = f"{self._key}: {message}"
         subprocess.run(["git", "add", "-A"], cwd=wt, check=True, capture_output=True)
         proc = subprocess.run(["git", "commit", "-m", message], cwd=wt, capture_output=True, text=True, check=False)
         if proc.returncode != 0 and "nothing to commit" not in (proc.stdout + proc.stderr):

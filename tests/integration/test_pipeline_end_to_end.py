@@ -12,6 +12,8 @@ import pytest
 from tests.builders import (migrated, 
     GIT_ENV, PROJECT_WITH_MERGED, git, insert_ticket, make_container, payload, set_stage, sync, ticket, ticket_row,
 )
+from pokepod.adapters.workspace.git import GitWorkspace
+from pokepod.adapters.runner.toolbox import WorktreeToolbox
 from pokepod.adapters.contracts.agents import PluginAgentRunner
 from pokepod_claude_code import ClaudeCodeRunner
 from pokepod.application.delivery.publish import PublishBlocked
@@ -162,7 +164,7 @@ def test_the_regression_brief_says_earlier_approvals_do_not_count(world):
     assert "Approvals from earlier stages do not count here" in agent_run.brief(detail)
 
 
-def test_a_dev_run_starts_from_the_latest_main(tmp_path):
+def hosted_clone(tmp_path):
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
     seed = tmp_path / "seed"
@@ -175,15 +177,56 @@ def test_a_dev_run_starts_from_the_latest_main(tmp_path):
     subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, check=True)
     local = tmp_path / "local"
     subprocess.run(["git", "clone", "-q", str(origin), str(local)], check=True)
-    from pokepod.adapters.workspace.git import GitWorkspace
+    return seed, local
+
+
+def push_to_main(seed, name, text):
+    (seed / name).write_text(text)
+    subprocess.run(["git", "add", "-A"], cwd=seed, check=True)
+    subprocess.run(["git", "commit", "-qm", f"change {name}"], cwd=seed, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, check=True)
+
+
+def commit_on_ticket(workspace, name, text):
+    wt = workspace.ensure_worktree("ABC-9")
+    (wt / name).write_text(text)
+    WorktreeToolbox(worktree=wt, key="ABC-9").commit("ABC-9: work")
+    return wt
+
+
+def test_main_is_fetched_when_a_branch_is_created_and_not_again(tmp_path):
+    seed, local = hosted_clone(tmp_path)
+    push_to_main(seed, "b.txt", "two\n")  # the clone has not seen this yet
     workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
     wt = workspace.ensure_worktree("ABC-9")
-    (seed / "b.txt").write_text("two\n")
-    subprocess.run(["git", "add", "-A"], cwd=seed, check=True)
-    subprocess.run(["git", "commit", "-qm", "newer main"], cwd=seed, check=True)
-    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=seed, check=True)
-    workspace.sync_with_main("ABC-9")
     assert (wt / "b.txt").exists()
+    push_to_main(seed, "c.txt", "three\n")
+    workspace.ensure_worktree("ABC-9")
+    workspace.diff_text("ABC-9")
+    assert subprocess.run(["git", "cat-file", "-e", "origin/main:c.txt"], cwd=local).returncode != 0
+
+
+def test_a_branch_that_still_applies_is_left_alone(tmp_path):
+    seed, local = hosted_clone(tmp_path)
+    workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
+    commit_on_ticket(workspace, "mine.txt", "mine\n")
+    head = workspace.branch_head("ABC-9")
+    push_to_main(seed, "other.txt", "theirs\n")
+    assert workspace.bring_up_to_date("ABC-9") == [] and workspace.branch_head("ABC-9") == head
+
+
+def test_a_conflict_is_left_for_dev_to_resolve_and_commit(tmp_path):
+    seed, local = hosted_clone(tmp_path)
+    workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
+    wt = commit_on_ticket(workspace, "a.txt", "mine\n")
+    push_to_main(seed, "a.txt", "theirs\n")
+    assert workspace.bring_up_to_date("ABC-9") == ["a.txt"] and "<<<<<<<" in (wt / "a.txt").read_text()
+    toolbox = WorktreeToolbox(worktree=wt, key="ABC-9")
+    with pytest.raises(RuntimeError, match="conflict markers"):
+        toolbox.commit("resolve")
+    (wt / "a.txt").write_text("both\n")
+    toolbox.commit("resolve the conflict")
+    assert workspace.bring_up_to_date("ABC-9") == [] and workspace.stray_commits("ABC-9") == (True, [])
 
 
 # --- passes ---------------------------------------------------------------------------
@@ -532,6 +575,7 @@ def test_github_pushes_the_branch_opens_the_pr_and_records_the_link(tmp_path, re
     git(["remote", "add", "origin", "git@example.invalid:o/r.git"], repo)
     url = world.publish().open_pull_request("ABC-1", confirm=True)
     assert url == "https://example.invalid/pr/1"
-    assert seen[0][:3] == ["git", "push", "-u"] and seen[1][:3] == ["gh", "pr", "create"]
-    assert "Generated with [Claude Code]" in seen[1][-1]
+    assert [argv[:3] for argv in seen[:4]] == [["git", "fetch", "-q"], ["git", "merge-tree", "--write-tree"],
+                                              ["git", "push", "-u"], ["gh", "pr", "create"]]
+    assert "Generated with [Claude Code]" in seen[3][-1]
     assert world.tickets.last_note("ABC-1", "pr") == url

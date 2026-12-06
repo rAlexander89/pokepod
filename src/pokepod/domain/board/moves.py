@@ -49,6 +49,7 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Role.QA, Stage.REGRESSION, Stage.PERFORMANCE),
     (Actor.HARNESS, Stage.REGRESSION, Stage.PERFORMANCE),
     (Actor.HARNESS, Stage.QA_APPROVED, Stage.MERGED),
+    (Actor.HARNESS, Stage.QA_APPROVED, Stage.IN_DEV),  # main moved on and the branch no longer applies
 })
 
 

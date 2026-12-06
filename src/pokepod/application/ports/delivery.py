@@ -17,8 +17,8 @@ class Workspace(Protocol):
         """The ticket's worktree on its branch, created from the internal main if needed."""
         ...
 
-    def sync_with_main(self, key: str) -> None:
-        """Start from the latest main. Raises RuntimeError, leaving the branch unchanged, if that fails."""
+    def bring_up_to_date(self, key: str) -> list[str]:
+        """Fetch main and check the branch still applies. [] if so; else the files left conflicted for dev."""
         ...
 
     def diff_range(self, key: str) -> str:

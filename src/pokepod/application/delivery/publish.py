@@ -55,6 +55,16 @@ class PublishService:
         if not self._workspace.remote_url():
             raise PublishBlocked("the repo has no origin remote; nothing is created automatically")
         branch = branch_for(key)
+        try:
+            conflicts = self._workspace.bring_up_to_date(key)
+        except RuntimeError as e:
+            raise PublishBlocked(str(e))
+        if conflicts:
+            why = (f"main moved and now conflicts with this branch. Main is merged into the worktree with conflict "
+                   f"markers in: {', '.join(conflicts)}. Resolve them, run the tests, and commit.")
+            self._commands.move_stage(key, "in_dev", HARNESS, why)
+            self._commands.add_comment(key, HARNESS, why)
+            raise PublishBlocked(f"{key} conflicts with main: sent back to dev, nothing was pushed")
         pushed, error = self._workspace.push_branch(key)
         if not pushed:
             raise PublishBlocked(f"could not push {branch}: {error}")

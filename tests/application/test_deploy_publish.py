@@ -117,8 +117,10 @@ def test_a_failed_dispatch_is_noted_on_every_ticket_and_starts_nothing(board_par
 
 
 class Workspace:
-    def __init__(self, remote="git@h:o/r.git", push=(True, "")):
-        self.remote, self.push, self.pushed = remote, push, []
+    def __init__(self, remote="git@h:o/r.git", push=(True, ""), conflicts=()):
+        self.remote, self.push, self.pushed, self.conflicts = remote, push, [], list(conflicts)
+
+    def bring_up_to_date(self, key): return self.conflicts
 
     def remote_url(self): return self.remote
     def push_branch(self, key): self.pushed.append(key); return self.push
@@ -164,6 +166,16 @@ def test_dispatching_opens_the_pr_and_records_it_without_merging(board_parts):
     assert forge.opened == [("o/r", "pp-K-1", "K-1: add search")]
     assert commands.last_note("K-1", "pr") == url == "https://h/p/1"
     assert forge.merged == [] and state.tickets["K-1"].stage == "qa_approved"
+
+
+def test_a_branch_that_conflicts_with_main_goes_back_to_dev_unpushed(board_parts):
+    state, commands = board_parts
+    forge, workspace = Forge(), Workspace(conflicts=["a.py"])
+    state.tickets["K-1"].stage = "qa_approved"
+    with pytest.raises(PublishBlocked, match="sent back to dev"):
+        publisher(state, commands, forge, workspace).open_pull_request("K-1", confirm=True)
+    assert workspace.pushed == [] and forge.opened == [] and state.tickets["K-1"].stage == "in_dev"
+    assert "a.py" in state.comments[-1]["body"]
 
 
 def test_a_local_repo_is_never_pushed_even_when_asked_by_hand(board_parts):
