@@ -1,5 +1,8 @@
 # Plan: architecture and decisions
 
+> **Superseded in part (2026-12-05).** pokepod now covers only your own tickets, from "in progress" to "ready for
+> review", and never merges or deploys. Where this file says otherwise, `pocket-pod-plan.md` is right.
+
 Status: the discovery, status mapping, board, and Claude Code run work is in progress.
 Decisions here are current. Items marked **open** still need a decision.
 

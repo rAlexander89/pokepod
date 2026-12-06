@@ -1,5 +1,7 @@
 # Flow: sprint tickets to Ready for dev, then through the bots
 
+> **Older design.** "Deploying to dev" and merging no longer belong to pokepod. See `pocket-pod-plan.md`.
+
 ## Bot slots
 At most four bots run at once:
 - 1 dev bot. Works one ticket at a time.

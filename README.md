@@ -1,22 +1,32 @@
-# pokepod
+# pokepod (Pocket Pod)
 
-A local multi-agent workflow for software teams. Agents work on tickets from your
-issue tracker in an internal sprint board, with a person making the decisions that
-matter.
+A developer's own pocket team of agents. It takes the tickets assigned to you on your organization's board and does
+the work between "in progress" and "ready for review": refinement, development, bot review and QA, on your machine.
+You decide when a pull request goes to your organization.
 
-## What it does
+```
+org Jira (your tickets) -> your internal board -> refinement -> dev -> bot review and QA
+  -> you dispatch a pull request to the org's repo
+```
 
-- **Reads your tickets from Jira**, using the Atlassian MCP connection in your Claude
-  session. The tool discovers your projects, boards, and workflow statuses at startup.
-- **Maps your statuses to internal stages.** Nothing is hard-coded. Each team's
-  statuses come from its own Jira projects.
-- **Runs the work locally.** Agents work on branches in internal git repositories.
-  They open internal pull requests, which a review agent and a QA agent check. Nothing
-  is pushed to your organization's hosting until those checks pass.
-- **Records everything in SQLite**: the ticket lifecycle, runs, and token use.
-- **Uses the model you choose.** Supported providers are a local model through Ollama,
-  the Claude API with an API key, and the Claude Code CLI under your own subscription
-  login (for operator-provisioned machines only).
+## What it does today
+
+- **Reads your tickets from Jira**, using the Atlassian MCP connection in your Claude session.
+- **Keeps its own board** in SQLite, with each Jira status mapped to an internal stage.
+- **Works each ticket on its own branch**, `pp-<KEY>`, in a git worktree outside your checkout.
+- **Reviews and tests it** with separate agents that read the branch's diff.
+- **Sends nothing on its own to your org's repo.** "Dispatch PR" pushes the branch and opens a pull request under your
+  name. Pocket Pod never merges it.
+- **Fetches your org's `main` twice only:** when it creates a ticket's branch, and when you dispatch. If the branch no
+  longer applies, the ticket goes back to dev with the conflicts to resolve.
+- **Records runs and token use** per ticket, sprint, agent and stage.
+- **Runs agents through Claude Code** under your own subscription login. What an agent reads is sent to Claude.
+
+## Not built yet
+
+An internal `pp-dev` branch to try tickets together, an internal pull request page with line comments, moving the org
+ticket to "ready for review" at dispatch, and handling your org's review comments. Some parts of the older, wider
+workflow (deploy watching, prod promotion, sprint closing) are still in the code. See `docs/pocket-pod-plan.md`.
 
 ## Requirements
 
@@ -33,6 +43,8 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 python -m pytest
 ```
+
+After pulling a newer version, run `pokepod upgrade` if the app says the database needs it. It backs the file up first.
 
 New here? Run `pokepod init`. It asks you to connect the Atlassian MCP in Claude Code, then looks
 at the git repos under the folders you name. It lists the ones you commit to most, with the
@@ -121,7 +133,8 @@ Credentials are never written to it.
 | Path | What's there |
 |---|---|
 | `docs/architecture.md` | The layers, ports, and how to extend them. Start here. |
-| `docs/plan.md` | Product decisions and the history of how the flow was built. |
+| `docs/pocket-pod-plan.md` | What Pocket Pod is for, its rules, and the refactor still to do. Read this first. |
+| `docs/plan.md` | Earlier decisions and the history of how the flow was built. Superseded where the two differ. |
 | `docs/mac-setup.md` | Setup for the Claude Code flow on Apple Silicon Macs. |
 | `prompts/` | The system prompt for each agent role. Project rules come from configuration. |
 | `src/pokepod/domain/` | The model and the rules: pure code, no I/O. |

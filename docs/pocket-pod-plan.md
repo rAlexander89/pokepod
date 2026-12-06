@@ -1,6 +1,6 @@
 # Pocket Pod: refactor plan
 
-Draft for review. Written 2026-12-05.
+Written 2026-12-05. Phases 0 to 3 are done on the `pocket-pod` branch.
 
 ## What we are building
 
@@ -23,34 +23,40 @@ One developer's private team of agents, working between "in progress" and "ready
 
 Each phase ends with all tests passing and its own commit.
 
-### 0. Checkpoint
-- Commit the uncommitted work: new board, live job status, local-repo push guard, `pp-` branches, and phase 1.
-- Create the refactor branch from that commit.
+### 0. Checkpoint (done)
+- Committed on `plugins`; the refactor is on `pocket-pod`.
 
-### 1. No automatic push or merge (written, not yet committed or running)
-- The harness cycle no longer opens or merges pull requests. A "Dispatch PR" button does the opening.
-- Left to do: run the plugin and example tests; restart the server; update the docs and agent prompts that still
-  say the harness merges.
+### 1. No automatic push or merge (done)
+- The harness opens and merges nothing. "Dispatch PR" pushes the branch and opens the pull request.
 
-### 2. Reviewers can see the change
-- `get_diff` tool for PR review, performance review, QA and performance.
-- Done when a review run's log shows it read the diff.
+### 2. Reviewers can see the change (done, not yet seen in a live run)
+- `get_diff` for PR review, performance review, QA and performance.
 
-### 3. Fetch and rebase rules
-- Today: fetch and rebase before every dev run; fetch on every diff; no fetch when a branch is created.
-- Change to the two moments under Rules.
-- Clean rebase: tests, then QA again. Conflicts: dev resolves, then review and QA again.
+### 3. Fetch and conflict rules (done)
+- A new branch starts from a freshly fetched `main`. Dev runs, diffs and reviews fetch nothing.
+- Dispatch fetches and checks. A branch that still applies goes out as is.
+- On conflict, `main` is merged into the ticket's worktree (a merge, not a rebase: no force push is ever needed),
+  the ticket goes back to dev with the conflicted files, and review and QA run again.
 
-### 4. pp-dev
-- A `pp-dev` branch in its own worktree under the runs folder.
-- A ticket that passes QA merges into it; QA runs the app from it.
-- A collision sends the later ticket back to dev. `pp-dev` can be rebuilt from `main` plus open tickets.
-- Replaces the local merge that runs `git checkout main` in my repo folder.
+### 4 and 5 together: pp-dev and the new end of the pipeline (design, for review)
 
-### 5. Remove what belongs to the org
-- Deploy watching, regression on the deployed dev site, prod promotion, sprint closing and carry-over.
-- The stages `merged`, `regression`, `performance` and `deployed` need new meanings or removal. This touches the
-  stage machine, the database, the board lanes and many tests, so it gets its own design note first.
+They are one change, because both decide what happens after QA approves.
+
+| Today | Proposed | Meaning |
+|---|---|---|
+| `qa_approved` | `qa_approved` | Waiting to be tried in `pp-dev` |
+| `merged` | `ready_to_dispatch` | Merged into `pp-dev` and the tests pass there. Waiting for me |
+| `regression`, `performance` | removed | There is no deployed copy to check |
+| `deployed` | `dispatched`, then `done` | PR open on the org repo, then merged by the org |
+
+- `pp-dev` is a local branch in its own worktree under the runs folder, never pushed. It replaces the local merge
+  that runs `git checkout main` in my repo folder.
+- A ticket that conflicts with another in `pp-dev`, or breaks the tests there, is flagged **needs-human** with the
+  files. Dev cannot fix it alone: merging `pp-dev` into the ticket branch would put other tickets' commits in its PR.
+- `pp-dev` can be rebuilt from `main` plus the open tickets.
+- Removed: deploy watching, prod promotion, sprint closing and carry-over, and the merge bot.
+- Tickets now in `deployed` become `done`.
+- The agents' instructions lose their dev-deploy and sprint-regression sections.
 
 ### 6. Internal PR page
 - Diff with line comments from the bots, review threads and verdicts, stored in SQLite.
@@ -69,6 +75,7 @@ Each phase ends with all tests passing and its own commit.
 | Handle org review comments and CI failures after handoff? | Yes |
 | Who moves the org ticket to "in progress"? | I do, and that starts the pod |
 | Rename the old `agent/FKST-*` branches in Fokist? | Yes |
+| After `pp-dev`, should QA also run the app from it, or are the tests enough? | Tests only, to save tokens |
 | Where does a dependent ticket branch from? | The branch of the ticket it depends on, noted in its PR |
 
 ## Check before using it at work

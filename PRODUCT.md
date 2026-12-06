@@ -8,19 +8,20 @@ web
 
 ## Users
 
-One developer on a Mac, supervising a team of AI agents that work their sprint tickets. They open pokepod to see what
-the agents are doing, unblock what needs a person, and decide when to release. Desktop first.
+One developer on a Mac, supervising a team of AI agents that work the tickets assigned to them. They open pokepod to
+see what the agents are doing, unblock what needs a person, and decide when a pull request goes out. Desktop first.
 
 ## Product Purpose
 
-pokepod (short for Pocket Pod) is a local software factory: agents take tickets from a Jira sprint through refinement,
-development, reviews and QA, and open and merge pull requests. Success is tickets finished with little of the person's
+pokepod (short for Pocket Pod) is a developer's own pocket pod: it takes their tickets from the organization's Jira
+board and does the work between "in progress" and "ready for review" (refinement, development, bot review, QA), then
+dispatches a real pull request. Success is pull requests the organization accepts, with little of the person's
 attention, at a token cost they can see.
 
 ## Positioning
 
-It runs on one developer's machine, with its own board and repos, inside a team that has not adopted it. No person
-reviews code before it merges; deploying to prod is the manual step.
+It runs on one developer's machine, with its own board and branches, inside a team that has not adopted it. It never
+merges or deploys. Nothing reaches the organization's repo until the person dispatches it.
 
 ## Operating Context
 
