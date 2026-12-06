@@ -17,6 +17,10 @@ STAGE_NOTES = {
                    "call approve_ticket to record it. If it fails, flag_ticket with what failed."),
 }
 
+REVIEW_STAGES = ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa")
+REVIEW_NOTE = ("Read the change itself with get_diff before you give a verdict, following next_offset to the end. "
+               "Do not approve a change you have not read.")
+
 
 @dataclass(frozen=True)
 class RunResult:
@@ -61,6 +65,8 @@ def brief(detail: dict, role: str | None = None) -> str:
     ]
     if t.get("stage") in STAGE_NOTES:
         lines += ["", STAGE_NOTES[t["stage"]]]
+    if t.get("stage") in REVIEW_STAGES:
+        lines += ["", REVIEW_NOTE]
     if t.get("acceptance"):
         lines += ["", "Acceptance criteria:", t["acceptance"]]
     # An agent reviews afresh: its own earlier verdicts are left out so it does not simply repeat them.

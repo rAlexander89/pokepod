@@ -36,6 +36,11 @@ class WorktreeToolbox:
     def stray_commits(self) -> tuple[bool, list[str]]:
         return GitWorkspace(self._worktree).stray_commits(self._key)
 
+    def diff(self, path: str = "") -> tuple[str, str]:
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        return GitWorkspace(self._worktree).checked_out_change(path)
+
     def run_tests(self) -> dict:
         if not self._test_cmd or self._worktree is None:
             raise ValueError("no test command is configured for this run")

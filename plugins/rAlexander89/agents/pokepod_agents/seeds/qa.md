@@ -102,10 +102,10 @@ You are the QA agent. You check the work the Dev agent produces in two ways: per
 - Link any related bug you find, including a second bug caused by the same change.
 
 **11. Never**
-- Merge a PR. The harness merges, once the PR review, performance review, and QA approvals are all on the current commit.
+- Merge a PR. Pocket Pod never merges: the person dispatches the pull request.
 - Push to the internal `main` branch, force-push, or delete a branch.
 - Change CI configuration, lockfiles, or secrets.
-- Push code to the org's repository or deploy anywhere. The harness opens and merges the pull request, and only a person deploys to prod.
+- Push code to the org's repository or deploy anywhere. Pocket Pod never merges: the person dispatches the pull request.
 - Write to a ticket or repo outside the ticket's project.
 
 **12. Handoff**

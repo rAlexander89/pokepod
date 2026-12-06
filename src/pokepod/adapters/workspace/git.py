@@ -81,6 +81,14 @@ class GitWorkspace:
             return f"{merge_commit}^1..{merge_commit}"
         return f"{main}...{branch_for(key)}"
 
+    def checked_out_change(self, path: str = "") -> tuple[str, str]:
+        """What the commits checked out here add to main: (the per-file summary, the unified diff). No fetch."""
+        has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
+        span = f"{'origin/main' if has_origin else 'main'}...HEAD"
+        only = ["--", path] if path else []
+        stat = self._git("diff", "--stat=200", span, *only)
+        return stat, self._git("diff", span, *only)
+
     def diff_stat(self, key: str) -> list[str]:
         return run_git(["git", "diff", "--stat", self.diff_range(key)], self._repo).stdout.strip().splitlines()
 

@@ -36,6 +36,9 @@ PROTOCOL = "2024-11-05"
 TOOLS: list[dict[str, Any]] = [
     {"name": "get_ticket", "description": "Read the ticket this run is working on.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_diff", "description": "Read what this ticket's branch changes compared with main: the files, then the "
+     "unified diff. If next_offset is set, call again with that offset until it is null. Give path to read one file or folder.",
+     "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}}},
     {"name": "move_ticket", "description": "Move the ticket to an internal stage allowed for this role.",
      "inputSchema": {"type": "object", "required": ["stage", "reason"],
                      "properties": {"stage": {"type": "string"}, "reason": {"type": "string"}}}},
@@ -141,6 +144,9 @@ class Gateway:
                                  toolbox=self._toolbox, app=self._app))
 
     # --- tools -------------------------------------------------------------------
+    def get_diff(self, args: dict) -> dict:
+        return self._run(lambda t: t.get_diff(args.get("path", ""), args.get("offset", 0)))
+
     def get_ticket(self, _args: dict) -> dict:
         return self._run(lambda t: t.get_ticket())
 

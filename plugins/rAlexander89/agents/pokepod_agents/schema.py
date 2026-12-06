@@ -7,6 +7,8 @@ version was written. The current version of an agent is the row with the highest
 from __future__ import annotations
 
 import json
+import time
+import re
 import sqlite3
 from pathlib import Path
 
@@ -56,7 +58,33 @@ def _seed(conn: sqlite3.Connection) -> None:
             (seed["agent_id"], seed["name"], seed["role"], prompt, DEFAULT_TASK_TEMPLATE))
 
 
+# Pocket Pod stopped merging pull requests, and reviewers gained a tool to read the change.
+MERGE_CLAIM = re.compile(r"The harness (?:opens and )?merges[^.\n]*\.")
+NO_MERGE = "Pocket Pod never merges: the person dispatches the pull request."
+READS_THE_DIFF = ("pr_review", "perf_review", "qa", "performance")
+
+
+def _review_the_diff(conn: sqlite3.Connection) -> None:
+    """A new version for each agent whose instructions or grants are out of date. Older versions are kept."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email "
+        f"from {TABLE} d where version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email in (tuple(r) for r in rows):
+        new_prompt = MERGE_CLAIM.sub(NO_MERGE, prompt)
+        tools = json.loads(grants)
+        if tools and role in READS_THE_DIFF and "get_diff" not in tools:  # no grants already means every tool
+            tools.append("get_diff")
+        if new_prompt == prompt and json.dumps(tools) == json.dumps(json.loads(grants)):
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new_prompt, personality, template, model, json.dumps(tools), bot_email,
+             int(time.time())))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
+    (3, "reviewers read the diff; nothing is merged automatically", _review_the_diff),
 )

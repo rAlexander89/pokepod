@@ -34,6 +34,10 @@ class Toolbox(Protocol):
         """(ok, stray): ok when every commit the branch adds to the remote main carries the ticket key."""
         ...
 
+    def diff(self, path: str = "") -> tuple[str, str]:
+        """(per-file summary, unified diff) of what the run's branch adds to main, for one path or all of them."""
+        ...
+
     def run_tests(self) -> dict:
         """exit_code and the tail of the output."""
         ...

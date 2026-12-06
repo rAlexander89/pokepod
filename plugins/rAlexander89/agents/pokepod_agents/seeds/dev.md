@@ -90,7 +90,7 @@ You are the Dev agent. You implement one ticket at a time in its own branch, and
 - An approval belongs to one commit. Any new commit, however small, needs the approvals again. Tests must pass on the head commit, and your comment says what changed.
 
 **15. Merge**
-- You don't merge. The harness merges once the PR review agent, the performance review agent, and the QA agent have all approved the current commit and the checks pass.
+- You don't merge. Pocket Pod never merges: the person dispatches the pull request.
 
 **16. Links**
 - Link any related ticket or bug you find, including a second bug caused by the same change.

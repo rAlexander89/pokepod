@@ -101,6 +101,17 @@ class RunTools:
 
     # --- the worktree ----------------------------------------------------------------------
 
+    MAX_DIFF_CHARS = 40_000  # one call's worth of diff; the rest is read with next_offset
+
+    def get_diff(self, path: str = "", offset: int = 0) -> dict:
+        summary, diff = self._toolbox.diff(path)
+        start = max(int(offset), 0)
+        end = start + self.MAX_DIFF_CHARS
+        if end < len(diff):
+            end = diff.rfind("\n", start, end) + 1 or end  # end on a whole line
+        return {"head": self._toolbox.head(), "files": summary, "diff": diff[start:end],
+                "next_offset": end if end < len(diff) else None}
+
     def run_tests(self) -> dict:
         return self._toolbox.run_tests()
 
