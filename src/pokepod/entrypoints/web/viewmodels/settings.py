@@ -30,6 +30,8 @@ class SettingsViewModel(ViewModel):
                 status = f"could not read the status: {e}"
             boxes.append({"key": box.key, "plugin": box.plugin, "title": box.title, "help": box.help, "status": status,
                           "fields": [{"name": f.name, "label": f.label, "kind": f.kind, "placeholder": f.placeholder,
-                                      "help": f.help, "value": "" if f.kind == "password" else values.get(f.name, "")}
+                                      "help": f.help, "readonly": f.readonly,
+                                      "value": "yes" if f.kind == "checkbox" and f.readonly
+                                      else "" if f.kind == "password" else values.get(f.name, "")}
                                      for f in box.fields]})
         return cls(boxes=boxes, message=message, failed=failed)

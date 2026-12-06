@@ -42,9 +42,13 @@ class Plugin:
              api.SettingField("email", "Account email", "email", "you@company.com"),
              api.SettingField("token", "API token", "password", "API token",
                               help="Create one at id.atlassian.com/manage-profile/security/api-tokens. It is checked with "
-                                   "Jira, kept in an owner-only file on this machine, and never shown again.")],
+                                   "Jira, kept in an owner-only file on this machine, and never shown again."),
+             api.SettingField("only_mine", "Only my tickets", "checkbox", readonly=True,
+                              help="Pokepod reads and works only the tickets assigned to you. Every Jira read asks for "
+                                   "assignee = currentUser(), so a teammate's ticket never reaches this machine. "
+                                   "This is fixed in the alpha.")],
             save=sprints.update, values=sprints.public_values, status=sprints.status,
-            help="pokepod uses this to create and close sprints, which the Atlassian connector cannot do.")
+            help="pokepod reads your tickets and their sprints from Jira with this account.")
 
 
 __all__ = ["JiraItemSource", "JiraRest", "JiraSprints", "Plugin"]

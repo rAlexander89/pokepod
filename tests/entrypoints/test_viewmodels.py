@@ -138,3 +138,12 @@ def test_a_run_that_does_not_exist_has_no_view_model_and_cannot_be_decided(tmp_p
     container = make_container(tmp_path)
     assert RunStatusViewModel.load(container, "nope") is None
     assert RunStatusViewModel.decide(container, "nope", True) is None
+
+
+def test_a_readonly_checkbox_setting_shows_checked_and_cannot_be_changed(tmp_path):
+    from pokepod.entrypoints.web.rendering import templates
+    html = templates.get_template("settings.html").render(
+        message="", failed=False, boxes=[{"key": "k", "plugin": "p", "title": "T", "help": "", "status": "", "fields": [
+            {"name": "only_mine", "label": "Only my tickets", "kind": "checkbox", "placeholder": "", "help": "h",
+             "readonly": True, "value": "yes"}]}])
+    assert "checked" in html and "disabled" in html and 'name="only_mine"' not in html and "fixed" in html

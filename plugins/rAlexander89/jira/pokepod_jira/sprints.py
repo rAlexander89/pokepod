@@ -142,7 +142,7 @@ class JiraSprints:
     def public_values(self) -> dict[str, str]:
         """The saved site and email, for the form. The token is never returned."""
         c = self._credentials()
-        return {"site": c.get("JIRA_BASE_URL", ""), "email": c.get("JIRA_EMAIL", "")}
+        return {"site": c.get("JIRA_BASE_URL", ""), "email": c.get("JIRA_EMAIL", ""), "only_mine": "yes"}
 
     def status(self) -> str:
         c = self._credentials()
@@ -154,7 +154,7 @@ class JiraSprints:
         """Save from the Settings form. An empty token keeps the saved one, so the site or email can be changed alone."""
         token = (values.get("token") or "").strip() or self._credentials().get("JIRA_API_TOKEN", "")
         self.save_credentials(values.get("site", ""), values.get("email", ""), token)
-        return "Jira connected. pokepod can now create and close sprints."
+        return "Jira connected."
 
     # --- Jira ---------------------------------------------------------------------------------------------------
 

@@ -39,3 +39,10 @@ def test_the_prompt_names_only_read_tools():
     prompt = sync_prompt()
     assert "searchJiraIssuesUsingJql" in prompt and "getTransitionsForJiraIssue" in prompt
     assert not any(tool.rsplit("__", 1)[1] in prompt for tool in WRITE_TOOLS)
+
+
+def test_every_way_of_reading_jira_asks_only_for_my_tickets():
+    from pokepod_jira import rest
+    assert "assignee = currentUser()" in rest.SYNC_JQL and "assignee = currentUser()" in SYNC_JQL
+
+

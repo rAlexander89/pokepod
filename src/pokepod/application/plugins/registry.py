@@ -168,7 +168,7 @@ class PluginHost:
         names = [f.name for f in fields]
         if len(set(names)) != len(names) or not all(n.isidentifier() for n in names):
             raise RegistrationError(f"{self._plugin}: settings box {id!r} needs distinct field names that are identifiers")
-        if any(f.kind not in ("text", "url", "email", "number", "password") for f in fields):
+        if any(f.kind not in ("text", "url", "email", "number", "password", "checkbox") for f in fields):
             raise RegistrationError(f"{self._plugin}: settings box {id!r} has a field of an unknown kind")
         self._registry.settings_boxes.append(
             SettingsBox(self._plugin, id, title, tuple(fields), save, values, status, help))

@@ -118,6 +118,7 @@ class SettingField
   field kind: str = 'text'
   field placeholder: str = ''
   field help: str = ''
+  field readonly: bool = False
 protocol SourceControl
   def change_status(self, change: 'Change') -> 'ChangeStatus'
   def merge(self, change: 'Change') -> 'bool'

@@ -13,12 +13,21 @@
   <form method="post" action="/settings/save" autocomplete="off" style="margin-top:12px">
     <input type="hidden" name="box" value="{{ box.key }}">
     {% for f in box.fields %}
+    {% if f.kind == 'checkbox' %}
+    <label style="display:block;margin:0 0 10px">
+      <span style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600">
+        <input type="checkbox" {% if f.value %}checked{% endif %} {% if f.readonly %}disabled aria-readonly="true"{% else %}name="{{ f.name }}"{% endif %}>
+        {{ f.label }}{% if f.readonly %} <span class="chip">fixed</span>{% endif %}</span>
+      {% if f.help %}<span class="muted" style="display:block;font-size:12px;margin:3px 0 0 24px">{{ f.help }}</span>{% endif %}
+    </label>
+    {% else %}
     <label style="display:block;margin:0 0 10px">
       <span style="display:block;font-size:12px;margin-bottom:3px">{{ f.label }}</span>
       <input name="{{ f.name }}" type="{{ f.kind if f.kind != 'url' else 'text' }}" value="{{ f.value }}"
              placeholder="{{ f.placeholder }}" style="width:100%" {% if f.kind == 'password' %}autocomplete="new-password"{% endif %}>
       {% if f.help %}<span class="muted" style="display:block;font-size:12px;margin-top:3px">{{ f.help }}</span>{% endif %}
     </label>
+    {% endif %}
     {% endfor %}
     <button class="primary">Save</button>
   </form>
