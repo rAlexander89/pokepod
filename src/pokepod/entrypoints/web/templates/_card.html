@@ -1,12 +1,11 @@
-<article class="card clickable" id="card-{{ t.key }}" data-stage="{{ t.stage }}" onclick="if(!event.target.closest('form,button,label,input')) location.href='/board/ticket/{{ t.key }}'">
-  <div class="c-ticket">
-    <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
-    <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
-  </div>
-  <div class="c-details">
+<article class="card clickable" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}'">
+  <span class="tag {{ t.tone }}">{{ t.stage_label }}</span>
+  <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
+  <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
+  {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
   {% if t.flag_reason %}<div class="reason">{{ t.flag_reason }}</div>{% endif %}
   <div class="row chips">
-    {% if not t.in_sprint %}<span class="chip warn">not in sprint</span>{% endif %}
+    {% if not t.in_sprint and not t.done %}<span class="chip warn">not in sprint</span>{% endif %}
     {% for f in t.flag_list %}<span class="chip bad">{{ f }}</span>{% endfor %}
     {% if t.last and t.last.exit_code != 0 %}<span class="chip bad">last run failed</span>{% endif %}
   </div>
@@ -18,6 +17,9 @@
     {% endif %}
   </div>
   {% endif %}
+  <div class="row between c-foot">
+    <span class="when {% if t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.done %}Done on dev{% elif t.flag_list %}Needs you{% elif t.can_publish %}Ready to dispatch{% elif t.pr_url %}PR dispatched{% elif state.running and state.running.startswith(t.key ~ ' ') %}Running now{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
+    {% if t.initials and not t.done %}<span class="face {{ t.tone }}" title="{{ t.role_name }}">{{ t.initials }}</span>{% endif %}
   </div>
   <div class="row c-actions">
     {% if t.flag_list %}
@@ -29,8 +31,8 @@
     <form method="post" action="/agents/merge/{{ t.key }}"><button class="primary" {% if state.running %}disabled{% endif %}>Merge to main</button></form>
     {% endif %}
     {% if t.can_publish %}
-    <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="Open a pull request?" data-confirm="This opens a pull request on GitHub for {{ t.key }}: {{ t.summary }}" data-confirm-label="Open PR">
-      <button {% if state.running %}disabled{% endif %}>Open PR</button>
+    <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="Dispatch {{ t.key }}?" data-confirm="This pushes pp-{{ t.key }} and opens a pull request under your name: {{ t.summary }}. Pocket Pod does not merge it." data-confirm-label="Dispatch PR">
+      <button class="primary" {% if state.running %}disabled{% endif %}>Dispatch PR</button>
     </form>
     {% endif %}
   </div>

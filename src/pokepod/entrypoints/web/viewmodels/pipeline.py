@@ -11,10 +11,33 @@ from pokepod.application.harness.run_ticket import NotStarted
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.domain.execution import run_history
+from pokepod.domain.execution.usage import summarize
 from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
+
+
+# The board's four lanes, as the stages each one gathers. A stage not listed goes in the last lane.
+LANES = (("plan", "Plan", "blue", ("backlog", "in_refinement", "ready_for_dev")),
+         ("build", "Build", "lav", ("in_dev",)),
+         ("check", "Check", "sand", ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved")),
+         ("merged", "Merged", "sage", ("merged", "regression", "performance", "deployed")))
+AGENTS = (("product", "PM", "Product", "blue"), ("staff", "ST", "Staff", "lav"), ("dev", "DV", "Dev", "sage"),
+          ("pr_review", "PR", "PR review", "sand"), ("perf_review", "PF", "Performance review", "blue"),
+          ("qa", "QA", "QA", "lav"), ("performance", "PE", "Performance", "sage"), ("triage", "TR", "Triage", "sand"))
+_AGENT = {a[0]: a for a in AGENTS}
+
+
+def lane_of(stage: str) -> tuple:
+    return next((lane for lane in LANES if stage in lane[3]), LANES[-1])
+
+
+def short_count(n: int) -> str:
+    """A token count as a person reads it: 940, 12K, 3.4M."""
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    return f"{n / 1_000:.0f}K" if n >= 1_000 else str(n)
 
 
 @dataclass
@@ -31,8 +54,39 @@ class CardViewModel(ViewModel):
     role: str | None = None
     can_merge: bool = False
     can_publish: bool = False
+    pr_url: str = ""  # the pull request dispatched to the repo, once there is one
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
+
+    @property
+    def stage_label(self) -> str:
+        return stage_view.STAGE_INFO.get(self.stage, (self.stage, ""))[0]
+
+    @property
+    def tone(self) -> str:
+        return lane_of(self.stage)[2]
+
+    @property
+    def progress(self) -> int:
+        """How far along the workflow's stages the ticket is, as a percentage of the way."""
+        names = [s["name"] for s in stage_view.ordered_stages()]
+        return round(100 * names.index(self.stage) / (len(names) - 1)) if self.stage in names else 0
+
+    @property
+    def done(self) -> bool:
+        return self.stage == "deployed"
+
+    @property
+    def needs_person(self) -> bool:
+        return bool(self.flag_list) or self.can_publish or bool(self.idle and self.idle.get("can_run"))
+
+    @property
+    def initials(self) -> str:
+        return _AGENT[str(self.role)][1] if str(self.role) in _AGENT else ""
+
+    @property
+    def role_name(self) -> str:
+        return _AGENT[str(self.role)][2] if str(self.role) in _AGENT else ""
 
     def bindings(self) -> dict:
         return {"t": self, "stage": self.stage, "state": self.state, "vm": self}
@@ -68,6 +122,7 @@ class PipelineBoardViewModel(ViewModel):
     """The columns alone: the page fragment the board refreshes."""
     template = "_board.html"
     columns: list = field(default_factory=list)
+    lanes: list = field(default_factory=list)  # (id, label, tone, its stages' columns)
     queued: int = 0
     paused: bool = False
     paused_text: str = ""
@@ -82,6 +137,8 @@ class PipelineBoardViewModel(ViewModel):
     def load(cls, container) -> "PipelineBoardViewModel":
         settings = container.settings()
         state = activity.snapshot()
+        link = settings.link()
+        hosted = link is not None and link.forge not in ("", "local")
         with container.session() as s:
             pipeline = s.pipeline(settings)
             paused_at = s.pause.paused_since()
@@ -94,12 +151,14 @@ class PipelineBoardViewModel(ViewModel):
                     key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
                     idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
-                    can_publish=r["stage"] == "deployed",
+                    can_publish=r["stage"] == "qa_approved" and hosted and not flags and not s.tickets.last_note(r["key"], "pr"),
+                    pr_url=s.tickets.last_note(r["key"], "pr") or "",
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
                                    tickets=by_stage.get(st["name"], [])) for st in stage_view.ordered_stages()]
-        return cls(columns=columns, queued=queued, paused=paused,
+        lanes = [(lane, label, tone, [c for c in columns if lane_of(c.stage)[0] == lane]) for lane, label, tone, _ in LANES]
+        return cls(columns=columns, lanes=lanes, queued=queued, paused=paused,
                    paused_text=time.strftime("%H:%M", time.localtime(paused_at)) if paused_at else "", state=state,
                    repos=settings.repos, access=settings.claude_code_access, test_cmd=settings.test_cmd,
                    model=settings.model, runs_dir=str(settings.runs_dir))
@@ -107,9 +166,45 @@ class PipelineBoardViewModel(ViewModel):
 
 @dataclass
 class PipelineViewModel(PipelineBoardViewModel):
-    """The whole pipeline page."""
+    """The whole pipeline page: the board, the sprint it belongs to, what needs the person, and what agents used."""
     template = "agents.html"
     active = "agents"
+    greeting: str = ""
+    sprint: dict | None = None  # name, goal, state, done, total, percent, ends, id
+    needs: list = field(default_factory=list)
+    spend: list = field(default_factory=list)  # (agent name, initials, tone, tokens as text, share of the largest)
+    spend_total: str = ""
+    agents: list = field(default_factory=list)  # (initials, name, tone, running now)
+
+    @classmethod
+    def load(cls, container) -> "PipelineViewModel":
+        page = super().load(container)
+        hour = time.localtime(container.clock()).tm_hour
+        page.greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+        with container.session() as s:
+            sprints = s.queries.sprint_rows()
+        sprint = next((x for x in sprints if x["state"] == "active"), sprints[0] if sprints else None)
+        if sprint is not None:
+            done = sum(1 for t in sprint["tickets"] if t["stage"] == "deployed")
+            total = len(sprint["tickets"])
+            when = sprint["complete_date"] or sprint["end_date"]
+            page.sprint = {"id": sprint["id"], "name": sprint["name"], "state": sprint["state"], "done": done,
+                           "total": total, "percent": round(100 * done / total) if total else 0,
+                           "when": time.strftime("%b %d", time.localtime(when)) if when else ""}
+        page.needs = [c for col in page.columns for c in col.tickets if c.needs_person]
+        runs = container.usage_log().run_usage()
+        if page.sprint is not None:
+            runs = [r for r in runs if r.sprint == str(page.sprint["id"])]
+        by_agent = summarize(runs, lambda r: r.role)
+        top = max((g.total_input + g.output for g in by_agent), default=0)
+        page.spend = [(_AGENT.get(g.name, (g.name, g.name[:2].upper(), g.name, "blue"))[2],
+                       _AGENT.get(g.name, (g.name, g.name[:2].upper()))[1],
+                       _AGENT.get(g.name, ("", "", "", "blue"))[3], short_count(g.total_input + g.output),
+                       round(100 * (g.total_input + g.output) / top) if top else 0) for g in by_agent[:5]]
+        page.spend_total = short_count(sum(g.total_input + g.output for g in by_agent))
+        running = (page.state.get("running") or "").split()
+        page.agents = [(initials, name, tone, role in running) for role, initials, name, tone in AGENTS]
+        return page
 
 
 @dataclass

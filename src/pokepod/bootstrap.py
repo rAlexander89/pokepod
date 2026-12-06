@@ -363,13 +363,10 @@ class Session:
     def publish(self, s: Settings) -> PublishService:
         link = s.link()
         target = PublishTarget(self.forge(s), link.remote if link else "",
-                               hosted=not (link is not None and link.forge == "local"))
-
-        def merge_pr(url: str) -> bool:
-            return self.forge_for_url(url).merge_pr(url)
+                               hosted=link is None or link.forge not in ("", "local"))
 
         return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
-                              target=target, bot=self.merge_bot(s), merge_pr=merge_pr)
+                              target=target)
 
     @property
     def pull_requests(self) -> PullRequests:

@@ -136,12 +136,12 @@ def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
 def test_the_pr_card_template_shows_the_verdict_and_escapes_reasons():
     from types import SimpleNamespace
     from pokepod.entrypoints.web.rendering import templates
-    ctx = dict(empty="", key="K-1", branch="agent/K-1", head="a" * 40, pr="https://h/p/1", summary="2 files changed",
+    ctx = dict(empty="", key="K-1", branch="pp-K-1", head="a" * 40, pr="https://h/p/1", summary="2 files changed",
                approved="qa", last_run="ok", merged=False,
                verdict=SimpleNamespace(ok=False, reasons=["checks <b>failed</b>"]))
     html = templates.get_template("_pr_card.html").render(**ctx)
     assert "Merge bot: not good to merge" in html and "checks &lt;b&gt;failed&lt;/b&gt;" in html
-    assert 'href="https://h/p/1"' in html and "agent/K-1" in html
+    assert 'href="https://h/p/1"' in html and "pp-K-1" in html
     good = templates.get_template("_pr_card.html").render(**{**ctx, "verdict": SimpleNamespace(ok=True, reasons=[])})
     assert "good to merge" in good and "not good" not in good
     done = templates.get_template("_pr_card.html").render(**{**ctx, "merged": True})

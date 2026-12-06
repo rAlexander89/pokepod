@@ -1,5 +1,9 @@
 """Every ticket has one branch, cut from the internal main. All roles work on it."""
 
+# Marks pokepod's branches, so a person looking through their repo can tell them from their own work.
+PREFIX = "pp-"
+OLD_PREFIX = "agent/"  # what branches were called before; merges made then are still found in history
+
 
 def branch_for(key: str) -> str:
-    return f"agent/{key}"
+    return f"{PREFIX}{key}"

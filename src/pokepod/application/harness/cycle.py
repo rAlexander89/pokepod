@@ -84,10 +84,7 @@ class HarnessCycle:
         if pending and s.claude_code_access:
             self._tasks.start("link tickets in Jira", lambda pairs=pending: self._work.link_pending(pairs))
         self._passes.advance()
-        for key in self._publish.publish_ready():
-            self._log.log(f"{key}: GitHub PR opened")
-        for key in self._publish.merge_when_clear():
-            self._log.log(f"{key}: GitHub PR merged (QA passed, checks green, nothing flagged)")
+        # Nothing is pushed or merged from here: a pull request goes out only when the person dispatches it.
         if self._passes.ready():
             self._tasks.start("auto pass", self._work.run_pass)
         return still_changed

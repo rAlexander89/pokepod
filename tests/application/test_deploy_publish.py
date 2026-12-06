@@ -134,10 +134,8 @@ class Prs:
 
 def publisher(state, commands, forge, workspace=None, hosted=True):
     ws = workspace or Workspace()
-    bot = MergeBot(commands=commands, workspace=ws, pull_requests=Prs())
     return PublishService(commands=commands, queries=MemoryBoardQueries(state), workspace=ws,
-                          target=PublishTarget(forge, "o/r", hosted), bot=bot,
-                          merge_pr=lambda url: forge.merge_pr(url))
+                          target=PublishTarget(forge, "o/r", hosted))
 
 
 def test_a_pull_request_needs_qa_a_confirm_a_remote_and_a_push(board_parts):
@@ -151,32 +149,27 @@ def test_a_pull_request_needs_qa_a_confirm_a_remote_and_a_push(board_parts):
         publisher(state, commands, forge).open_pull_request("K-1", confirm=False)
     with pytest.raises(PublishBlocked, match="no origin remote"):
         publisher(state, commands, forge, Workspace(remote=None)).open_pull_request("K-1", confirm=True)
-    with pytest.raises(PublishBlocked, match="could not push agent/K-1: denied"):
+    with pytest.raises(PublishBlocked, match="could not push pp-K-1: denied"):
         publisher(state, commands, forge, Workspace(push=(False, "denied"))).open_pull_request("K-1", confirm=True)
     with pytest.raises(PublishBlocked, match="no ticket K-9"):
         publisher(state, commands, forge).open_pull_request("K-9", confirm=True)
     assert forge.opened == []
 
 
-def test_publishing_opens_the_pr_once_and_records_it(board_parts):
+def test_dispatching_opens_the_pr_and_records_it_without_merging(board_parts):
     state, commands = board_parts
     forge = Forge()
     state.tickets["K-1"].stage = "qa_approved"
-    svc = publisher(state, commands, forge)
-    assert svc.publish_ready() == ["K-1"]
-    assert forge.opened == [("o/r", "agent/K-1", "K-1: add search")]
-    assert commands.last_note("K-1", "pr") == "https://h/p/1"
-    assert svc.publish_ready() == []  # it has a PR now
-    assert publisher(state, commands, forge, hosted=False).publish_ready() == []
+    url = publisher(state, commands, forge).open_pull_request("K-1", confirm=True)
+    assert forge.opened == [("o/r", "pp-K-1", "K-1: add search")]
+    assert commands.last_note("K-1", "pr") == url == "https://h/p/1"
+    assert forge.merged == [] and state.tickets["K-1"].stage == "qa_approved"
 
 
-def test_a_pr_the_bot_approves_is_merged_and_the_ticket_moves_on(board_parts):
+def test_a_local_repo_is_never_pushed_even_when_asked_by_hand(board_parts):
     state, commands = board_parts
-    forge = Forge()
-    state.tickets["K-1"].stage = "qa_approved"
-    for role in ("pr_review", "perf_review", "qa"):
-        commands.record_approval("K-1", role, "h" * 40)
-    commands.record_note("K-1", "harness", "pr", "https://h/p/1")
-    assert publisher(state, commands, forge).merge_when_clear() == ["K-1"]
-    assert forge.merged == ["https://h/p/1"] and state.tickets["K-1"].stage == "merged"
-    assert commands.last_note("K-1", "pr_merged") == "https://h/p/1"
+    forge, workspace = Forge(), Workspace()
+    state.tickets["K-1"].stage = "deployed"
+    with pytest.raises(PublishBlocked, match="local only"):
+        publisher(state, commands, forge, workspace, hosted=False).open_pull_request("K-1", confirm=True)
+    assert workspace.pushed == [] and forge.opened == []

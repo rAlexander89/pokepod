@@ -102,7 +102,7 @@ def test_a_ticket_with_every_approval_and_passing_tests_merges(parts):
     assert service(commands, ws, tests).merge("K-1", "make test") == HEAD
     assert ws.merged == ["K-1"] and tests.ran == [("K-1", "make test")]
     assert state.tickets["K-1"].stage == "merged"
-    assert state.history["K-1"][-1].detail == "merged agent/K-1 at abcdef12"
+    assert state.history["K-1"][-1].detail == "merged pp-K-1 at abcdef12"
 
 
 def test_the_gate_blocks_for_each_reason(parts):

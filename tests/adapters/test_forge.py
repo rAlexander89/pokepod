@@ -41,7 +41,7 @@ def test_gitlab_merge_request_is_opened_and_merged():
     calls = []
     routes = {"/merge_requests": {"web_url": "https://git.example.com/acme/app/-/merge_requests/8"}}
     g = forge.GitLab(host="git.example.com", runner=glab(routes, calls))
-    assert g.open_pr("acme/app", "agent/ABC-29", "ABC-29: x", "body").endswith("/merge_requests/8")
+    assert g.open_pr("acme/app", "pp-ABC-29", "ABC-29: x", "body").endswith("/merge_requests/8")
     assert any("-X" in c and "POST" in c for c in calls)
 
 

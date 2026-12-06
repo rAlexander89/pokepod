@@ -1,130 +1,182 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Pipeline{% endblock %}
+
+{% block sidecard %}
+<div class="crew">
+  <div class="row between"><b>Agents</b><span class="muted"{% if not paused %} data-job-text="idle" data-busy="1 running"{% endif %}>{% if paused %}paused{% elif state.running %}1 running{% else %}idle{% endif %}</span></div>
+  <div class="faces">{% for initials, name, tone, busy in agents %}<a href="/agents-admin" class="face {{ tone }} {% if busy %}busy{% endif %}" title="{{ name }}{% if busy %} (running){% endif %}">{{ initials }}</a>{% endfor %}</div>
+  {% set resting %}{% if needs %}{{ needs|length }} ticket{{ '' if needs|length == 1 else 's' }} waiting on you.{% else %}Nothing is blocked.{% endif %}{% endset %}
+  <p data-job-text="{{ resting }}" data-busy="{job}">{% if state.running %}{{ state.running }}{% else %}{{ resting }}{% endif %}</p>
+</div>
+{% endblock %}
+
 {% block content %}
-<div class="panel statusbar">
-  <div class="st-main">
-    <div class="st-title">
-      {% if paused %}<span class="dot paused"></span><b>Work is paused</b>
-        <span class="muted">since {{ paused_text }}, {% if state.running %}finishing {{ state.running }}{% else %}nothing is running{% endif %}</span>
-      {% else %}<span class="dot live"></span><b>Work is running</b>
-        <span class="muted">{% if state.running %}{{ state.running }}{% else %}waiting for the next change{% endif %}</span>{% endif %}
-    </div>
-    <div class="muted envline">
-      {% for r in repos %}<b>{{ r.name }}</b> <span class="path">{{ r.path }}</span>{% if not loop.last %} · {% endif %}{% else %}<span class="bad">No repo linked. Add one under Settings.</span>{% endfor %}
-      <span class="sep">·</span> Claude {% if access %}<span class="ok">on</span>{% else %}<span class="bad">off</span>{% endif %}
-      <span class="sep">·</span> <span class="tests">tests <code title="{{ test_cmd }}">{{ test_cmd }}</code></span>
-    </div>
+<div class="hello">
+  <div>
+    <h1>{{ greeting }}</h1>
+    <p class="muted">{% if paused %}<b>Work is paused</b> since {{ paused_text }}{% if state.running %}, finishing {{ state.running }}{% endif %}.{% else %}<b>Work is running</b><span data-job-text=", waiting for the next change." data-busy=": {job}.">{% if state.running %}: {{ state.running }}.{% else %}, waiting for the next change.{% endif %}</span>{% endif %}
+      {% if needs %}{{ needs|length }} ticket{{ ' needs' if needs|length == 1 else 's need' }} you.{% endif %}</p>
   </div>
-  <div class="st-actions">
-    <form method="post" action="/agents/jira/send" data-confirm-title="Send {{ queued }} move{{ '' if queued == 1 else 's' }} to Jira?" data-confirm="{{ queued }} queued stage move{{ '' if queued == 1 else 's' }} will be written to the Jira board. Review them under Activity, Jira queue first." data-confirm-label="Send to Jira">
-      <button {% if state.running or not queued %}disabled{% endif %}>Send to Jira{% if queued %}<span class="count plain">{{ queued }}</span>{% endif %}</button>
-    </form>
-    {% if paused %}<form method="post" action="/agents/resume"><button class="primary">Resume work</button></form>
-    {% else %}<form method="post" action="/agents/pause"><button title="Lets the current run finish, then holds every ticket where it is">Pause work</button></form>{% endif %}
-    <form method="post" action="/agents/jira/sync"><input type="hidden" name="next" value="/agents"><button {% if state.running %}disabled{% endif %}>Sync from Jira</button></form>
+  <div class="row">
+    <a class="bell btn" href="/notifications" aria-label="Notifications">{{ icon('bell') }}{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
+    {% if paused %}<form method="post" action="/agents/resume"><button class="primary big">{{ icon('play') }}Resume work</button></form>
+    {% else %}<form method="post" action="/agents/pause"><button class="primary big" title="Lets the current run finish, then holds every ticket where it is">{{ icon('pause') }}Pause work</button></form>{% endif %}
   </div>
 </div>
 
+<section class="hero">
+  {% if sprint %}
+  <div class="row"><h2>{{ sprint.name }}</h2><span class="state">{{ 'Active' if sprint.state == 'active' else sprint.state|capitalize }}</span></div>
+  <p>{{ sprint.done }} of {{ sprint.total }} tickets are done and on dev.</p>
+  <div class="row progress"><div class="track"><i style="width:{{ sprint.percent }}%"></i></div><b>{{ sprint.percent }}%</b></div>
+  <a class="milestone" href="/board/sprints">{% if sprint.when %}<span>{{ 'Ends' if sprint.state == 'active' else 'Closed' }}</span><b>{{ sprint.when }}</b>{% endif %}<span class="go">Open sprints</span></a>
+  {% else %}
+  <h2>No sprint yet</h2><p>Sync from Jira to bring your sprint in.</p>
+  {% endif %}
+</section>
+
+<div class="tiles">
+  <a class="tile" href="#board"><i class="blue">{{ icon('flag') }}</i><span><b>Needs you</b>{{ needs|length }} ticket{{ '' if needs|length == 1 else 's' }}</span></a>
+  <a class="tile" href="/board/outbox"><i class="sage">{{ icon('queue') }}</i><span><b>Jira queue</b>{{ queued }} waiting</span></a>
+  <a class="tile" href="/usage{% if sprint %}/sprint/{{ sprint.id }}{% endif %}"><i class="sand">{{ icon('tokens') }}</i><span><b>Tokens</b>{{ spend_total }} this sprint</span></a>
+</div>
+
+<h2 class="boardtitle">Pipeline board</h2>
 {% include "_board.html" %}
 
-<h2>Activity</h2>
-<div class="panel" id="activity">
-  {% include "_agents_state.html" %}
-</div>
+<details class="log">
+  <summary>Activity log <span class="muted">{% if state.last %}{{ state.last }}{% endif %}</span></summary>
+  <div class="panel" id="activity">{% include "_agents_state.html" %}</div>
+</details>
+<p class="envline">
+  {% for r in repos %}<b>{{ r.name }}</b> {{ r.path }}{% else %}<span class="bad">No repo linked. Add one under Settings.</span>{% endfor %}
+  · Claude {% if access %}<span class="ok">on</span>{% else %}<span class="bad">off</span>{% endif %}
+  · tests <code title="{{ test_cmd }}">{{ test_cmd }}</code>
+</p>
 
 <style>
-  .statusbar { display:flex; justify-content:space-between; align-items:center; gap:16px 24px; flex-wrap:wrap; margin-bottom:20px; }
-  .st-main { min-width:0; flex:1 1 420px; display:flex; flex-direction:column; gap:4px; }
-  .st-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:15px; }
-  .dot { width:9px; height:9px; border-radius:50%; flex:0 0 auto; }
-  .dot.live { background:var(--ok); box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
-  .dot.paused { background:var(--warn); }
-  .st-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .count.plain { background:var(--chip); color:var(--fg); margin-left:8px; }
-  .envline { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; font-size:12px; }
-  .envline b { color:var(--fg); font-weight:600; }
-  .envline .sep { opacity:.5; }
-  .envline .tests { display:inline-flex; align-items:baseline; gap:6px; min-width:0; max-width:100%; }
-  .envline code { display:inline-block; max-width:min(60ch, 70vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; background:var(--chip); padding:1px 6px; border-radius:5px; }
-  .envline .path { overflow-wrap:anywhere; }
-  .card .chips { gap:6px; margin-top:8px; }
+  .hello { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:22px; }
+  .hello h1 { margin:0 0 2px; font-size:27px; } .hello p { margin:0; } .hello p b { font-weight:600; color:var(--fg); }
+  .hello .big { display:inline-flex; align-items:center; gap:8px; height:44px; padding:0 20px; border-radius:12px; }
+  .bell { position:relative; width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center; border-radius:12px; color:var(--muted); }
+  .bell .count { position:absolute; top:-6px; right:-8px; }
+  .hero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); }
+  .hero .state { margin-bottom:6px; font-size:11px; font-weight:650; color:var(--accent-ink); background:rgba(255,255,255,.7); border-radius:7px; padding:2px 9px; }
+  .hero h2 { margin:0 0 6px; font-size:18px; } .hero p { margin:0; color:#4f4a66; }
+  .hero .progress { margin:16px 0 14px; flex-wrap:nowrap; } .hero .progress .track { flex:1; margin:0; background:rgba(255,255,255,.7); }
+  .milestone { display:inline-flex; align-items:baseline; gap:12px; background:#fff; border-radius:11px; padding:10px 16px; text-decoration:none; color:var(--muted); font-size:12px; box-shadow:var(--shadow); }
+  .milestone b { font-size:16px; color:var(--fg); } .milestone .go { color:var(--link); font-weight:600; }
+  .track { height:7px; border-radius:99px; background:#e9eaf1; overflow:hidden; margin-top:12px; }
+  .track i { display:block; height:100%; border-radius:inherit; background:var(--lav-dot); transition:width .25s ease-out; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:13px; margin:22px 0; }
+  .tile { display:flex; gap:14px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; text-decoration:none; color:var(--muted); font-size:12px; box-shadow:var(--shadow); }
+  .tile:hover { border-color:var(--accent-line); }
+  .tile b { display:block; color:var(--fg); font-size:13px; }
+  .tile i { width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+  .blue { background:var(--blue); color:var(--blue-ink); } .lav { background:var(--lav); color:var(--lav-ink); }
+  .sand { background:var(--sand); color:var(--sand-ink); } .sage { background:var(--sage); color:var(--sage-ink); }
+  .boardtitle { margin:0 0 12px; font-size:17px; }
+  .board { display:flex; gap:13px; align-items:flex-start; flex-wrap:wrap; padding-bottom:10px; }
+  .lane { flex:1 1 130px; min-width:130px; } .lane:has(.card) { flex:3 1 210px; min-width:210px; }
+  .lane section + section { margin-top:0; }
+  @media (max-width:760px) { .board { display:block; } .lane { margin-bottom:16px; } }
+  .lanehead { display:flex; align-items:center; gap:9px; font-weight:650; padding:2px 2px 10px; }
+  .lanehead .dot { width:8px; height:8px; border-radius:50%; padding:0; }
+  .dot.blue { background:var(--blue-dot); } .dot.lav { background:var(--lav-dot); } .dot.sand { background:var(--sand-dot); } .dot.sage { background:var(--sage-dot); }
+  .lanehead .n { background:#e4e6ee; color:var(--muted); border-radius:7px; font-size:11px; min-width:22px; text-align:center; padding:1px 6px; }
+  .lane .empty { margin:0; border:1px dashed #cfd1de; border-radius:14px; padding:18px; color:var(--muted); font-size:12px; text-align:center; }
+  .lane:has(.card) .empty { display:none; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 15px; margin-bottom:12px; box-shadow:var(--shadow); transition:border-color .15s, transform .15s ease-out; }
+  .card.clickable { cursor:pointer; } .card.clickable:hover { border-color:var(--accent-line); transform:translateY(-1px); }
+  .card[hidden] { display:none; }
+  .tag { display:inline-block; font-size:11px; font-weight:650; border-radius:7px; padding:3px 9px; }
+  .card .sum { display:block; margin-top:11px; color:var(--fg); font-weight:650; text-decoration:none; line-height:1.4; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .key { display:block; margin-top:4px; font-size:12px; color:var(--muted); text-decoration:none; }
+  .card .reason { margin-top:10px; font-size:12px; color:var(--bad); background:var(--bad-bg); border-radius:10px; padding:7px 10px; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .chips { gap:6px; margin-top:8px; } .card .chips:empty, .card .c-actions:not(:has(form)) { display:none; }
+  .c-foot { margin-top:12px; font-size:12px; color:var(--muted); min-height:28px; flex-wrap:nowrap; }
   .card .c-actions { margin-top:10px; }
-  /* every column has a ticket: the usual kanban board */
-  .board { display:flex; gap:10px; overflow-x:auto; padding-bottom:8px; align-items:flex-start; }
-  .col { flex:1 1 210px; min-width:210px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; min-height:120px; }
-  .col:not(.has) { opacity:.7; }
-  /* some column is empty: the top row names every column (the ones with tickets in colour), and below it only the
-     columns with tickets are shown, side by side, as a kanban. The top row is a display only. */
-  #board-tabs { display:flex; flex-wrap:nowrap; gap:4px 18px; margin-bottom:10px; overflow-x:auto; user-select:none; padding:2px 2px 6px; cursor:default; }
-  #board-tabs[hidden] { display:none; }
-  #board-tabs span { flex:0 0 auto; white-space:nowrap; font-size:12px; color:var(--muted); opacity:.65; }
-  #board-tabs span.f { color:var(--hue); font-weight:600; opacity:1; }
-  #board-tabs span.f::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--hue); margin-right:6px; vertical-align:1px; }
-  #board-tabs span .n { font-size:11px; font-weight:700; margin-left:4px; vertical-align:baseline; line-height:inherit; }
-  [data-hue="0"] { --hue:var(--h0); } [data-hue="1"] { --hue:var(--h1); } [data-hue="2"] { --hue:var(--h2); }
-  [data-hue="3"] { --hue:var(--h3); } [data-hue="4"] { --hue:var(--h4); }
-  .board.compact { display:flex; gap:12px; align-items:flex-start; overflow:visible; }
-  .board.compact .col { display:none; opacity:1; min-width:0; }
-  .board.compact .col.shown { display:block; flex:1 1 0; container-type:inline-size; border-top:3px solid var(--hue); }
-  .board.compact .colhead { color:var(--hue); font-size:15px; }
-  .board.compact .colhead .chip { display:none; }
-  /* a ticket is a kanban card; in a wide column it lays out as a row: ticket, details, actions */
-  @container (min-width: 800px) {
-    .card { display:grid; grid-template-columns:minmax(180px,1.2fr) 2fr auto; gap:20px; align-items:center; padding:12px 16px; }
-    .card .c-actions { margin-top:0; justify-content:flex-end; }
-    .card .c-details .row { margin-top:0; }
-  }
-  .more { margin-top:8px; }
-  .more > summary { cursor:pointer; font-size:12px; color:var(--link); padding:6px 2px; list-style:none; }
-  .more > summary::-webkit-details-marker { display:none; }
-  .more[open] > summary { color:var(--muted); }
-  .more[open] > summary::after { content:" (hide)"; }
-  .colhead { display:flex; justify-content:space-between; align-items:center; font-weight:600; }
-  .owner { font-size:12px; margin:2px 0 10px; }
-  .card { border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:8px; background:var(--bg); transition:border-color .15s; }
-  .card .key { font-weight:600; text-decoration:none; font-size:12px; }
-  .card .key:hover { text-decoration:underline; text-underline-offset:2px; }
-  .card .sum { margin-top:2px; display:block; color:var(--fg); text-decoration:none; text-wrap:pretty; }
-  .card.clickable { cursor:pointer; }
-  .card.clickable:hover { border-color:var(--muted); }
-  .card .reason { margin-top:8px; font-size:12px; color:var(--bad); background:var(--bad-bg); border-radius:6px; padding:6px 10px; }
+  .face { width:30px; height:30px; flex:0 0 auto; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; text-decoration:none; border:2px solid #fff; }
+  .more > summary { cursor:pointer; font-size:12px; color:var(--link); padding:2px 2px 10px; list-style:none; }
+  .more > summary::-webkit-details-marker { display:none; } .more[open] > summary::after { content:" (hide)"; }
+  .crew { background:#f6f6f9; border:1px solid #fff; border-radius:14px; padding:13px; font-size:12px; box-shadow:var(--shadow); }
+  .crew .faces { display:flex; flex-wrap:wrap; gap:5px; margin:10px 0 8px; } .crew p { margin:0; line-height:1.4; }
+  .face.busy { border-color:var(--ink-btn); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .log { margin-top:18px; } .log > summary { cursor:pointer; font-weight:600; font-size:13px; padding:8px 0; }
+  .envline { font-size:12px; color:var(--muted); margin:10px 0 0; overflow-wrap:anywhere; }
+  .envline code { display:inline-block; max-width:min(50ch,60vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+  .search { display:flex; align-items:center; gap:10px; background:#fff; border-radius:13px; padding:0 14px; height:44px; box-shadow:var(--shadow); color:var(--muted); }
+  .search input { border:0 !important; box-shadow:none !important; padding:0 !important; flex:1; min-width:0; }
+  .search:focus-within { outline:2px solid var(--accent); } kbd { font:11px/1 inherit; background:var(--chip); border-radius:6px; padding:5px 7px; }
+  .rail h2 { margin:0 0 11px; font-size:15px; }
+  .tools { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; } .tools form { display:contents; }
+  .tools button, .tools a { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:7px; height:80px; width:100%; padding:6px; border-radius:13px; border:1px solid #fff; background:rgba(255,255,255,.55); color:var(--muted); font-size:12px; text-decoration:none; box-shadow:var(--shadow); white-space:normal; text-align:center; line-height:1.2; }
+  .tools button:hover:not(:disabled), .tools a:hover { background:#fff; border-color:var(--accent-line); }
+  .tools i { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; }
+  .box { background:rgba(255,255,255,.5); border:1px solid #fff; border-radius:16px; padding:16px; box-shadow:var(--shadow); }
+  .need { display:flex; gap:12px; align-items:center; text-decoration:none; color:var(--fg); padding:10px 0; border-top:1px solid rgba(60,50,90,.1); }
+  .need:first-of-type { border-top:0; }
+  .need .key { width:44px; height:44px; flex:0 0 auto; border-radius:11px; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.1; font-size:11px; font-weight:600; }
+  .need .key b { font-size:15px; }
+  .need .what { min-width:0; font-size:12px; color:var(--muted); } .need .what b { display:block; color:var(--fg); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .need .what span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .spend { display:grid; grid-template-columns:30px 1fr auto; gap:3px 10px; align-items:center; margin-top:12px; font-size:12px; }
+  .spend .face { grid-row:span 2; } .spend em { font-style:normal; color:var(--muted); }
+  .spend .track { grid-column:2 / -1; margin:0; height:5px; background:#fff; }
 </style>
 <script>
-// Board layout. If every column has a ticket it is the usual board. Otherwise a row at the top names every column
-// (those with tickets in colour, with a count; it is only a display, nothing in it can be clicked) and only the
-// columns with tickets are shown below it, side by side. It follows the live updates through class changes.
-(function () {
+// Lane counts follow the live updates, and the search box hides the cards that do not match it.
+// The search box is in the right rail, which comes after this script, so wait for the whole page.
+document.addEventListener('DOMContentLoaded', function () {
   var board = document.getElementById('board'); if (!board) return;
-  var tabs = document.createElement('nav'); tabs.id = 'board-tabs'; board.parentNode.insertBefore(tabs, board);
-  var observer, queued = false;
-  function cols() { return Array.prototype.slice.call(board.querySelectorAll('section.col')); }
-  function filled(c) { return !!c.querySelector('.card'); }
-  function layout() {
-    observer.disconnect();
-    var cs = cols(), all = cs.length > 0 && cs.every(filled);
-    board.classList.toggle('compact', !all); tabs.hidden = all;
-    if (!all) {
-      var k = 0, html = '';
-      cs.forEach(function (c) {
-        var label = (c.querySelector('.colhead span') || {}).textContent || c.dataset.column, n = c.querySelectorAll('.card').length;
-        if (n) {
-          c.dataset.hue = k % 5;
-          html += '<span class="f" data-hue="' + (k % 5) + '">' + label.trim() + '<sup class="n">' + n + '</sup></span>';
-          k++;
-        } else {
-          html += '<span class="empty">' + label.trim() + '</span>';
-        }
-        c.classList.toggle('shown', n > 0);
-      });
-      if (tabs.innerHTML !== html) tabs.innerHTML = html;
-    } else {
-      cs.forEach(function (c) { c.classList.remove('shown'); });
-    }
-    observer.observe(board, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  var box = document.getElementById('find'), queued = false;
+  function apply() {
+    var q = box ? box.value.trim().toLowerCase() : '';
+    board.querySelectorAll('.card').forEach(function (c) { var hide = !!q && c.dataset.find.toLowerCase().indexOf(q) < 0; if (c.hidden !== hide) c.hidden = hide; });
+    // a match must not stay folded away under "Show more"; clearing the search folds those lists again
+    board.querySelectorAll('details.more').forEach(function (d) {
+      if (q && !d.open) { d.open = true; d.dataset.found = '1'; }
+      else if (!q && d.dataset.found) { d.open = false; delete d.dataset.found; }
+    });
+    board.querySelectorAll('.lane').forEach(function (l) {
+      var n = String(l.querySelectorAll('.card').length), out = l.querySelector('[data-lane-count]');
+      if (out.textContent !== n) out.textContent = n;
+    });
   }
-  function schedule() { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; layout(); }); }
-  observer = new MutationObserver(schedule);
-  layout();
-})();
+  new MutationObserver(function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; apply(); }); } })
+    .observe(board, { subtree: true, childList: true });
+  if (box) {
+    box.addEventListener('input', apply);
+    document.addEventListener('keydown', function (e) { if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); box.focus(); } });
+  }
+  apply();
+});
 </script>
+{% endblock %}
+
+{% block rail %}
+{% from "_icons.html" import icon %}
+<label class="search">{{ icon('search') }}<input id="find" type="search" placeholder="Search tickets" aria-label="Search tickets"><kbd>⌘K</kbd></label>
+<div>
+  <h2>Quick tools</h2>
+  <div class="tools">
+    <form method="post" action="/agents/jira/sync"><input type="hidden" name="next" value="/agents"><button data-job-button="jira sync" {% if state.running %}disabled{% endif %}><i class="blue">{{ icon('sync') }}</i>Sync from Jira</button></form>
+    <form method="post" action="/agents/jira/send" data-confirm-title="Send {{ queued }} move{{ '' if queued == 1 else 's' }} to Jira?" data-confirm="{{ queued }} queued stage move{{ '' if queued == 1 else 's' }} will be written to the Jira board. Review them under Activity, Jira queue first." data-confirm-label="Send to Jira"><button data-job-button="send to Jira" {% if not queued %}data-off{% endif %} {% if state.running or not queued %}disabled{% endif %}><i class="sage">{{ icon('send') }}</i>Send to Jira</button></form>
+    <form method="post" action="/agents/tick"><button data-job-button="one pass" {% if paused %}data-off{% endif %} {% if state.running or paused %}disabled{% endif %}><i class="lav">{{ icon('play') }}</i>Run a pass</button></form>
+  </div>
+</div>
+<div class="box">
+  <h2>Needs you</h2>
+  {% for t in needs[:4] %}
+  <a class="need" href="/board/ticket/{{ t.key }}"><span class="key {{ t.tone }}">{{ t.key.split('-')[0] }}<b>{{ t.key.split('-')[-1] }}</b></span><span class="what"><b>{{ t.summary }}</b><span>{{ 'Ready to dispatch' if t.can_publish else t.flag_reason or (t.idle.why if t.idle else '') }}</span></span></a>
+  {% else %}<p class="muted">Nothing is waiting on you.</p>{% endfor %}
+</div>
+<div class="box">
+  <div class="row between"><h2>Tokens by agent</h2><a href="/usage">View all</a></div>
+  <span class="muted">{{ spend_total }} {% if sprint %}this sprint{% else %}so far{% endif %}</span>
+  {% for name, initials, tone, amount, share in spend %}
+  <div class="spend"><span class="face {{ tone }}">{{ initials }}</span><span>{{ name }}</span><em>{{ amount }}</em><div class="track"><i style="width:{{ share }}%"></i></div></div>
+  {% else %}<p class="muted">No agent runs yet.</p>{% endfor %}
+</div>
 {% endblock %}

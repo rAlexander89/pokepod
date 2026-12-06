@@ -1,6 +1,12 @@
 <style>
-  .idle { margin-top:8px; font-size:12px; color:var(--warn); background:var(--warn-bg); border-radius:8px; padding:8px 10px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+  .idle { margin-top:10px; font-size:12px; color:var(--warn); background:var(--warn-bg); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
 </style>
 <div class="board" id="board">
-  {% for col in columns %}{% include "_column.html" %}{% endfor %}
+  {% for lane, label, tone, cols in lanes %}
+  <div class="lane" data-lane="{{ lane }}">
+    <header class="lanehead"><i class="dot {{ tone }}"></i>{{ label }}<span class="n" data-lane-count>{% set total = 0 %}{{ cols|map(attribute='tickets')|map('length')|sum }}</span></header>
+    {% for col in cols %}{% include "_column.html" %}{% endfor %}
+    <p class="empty">Nothing here.</p>
+  </div>
+  {% endfor %}
 </div>

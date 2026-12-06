@@ -7,36 +7,52 @@
   <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" defer></script>
   <script src="https://unpkg.com/alpinejs@3.14.8/dist/cdn.min.js" defer></script>
   <style>
-    :root { --bg:#fafeff; --panel:#fff; --fg:#161617; --muted:#666; --line:#e9e9e9; --accent:#f7be00; --accent-fg:#161617; --link:#0b63ce; --bad:#b3261e; --bad-bg:#fdf0ee; --ok:#2e7d32; --ok-bg:#eef7ee; --warn:#8a5300; --warn-bg:#fff6e0; --chip:#f1f3f4; --info:#0b63ce; --info-bg:#e8f1fd; --accent-soft:#fff8e1; --accent-line:#f0d98a; --accent-ink:#7a5b00; --h0:#2e7d32; --h1:#a15c00; --h2:#0b63ce; --h3:#6f42c1; --h4:#c2255c; --shadow:0 1px 3px rgba(0,0,0,.08); }
+    :root {
+      --bg:#f2f3f7; --panel:#fff; --fg:#1c2033; --muted:#5d6275; --line:#e5e6ee; --chip:#eef0f5;
+      --accent:#7c68ad; --accent-fg:#fff; --accent-soft:#e7e2f2; --accent-line:#cfc6e6; --accent-ink:#55438a; --link:#5b479a;
+      --ink-btn:#1b2032; --side:#dfe0e8; --rail:#e0dbe8; --hero:#e6e1ef;
+      --blue:#dae6f4; --blue-ink:#33567f; --blue-dot:#7f9cc4; --lav:#e2ddf0; --lav-ink:#55438a; --lav-dot:#8b77b8;
+      --sand:#f2e5cf; --sand-ink:#7a5718; --sand-dot:#c79a4b; --sage:#dcebe3; --sage-ink:#2f664c; --sage-dot:#74a58c;
+      --bad:#a8324a; --bad-bg:#f8e1e5; --ok:#2f6b4d; --ok-bg:#dcebe3; --warn:#7a5310; --warn-bg:#f6ead2; --info:#33567f; --info-bg:#dae6f4;
+      --h0:#2f6b4d; --h1:#7a5310; --h2:#33567f; --h3:#55438a; --h4:#a8324a;
+      --shadow:0 1px 2px rgba(35,30,60,.05), 0 6px 18px -8px rgba(35,30,60,.16);
+    }
     * { box-sizing:border-box; }
     html { accent-color:var(--accent); color-scheme:light; }
-    body { margin:0; font:14px/1.5 'Sanomat Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-           background:var(--bg); color:var(--fg); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
-    ::selection { background:color-mix(in srgb, var(--accent) 30%, transparent); }
-    :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
+    body { margin:0; font:14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+           background-color:#cfd6e2; background-image:radial-gradient(55% 55% at 0% 100%, #e6e2c8, transparent 70%), radial-gradient(70% 70% at 100% 85%, #a593b4, transparent 70%);
+           color:var(--fg); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; height:100vh; padding:14px; overflow:hidden; }
+    .app { display:grid; grid-template-columns:216px minmax(0,1fr); height:100%; background:var(--bg); border:1px solid rgba(255,255,255,.85); border-radius:26px; overflow:hidden; box-shadow:0 30px 70px -30px rgba(40,35,70,.45); }
+    .app.has-rail { grid-template-columns:216px minmax(0,1fr) 316px; }
+    .side { background:var(--side); padding:24px 14px 16px; display:flex; flex-direction:column; gap:16px; overflow-y:auto; }
+    .brand { display:block; color:var(--fg); text-decoration:none; padding:0 8px 4px; }
+    .brand b { display:block; font-size:21px; font-weight:700; letter-spacing:-.02em; line-height:1.15; }
+    .brand span { font-size:11px; color:var(--muted); }
+    .nav { display:flex; flex-direction:column; gap:3px; }
+    .nav a { display:flex; align-items:center; gap:11px; padding:10px 12px; border-radius:11px; color:#474c60; text-decoration:none; font-weight:500; }
+    .nav a:hover { background:rgba(255,255,255,.55); }
+    .nav a.on { background:#fff; color:var(--fg); font-weight:650; box-shadow:var(--shadow); }
+    .nav .count { margin-left:auto; background:var(--lav); color:var(--lav-ink); }
+    .side .foot { margin-top:auto; }
+    .ico { width:17px; height:17px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    .work { min-width:0; overflow-y:auto; }
+    .rail { background:var(--rail); padding:24px 18px; overflow-y:auto; display:flex; flex-direction:column; gap:18px; }
+    main { padding:28px 30px 40px; max-width:1500px; margin:0 auto; }
+    .subnav { display:flex; gap:6px; margin-bottom:20px; flex-wrap:wrap; }
+    .subnav a { padding:6px 13px; border-radius:999px; text-decoration:none; color:var(--muted); font-size:13px; font-weight:500; }
+    .subnav a.on { background:#fff; color:var(--fg); box-shadow:var(--shadow); }
+    .count { display:inline-block; min-width:20px; margin-left:6px; padding:0 6px; border-radius:999px; background:var(--accent); color:var(--accent-fg); font-size:11px; line-height:20px; text-align:center; font-weight:700; }
+    ::selection { background:color-mix(in srgb, var(--accent) 28%, transparent); }
+    :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:8px; }
+    h1, h2, h3 { letter-spacing:-.015em; font-weight:650; }
     input[type=text], input[type=search], input[type=password], input[type=email], input[type=url], input:not([type]), select, textarea { font:inherit; background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
     input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
-    * { scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
-    header.top { display:flex; align-items:center; gap:32px; padding:0 20px; min-height:50px; background:var(--panel);
-                 border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
-    header.top .brand { color:var(--fg); text-decoration:none; font-family:'Sanomat Serif', Georgia, 'Times New Roman', serif; font-style:italic; font-weight:600; font-size:18px; }
-    h1, h2, h3 { font-family:'Sanomat Serif', Georgia, 'Times New Roman', serif; font-weight:500; }
-    header.top nav { display:flex; gap:4px; }
-    header.top nav { overflow-x:auto; scrollbar-width:none; gap:24px; align-self:stretch; }
-    header.top nav a { color:var(--muted); text-decoration:none; padding:0; display:flex; align-items:center; font-weight:500; white-space:nowrap; border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .15s, border-color .15s; }
-    header.top nav a:hover { color:var(--fg); }
-    header.top nav a.on { color:var(--fg); border-bottom-color:var(--accent); }
-    .count { display:inline-block; min-width:18px; margin-left:6px; padding:0 5px; border-radius:999px; background:var(--accent); color:var(--accent-fg); font-size:11px; line-height:18px; text-align:center; font-weight:700; }
-    nav.sub { background:var(--bg); border-bottom:1px solid var(--line); }
-    nav.sub > div { max-width:1680px; margin:0 auto; padding:0 20px; display:flex; gap:20px; overflow-x:auto; }
-    nav.sub a { padding:10px 0; margin-bottom:-1px; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; white-space:nowrap; font-size:13px; }
-    nav.sub a:hover { color:var(--fg); }
-    nav.sub a.on { color:var(--fg); font-weight:600; border-bottom-color:var(--accent); }
-    .list { list-style:none; margin:0; padding:0; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); }
+    * { scrollbar-width:thin; scrollbar-color:#c6c5d4 transparent; }
+    .list { list-style:none; margin:0; padding:0; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
     .list > li { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); }
     .list > li:last-child { border-bottom:0; }
     .list > li.muted { justify-content:flex-start; }
-    table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; box-shadow:var(--shadow); }
+    table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; box-shadow:var(--shadow); }
     th { text-align:left; font-size:12px; font-weight:600; color:var(--muted); padding:10px 16px; border-bottom:1px solid var(--line); background:var(--bg); }
     td { padding:12px 16px; border-bottom:1px solid var(--line); vertical-align:middle; }
     tr:last-child > td { border-bottom:0; }
@@ -55,8 +71,7 @@
     button.danger:hover { border-color:var(--bad); background:var(--bad-bg); }
     .page-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:20px; }
     .page-head p { margin:0; max-width:70ch; }
-    main { padding:24px 20px 48px; max-width:1680px; margin:0 auto; }
-    h1 { font-size:22px; line-height:1.25; margin:0 0 6px; text-wrap:balance; }
+    h1 { font-size:25px; line-height:1.25; margin:0 0 6px; text-wrap:balance; }
     h2 { font-size:15px; font-weight:600; color:var(--fg); margin:32px 0 10px; }
     .muted { color:var(--muted); }
     .bad { color:var(--bad); } .ok { color:var(--ok); } .warn { color:var(--warn); }
@@ -72,21 +87,31 @@
     .chip.bad { background:var(--bad-bg); color:var(--bad); }
     .chip.ok { background:var(--ok-bg); color:var(--ok); }
     .chip.warn { background:var(--warn-bg); color:var(--warn); }
-    button, .btn { font:inherit; font-size:13px; padding:6px 12px; border-radius:7px; border:1px solid var(--line);
+    button, .btn { font:inherit; font-size:13px; padding:6px 12px; border-radius:10px; border:1px solid var(--line);
                    background:var(--panel); color:var(--fg); cursor:pointer; text-decoration:none; display:inline-block; }
     button { white-space:nowrap; transition:border-color .15s, background-color .15s, opacity .15s; }
     button:hover, .btn:hover { border-color:var(--muted); }
-    button.primary:hover { border-color:var(--accent); }
+    button.primary:hover { border-color:var(--ink-btn); }
     button:active:not(:disabled) { transform:translateY(1px); }
     button.primary:hover { filter:brightness(1.08); }
-    button.primary { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
+    button.primary { background:var(--ink-btn); color:#fff; border-color:var(--ink-btn); font-weight:600; }
     button:disabled { opacity:.5; cursor:not-allowed; }
     input[type=checkbox] { margin-right:4px; }
     form { margin:0; }
     a { color:var(--link); }
     code, pre { font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
     pre { background:var(--chip); padding:10px; border-radius:8px; overflow:auto; max-height:260px; white-space:pre-wrap; }
-    @media (max-width:640px) { header.top { gap:14px; padding:0 14px; } header.top nav { gap:14px; font-size:13px; } main { padding:16px 14px 40px; } }
+    @media (max-width:1240px) {
+      .app.has-rail { grid-template-columns:200px minmax(0,1fr); grid-auto-rows:max-content; overflow-y:auto; }
+      .app.has-rail .side { grid-row:span 2; position:sticky; top:0; height:calc(100vh - 30px); }
+      .app.has-rail .work { overflow:visible; } .app.has-rail .rail { grid-column:2; overflow:visible; }
+    }
+    @media (max-width:760px) {
+      body { padding:0; height:auto; overflow:auto; }
+      .app, .app.has-rail { display:block; height:auto; min-height:100vh; border-radius:0; overflow:visible; }
+      .side, .app.has-rail .side { position:static; height:auto; padding:14px; } .side .sidecard, .side .foot { display:none; }
+      .nav { flex-direction:row; overflow-x:auto; } .nav a { white-space:nowrap; } main { padding:18px 14px 40px; } table { display:block; overflow-x:auto; }
+    }
     @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
   </style>
 </head>
@@ -97,32 +122,40 @@
   {% elif path.startswith('/board/outbox') or path.startswith('/runs') or path.startswith('/notifications') or path.startswith('/usage') %}{% set sec = 'activity' %}
   {% elif path.startswith('/settings') or path.startswith('/links') %}{% set sec = 'settings' %}
   {% else %}{% set sec = 'board' %}{% endif %}
-  <header class="top">
-    <a class="brand" href="/agents">pokepod</a>
-    <nav aria-label="Main">
-      <a href="/agents" class="{% if sec == 'board' %}on{% endif %}">Board</a>
-      <a href="/board/backlog" class="{% if sec == 'backlog' %}on{% endif %}">Backlog</a>
-      <a href="/board/sprints" class="{% if sec == 'sprints' %}on{% endif %}">Sprints</a>
-      <a href="/runs" class="{% if sec == 'activity' %}on{% endif %}">Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
-      <a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">Settings</a>
-      {% for label, href in (plugin_tabs or []) if label != 'Agents' %}<a href="{{ href }}" class="{% if path == href %}on{% endif %}">{{ label }}</a>
-      {% endfor %}
-    </nav>
-  </header>
-  {% if sec == 'activity' %}
-  <nav class="sub" aria-label="Activity"><div>
-    <a href="/runs" class="{% if path.startswith('/runs') %}on{% endif %}">Runs</a>
-    <a href="/usage" class="{% if path.startswith('/usage') %}on{% endif %}">Tokens</a>
-    <a href="/board/outbox" class="{% if path.startswith('/board/outbox') %}on{% endif %}">Jira queue</a>
-    <a href="/notifications" class="{% if path.startswith('/notifications') %}on{% endif %}">Notifications{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
-  </div></nav>
-  {% elif sec == 'settings' %}
-  <nav class="sub" aria-label="Settings"><div>
-    <a href="/settings" class="{% if path.startswith('/settings') %}on{% endif %}">Connections</a>
-    <a href="/links" class="{% if path.startswith('/links') %}on{% endif %}">Repos and boards</a>
-  </div></nav>
-  {% endif %}
-  <main>{% block content %}{% endblock %}</main>
+  {% from "_icons.html" import icon %}
+  {% set rail_html %}{% block rail %}{% endblock %}{% endset %}
+  <div class="app {% if rail_html.strip() %}has-rail{% endif %}">
+    <aside class="side">
+      <a class="brand" href="/agents"><b>pokepod</b><span>Pocket Pod</span></a>
+      <nav class="nav" aria-label="Main">
+        <a href="/agents" class="{% if sec == 'board' and path.startswith('/agents') and not path.startswith('/agents-admin') or path.startswith('/board/ticket') %}on{% endif %}">{{ icon('board') }}Board</a>
+        <a href="/board/backlog" class="{% if sec == 'backlog' %}on{% endif %}">{{ icon('backlog') }}Backlog</a>
+        <a href="/board/sprints" class="{% if sec == 'sprints' %}on{% endif %}">{{ icon('sprints') }}Sprints</a>
+        <a href="/usage" class="{% if path.startswith('/usage') %}on{% endif %}">{{ icon('tokens') }}Tokens</a>
+        {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}" class="{% if path.startswith(href) %}on{% endif %}">{{ icon('agents') if label == 'Agents' else icon('link') }}{{ label }}</a>
+        {% endfor %}
+        <a href="/runs" class="{% if sec == 'activity' and not path.startswith('/usage') %}on{% endif %}">{{ icon('activity') }}Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
+      </nav>
+      <div class="sidecard">{% block sidecard %}{% endblock %}</div>
+      <nav class="nav foot" aria-label="Settings"><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
+    </aside>
+    <div class="work"><main>
+      {% if sec == 'activity' and not path.startswith('/usage') %}
+      <nav class="subnav" aria-label="Activity">
+        <a href="/runs" class="{% if path.startswith('/runs') %}on{% endif %}">Runs</a>
+        <a href="/board/outbox" class="{% if path.startswith('/board/outbox') %}on{% endif %}">Jira queue</a>
+        <a href="/notifications" class="{% if path.startswith('/notifications') %}on{% endif %}">Notifications{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
+      </nav>
+      {% elif sec == 'settings' %}
+      <nav class="subnav" aria-label="Settings">
+        <a href="/settings" class="{% if path.startswith('/settings') %}on{% endif %}">Connections</a>
+        <a href="/links" class="{% if path.startswith('/links') %}on{% endif %}">Repos and boards</a>
+      </nav>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main></div>
+    {% if rail_html.strip() %}<aside class="rail">{{ rail_html|safe }}</aside>{% endif %}
+  </div>
 <script>
 // The page listens to one server-sent stream. The server sends events only for what changed.
 // Each event calls one method. The browser never polls, so scroll position and typed text are kept.
@@ -157,8 +190,32 @@
     cardRemove: function (m) { var old = this.card(m.key); if (old) old.remove(); }
   };
   var Panels = {
-    state: function (m) { var a = document.getElementById('activity'); if (a && a.innerHTML !== m.html) a.innerHTML = m.html; },
+    state: function (m) { var a = document.getElementById('activity'); if (a && a.innerHTML !== m.html) a.innerHTML = m.html; Job.show(fresh(m.html)); },
     live: function (m) { var l = document.getElementById('ticket-live'); if (l && l.innerHTML !== m.html) l.innerHTML = m.html; }
+  };
+  // The one background job (a sync, an agent pass, a merge): running, done or failed, on all pages, without a reload.
+  // The buttons that wait for it come back when it ends; data-off marks one that is unavailable for another reason.
+  var hideTimer;
+  var Job = {
+    show: function (s) {
+      var running = s.dataset.running, last = s.dataset.last, failed = last.indexOf(': failed') >= 0;
+      var recent = Date.now() / 1000 - Number(s.dataset.finished) < 15;
+      var pill = document.getElementById('job');
+      var said = running ? running + '…' : last;
+      clearTimeout(hideTimer);
+      pill.hidden = !(running || (last && (failed || recent)));
+      pill.className = 'toast job ' + (running ? 'busy' : failed ? 'error' : 'success');
+      pill.textContent = said.charAt(0).toUpperCase() + said.slice(1);
+      if (!running && !failed && recent) hideTimer = setTimeout(function () { pill.hidden = true; }, 8000);
+      document.querySelectorAll('[data-job-button]').forEach(function (btn) {
+        btn.disabled = !!running || btn.hasAttribute('data-off');
+        btn.classList.toggle('working', !!running && btn.dataset.jobButton === running);
+      });
+      document.querySelectorAll('[data-job-text]').forEach(function (el) {
+        var text = running ? el.dataset.busy.replace('{job}', running) : el.dataset.jobText;
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }
   };
   var handlers = {
     'column.update': function (m) { Board.columnUpdate(m); },
@@ -209,6 +266,7 @@
 })();
 </script>
 <div id="toast-stack" aria-live="polite">
+  <div id="job" class="toast job" role="status" hidden></div>
   {% for n in toast_notices or [] %}
   <div class="toast {{ n.kind }}">
     <div class="t-head">{{ n.kind }} &middot; {{ n.source }}{% if n.ticket %} &middot; {{ n.ticket }}{% if n.stage %} @ {{ n.stage }}{% endif %}{% endif %}</div>
@@ -226,6 +284,11 @@
   #confirm-dialog::backdrop { background:rgba(22,22,23,.35); }
   #confirm-dialog h3 { margin:0 0 8px; font-size:18px; }
   #confirm-dialog p { margin:0 0 20px; line-height:1.5; }
+  .toast.job { font-weight:600; max-width:380px; overflow-wrap:anywhere; } .toast[hidden] { display:none; }
+  .toast.job.busy::before { content:""; display:inline-block; width:12px; height:12px; margin-right:9px; vertical-align:-1px; border:2px solid var(--accent-line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  button.working .ico { animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .toast.job.busy::before, button.working .ico { animation:none; } }
   .cd-actions { display:flex; justify-content:flex-end; gap:8px; }
   #toast-stack { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 10px; max-width: 380px; z-index: 1000; }
   .toast { background: var(--bg, #fff); color: var(--fg, #111); border: 1px solid var(--line, #ccc); border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.12); }

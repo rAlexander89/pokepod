@@ -153,6 +153,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             beats = 0
             while True:
                 msgs: list[dict] = []
+                busy = False
                 try:
                     board = PipelineBoardViewModel.load(container)
                     cols: dict[str, tuple[bool, str]] = {}
@@ -162,7 +163,9 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                         for card in col.tickets:
                             cards[card.key] = (col.stage, render_to_string(card))
                     msgs.extend(board_events(prev_cards, prev_cols, cards, cols))
-                    state_html = render_to_string(ActivityViewModel.load())
+                    activity_vm = ActivityViewModel.load()
+                    busy = bool(activity_vm.state["running"])
+                    state_html = render_to_string(activity_vm)
                     if state_html != prev_state:
                         msgs.append({"type": "state", "html": state_html})
                         prev_state = state_html
@@ -190,7 +193,9 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                 beats += 1
                 if beats % 15 == 0:
                     yield ": keep-alive\n\n"
-                signals.changed.wait(15.0)  # woken by each engine cycle or webhook; 15s is only a safety net
+                # Woken by each engine cycle or webhook. A job ending wakes nothing, so look each second while one
+                # runs, and the page says it is done at once; otherwise 15s is only a safety net.
+                signals.changed.wait(1.0 if busy else 15.0)
                 signals.changed.clear()
 
         return StreamingResponse(frames(), media_type="text/event-stream",

@@ -1,0 +1,20 @@
+{% macro icon(name) -%}
+<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+{%- if name == 'board' %}<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="6" height="5" rx="1.5"/><rect x="4" y="14" width="7" height="6" rx="1.5"/><rect x="14" y="12" width="6" height="8" rx="1.5"/>
+{%- elif name == 'backlog' %}<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h4"/>
+{%- elif name == 'sprints' %}<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>
+{%- elif name == 'tokens' %}<path d="M6 19v-6M12 19V5M18 19v-9"/>
+{%- elif name == 'agents' %}<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-4.8 5.5-4.8s4.9 1.600 5.5 4.8M16 6.2a3 3 0 0 1 0 5.6M17.5 14.6c1.8.7 2.700 2.2 3 4.4"/>
+{%- elif name == 'activity' %}<path d="M3 12h4l2.5-6 4 12 2.500-6h5"/>
+{%- elif name == 'settings' %}<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.100 2.100M16.300 16.300l2.100 2.100M18.4 5.6l-2.100 2.100M7.700 16.300l-2.100 2.100"/>
+{%- elif name == 'bell' %}<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15zM10 21h4"/>
+{%- elif name == 'sync' %}<path d="M5 11a7 7 0 0 1 12-4l2 2M19 4v5h-5M19 13a7 7 0 0 1-12 4l-2-2M5 20v-5h5"/>
+{%- elif name == 'send' %}<path d="M4 12 20 4l-5 16-3-7z"/>
+{%- elif name == 'play' %}<path d="M8 5l11 7-11 7z"/>
+{%- elif name == 'pause' %}<path d="M9 5v14M15 5v14"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>
+{%- elif name == 'flag' %}<path d="M6 21V4h11l-2 4 2 4H6"/>
+{%- elif name == 'queue' %}<path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5"/>
+{%- elif name == 'link' %}<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>
+{%- endif %}</svg>
+{%- endmacro %}

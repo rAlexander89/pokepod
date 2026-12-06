@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from pokepod.domain.delivery.branches import branch_for
+from pokepod.domain.delivery.branches import OLD_PREFIX, PREFIX, branch_for
 
 Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
@@ -73,7 +73,8 @@ class GitWorkspace:
     def diff_range(self, key: str) -> str:
         main = self._main_ref()
         # Local merges read "Merge <branch> (KEY)"; GitHub's read "Merge pull request #N from <owner>/<branch>".
-        pattern = rf"^Merge (pull request #[0-9]+ from [^ ]+/)?{re.escape(branch_for(key))}( |$)"
+        names = f"({re.escape(PREFIX)}|{re.escape(OLD_PREFIX)}){re.escape(key)}"
+        pattern = rf"^Merge (pull request #[0-9]+ from [^ ]+/)?{names}( |$)"
         proc = run_git(["git", "log", main, "--merges", "--format=%H", "-1", "-E", f"--grep={pattern}"], self._repo)
         merge_commit = proc.stdout.strip()
         if merge_commit:

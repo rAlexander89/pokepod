@@ -2,7 +2,7 @@
   <span class="muted">{% if tab == 'sprints' %}Sprints, closing and releases{% elif tab == 'backlog' %}Tickets waiting for a sprint{% else %}Live pipeline{% endif %}</span>
   <form method="post" action="/agents/jira/sync">
     <input type="hidden" name="next" value="{{ '/board/backlog' if tab == 'backlog' else '/agents' }}">
-    <button {% if state is defined and state.running %}disabled{% endif %}>Sync from Jira</button>
+    <button data-job-button="jira sync" {% if state is defined and state.running %}disabled{% endif %}>Sync from Jira</button>
   </form>
 </div>
 <style>

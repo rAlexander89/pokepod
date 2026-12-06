@@ -120,7 +120,7 @@ def test_dev_run_gets_its_own_branch_worktree_and_scoped_gateway(tmp_path, repo,
     assert res.run.exit_code == 0
     wt = world.tmp_path / "runs" / "worktrees" / "ABC-1"
     assert wt.is_dir()
-    assert git(["rev-parse", "--abbrev-ref", "HEAD"], wt) == "agent/ABC-1"
+    assert git(["rev-parse", "--abbrev-ref", "HEAD"], wt) == "pp-ABC-1"
     argv = world.calls[0]["argv"]
     assert "--strict-mcp-config" in argv
     assert "Edit" in argv[argv.index("--tools") + 1:argv.index("--allowedTools")]
@@ -474,7 +474,7 @@ def test_a_local_repo_merges_on_its_own_and_counts_as_dev(world):
 def test_diff_range_uses_the_merge_commit_once_merged(world):
     world.branch_with_change()
     git(["checkout", "main"], world.repo)
-    git(["merge", "--no-ff", "agent/ABC-1", "-m", "Merge agent/ABC-1 (ABC-1)"], world.repo)
+    git(["merge", "--no-ff", "pp-ABC-1", "-m", "Merge pp-ABC-1 (ABC-1)"], world.repo)
     spec = world.workspace.diff_range("ABC-1")
     assert ".." in spec
     assert "app.txt" in git(["diff", "--stat", spec], world.repo)

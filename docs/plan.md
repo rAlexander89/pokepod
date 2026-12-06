@@ -119,7 +119,7 @@ repo's AI instructions file.
 ## 7. Repos and the cycle
 
 - Each linked repo is a local git repository. Its `main` branch is the internal `main`.
-- Dev works on `agent/<KEY>-<slug>`, cut from the internal `main`.
+- Dev works on `pp-<KEY>`, cut from the internal `main`.
 - An internal PR is reviewed by the PR review agent. QA and performance run against the
   branch before anything leaves the machine.
 - A branch merges into the internal `main` after PR review, performance review,
