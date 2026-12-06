@@ -194,7 +194,7 @@ def test_the_plugin_provides_an_item_source_named_jira(tmp_path):
     boxes = []
     Plugin().register(Host())
     assert boxes == [("connection", ["site", "email", "token"])]
-    assert set(seen) == {("ItemSource", "jira"), ("SprintManager", "jira")}
+    assert set(seen) == {("ItemSource", "jira"), ("SprintManager", "jira"), ("TrackerClient", "jira")}
     made = seen[("ItemSource", "jira")](agent_runner=FakeRunner(), tickets=FakeTickets(), outbox=FakeOutbox(),
                                         sync=FakeSync(), scratch_dir=str(tmp_path))
     assert isinstance(made, JiraItemSource)

@@ -154,3 +154,22 @@ def test_a_definition_with_no_grants_keeps_the_runners_profile(parts):
     svc.run("qa", "K-1", access=True, model="m")
     req = runner.requests[-1]
     assert req.tools == () and "WF_TOOLS" not in req.gateway_env
+
+
+def test_the_runner_gets_the_whole_task_not_just_the_ticket_brief(parts):
+    state, svc, runs, runner, ws = parts
+    svc._queries = Queries(detail("regression", [{"author": "qa", "body": "my old verdict"},
+                                                 {"author": "dev", "body": "fixed it"}]))
+    svc.run("qa", "K-1", access=True, model="m", regression_url="https://dev.test")
+    first = runner.requests[-1].prompt
+    assert "- dev: fixed it" in first and "my old verdict" not in first  # a role reviews afresh
+    assert "Previous qa run on this ticket: none." in first
+    assert "Deployed to dev at main commit unknown." in first
+    svc.run("qa", "K-1", access=True, model="m")
+    assert "Previous qa run on this ticket: ok" in runner.requests[-1].prompt
+
+
+def test_a_triage_run_is_given_the_triage_report(parts):
+    state, svc, runs, runner, ws = parts
+    svc.run("triage", "K-1", access=True, model="m")
+    assert "You have sent this ticket back 0 time(s) of 3 allowed." in runner.requests[-1].prompt

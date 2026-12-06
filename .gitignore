@@ -6,3 +6,5 @@ wf.sqlite*
 __pycache__/
 *.egg-info/
 runs/
+
+workflow.json.bak-*

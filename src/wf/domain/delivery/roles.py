@@ -8,7 +8,6 @@ from wf.domain.shared.stage import Stage
 # Which role runs in each stage. Stages not listed have no agent.
 STAGE_ROLE: dict[Stage, Role | None] = {
     Stage.IN_REFINEMENT: Role.PRODUCT,  # product and staff take turns here: see next_refinement_role
-    Stage.HOTFIX_REVIEW: Role.STAFF,
     Stage.READY_FOR_DEV: Role.DEV,
     Stage.IN_DEV: Role.DEV,
     Stage.PR_OPEN: Role.PR_REVIEW,

@@ -71,6 +71,10 @@ class OutboxQueue(Protocol):
         """Queue a move of the Jira ticket to `stage`. Older pending moves of the ticket are superseded."""
         ...
 
+    def supersede_pending(self, ticket_key: str, now: int) -> int:
+        """Drop the ticket's pending moves, because the ticket has moved on to a stage with no Jira status. Returns how many."""
+        ...
+
     def pending(self) -> list[dict]:
         """Pending moves, oldest first: id, ticket_key, target_stage, project_key, jira_status."""
         ...

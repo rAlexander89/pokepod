@@ -119,6 +119,11 @@ class SqliteOutboxQueue:
             (now, ticket_key, cur.lastrowid))
         return cur.lastrowid
 
+    def supersede_pending(self, ticket_key: str, now: int) -> int:
+        return self._conn.execute(
+            "update outbox set status = 'superseded', updated_at = ? "
+            "where ticket_key = ? and kind = 'transition' and status = 'pending'", (now, ticket_key)).rowcount
+
     def pending(self) -> list[dict]:
         rows = self._conn.execute(
             "select o.id, o.ticket_key, o.target_stage, t.project_key, t.jira_status "

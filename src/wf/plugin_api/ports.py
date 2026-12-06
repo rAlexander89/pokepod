@@ -74,6 +74,36 @@ class SprintManager(Protocol):
 
 
 @runtime_checkable
+class TrackerClient(Protocol):
+    """The tracker's day-to-day reads and writes over its own API, with credentials it holds (see SprintManager). The
+    core uses it when `configured()` is true, and falls back to the agent connector when it is not."""
+
+    def configured(self) -> bool:
+        """Whether it has credentials to act with."""
+        ...
+
+    def sync_payload(self) -> dict:
+        """The user's tickets in the sync shape the board applies: kind, projects, sprints, tickets, comments."""
+        ...
+
+    def observe_items(self, keys: list[str]) -> dict:
+        """{key: {"status": current status name, "transitions": [{"id", "to"}]}}; a key it cannot read is left out."""
+        ...
+
+    def send_transitions(self, sends: list[dict]) -> list[dict]:
+        """Apply queued moves (each: id, key, transition_id, to_status). One entry per send: id, ok, jira_status, error."""
+        ...
+
+    def link_blocks(self, pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """Create "blocks" links, the first item blocking the second. Returns the pairs it linked."""
+        ...
+
+    def move_to_sprint(self, keys: list[str], sprint_id: str) -> list[str]:
+        """Put items into a sprint and change nothing else. Returns the keys moved."""
+        ...
+
+
+@runtime_checkable
 class SourceControl(Protocol):
     """Where code lives and changes are proposed: a forge."""
 

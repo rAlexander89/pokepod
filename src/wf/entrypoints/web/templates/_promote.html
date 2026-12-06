@@ -5,8 +5,7 @@
     <span><b>Promote main to prod</b><br>
       <span class="muted">Deploys the latest commit of GitHub's main with <code>deploy-prod.yml</code>.
         {% if promote.state != 'ready' %}{{ promote.reason }}{% endif %}</span></span>
-    <form method="post" action="/agents/release" class="row">
-      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
+    <form method="post" action="/agents/release" class="row" data-confirm-title="Promote main to prod?" data-confirm="This starts deploy-prod.yml on GitHub's main. The steps below show its progress. It deploys to production." data-confirm-label="Promote to prod">
       <button class="primary" {% if promote.state != 'ready' %}disabled{% endif %}>Promote main to prod</button>
     </form>
   </div>
@@ -24,14 +23,19 @@
   {% endif %}
 </div>
 <style>
-  .pflow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:12px; }
-  .pstep { padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--muted);
-           font-size:12px; text-decoration:none; white-space:nowrap; }
+  .pflow { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:8px; margin-top:14px; counter-reset:pstep; }
+  .pstep { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--muted);
+           font-size:13px; text-decoration:none; min-width:0; counter-increment:pstep; }
+  .pstep::before { content:counter(pstep); flex:0 0 auto; width:20px; height:20px; border-radius:50%; background:var(--chip); color:var(--muted); font-size:11px; font-weight:700; line-height:20px; text-align:center; }
+  .pstep.success::before { content:"\2713"; background:var(--ok); color:#fff; }
+  .pstep.failed::before { content:"!"; background:var(--bad); color:#fff; }
+  .pstep.running::before { background:var(--warn); color:#fff; }
+  .pstep.final::before { content:"\2192"; }
   .pstep.skipped, .pstep.cancelled { opacity:.55; border-style:dashed; }
   .pstep.running { border-color:var(--warn); background:var(--warn-bg); color:var(--warn); }
   .pstep.success { border-color:var(--ok); background:var(--ok-bg); color:var(--ok); }
   .pstep.failed { border-color:var(--bad); background:var(--bad-bg); color:var(--bad); }
   .pstep.final { font-weight:600; }
-  .parrow { color:var(--muted); }
+  .parrow { display:none; }
 </style>
 {% endif %}

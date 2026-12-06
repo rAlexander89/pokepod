@@ -5,7 +5,6 @@ def test_common_status_names_match_one_stage():
     cases = {
         "Backlog": "backlog",
         "In refinement": "in_refinement",
-        "Hotfix review": "hotfix_review",
         "Ready for dev": "ready_for_dev",
         "Ready for development": "ready_for_dev",
         "Dev in progress": "in_dev",

@@ -8,8 +8,10 @@ from wf.domain.board.events import TicketMoved
 
 def queue_transition(uow: BoardUnitOfWork, ticket_key: str, project_key: str, stage: str, actor: str,
                      now: int) -> int | None:
-    """Queue a move of the real Jira ticket to the status mapped to `stage`. None if the stage has none."""
+    """Queue a move of the real Jira ticket to the status mapped to `stage`. None if the stage has none; then the
+    ticket's older pending moves are dropped, since they aim at a stage the ticket has already left."""
     if uow.mappings.status_for(project_key, stage) is None:
+        uow.outbox.supersede_pending(ticket_key, now)
         return None
     return uow.outbox.enqueue_transition(ticket_key, stage, actor, now)
 

@@ -31,6 +31,14 @@ def test_a_newer_move_supersedes_the_older_pending_one(conn, tickets):
     assert [r["target_stage"] for r in pending_rows(conn, "superseded")] == ["in_dev"]
 
 
+def test_a_move_to_a_stage_with_no_jira_status_drops_the_older_pending_move(conn, tickets):
+    tickets.move_stage("ABC-1", "in_dev", actor="user", reason="start")
+    conn.execute("delete from stage_mapping where project_key = 'ABC' and stage = 'pr_open'")
+    tickets.move_stage("ABC-1", "pr_open", actor="dev", reason="PR opened")
+    assert pending_rows(conn) == []
+    assert [r["target_stage"] for r in pending_rows(conn, "superseded")] == ["in_dev"]
+
+
 def test_a_jira_side_status_change_is_not_queued_back(conn):
     sync(conn, {
         "kind": "active",

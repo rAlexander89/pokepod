@@ -141,7 +141,11 @@ def format_audit(rows, largest) -> str:
 
 
 def cmd_usage(args) -> int:
-    ledger = _container(args).usage_log()
+    container = _container(args)
+    ledger = container.usage_log()
+    if args.backfill:
+        recorded, missing = container.backfill_usage()
+        print(f"backfilled {recorded} run(s) from their logs; {missing} have no token count")
     print(format_audit(ledger.audit(), ledger.largest_calls()))
     return 0
 
@@ -700,6 +704,7 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
 
     us = sub.add_parser("usage", help="audit token use per agent from the local ledger")
     us.add_argument("--db", default=None, help="SQLite file (default: $WF_DB or ./wf.sqlite)")
+    us.add_argument("--backfill", action="store_true", help="first record tokens for past runs, from their logs")
     us.set_defaults(func=cmd_usage)
 
     rt = sub.add_parser("route", help="show which agent owns a ticket status")

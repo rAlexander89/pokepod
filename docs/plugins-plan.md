@@ -1,6 +1,7 @@
 # Plan: a core engine and plugind plugins
 
-Status: proposal, nothing built. Branch: `plugins`.
+Status: in progress, updated 2026-11-20. Four plugins are built (`github`, `jira`, `claude-code`, `agents`); see
+"Progress log" and "What is left, and what to do next" at the end for the latest. Branch: `plugins`.
 
 ## Goal
 
@@ -408,3 +409,92 @@ Open:
   only if it still works after the MCP endpoint change scheduled for 2027-03-01.
 - **Tool lifecycle, later.** `refresh_auth` (renewing tokens before they expire) is deferred until a v1 plugin needs it.
   The v1 lifecycle is `setup`, `health`, and `teardown`.
+
+## Progress log
+
+Newest first. Each line names the commit; the suite was green at each (937 tests at the last one).
+
+**2026-11-20: sprints, closing a sprint, and promoting to prod**
+
+- `b603fe5` Promote bar: only the step running now is yellow. GitHub reports steps not yet started as `pending`; those are
+  waiting.
+- `46bfefb`, `df8331c` Close sprint reads every ticket in the sprint from Jira, then walks each Done ticket through
+  Jira's workflow to a Done status, one move at a time (the workflow has no direct move to Done). It never returns to a
+  status it has been in, and stops after 12 moves. A ticket that cannot be walked keeps the sprint open and says why.
+- `3972c38` Live progress panel on the Sprints page: a step per action, the request sent and the answer for each call
+  (method, path, body, status, time, summary), no credentials. It refreshes itself and reloads the page once at the end.
+  `Trail` and `OperationLog` in `application/harness/trail.py`; one latest operation, in memory.
+- `7442263` Settings page (`/settings`). A plugin adds a box with `Host.settings_box`: fields, a save handler, current
+  non-secret values, a status line. Secrets are never read back; blank means keep the saved one. The Jira connection is
+  the first box.
+- `bdd636d` The Jira plugin implements a new `SprintManager` port: it checks the site, email and API token with Jira and
+  keeps them in an owner-only file (`~/.config/wf/jira.env`, or `WF_JIRA_CREDENTIALS`; environment variables win), and it
+  creates, reads and closes sprints over REST, because the Atlassian connector has no tool for that. Closing creates the
+  next sprint if none is upcoming (name = trailing number + 1), moves not-Done tickets into it, closes, and syncs.
+- `63abc7b`, `bf52fd9`, `c50c067`, `9e9ee99` Promote main to prod from the Sprints page: one standing button that starts
+  the repo's `deploy-prod.yml` for GitHub's main. It is blocked while any sprint is active. The bar shows that run's steps
+  (step 1 > step 2 > ... > Deployed) in grey, yellow, green and red. It shows only a deploy wf started. The per-ticket prod
+  button is gone.
+- `ef0aa92` The GitHub plugin lists a repo's workflows with one `gh` call per workflow; these now run side by side, are
+  cached for 60 seconds, and every `gh` call times out after a minute.
+- `04836e2` Sprints tab (every sprint, done counts, prod state); carry-over panel for not-Done tickets left in a closed
+  sprint; Pipeline board layout (a read-only top row naming every column when some are empty, and only the columns with
+  tickets below it); `?sample=1` previews it with two static cards that exist only in the page.
+- `018df75` Triage agent, one run per ticket at a time, QA tools, the workflow defined in one place, error notices that
+  carry a ticket and a stage (migration 9), and ticket diffs taken against `origin/main` (GitHub's "Merge pull request"
+  commits are recognised).
+
+Plugin API changes, all additions, snapshot regenerated each time: `SprintManager` (`configured`, `save_credentials`,
+`get_sprint`, `create_sprint`, `complete_sprint`, `sprint_issues`, `finish_issue`, `observe`), `SettingField`, and
+`Host.settings_box`. The GitHub plugin gained `workflows`, `dispatch` and steps on `jobs`. The Jira plugin now provides
+`ItemSource` and `SprintManager`.
+
+Found along the way, and fixed: a sprint closed in Jira stays "active" here, and its tickets are dropped by the next
+sync, because the sync reads only open sprints. Every sync now asks Jira for the state of each sprint that is not closed
+(`reconcile_sprints`, needs the REST credentials), and a test pins the behaviour.
+
+## What is left, and what to do next
+
+Settled on 2026-11-21:
+
+1. **Jira transport is REST.** The Jira plugin provides a new `TrackerClient` port (`sync_payload`, `observe_items`,
+   `send_transitions`, `link_blocks`, `move_to_sprint`) over the same credentials the Settings box saves. The sync read
+   and the outbox sends use it whenever credentials exist (`RestFirstTracker` in `bootstrap.py`); the Atlassian
+   connector path remains only as a fallback for a user with no saved credentials. Checked live and read-only: the
+   search, paging and field mapping work (zero tickets came back because every FKST ticket is already Deployed to prod
+   and no sprint is open).
+2. **The nine stale moves are gone.** Cause: a move to a stage with no Jira status queued nothing and also left the older
+   pending move in place. Now such a move supersedes the ticket's older pending moves. The nine live rows were marked
+   superseded.
+3. **Hotfix review** is removed (a hotfix is a label). Core migration 10 is applied to the live database.
+
+Still open: which Jira status counts as "Done" for a closed sprint. "Deployed to prod" is the only Done-category status
+in FKST, so walking tickets to Done says they are deployed to prod before any promote. Options: add a "Done (on dev)"
+status in Jira, walk to a configured status, or walk only after the prod deploy succeeds.
+
+Gaps found, not yet fixed:
+
+- Sync finds a sprint only if it holds one of your tickets, so a new, empty sprint is not listed. Read the board's
+  sprints over REST (`/rest/agile/1.0/board/{id}/sprint`) in `reconcile_sprints`.
+- A promote is followed only through the Done tickets it is noted on. With none Done, the deploy runs but the bar does
+  not follow it.
+- Not yet run live: creating the next sprint, moving not-Done tickets through the connector, and completing the sprint
+  (only the walk to Done ran against the real Jira); and the bar's colouring through a whole deploy (watched mid-run once).
+- Settings has one box. Add boxes for the GitHub plugin (the webhook secret is read from `WF_GITHUB_WEBHOOK_SECRET`; hook
+  714127090 points at a dead tunnel) and for the Claude Code plugin.
+
+Hygiene:
+
+- A Jira API token was pasted into a chat on 2026-11-20. Revoke it at id.atlassian.com and create a new one in Settings.
+- `workflow.json.bak-*` is now in `.gitignore`. Nothing is pushed; the branch is named `plugins`.
+- `docs/TODO.md` still lists the Jira webhook steps from before; fold it into this file or update it.
+
+Next, in order:
+
+1. Settle items 1 and 2 above.
+2. Close the next sprint for real with the panel open, and fix whatever the create and move steps show.
+3. Read the board's sprints over REST in `reconcile_sprints` (sync and sends are already REST).
+4. Add the GitHub and Claude Code settings boxes.
+5. Continue the plan's own phases: 6 (extract `wf-workflow`), 7 (instance upgrades), 8 (publish: remove sample keys such
+   as `FKST-29` and `gitlab.local` from docs and tests, and make `wf-plugin-api` its own package).
+

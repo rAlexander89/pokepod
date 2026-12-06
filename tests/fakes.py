@@ -229,6 +229,14 @@ class MemoryOutboxQueue:
         self._s.outbox.append(row)
         return row["id"]
 
+    def supersede_pending(self, ticket_key, now):
+        n = 0
+        for row in self._s.outbox:
+            if row["ticket_key"] == ticket_key and row["status"] == "pending":
+                row["status"] = "superseded"
+                n += 1
+        return n
+
     def pending(self):
         out = []
         for r in self._s.outbox:

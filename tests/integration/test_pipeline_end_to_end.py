@@ -255,6 +255,14 @@ def test_the_removed_needs_refinement_stage_is_gone_from_the_workflow():
     assert "needs_refinement" not in roles.STAGE_ROLE
 
 
+def test_the_removed_hotfix_review_stage_is_gone_from_the_workflow():
+    from wf.domain.board import stages
+    from wf.domain.delivery.routing import STAGE_OWNERS
+    assert "hotfix_review" not in stages.STAGES
+    assert "hotfix_review" not in STAGE_OWNERS
+    assert "hotfix_review" not in roles.STAGE_ROLE
+
+
 def test_pause_stops_a_pass_and_stage_moves_then_resume_restarts_them(world):
     world.set_stage("backlog")
     world.session.pause.pause("test", 0)

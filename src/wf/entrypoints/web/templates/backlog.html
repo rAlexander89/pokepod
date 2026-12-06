@@ -1,39 +1,38 @@
 {% extends "base.html" %}
 {% block title %}Backlog{% endblock %}
 {% block content %}
-{% with tab="backlog" %}{% include "_tabs.html" %}{% endwith %}
 <style>
-  .bl-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:14px; }
+  .bl-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:20px; }
   .bl-table { width:100%; border-collapse:collapse; }
   .bl-table th { text-align:left; font-size:12px; font-weight:600; letter-spacing:.04em; text-transform:uppercase;
-                 color:#7d8696; padding:8px 10px; border-bottom:1px solid #2a2e38; }
-  .bl-table td { padding:12px 10px; border-bottom:1px solid #1f232b; vertical-align:middle; }
-  .bl-table tr:hover td { background:#171b22; }
-  .bl-key { font-family:ui-monospace,Menlo,monospace; color:#9aa3b2; font-size:13px; white-space:nowrap; }
-  .bl-title a { color:#f2f4f8; text-decoration:none; font-weight:600; }
+                 color:var(--muted); padding:8px 10px; border-bottom:1px solid var(--line); }
+  .bl-table td { padding:12px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .bl-table tr:hover td { background:var(--chip); }
+  .bl-key { font-family:ui-monospace,Menlo,monospace; color:var(--muted); font-size:13px; white-space:nowrap; }
+  .bl-title a { color:var(--fg); text-decoration:none; font-weight:600; }
   .bl-title a:hover { text-decoration:underline; }
-  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; background:#252a34; color:#c4cad6;
+  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; background:var(--chip); color:var(--muted);
           white-space:nowrap; }
-  .pill.todo { background:#1f2a3d; color:#8fb8ff; }
-  .pill.none { background:transparent; border:1px dashed #3a404c; color:#7d8696; }
+  .pill.todo { background:var(--info-bg); color:var(--info); }
+  .pill.none { background:transparent; border:1px dashed var(--line); color:var(--muted); }
   .who { display:flex; align-items:center; gap:8px; white-space:nowrap; }
-  .avatar { width:26px; height:26px; border-radius:50%; background:#3a3324; color:#eec13f; font-size:11px;
+  .avatar { width:26px; height:26px; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font-size:11px;
             font-weight:700; display:flex; align-items:center; justify-content:center; }
-  .who.unassigned .avatar { background:#252a34; color:#7d8696; }
-  .muted-cell { color:#7d8696; font-size:13px; white-space:nowrap; }
-  .hop { border:1px solid #3a3324; background:#15130c; border-radius:12px; padding:14px 16px; margin-bottom:22px; }
+  .who.unassigned .avatar { background:var(--chip); color:var(--muted); }
+  .muted-cell { color:var(--muted); font-size:13px; white-space:nowrap; }
+  .hop { border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:14px 16px; margin-bottom:22px; box-shadow:var(--shadow); }
   .hop-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px; }
-  .hop h2 { margin:0; font-size:14px; letter-spacing:.05em; text-transform:uppercase; color:#eec13f; }
-  .btn { background:#eec13f; color:#1a1500; border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
-  .btn[disabled] { background:#2a2e38; color:#6b7385; cursor:not-allowed; }
-  .btn.ghost { background:transparent; color:#9aa3b2; border:1px solid #2a2e38; font-weight:500; padding:5px 10px; }
-  .bl-check { width:18px; height:18px; accent-color:#eec13f; cursor:pointer; }
+  .hop h2 { margin:0; font-size:16px; color:var(--fg); }
+  .btn { background:var(--accent); color:var(--accent-fg); border:0; border-radius:8px; padding:9px 14px; font-weight:600; cursor:pointer; }
+  .btn[disabled] { background:var(--line); color:var(--muted); cursor:not-allowed; }
+  .btn.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); font-weight:500; padding:5px 10px; }
+  .bl-check { width:18px; height:18px; accent-color:var(--accent); cursor:pointer; }
   .bl-foot { display:flex; justify-content:flex-end; margin-top:14px; }
-  .none { color:#7d8696; font-size:14px; padding:6px 0; }
-  .empty { padding:40px; text-align:center; color:#7d8696; border:1px dashed #2a2e38; border-radius:10px; }
+  .none { color:var(--muted); font-size:14px; padding:6px 0; }
+  .empty { padding:40px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:10px; }
   @media (max-width: 760px) {
     .bl-table thead { display:none; }
-    .bl-table tr { display:block; border-bottom:1px solid #1f232b; padding:10px 0; }
+    .bl-table tr { display:block; border-bottom:1px solid var(--line); padding:10px 0; }
     .bl-table td { display:block; border:0; padding:3px 0; }
   }
 </style>
@@ -43,6 +42,10 @@
     <p class="muted" style="margin:4px 0 0">{{ tickets|length }} ticket{{ '' if tickets|length == 1 else 's' }} assigned to you, not in a sprint.
       {% if sync.run %}Last sync {{ sync.age_text }}.{% else %}Never synced.{% endif %}</p>
   </div>
+  <form method="post" action="/agents/jira/sync">
+    <input type="hidden" name="next" value="/board/backlog">
+    <button>Sync from Jira</button>
+  </form>
 </div>
 
 {% if sent %}
@@ -52,7 +55,7 @@
 
 <div class="hop" id="hopper" data-has-sprint="{{ 'yes' if active_sprint else 'no' }}">
   <div class="hop-head">
-    <h2>Hopper (<span id="hopper-count">0</span>)</h2>
+    <h2>Staged for the sprint (<span id="hopper-count">0</span>)</h2>
     <form method="post" action="/board/hopper/to-sprint" id="to-sprint-form" style="margin:0">
       <span id="hopper-keys"></span>
       <button class="btn" type="submit" id="move-btn" disabled>
@@ -64,7 +67,7 @@
     <thead><tr><th>Key</th><th>Ticket</th><th>Assigned to</th><th></th></tr></thead>
     <tbody id="hopper-body"></tbody>
   </table>
-  <div class="none" id="hopper-empty">Tick tickets below and press <b>Add to hopper</b>. They wait here until you move them to the sprint.</div>
+  <div class="none" id="hopper-empty">Tick tickets below and press <b>Stage selected for sprint</b>. They wait here until you move them into the sprint.</div>
 </div>
 
 {% if tickets %}
@@ -93,9 +96,9 @@
   {% endfor %}
   </tbody>
 </table>
-<div class="bl-foot"><button class="btn" type="button" id="add-to-hopper">Add selected to hopper</button></div>
+<div class="bl-foot"><button class="btn" type="button" id="add-to-hopper">Stage selected for sprint</button></div>
 {% else %}
-<div class="empty">No backlog tickets. Press <b>Sync from Jira</b> on the Pipeline tab to pull them in.</div>
+<div class="empty">No backlog tickets. Press <b>Sync from Jira</b> to pull them in.</div>
 {% endif %}
 
 <script>

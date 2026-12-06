@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from wf.domain.execution.usage import TokenUsage
+
 STAGE_NOTES = {
     "in_refinement": ("This is refinement. Product and Staff take turns on this ticket. Product shapes the work "
                       "with the user's intent; Staff checks it technically. Staff moves the ticket to Ready for dev "
@@ -22,6 +24,7 @@ class RunResult:
     timed_out: bool
     output_path: Path  # stream-json events, one per line
     final: dict | None  # the last "result" event, if the run produced one
+    usage: TokenUsage | None = None  # None when the runner reported no count
 
 
 @dataclass

@@ -403,6 +403,29 @@ def test_upgrade_moves_tickets_from_the_removed_refinement_stage(tmp_path):
     again.close()
 
 
+def test_upgrade_moves_tickets_from_the_removed_hotfix_review_stage(tmp_path):
+    p = migrated(tmp_path)
+    c = connect(p)
+    sync(c, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
+    c.execute("update ticket set stage = 'hotfix_review' where key = 'ABC-1'")
+    c.execute("insert into project_status (project_key, name, category, source) "
+              "values ('ABC', 'Hotfix review', 'new', 'workflow')")
+    c.execute("insert into stage_mapping (project_key, stage, status_name, reason) "
+              "values ('ABC', 'hotfix_review', 'Hotfix review', 'old row')")
+    c.commit()
+    c.close()
+    raw = sqlite3.connect(str(p))  # pretend step 10 never ran
+    raw.execute("delete from schema_migrations where namespace = 'core' and version = 10")
+    raw.commit()
+    raw.close()
+    report = upgrade(p)
+    assert [version for _, version, _ in report.steps] == [10]
+    again = connect(p)
+    assert again.execute("select stage from ticket where key = 'ABC-1'").fetchone()[0] == "in_refinement"
+    assert again.execute("select count(*) from stage_mapping where stage = 'hotfix_review'").fetchone()[0] == 0
+    again.close()
+
+
 def test_status_to_stage_ignores_mapping_rows_for_removed_stages(conn, queries):
     sync(conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     conn.execute("insert into project_status (project_key, name, category, source) "

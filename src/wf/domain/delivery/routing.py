@@ -18,10 +18,12 @@ class Owner(StrEnum):
     PERF_REVIEW = "perf_review"
     QA = "qa"
     PERFORMANCE = "performance"
-    HARNESS_MERGE = "harness:merge"  # the harness merges once both approvals exist
+    HARNESS_MERGE = "harness:merge"  # the harness merges once all three approvals exist
 
 
 HOTFIX_LABEL = "hotfix"
+# A hotfix is a Jira label, not a stage. Jira labels cannot hold spaces, so "hot-fix" is the other common spelling.
+HOTFIX_LABELS = frozenset({HOTFIX_LABEL, "hot-fix"})
 MAX_DISPATCHES_PER_STATUS = 10  # loop guard; a ticket bouncing this often needs a human
 
 # Owner per internal stage. None = no agent acts in this stage alone.
@@ -32,11 +34,10 @@ MAX_DISPATCHES_PER_STATUS = 10  # loop guard; a ticket bouncing this often needs
 #   "perf_review"   the performance reviewer of the code
 #   "performance"   the performance agent, when the dev asked for a check
 #   "qa"            the QA agent
-#   "harness:merge" the harness merges to the internal main once both approvals exist
+#   "harness:merge" the harness merges to the internal main once all three approvals exist
 STAGE_OWNERS: dict[Stage, Owner | None] = {
     Stage.BACKLOG: None,
     Stage.IN_REFINEMENT: Owner.PLANNING,
-    Stage.HOTFIX_REVIEW: Owner.PLANNING,
     Stage.READY_FOR_DEV: Owner.DEV,
     Stage.IN_DEV: Owner.DEV,
     Stage.PR_OPEN: Owner.PR_REVIEW,
@@ -75,12 +76,12 @@ def route(
     if owner is None:
         return Decision("none", None, f"{status!r} ({stage}) has no owning agent")
 
-    hotfix = HOTFIX_LABEL in labels
+    hotfix = bool(HOTFIX_LABELS & set(labels))
     if hotfix and owner == Owner.DEV:
         owner = Owner.ONCALL
         reason = "hotfix label: the on-call agent takes development"
     elif hotfix and owner == Owner.PLANNING:
-        reason = "hotfix review with Product and Staff"
+        reason = "hotfix label: refinement with Product and Staff"
     else:
         reason = f"{status!r} is owned by {owner!r}"
 

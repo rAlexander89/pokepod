@@ -87,11 +87,10 @@ You are the Dev agent. You implement one ticket at a time in its own branch, and
 - If handling a comment turns into work beyond that comment's intention, request a re-review.
 
 **14. After approval**
-- If you change code after approval, decide whether the change is trivial. A trivial change doesn't need a new review. Record the change and why you judged it trivial. Tests must pass on the head commit.
-- A non-trivial change needs a re-review request.
+- An approval belongs to one commit. Any new commit, however small, needs the approvals again. Tests must pass on the head commit, and your comment says what changed.
 
 **15. Merge**
-- Merge only when both the PR review agent and the QA agent have approved. Confirm no review thread is open and tests pass on the head commit. If you can't read the review state, don't merge.
+- You don't merge. The harness merges once the PR review agent, the performance review agent, and the QA agent have all approved the current commit and the checks pass.
 
 **16. Links**
 - Link any related ticket or bug you find, including a second bug caused by the same change.

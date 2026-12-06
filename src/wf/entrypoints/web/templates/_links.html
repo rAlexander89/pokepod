@@ -1,6 +1,6 @@
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 <h2>Repos</h2>
-<ul>
+<ul class="list">
   {% for r in repos %}
   <li>
     <span>{{ r.name }} <span class="muted">{{ r.path }}</span></span>
@@ -14,7 +14,7 @@
   {% endfor %}
 </ul>
 <h2>Boards</h2>
-<ul>
+<ul class="list">
   {% for b in boards %}
   <li>
     <span>{{ b.provider }} · {{ b.ref }}{% if b.label %} <span class="muted">({{ b.label }})</span>{% endif %}</span>

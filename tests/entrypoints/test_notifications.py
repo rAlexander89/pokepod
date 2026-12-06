@@ -22,7 +22,7 @@ def test_an_open_notice_is_shown_on_every_page_until_acknowledged(app):
     application, db = app
     NotificationLog(db).raise_notice("error", "jira", "the Atlassian connector is not connected")
     client = TestClient(application)
-    assert "Notifications" in client.get("/runs").text and "<b>(1)</b>" in client.get("/runs").text
+    assert "Notifications" in client.get("/runs").text and 'class="count">1<' in client.get("/runs").text
     assert "the Atlassian connector is not connected" in client.get("/notifications").text
 
 

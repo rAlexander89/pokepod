@@ -56,7 +56,8 @@ class JiraItemSource:
     def __init__(self, *, agent_runner: api.AgentRunner, tickets: Tickets, outbox: Outbox, sync: BoardSync,
                  scratch_dir: str, model: str = "", actor: str = "api", origin: str = "user",
                  clock: Callable[[], float] = time.time,
-                 notify: Callable[..., None] = lambda kind, message, action="": None):
+                 notify: Callable[..., None] = lambda kind, message, action="": None, rest: Any = None):
+        self._rest = rest  # JiraRest: when it holds credentials the sync reads Jira directly, with no agent run
         self._runner = agent_runner
         self._notify = notify  # raises a notice to the user when a sync fails
         self._tickets = tickets
@@ -115,7 +116,10 @@ class JiraItemSource:
     # --- the read through the agent runner -----------------------------------------------------------
 
     def _read(self) -> dict:
-        """One agent run that reads Jira. Returns the validated sync payload."""
+        """Read Jira: over REST when credentials are saved, otherwise one agent run through the connector. Returns the
+        validated sync payload."""
+        if self._rest is not None and self._rest.configured():
+            return self._rest.sync_payload()
         self._scratch.mkdir(parents=True, exist_ok=True)
         result = self._run_with_retries(lambda: self._runner.run(api.AgentRunRequest(
             agent=AGENT,

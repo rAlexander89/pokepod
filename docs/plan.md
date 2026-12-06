@@ -7,8 +7,8 @@ Decisions here are current. Items marked **open** still need a decision.
 
 `wf` is a local, multi-agent workflow. Agents take tickets from a team's Jira sprint
 and work them in internal git repositories. A person makes the decisions that matter:
-what goes into a sprint, when code leaves the internal repos, and anything the agents
-can't settle.
+what goes into a sprint, when code goes to prod, and anything the agents can't settle.
+No person reviews code before it merges.
 
 The tool is open source. Each team configures it for its own Jira projects, workflow
 statuses, and repositories. Nothing in the code or the default prompts is specific to
@@ -38,9 +38,10 @@ internal board. Only two bots reach outside it:
     Jira allows from there, and records Jira's response so retries can't apply a change
     twice.
 - **The GitHub agent** is the only component that writes to the org's repositories. It
-  opens a real pull request only after the work has passed the whole internal pipeline:
-  research, development, review, QA, performance, and sprint regression. Until then the
-  work stays on the internal board and in the internal repos.
+  opens a real pull request once a ticket has passed PR review, performance review, and
+  QA, and merges it when its checks are green and nothing is flagged. No person approves
+  either step. Regression runs after the merge, on the dev deploy. Deploying to prod is the
+  one manual step.
 
 Everything else works only inside the internal board and the internal repos.
 
@@ -106,7 +107,7 @@ Each role has a prompt in `prompts/`:
 | Staff | Scopes tickets, writes plans and decision records, assigns work, reviews planning. |
 | Dev | Implements one ticket test-first in its own branch, and opens an internal PR. |
 | PR review | Reviews internal PRs for technical quality. Four outcomes. |
-| QA | Tests each ticket and the sprint regression. Second approval. |
+| QA | Tests each ticket and the sprint regression. One of the three merge approvals. |
 | Performance | Tests performance ideas on branches, before code is pushed out. |
 
 Internal agents never write to Jira and never push to the org's hosting. Only the Jira
@@ -121,12 +122,11 @@ repo's AI instructions file.
 - Dev works on `agent/<KEY>-<slug>`, cut from the internal `main`.
 - An internal PR is reviewed by the PR review agent. QA and performance run against the
   branch before anything leaves the machine.
-- A branch merges into the internal `main` after both reviews pass. The merge rule is
-  checked by the harness: two approvals from two different roles, on the current head,
-  with no open threads and passing tests.
-- **Decided:** the GitHub agent opens a real pull request on the org's hosting only after
-  the work has passed the whole internal pipeline, including performance and sprint
-  regression (section 2).
+- A branch merges into the internal `main` after PR review, performance review,
+  and QA approve. The merge rule is checked by the harness: all three approvals on the
+  current head, and passing tests.
+- **Decided:** the GitHub agent opens a real pull request on the org's hosting once a
+  ticket passes QA, and merges it when its checks are green (section 2).
 
 ## 8. Models and access
 

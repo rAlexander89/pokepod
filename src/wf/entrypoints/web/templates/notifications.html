@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Notifications</h1>
-<p class="muted">Notices from the engine and its plugins that you have not acknowledged yet.</p>
+<div class="page-head"><div><h1>Notifications</h1>
+<p class="muted">Notices from the engine and its plugins that you have not acknowledged yet.</p></div></div>
 {% if not vm.notices %}
-<p>Nothing needs your attention.</p>
+<div class="panel muted">Nothing needs your attention.</div>
 {% else %}
 <table>
   <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th></tr>

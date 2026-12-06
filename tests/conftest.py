@@ -10,6 +10,9 @@ def _never_touch_the_real_database(tmp_path, monkeypatch):
     then resolves inside tmp_path, never to the user's database in the repository."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("WF_DB", str(tmp_path / "wf.sqlite"))
+    for key in ("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"):  # never the developer's real Jira
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("WF_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
 
 
 @pytest.fixture

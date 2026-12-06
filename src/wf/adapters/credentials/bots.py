@@ -26,11 +26,11 @@ ALLOWED = [
     "Commit to the agent branch in the internal repo.",
 ]
 NOT_ALLOWED = [
-    "Open GitHub pull requests or push to any remote. Only the publish step does, after you confirm.",
+    "Open GitHub pull requests or push to any remote. Only the harness does.",
     "Clear a flag. Only you can clear it, after you have answered the question.",
     "Send anything to Jira directly. Changes go through the queue, and you confirm them.",
     "Touch tickets assigned to someone else, or repos that are not linked.",
-    "Deploy to production, merge without both approvals, or skip the test run.",
+    "Deploy to production, merge without all three approvals, or skip the test run.",
     "Create accounts, change passwords, or read the credentials file.",
 ]
 

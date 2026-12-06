@@ -9,36 +9,44 @@
   .step.done { color:var(--ok); }
   .step.current { background:var(--warn-bg); color:var(--warn); font-weight:600; }
   .step.failed { background:var(--bad-bg); color:var(--bad); font-weight:600; }
-  .step.skipped { opacity:.5; text-decoration:line-through; }
+  .step.skipped { opacity:.5; }
+  .step.current { box-shadow:0 0 0 1px var(--warn); }
   .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; margin-top:14px; }
   .item { padding:8px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .item:last-child { border-bottom:0; }
   .item .meta { color:var(--muted); font-size:12px; }
   details summary { cursor:pointer; color:var(--muted); font-size:12px; }
   details[open] summary { margin-bottom:6px; }
-  .graph { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:8px; }
-  .jnode { display:inline-flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); text-decoration:none; color:var(--fg); min-width:120px; background:var(--bg); }
+  .graph { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:10px; }
+  .jnode { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); text-decoration:none; color:var(--fg); min-width:0; background:var(--bg); font-size:13px; }
   .jnode .jdot { width:9px; height:9px; border-radius:50%; background:var(--line); margin-bottom:2px; }
   .jnode .jstate { font-size:11px; color:var(--muted); }
   .jnode.success { border-color:var(--ok); } .jnode.success .jdot { background:var(--ok); }
   .jnode.running { border-color:var(--warn); } .jnode.running .jdot { background:var(--warn); }
   .jnode.failed { border-color:var(--bad); } .jnode.failed .jdot { background:var(--bad); }
   .jnode.cancelled, .jnode.skipped, .jnode.waiting { opacity:.6; }
-  .jarrow { color:var(--muted); }
+  .jarrow { display:none; }
   .chip.dev { background:var(--ok-bg); color:var(--ok); }
   .chip.prod { background:var(--accent); color:var(--accent-fg); }
   .chip.done { background:var(--ok-bg); color:var(--ok); font-weight:600; }
   .chip.wip { background:var(--warn-bg); color:var(--warn); }
   .callout { border:1px solid var(--bad); background:var(--bad-bg); border-radius:10px; padding:12px 14px; margin-top:12px; }
   .callout b { color:var(--bad); }
-  @media (max-width:760px) { .cols { grid-template-columns:1fr; } }
+  .ok-callout { border-color:var(--ok); background:var(--ok-bg); } .ok-callout b { color:var(--ok); }
+  .warn-callout { border-color:var(--warn); background:var(--warn-bg); } .warn-callout b { color:var(--warn); }
+  .crumb { font-size:13px; margin-bottom:6px; }
+  .runline { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+  .runs-sum { font-size:13px; margin:0 0 6px; }
+  .cols > div { min-width:0; }
+  .item { overflow-wrap:anywhere; }
+  @media (max-width:760px) { .cols { grid-template-columns:minmax(0,1fr); } }
 </style>
 
 {% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel)">{{ notice }}</div>{% endif %}
 <div id="ticket-live" data-key="{{ ticket.key }}"></div>
 <div class="head">
   <div>
-    <div class="muted"><a href="/agents">Pipeline</a> / {{ ticket.key }}</div>
+    <div class="muted crumb"><a href="/agents">Board</a> <span aria-hidden="true">/</span> {{ ticket.key }}</div>
     <h1>{{ ticket.summary }}</h1>
     <div class="row" style="gap:6px">
       <span class="chip">Jira: {{ ticket.jira_status }}</span>
@@ -54,6 +62,8 @@
     {% endif %}
   </div>
 </div>
+
+<div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 
 {% if ticket.flag_list %}
 <div class="callout">
@@ -81,7 +91,6 @@
     <button>Send back</button>
   </form>
 </details>
-<div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 </div>
 
 <div class="cols">
@@ -93,31 +102,51 @@
 
     <h2>Agent runs</h2>
     <div class="panel">
-      {% for r in runs %}
-      <div class="item">
+      {% if runs %}
+      {% set failed_runs = runs | rejectattr('exit_code', 'equalto', 0) | list %}
+      <div class="runs-sum muted">{{ runs|length }} run{{ '' if runs|length == 1 else 's' }} · {{ runs|length - failed_runs|length }} ok{% if failed_runs %} · <span class="bad">{{ failed_runs|length }} failed</span>{% endif %}. Newest first.</div>
+      {% endif %}
+      {% for r in runs[:5] %}
+      <div class="item runline" title="{{ r.output_path }}">
         <b>{{ r.role }}</b> <span class="muted">on {{ r.stage }}</span>
         <span class="chip {{ 'ok' if r.exit_code == 0 else 'bad' }}">{{ 'ok' if r.exit_code == 0 else 'failed' }}{% if r.timed_out %}, timed out{% endif %}</span>
-        <div class="meta">{{ r.when }} · <code>{{ r.output_path }}</code></div>
+        <span class="meta">{{ r.when }}</span>
       </div>
       {% else %}<div class="muted">No runs yet.</div>{% endfor %}
+      {% if runs|length > 5 %}<details><summary>{{ runs|length - 5 }} earlier run{{ '' if runs|length - 5 == 1 else 's' }}</summary>
+        {% for r in runs[5:] %}
+        <div class="item runline" title="{{ r.output_path }}">
+          <b>{{ r.role }}</b> <span class="muted">on {{ r.stage }}</span>
+          <span class="chip {{ 'ok' if r.exit_code == 0 else 'bad' }}">{{ 'ok' if r.exit_code == 0 else 'failed' }}{% if r.timed_out %}, timed out{% endif %}</span>
+          <span class="meta">{{ r.when }}</span>
+        </div>
+        {% endfor %}
+      </details>{% endif %}
     </div>
 
     <h2>Comments</h2>
     <div class="panel">
       {% for c in comments %}
+      {% if loop.index == 7 %}<details><summary>{{ comments|length - 6 }} earlier comment{{ '' if comments|length - 6 == 1 else 's' }}</summary>{% endif %}
       <div class="item">
         <b>{{ c.author }}</b> <span class="meta">{{ c.origin }}</span>
         <details><summary>{{ c.preview }}</summary><pre>{{ c.body }}</pre></details>
       </div>
+      {% if loop.last and loop.index > 6 %}</details>{% endif %}
       {% else %}<div class="muted">None.</div>{% endfor %}
     </div>
 
     {% if outbox_items %}
+    {% set live_moves = outbox_items | rejectattr('status', 'equalto', 'superseded') | list %}
+    {% set old_moves = outbox_items | selectattr('status', 'equalto', 'superseded') | list %}
     <h2>Jira moves</h2>
     <div class="panel">
-      {% for i in outbox_items %}
-      <div class="item">→ {{ i.target_stage }} <span class="chip">{{ i.status }}</span></div>
-      {% endfor %}
+      {% for i in live_moves %}
+      <div class="item">→ {{ i.target_stage|replace('_', ' ') }} <span class="chip">{{ i.status }}</span></div>
+      {% else %}<div class="muted">Nothing waiting to go to Jira.</div>{% endfor %}
+      {% if old_moves %}<details><summary>{{ old_moves|length }} superseded move{{ '' if old_moves|length == 1 else 's' }}</summary>
+        {% for i in old_moves %}<div class="item meta">→ {{ i.target_stage|replace('_', ' ') }}</div>{% endfor %}
+      </details>{% endif %}
     </div>
     {% endif %}
   </div>
@@ -147,18 +176,29 @@
     <div id="ticket-history">
     <h2>History</h2>
     <div class="panel">
-      {% for e in events[:12] %}
+      {% macro what(e) -%}
+        {%- set v = (e.to_value or e.detail or '') -%}
+        {%- if e.kind == 'stage' -%}{{ (e.from_value or '')|replace('_', ' ') }} → {{ (e.to_value or '')|replace('_', ' ') }}
+        {%- elif e.kind == 'comment' -%}{{ (e.detail or '').splitlines()[0][:140] if e.detail else '' }}
+        {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ e.detail[:200] }}{% endif %}
+        {%- elif e.kind == 'unflag' -%}{{ e.from_value }} cleared
+        {%- elif e.kind == 'approve' -%}Approved {{ v[:8] }}
+        {%- elif e.kind == 'observe' and v.startswith('prod:success:') -%}Deployed to prod ({{ v.split(':')[2][:8] }})
+        {%- elif e.kind == 'observe' and v.startswith('prod:started:') -%}Prod deploy started ({{ v.split(':')[2][:8] }})
+        {%- elif e.kind == 'observe' and v.startswith('prod:failure:') -%}Prod deploy failed ({{ v.split(':')[2][:8] }})
+        {%- elif e.kind == 'observe' and v.startswith('release:workflow:') -%}Release workflow: {{ v[17:] }}
+        {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
+        {%- else -%}{{ v }}{%- endif -%}
+      {%- endmacro %}
+      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen'} %}
+      {% for e in events[:8] %}
       <div class="item">
-        <div><b>{{ e.kind }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span></div>
-        {% if e.kind == 'stage' %}<div>{{ e.from_value }} → {{ e.to_value }}</div>
-        {% elif e.kind == 'comment' %}<div class="meta">{{ (e.detail or '').splitlines()[0][:140] if e.detail else '' }}</div>
-        {% elif e.kind == 'flag' %}<div>{{ e.to_value }}{% if e.detail %} — <span class="meta">{{ e.detail[:200] }}</span>{% endif %}</div>
-        {% elif e.kind == 'unflag' %}<div class="meta">{{ e.from_value }} cleared</div>
-        {% else %}<div class="meta">{{ e.detail or e.to_value or '' }}</div>{% endif %}
+        <div><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span></div>
+        <div class="{{ '' if e.kind in ('stage', 'flag') else 'meta' }}">{{ what(e) }}</div>
       </div>
       {% else %}<div class="muted">No history.</div>{% endfor %}
-      {% if events|length > 12 %}<details><summary>{{ events|length - 12 }} older events</summary>
-        {% for e in events[12:] %}<div class="item"><b>{{ e.kind }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span> <span class="meta">{{ e.from_value or '' }}{% if e.to_value %} → {{ e.to_value }}{% endif %}</span></div>{% endfor %}
+      {% if events|length > 8 %}<details><summary>{{ events|length - 8 }} older events</summary>
+        {% for e in events[8:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
       </details>{% endif %}
       {% if noise_count %}<div class="meta" style="margin-top:8px">{{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden</div>{% endif %}
     </div>

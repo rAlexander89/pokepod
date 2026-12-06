@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Runs{% endblock %}
 {% block content %}
-<h1>Runs</h1>
+<div class="page-head"><div><h1>Runs</h1>
+<p class="muted">Start an agent run from a plain description, or review the ones that have finished.</p></div></div>
 
-<form method="post" action="/runs" style="display:block">
+<form method="post" action="/runs" class="panel startrun">
   <textarea name="request" placeholder="Describe the work to start" required></textarea>
-  <button class="primary" style="margin-top:8px">Start run</button>
+  <div class="row between"><span class="muted">An agent plans it and stops for your approval before it changes anything.</span><button class="primary">Start run</button></div>
 </form>
 
 <div x-data="{ filter: 'all' }">
@@ -14,7 +15,7 @@
     <button type="button" @click="filter = 'waiting_for_approval'" :class="{ on: filter === 'waiting_for_approval' }">Waiting for approval</button>
     <button type="button" @click="filter = 'done'" :class="{ on: filter === 'done' }">Done</button>
   </div>
-  <ul>
+  <ul class="list">
     {% for r in runs %}
     <li x-show="filter === 'all' || filter === '{{ r.status }}'" x-cloak>
       <a href="/runs/{{ r.id }}">{{ r.request }}</a>

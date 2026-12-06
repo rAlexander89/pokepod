@@ -20,7 +20,6 @@ from wf.domain.shared.stage import Stage
 STAGE_PATTERNS: list[tuple[Stage, str]] = [
     (Stage.BACKLOG, r"\bbacklog\b|^to do$"),
     (Stage.IN_REFINEMENT, r"\bin refinement\b"),
-    (Stage.HOTFIX_REVIEW, r"\bhotfix review\b"),
     (Stage.READY_FOR_DEV, r"\bready for dev\b|\bready for development\b|\bselected for development\b"),
     (Stage.IN_DEV, r"\bdev in progress\b|\bin development\b|\bin dev\b|^in progress$"),
     (Stage.PR_OPEN, r"\bpr open\b|\bpull request open\b"),

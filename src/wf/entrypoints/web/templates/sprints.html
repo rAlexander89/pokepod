@@ -1,60 +1,58 @@
 {% extends "base.html" %}
 {% block title %}Sprints{% endblock %}
 {% block content %}
-{% with tab="sprints" %}{% include "_tabs.html" %}{% endwith %}
-<h1>Sprints</h1>
+<div class="page-head">
+  <div><h1>Sprints</h1>
+    <p class="muted">Close a sprint to carry unfinished tickets forward, then promote main to prod.</p></div>
+  <form method="post" action="/agents/jira/sync">
+    <input type="hidden" name="next" value="/board/sprints">
+    <button {% if state is defined and state.running %}disabled{% endif %}>Sync from Jira</button>
+  </form>
+</div>
 {% include "_trail.html" %}
-{% include "_promote.html" %}
-<p class="muted">Close the active sprint here: wf creates the next sprint if there is none, moves the not-Done tickets into it, then Jira closes this one.</p>
 {% if not jira_connected %}
-<div class="panel" style="margin:0 0 14px">
+<div class="panel notice">
   <b>Jira is not connected.</b>
-  <span class="muted">Closing and creating sprints is not something the Atlassian connector can do, so wf calls Jira's API with your own
-    API token. <a href="/settings">Connect Jira in Settings</a>.</span>
+  <span class="muted">Closing and creating sprints needs your own Jira API token, because the Atlassian connector cannot do it.
+    <a href="/settings">Connect Jira in Settings</a>.</span>
 </div>
 {% endif %}
-{% if state.error %}<p class="error">Could not read the sprints: {{ state.error }}</p>{% endif %}
+{% if state.error %}<div class="panel notice bad">Could not read the sprints: {{ state.error }}</div>{% endif %}
 {% if carry %}
-<div class="panel" style="margin:14px 0">
-  <div class="row between">
-    <span><b>{{ carry.keys|length }} ticket{{ '' if carry.keys|length == 1 else 's' }}</b> not Done in {{ carry.from_sprints|join(', ') }}:
-      <span class="muted">{{ carry.keys|join(', ') }}</span>
-      {% if carry.target %}<br><span class="muted">Move them to the next upcoming sprint, <b>{{ carry.target.name }}</b>, in Jira.</span>
-      {% else %}<br><span class="muted">There is no upcoming sprint to move them to. Create one in Jira first.</span>{% endif %}</span>
-    {% if carry.target %}
-    <form method="post" action="/agents/carry-over" class="row">
-      <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
-      <button>Move to {{ carry.target.name }}</button>
-    </form>
-    {% endif %}
-  </div>
+<div class="panel bar notice">
+  <div><b>{{ carry.keys|length }} ticket{{ '' if carry.keys|length == 1 else 's' }}</b> not Done in {{ carry.from_sprints|join(', ') }}
+    <span class="muted">· {{ carry.keys|join(', ') }}</span>
+    <div class="muted">{% if carry.target %}Move them to the next upcoming sprint, <b>{{ carry.target.name }}</b>, in Jira.{% else %}There is no upcoming sprint to move them to. Create one in Jira first.{% endif %}</div></div>
+  {% if carry.target %}
+  <form method="post" action="/agents/carry-over" class="row" data-confirm-title="Move tickets to {{ carry.target.name }}?" data-confirm="{{ carry.keys|length }} ticket{{ '' if carry.keys|length == 1 else 's' }} ({{ carry.keys|join(', ') }}) move to {{ carry.target.name }} in Jira." data-confirm-label="Move tickets">
+    <button>Move to {{ carry.target.name }}</button>
+  </form>
+  {% endif %}
 </div>
 {% endif %}
-<table class="bl-table" style="width:100%;border-collapse:collapse">
+<table class="sprints">
   <thead><tr><th>Sprint</th><th>State</th><th>Done</th><th>Prod</th><th></th></tr></thead>
   <tbody>
   {% for s in sprints %}
   <tr>
     <td><b>{{ s.name }}</b></td>
-    <td>{{ s.sprint_state }}</td>
+    <td><span class="chip {{ 'ok' if s.sprint_state == 'active' else '' }}">{{ s.sprint_state }}</span></td>
     <td>{{ s.done }} of {{ s.total }}</td>
     <td>
-      {% if s.state == 'released' %}<span class="ok">deployed</span>
-      {% elif s.state == 'running' %}deploying…
+      {% if s.state == 'released' %}<span class="chip ok">deployed</span>
+      {% elif s.state == 'running' %}<span class="chip warn">deploying…</span>
       {% elif s.sprint_state == 'active' %}<span class="muted">{{ s.close_note }}</span>
       {% elif s.sprint_state == 'closed' and s.finish_keys %}<span class="muted">{{ s.finish_keys|length }} Done ticket(s) are still unfinished in Jira</span>{% endif %}
     </td>
-    <td style="text-align:right">
+    <td class="act">
       {% if s.sprint_state == 'active' %}
-      <form method="post" action="/agents/sprint/close" class="row" style="justify-content:flex-end">
+      <form method="post" action="/agents/sprint/close" class="row" data-confirm-title="Close {{ s.name }}?" data-confirm="wf creates the next sprint if there is none, moves the tickets that are not Done into it, then closes {{ s.name }} in Jira." data-confirm-label="Close sprint">
         <input type="hidden" name="sprint_id" value="{{ s.id }}">
-        <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
-        <button {% if not s.can_close %}disabled{% endif %}>Close sprint</button>
+        <button class="primary" {% if not s.can_close %}disabled{% endif %}>Close sprint</button>
       </form>
       {% elif s.sprint_state == 'closed' and s.can_finish %}
-      <form method="post" action="/agents/sprint/finish" class="row" style="justify-content:flex-end">
+      <form method="post" action="/agents/sprint/finish" class="row" data-confirm-title="Move tickets to Done in Jira?" data-confirm="Each Done ticket in {{ s.name }} is walked through Jira's workflow to its Done status, one move at a time." data-confirm-label="Move to Done">
         <input type="hidden" name="sprint_id" value="{{ s.id }}">
-        <label class="muted"><input type="checkbox" name="confirm" value="yes">confirm</label>
         <button>Move to Done in Jira</button>
       </form>{% endif %}
     </td>
@@ -64,4 +62,14 @@
   {% endfor %}
   </tbody>
 </table>
+<h2>Release</h2>
+{% include "_promote.html" %}
+<style>
+  .notice { margin:0 0 14px; }
+  .notice.bad { color:var(--bad); background:var(--bad-bg); border-color:var(--bad); }
+  table.sprints td:nth-child(3) { white-space:nowrap; }
+  @media (max-width:640px) { table.sprints th, table.sprints td { padding:10px 10px; } }
+  table.sprints td.act { text-align:right; }
+  table.sprints td.act form { justify-content:flex-end; }
+</style>
 {% endblock %}

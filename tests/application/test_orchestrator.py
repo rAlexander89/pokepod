@@ -10,7 +10,6 @@ from wf.domain.tracker.changelog import StatusChange
 MAPPING = {
     "Backlog": "backlog",
     "In refinement": "in_refinement",
-    "Hotfix review": "hotfix_review",
     "Ready for dev": "ready_for_dev",
     "Dev in progress": "in_dev",
     "PR open": "pr_open",
@@ -68,8 +67,12 @@ def test_hotfix_label_moves_dev_work_to_on_call():
     assert (d.action, d.owner) == ("dispatch", "oncall")
 
 
-def test_hotfix_review_uses_planning():
-    assert route("Hotfix review", {"hotfix"}, MAPPING).owner == "planning"
+def test_hot_fix_spelling_is_a_hotfix_too():
+    assert route("Ready for dev", {"hot-fix"}, MAPPING).owner == "oncall"
+
+
+def test_hotfix_label_in_refinement_still_uses_planning():
+    assert route("In refinement", {"hotfix"}, MAPPING).owner == "planning"
 
 
 def test_non_hotfix_labels_do_not_change_routing():

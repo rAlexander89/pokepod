@@ -12,17 +12,18 @@ from wf.application.ports.board import BoardQueries
 from wf.application.ports.delivery import Workspace
 from wf.application.ports.execution import AgentRunner, PromptLibrary
 from wf.application.delivery import workflow
-from wf.application.ports.persistence import AgentRunRepository
+from wf.application.ports.persistence import AgentRunRepository, UsageLog
 from wf.domain.board.errors import BoardError
 from wf.domain.execution import agent_run
 from wf.domain.execution.agent_run import AgentResult, AgentRunRequest
 from wf.domain.execution.run_history import AgentRunRecord
+from wf.domain.execution.usage import UsageRecord
 
 
 class AgentRunService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, runs: AgentRunRepository,
                  workspace: Workspace, runner: AgentRunner, prompts: PromptLibrary, runs_dir: Path,
-                 clock: Callable[[], float]):
+                 clock: Callable[[], float], usage: UsageLog | None = None):
         self._commands = commands
         self._queries = queries
         self._runs = runs
@@ -31,6 +32,7 @@ class AgentRunService:
         self._prompts = prompts
         self._runs_dir = Path(runs_dir)
         self._clock = clock
+        self._usage = usage
 
     def system_prompt(self, role: str, bot_email: str = "", credentials_path: str = "") -> str:
         return agent_run.compose_system_prompt(self._prompts.role_prompt(role), bot_email, credentials_path)
@@ -85,7 +87,7 @@ class AgentRunService:
         now = int(self._clock())
         tools = tuple(self._prompts.tool_grants(role) or ())
         result = self._runner.run(AgentRunRequest(
-            worktree=worktree, prompt=agent_run.brief(detail),
+            worktree=worktree, prompt=task,
             system_prompt=self.system_prompt(role, bot_email, cred_path), model=model,
             run_dir=self._runs_dir / "runs" / key / f"{role}-{now}", role=role, access=access, timeout=timeout,
             tools=tools,
@@ -95,4 +97,9 @@ class AgentRunService:
                 regression_url=regression_url, on_dev=on_dev, runner_secret=runner_secret, tools=tools)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
+        u = result.usage
+        if u is not None and self._usage is not None:
+            # run_id is the run's log path, the same value agent_run holds: that is how the two are joined
+            self._usage.record(UsageRecord(role, u.model or model, u.new_input, u.output, u.cache_read, u.cache_write,
+                                           run_id=str(result.output_path), ticket=key))
         return AgentResult(key, stage, role, result)

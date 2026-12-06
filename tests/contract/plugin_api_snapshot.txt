@@ -147,6 +147,13 @@ class ToolSpec
   field idempotent: bool = False
   field writes_external: bool = False
   field description: str = ''
+protocol TrackerClient
+  def configured(self) -> 'bool'
+  def link_blocks(self, pairs: 'list[tuple[str, str]]') -> 'list[tuple[str, str]]'
+  def move_to_sprint(self, keys: 'list[str]', sprint_id: 'str') -> 'list[str]'
+  def observe_items(self, keys: 'list[str]') -> 'dict'
+  def send_transitions(self, sends: 'list[dict]') -> 'list[dict]'
+  def sync_payload(self) -> 'dict'
 protocol TransitionGuard
   def check(self, proposal: 'TransitionProposal') -> 'GuardDecision'
 class TransitionProposal

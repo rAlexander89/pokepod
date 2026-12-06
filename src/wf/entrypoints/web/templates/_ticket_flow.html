@@ -1,4 +1,8 @@
-<div class="strip">
-  {% for s in flow %}<span class="step {{ s.state }}">{{ s.label }}</span>{% endfor %}
+{% if running %}<div class="callout ok-callout"><b>Running now</b> {{ running }}. The result shows here and under Activity when it finishes.</div>{% endif %}
+{% if other %}<div class="muted" style="margin:8px 0">Another action is running: {{ other }}.</div>{% endif %}
+{% if idle %}<div class="callout warn-callout"><b>Not moving</b> {{ idle.why }}
+{% if idle.can_run %}<form method="post" action="/agents/run/{{ ticket.key }}" style="margin-top:8px"><button {% if running or other %}disabled{% endif %}>Run again</button></form>{% endif %}
+</div>{% endif %}
+<div class="strip" role="list" aria-label="Pipeline progress">
+  {% for s in flow %}<span class="step {{ s.state }}" role="listitem" title="{{ {'done':'Done','current':'Happening now','failed':'Failed here','skipped':'Skipped'}.get(s.state, 'Not started') }}">{{ s.label }}</span>{% endfor %}
 </div>
-<div class="muted" style="font-size:12px;margin-top:4px">Yellow: happening now · Green: done · Red: failed at this step · Grey: not started, or skipped</div>

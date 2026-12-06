@@ -20,6 +20,7 @@ from wf.entrypoints.web import activity
 from wf.entrypoints.web.rendering import go, redirect, render
 from wf.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
 from wf.entrypoints.web.viewmodels.runs import RunsViewModel, RunStatusViewModel, RunViewModel, start_run
+from wf.entrypoints.web.viewmodels.usage import SprintUsageViewModel, TicketUsageViewModel, UsageViewModel
 
 
 def create_app(
@@ -118,6 +119,24 @@ def create_app(
     def notifications_page(request: Request):
         from wf.entrypoints.web.viewmodels.notifications import NotificationsViewModel
         return render(request, NotificationsViewModel.load(container))
+
+    @app.get("/usage", response_class=HTMLResponse)
+    def usage_page(request: Request):
+        return render(request, UsageViewModel.load(container))
+
+    @app.get("/usage/sprint/{sprint}", response_class=HTMLResponse)
+    def sprint_usage_page(request: Request, sprint: str):
+        vm = SprintUsageViewModel.load(container, sprint)
+        if vm is None:
+            raise HTTPException(404, "no runs in this sprint")
+        return render(request, vm)
+
+    @app.get("/usage/{key}", response_class=HTMLResponse)
+    def ticket_usage_page(request: Request, key: str):
+        vm = TicketUsageViewModel.load(container, key)
+        if vm is None:
+            raise HTTPException(404, "no runs for this ticket")
+        return render(request, vm)
 
     @app.get("/runs", response_class=HTMLResponse)
     def runs_page(request: Request):

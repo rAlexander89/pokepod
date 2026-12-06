@@ -16,23 +16,25 @@ from __future__ import annotations
 from wf import plugin_api as api
 
 from .source import JiraItemSource
+from .rest import JiraRest
 from .sprints import JiraSprints
 
 
 def _item_source(notify, **kwargs) -> JiraItemSource:
     """The factory the core calls for the 'jira' item source. `notify` raises a notice to the user."""
-    return JiraItemSource(notify=notify, **kwargs)
+    return JiraItemSource(notify=notify, rest=JiraRest(), **kwargs)
 
 
 class Plugin:
     manifest = api.Manifest(
         name="rAlexander89/jira", version="0.1.0", api=">=0.1,<0.2",
         source="https://github.com/rAlexander89/wf-plugin-jira",
-        provides=("ItemSource", "SprintManager"), settings_version=1)
+        provides=("ItemSource", "SprintManager", "TrackerClient"), settings_version=1)
 
     def register(self, host: api.Host) -> None:
         host.provide("ItemSource", "jira", lambda **kwargs: _item_source(host.notify, **kwargs))
         host.provide("SprintManager", "jira", lambda: JiraSprints())
+        host.provide("TrackerClient", "jira", lambda: JiraRest())
         sprints = JiraSprints()
         host.settings_box(
             "connection", "Jira connection",
@@ -45,4 +47,4 @@ class Plugin:
             help="wf uses this to create and close sprints, which the Atlassian connector cannot do.")
 
 
-__all__ = ["JiraItemSource", "JiraSprints", "Plugin"]
+__all__ = ["JiraItemSource", "JiraRest", "JiraSprints", "Plugin"]

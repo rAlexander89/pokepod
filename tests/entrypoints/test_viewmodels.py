@@ -95,7 +95,7 @@ def test_sending_a_ticket_back_needs_an_allowed_stage_and_a_reason(seeded):
 def test_the_pipeline_page_has_a_column_per_stage_with_flagged_cards_explained(seeded):
     vm = PipelineViewModel.load(seeded)
     stages = [c.stage for c in vm.columns]
-    assert stages[0] == "backlog" and stages[-1] == "deployed" and len(stages) == 14
+    assert stages[0] == "backlog" and stages[-1] == "deployed" and len(stages) == 13
     ready = next(c for c in vm.columns if c.stage == "ready_for_dev")
     card = ready.tickets[0]
     assert (card.key, card.flag_list, card.flag_reason, card.role) == ("ABC-1", ["needs-human"], "scope unclear", None)

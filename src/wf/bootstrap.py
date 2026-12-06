@@ -52,6 +52,7 @@ from wf.adapters import model as models
 from wf.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from wf.adapters.contracts.models import PluginModel
 from wf.adapters.model.recording import record_call
+from wf.adapters.runner.usage_logs import backfill
 from wf.adapters.runner.prompts import FilePromptLibrary
 from wf.adapters.runner.run_lock import FileRunLock
 from wf import plugin_api as api
@@ -155,6 +156,42 @@ class ClaudeSessionTracker:
 
     def execute_sends(self, sends):
         return jira_session.execute_sends(sends, **self._kw)
+
+
+class RestFirstTracker:
+    """The Tracker port over the tracker plugin's own API when it holds credentials, and over the agent connector
+    (the fallback) when it does not. Each call decides again, so saving credentials takes effect at once."""
+
+    def __init__(self, client, fallback: Tracker):
+        self._client = client
+        self._fallback = fallback
+
+    def _rest(self):
+        return self._client if self._client is not None and self._client.configured() else None
+
+    def fetch_sync_payload(self) -> dict:
+        c = self._rest()
+        return c.sync_payload() if c else self._fallback.fetch_sync_payload()
+
+    def create_blocking_links(self, pairs):
+        c = self._rest()
+        return c.link_blocks(pairs) if c else self._fallback.create_blocking_links(pairs)
+
+    def move_tickets_to_sprint(self, keys, sprint_id):
+        c = self._rest()
+        return c.move_to_sprint(keys, sprint_id) if c else self._fallback.move_tickets_to_sprint(keys, sprint_id)
+
+    def move_to_sprint(self, key, sprint_id):
+        if key not in self.move_tickets_to_sprint([key], sprint_id):
+            raise RuntimeError(f"Jira did not move {key} to the sprint")
+
+    def fetch_observations(self, keys):
+        c = self._rest()
+        return c.observe_items(keys) if c else self._fallback.fetch_observations(keys)
+
+    def execute_sends(self, sends):
+        c = self._rest()
+        return c.send_transitions(sends) if c else self._fallback.execute_sends(sends)
 
 
 def plugin_namespaces(report: LoadReport) -> tuple:
@@ -305,7 +342,8 @@ class Session:
         return AgentRunService(
             commands=self.tickets, queries=self.queries, runs=self.agent_runs, workspace=self._workspace(s),
             runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
-            prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock)
+            prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
+            usage=self._c.usage_log())
 
     def passes(self, s: Settings) -> PassService:
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
@@ -357,8 +395,16 @@ class Session:
     def tracker(self, s: Settings) -> Tracker:
         if self._c.overrides.tracker is not None:
             return self._c.overrides.tracker
-        return ClaudeSessionTracker(access=s.claude_code_access, workdir=s.runs_dir / "jira-session",
-                                    model=s.model, claude_bin=self._c.claude_bin())
+        connector = ClaudeSessionTracker(access=s.claude_code_access, workdir=s.runs_dir / "jira-session",
+                                         model=s.model, claude_bin=self._c.claude_bin())
+        return RestFirstTracker(self.tracker_client(), connector)
+
+    def tracker_client(self):
+        """The TrackerClient the tracker plugin provides (the tracker's own API), or None when it is not enabled."""
+        try:
+            return self._c.plugins.registry.provider("TrackerClient", JIRA)()
+        except RegistrationError:
+            return None
 
     def jira(self, s: Settings) -> JiraService:
         return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
@@ -491,6 +537,10 @@ class Container:
 
     def usage_log(self) -> SqliteUsageLog:
         return SqliteUsageLog(self.db_path, clock=self.clock)
+
+    def backfill_usage(self) -> tuple[int, int]:
+        """Record tokens for past runs from their logs: (recorded, left without a count)."""
+        return backfill(self.usage_log())
 
     def lifecycle(self) -> SqliteLifecycleLog:
         return SqliteLifecycleLog(self.db_path, clock=self.clock)

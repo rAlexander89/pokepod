@@ -126,7 +126,7 @@ class PlannedAction:
 
 
 # The stages where a flagged ticket is stuck on work, and so is worth triage.
-TRIAGE_STAGES = ("in_refinement", "hotfix_review", "ready_for_dev", "in_dev", "pr_open", "pr_in_review",
+TRIAGE_STAGES = ("in_refinement", "ready_for_dev", "in_dev", "pr_open", "pr_in_review",
                  "ready_for_perf_review", "ready_for_qa", "regression", "performance")
 
 

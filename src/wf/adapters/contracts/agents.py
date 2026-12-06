@@ -14,6 +14,7 @@ from pathlib import Path
 from wf import plugin_api as api
 from wf.domain.execution.agent_run import AgentRunRequest, RunResult
 from wf.domain.execution.model import ProviderNotAllowed
+from wf.domain.execution.usage import TokenUsage
 
 
 class PluginAgentRunner:
@@ -32,10 +33,13 @@ class PluginAgentRunner:
             result = self._runner.run(plugin_request)
         except api.ContractError as e:
             raise ProviderNotAllowed(e.message) from e
+        u = result.usage
         return RunResult(
             exit_code=result.exit_code, timed_out=result.status == "timed_out",
             output_path=Path(result.output_path or ""),
-            final={"type": "result", "result": result.output} if result.output else None)
+            final={"type": "result", "result": result.output} if result.output else None,
+            usage=None if u is None else TokenUsage(u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens,
+                                                    u.cache_write_tokens))
 
 
 class NoAgentRunner:

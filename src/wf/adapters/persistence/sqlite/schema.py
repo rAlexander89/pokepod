@@ -268,6 +268,12 @@ def _step_9(conn: sqlite3.Connection) -> None:
         conn.execute("alter table notification add column stage text not null default ''")
 
 
+def _step_10(conn: sqlite3.Connection) -> None:
+    """The hotfix_review stage was removed (a hotfix is the Jira label now): its tickets and mapping rows move to in_refinement."""
+    conn.execute("update ticket set stage = 'in_refinement' where stage = 'hotfix_review'")
+    conn.execute("delete from stage_mapping where stage = 'hotfix_review'")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -278,6 +284,7 @@ CORE = Namespace("core", (
     Step(7, "notification table", _step_7),
     Step(8, "notification.action: what a notice can try again", _step_8),
     Step(9, "notification.ticket and notification.stage: where an error came from", _step_9),
+    Step(10, "move hotfix_review to in_refinement", _step_10),
 ))
 
 

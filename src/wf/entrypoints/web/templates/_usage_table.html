@@ -1,0 +1,33 @@
+{% macro n(value) %}{{ "{:,}".format(value) }}{% endmacro %}
+
+{% macro tickets(rows) %}
+<table>
+  <tr><th>Ticket · agent</th><th>Rounds</th><th>Runs</th><th>Tokens in</th><th>Tokens out</th></tr>
+  {% for t, count, agents in rows %}
+  <tr><td><a href="/usage/{{ t.name }}"><b>{{ t.name }}</b></a></td><td>{{ count }}</td><td><b>{{ n(t.runs) }}</b></td><td><b>{{ n(t.total_input) }}</b></td><td><b>{{ n(t.output) }}</b></td></tr>
+  {% for a in agents %}
+  <tr class="muted"><td style="padding-left:32px">{{ a.name }}</td><td></td><td>{{ n(a.runs) }}{% if a.uncounted %} ({{ a.uncounted }} uncounted){% endif %}</td><td>{{ n(a.total_input) }}</td><td>{{ n(a.output) }}</td></tr>
+  {% endfor %}
+  {% endfor %}
+</table>
+{% endmacro %}
+
+{% macro sprints(rows) %}
+<table>
+  <tr><th>Sprint</th><th>Runs</th><th>Tokens in</th><th>Tokens out</th></tr>
+  {% for id, t in rows %}
+  <tr><td>{% if id %}<a href="/usage/sprint/{{ id }}">{{ t.name }}</a>{% else %}{{ t.name }}{% endif %}</td>
+    <td>{{ n(t.runs) }}{% if t.uncounted %} <span class="muted">({{ t.uncounted }} uncounted)</span>{% endif %}</td><td>{{ n(t.total_input) }}</td><td>{{ n(t.output) }}</td></tr>
+  {% endfor %}
+</table>
+{% endmacro %}
+
+{% macro totals(label, rows) %}
+<table>
+  <tr><th>{{ label }}</th><th>Runs</th><th>Tokens in</th><th>of which new</th><th>cache write</th><th>cache read</th><th>Tokens out</th></tr>
+  {% for t in rows %}
+  <tr><td>{{ t.name }}</td><td>{{ n(t.runs) }}{% if t.uncounted %} <span class="muted">({{ t.uncounted }} uncounted)</span>{% endif %}</td>
+    <td>{{ n(t.total_input) }}</td><td>{{ n(t.new_input) }}</td><td>{{ n(t.cache_write) }}</td><td>{{ n(t.cache_read) }}</td><td>{{ n(t.output) }}</td></tr>
+  {% endfor %}
+</table>
+{% endmacro %}

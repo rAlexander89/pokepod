@@ -10,7 +10,6 @@ def test_stage_owner_table():
     assert routing.STAGE_OWNERS == {
         "backlog": None,
         "in_refinement": "planning",
-        "hotfix_review": "planning",
         "ready_for_dev": "dev",
         "in_dev": "dev",
         "pr_open": "pr_review",
@@ -29,7 +28,6 @@ def test_stage_owner_table():
 def test_stage_role_table():
     assert roles.STAGE_ROLE == {
         "in_refinement": "product",
-        "hotfix_review": "staff",
         "ready_for_dev": "dev",
         "in_dev": "dev",
         "pr_open": "pr_review",
