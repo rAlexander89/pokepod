@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from pokepod.domain.delivery.branches import OLD_PREFIX, PREFIX, branch_for
+from pokepod.application.ports.delivery import Integration
+from pokepod.domain.delivery.branches import OLD_PREFIX, PP_DEV, PREFIX, branch_for
 
 Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
@@ -84,6 +85,45 @@ class GitWorkspace:
             raise RuntimeError(f"could not merge main into {branch_for(key)}: "
                                f"{(merge.stderr or merge.stdout).strip()[-200:]}")
         return files
+
+    def build_pp_dev(self, key: str, others: list[str]) -> Integration:
+        """Rebuild pp-dev in its own worktree: main as last fetched, the other tickets, then this one.
+
+        The person's own checkout is never touched, and nothing here fetches or pushes.
+        """
+        base = "origin/main" if run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"],
+                                        self._repo).returncode == 0 else "main"
+        if self._worktrees is None:
+            raise RuntimeError("this workspace has no runs directory, so it has no worktrees")
+        path = self._worktrees.resolve() / PP_DEV
+        if not path.exists():
+            self._worktrees.mkdir(parents=True, exist_ok=True)
+            self._git("worktree", "add", "--no-track", "-B", PP_DEV, str(path), base)
+        # reset --hard below discards work, so it only ever runs on pokepod's own pp-dev checkout
+        if self._git("rev-parse", "--abbrev-ref", "HEAD", cwd=path) != PP_DEV:
+            raise RuntimeError(f"{path} is not on {PP_DEV}; it is left alone")
+        run_git(["git", "merge", "--abort"], path)
+        self._git("reset", "-q", "--hard", base, cwd=path)
+        self._git("clean", "-q", "-fd", cwd=path)
+
+        def merge(ticket: str) -> list[str]:
+            """Merge a ticket's branch; the conflicted files, with pp-dev left as it was, when it does not apply."""
+            done = run_git(["git", "merge", "--no-ff", branch_for(ticket), "-m", f"{PP_DEV}: {ticket}"], path)
+            if done.returncode == 0:
+                return []
+            files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], path).stdout.split()
+            run_git(["git", "merge", "--abort"], path)
+            if not files:
+                raise RuntimeError((done.stderr or done.stdout).strip()[-200:])
+            return files
+
+        included = [other for other in others if not merge(other)]
+        files = merge(key)
+        if not files:
+            return Integration(included=tuple(included))
+        theirs = [o for o in included
+                  if set(files) & set(self._git("diff", "--name-only", f"{base}...{branch_for(o)}").split("\n"))]
+        return Integration(included=tuple(included), files=tuple(files), collides_with=tuple(theirs))
 
     def _main_ref(self) -> str:
         """The org's main as last fetched, when there is one: the local main can lag it by many commits."""

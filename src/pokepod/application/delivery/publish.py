@@ -14,6 +14,7 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.forge import Forge
 from pokepod.domain.board.errors import BoardError
+from pokepod.application.delivery import integration
 from pokepod.domain.delivery import deploys
 from pokepod.domain.delivery.branches import branch_for
 
@@ -55,6 +56,9 @@ class PublishService:
         if not self._workspace.remote_url():
             raise PublishBlocked("the repo has no origin remote; nothing is created automatically")
         branch = branch_for(key)
+        head = self._workspace.branch_head(key)
+        if head is None or self._commands.last_note(key, integration.NOTE) != integration.passed_note(head):
+            raise PublishBlocked(f"{key} has not passed in pp-dev at its current commit yet")
         try:
             conflicts = self._workspace.bring_up_to_date(key)
         except RuntimeError as e:

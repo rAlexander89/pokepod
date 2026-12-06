@@ -15,6 +15,8 @@ org Jira (your tickets) -> your internal board -> refinement -> dev -> bot revie
 - **Keeps its own board** in SQLite, with each Jira status mapped to an internal stage.
 - **Works each ticket on its own branch**, `pp-<KEY>`, in a git worktree outside your checkout.
 - **Reviews and tests it** with separate agents that read the branch's diff.
+- **Tries finished tickets together** on `pp-dev`, a local branch that is never pushed, and runs your tests there. If
+  two tickets collide, or the tests fail on the combination, it tells you and names them.
 - **Sends nothing on its own to your org's repo.** "Dispatch PR" pushes the branch and opens a pull request under your
   name. Pocket Pod never merges it.
 - **Fetches your org's `main` twice only:** when it creates a ticket's branch, and when you dispatch. If the branch no
@@ -24,7 +26,7 @@ org Jira (your tickets) -> your internal board -> refinement -> dev -> bot revie
 
 ## Not built yet
 
-An internal `pp-dev` branch to try tickets together, an internal pull request page with line comments, moving the org
+An internal pull request page with line comments, moving the org
 ticket to "ready for review" at dispatch, and handling your org's review comments. Some parts of the older, wider
 workflow (deploy watching, prod promotion, sprint closing) are still in the code. See `docs/pocket-pod-plan.md`.
 

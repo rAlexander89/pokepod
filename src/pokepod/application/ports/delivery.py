@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Protocol
+
+
+@dataclass(frozen=True)
+class Integration:
+    """What happened when a ticket was merged into pp-dev."""
+    included: tuple[str, ...] = ()  # the other tickets pp-dev holds
+    files: tuple[str, ...] = ()  # conflicted files; empty when the ticket merged
+    collides_with: tuple[str, ...] = ()  # which of those tickets changed them; empty means main did
 
 
 class Workspace(Protocol):
@@ -19,6 +28,10 @@ class Workspace(Protocol):
 
     def bring_up_to_date(self, key: str) -> list[str]:
         """Fetch main and check the branch still applies. [] if so; else the files left conflicted for dev."""
+        ...
+
+    def build_pp_dev(self, key: str, others: list[str]) -> "Integration":
+        """Rebuild pp-dev from main, merge the other tickets' branches, then this one."""
         ...
 
     def diff_range(self, key: str) -> str:

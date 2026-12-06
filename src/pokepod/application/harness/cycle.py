@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from pokepod.application.delivery.merge import MergeService
+from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.observer import DeployObserverService
 from pokepod.application.delivery.publish import PublishService
 from pokepod.application.harness.jira import JiraService
@@ -26,11 +26,12 @@ class BackgroundWork:
     jira_sync: Callable[[], None]
     link_pending: Callable[[list[tuple[str, str]]], None]
     run_pass: Callable[[], None]
+    try_in_pp_dev: Callable[[str], None]
 
 
 class HarnessCycle:
     def __init__(self, *, settings: Settings, pause: PauseState, queries: BoardQueries, passes: PassService,
-                 jira: JiraService, observer: DeployObserverService, merge: MergeService,
+                 jira: JiraService, observer: DeployObserverService, integration: IntegrationService,
                  publish: PublishService, tasks: TaskRunner, work: BackgroundWork, log: ActivityLog):
         self._settings = settings
         self._pause = pause
@@ -38,7 +39,7 @@ class HarnessCycle:
         self._passes = passes
         self._jira = jira
         self._observer = observer
-        self._merge = merge
+        self._integration = integration
         self._publish = publish
         self._tasks = tasks
         self._work = work
@@ -75,11 +76,11 @@ class HarnessCycle:
         self.observe()  # read-only on the forge: reads deploys even while an agent is busy
         if self._tasks.busy():
             return still_changed
-        link = s.link()
-        if link is not None and link.forge == "local":
-            keys = [r["key"] for r in self._queries.keys_in_stages(("qa_approved",))]
-            for key in self._merge.merge_local_when_clear(keys, s.test_cmd):
-                self._log.log(f"{key}: merged into the local main (no hosted remote)")
+        untried = self._integration.pending()
+        if untried:
+            key = untried[0]  # one at a time: each is tried on top of those that already passed
+            self._tasks.start(f"try {key} in pp-dev", lambda k=key: self._work.try_in_pp_dev(k))
+            return still_changed
         pending = self._jira.pending_links()
         if pending and s.claude_code_access:
             self._tasks.start("link tickets in Jira", lambda pairs=pending: self._work.link_pending(pairs))

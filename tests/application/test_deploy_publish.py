@@ -136,6 +136,7 @@ class Prs:
 
 def publisher(state, commands, forge, workspace=None, hosted=True):
     ws = workspace or Workspace()
+    commands.record_note("K-1", "harness", "ppdev", "ok:" + "h" * 40)
     return PublishService(commands=commands, queries=MemoryBoardQueries(state), workspace=ws,
                           target=PublishTarget(forge, "o/r", hosted))
 
@@ -176,6 +177,17 @@ def test_a_branch_that_conflicts_with_main_goes_back_to_dev_unpushed(board_parts
         publisher(state, commands, forge, workspace).open_pull_request("K-1", confirm=True)
     assert workspace.pushed == [] and forge.opened == [] and state.tickets["K-1"].stage == "in_dev"
     assert "a.py" in state.comments[-1]["body"]
+
+
+def test_a_commit_that_has_not_passed_in_pp_dev_is_not_dispatched(board_parts):
+    state, commands = board_parts
+    forge, workspace = Forge(), Workspace()
+    state.tickets["K-1"].stage = "qa_approved"
+    svc = publisher(state, commands, forge, workspace)
+    commands.record_note("K-1", "harness", "ppdev", "ok:" + "0" * 40)  # an older commit passed
+    with pytest.raises(PublishBlocked, match="has not passed in pp-dev"):
+        svc.open_pull_request("K-1", confirm=True)
+    assert workspace.pushed == [] and forge.opened == []
 
 
 def test_a_local_repo_is_never_pushed_even_when_asked_by_hand(board_parts):

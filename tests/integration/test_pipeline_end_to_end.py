@@ -567,12 +567,15 @@ def test_github_pushes_the_branch_opens_the_pr_and_records_the_link(tmp_path, re
     seen = []
 
     def fake(argv, cwd):
+        if argv[:2] == ["git", "rev-parse"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="h" * 40, stderr="")
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout="https://example.invalid/pr/1\n", stderr="")
 
     world = World(tmp_path, repo, conn, git_runner=fake)
     world.set_stage("merged")
     git(["remote", "add", "origin", "git@example.invalid:o/r.git"], repo)
+    world.tickets.record_note("ABC-1", "harness", "ppdev", "ok:" + "h" * 40)
     url = world.publish().open_pull_request("ABC-1", confirm=True)
     assert url == "https://example.invalid/pr/1"
     assert [argv[:3] for argv in seen[:4]] == [["git", "fetch", "-q"], ["git", "merge-tree", "--write-tree"],

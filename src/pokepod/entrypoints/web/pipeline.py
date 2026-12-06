@@ -14,7 +14,7 @@ STAGE_INFO: dict[str, tuple[str, str]] = {
     "pr_in_review": ("PR in review", "PR review"),
     "ready_for_qa": ("Ready for QA", "QA"),
     "ready_for_perf_review": ("Performance review", "Performance review"),
-    "qa_approved": ("QA approved", "You"),
+    "qa_approved": ("QA approved", "pp-dev, then you"),
     "merged": ("Merged to main", "Harness"),
     "regression": ("Regression", "QA"),
     "performance": ("Performance", "Performance bot"),

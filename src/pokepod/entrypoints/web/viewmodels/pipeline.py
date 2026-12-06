@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from pokepod.application.delivery import integration
 from pokepod.application.harness.release import ReleaseRefused
 from pokepod.application.harness.run_ticket import NotStarted
 from pokepod.domain.board.errors import BoardError
@@ -151,7 +152,8 @@ class PipelineBoardViewModel(ViewModel):
                     key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
                     idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
-                    can_publish=r["stage"] == "qa_approved" and hosted and not flags and not s.tickets.last_note(r["key"], "pr"),
+                    can_publish=r["stage"] == "qa_approved" and hosted and not flags and not s.tickets.last_note(r["key"], "pr")
+                    and (s.tickets.last_note(r["key"], integration.NOTE) or "").startswith("ok:"),
                     pr_url=s.tickets.last_note(r["key"], "pr") or "",
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()

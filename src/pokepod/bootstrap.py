@@ -66,6 +66,7 @@ from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.delivery.deploy_graph import DeployGraphService
+from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.merge import MergeBot, MergeService
 from pokepod.application.delivery.observer import DeployObserverService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
@@ -357,6 +358,10 @@ class Session:
     def merge(self, s: Settings) -> MergeService:
         return MergeService(commands=self.tickets, workspace=self._workspace(s), tests=ShellTestRunner(s.runs_dir))
 
+    def integration(self, s: Settings) -> IntegrationService:
+        return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
+                                  tests=ShellTestRunner(s.runs_dir), notices=self._c._notice_log)
+
     def merge_bot(self, s: Settings) -> MergeBot:
         return MergeBot(commands=self.tickets, workspace=self._workspace(s), pull_requests=self.pull_requests)
 
@@ -442,7 +447,7 @@ class Session:
     def cycle(self, s: Settings, tasks: TaskRunner) -> HarnessCycle:
         return HarnessCycle(
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
-            observer=self.observer(s), merge=self.merge(s), publish=self.publish(s), tasks=tasks,
+            observer=self.observer(s), integration=self.integration(s), publish=self.publish(s), tasks=tasks,
             work=self._c.background_work(s), log=self._c.log)
 
 
@@ -647,4 +652,10 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_pass()
 
-        return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass)
+        def try_in_pp_dev(key: str) -> None:
+            with self.session() as session:
+                passed = session.integration(s).try_ticket(key, s.test_cmd)
+            self.log.log(f"{key}: {'passed' if passed else 'needs you after being tried'} in pp-dev")
+
+        return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
+                              try_in_pp_dev=try_in_pp_dev)
