@@ -6,12 +6,14 @@ and do lives in the view models; this module is HTTP, the live stream, and the l
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from pokepod.bootstrap import Container
 from pokepod.domain.shared.ticket_key import TicketKey
@@ -115,7 +117,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     # --- the live stream --------------------------------------------------------------------
 
     @app.get("/events")
-    def events(ticket: str = ""):
+    async def events(request: Request, ticket: str = ""):
         """One server-sent stream for the page. It sends only what changed since the last message.
 
         The browser opens it once and never polls. The server checks the board about every
@@ -169,10 +171,29 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                     yield ": keep-alive\n\n"
                 # Woken by each engine cycle or webhook. A job ending wakes nothing, so look each second while one
                 # runs, and the page says it is done at once; otherwise 15s is only a safety net.
-                signals.changed.wait(1.0 if busy else 15.0)
-                signals.changed.clear()
+                yield 1.0 if busy else 15.0  # how long to wait before looking again; the caller does the waiting
 
-        return StreamingResponse(frames(), media_type="text/event-stream",
+        async def pump():
+            """Runs each look in a thread, but waits here, so a closed page frees its stream at once."""
+            gen, done = frames(), object()
+            try:
+                while not await request.is_disconnected():
+                    item = await run_in_threadpool(next, gen, done)
+                    if item is done:
+                        return
+                    if isinstance(item, float):
+                        until = time.monotonic() + item
+                        while not signals.changed.is_set() and time.monotonic() < until:
+                            if await request.is_disconnected():
+                                return
+                            await asyncio.sleep(0.25)
+                        signals.changed.clear()
+                    else:
+                        yield item
+            finally:
+                gen.close()
+
+        return StreamingResponse(pump(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     # --- webhooks and the loop ------------------------------------------------------------------
