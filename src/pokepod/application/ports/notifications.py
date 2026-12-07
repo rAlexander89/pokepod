@@ -29,6 +29,15 @@ class NoticeQueries(Protocol):
 
     def acknowledge(self, notice_id: int) -> bool: ...
 
+    def acknowledge_all(self) -> int:
+        """Acknowledge every open notice. The records stay. Returns how many were open."""
+        ...
+
+    def resolve_ticket_run(self, source: str, ticket: str) -> int:
+        """Acknowledge the open errors that a ticket's runs of this source raised ("dev run", for a ticket), after a later
+        run of the same role on the same ticket succeeded: whatever stopped it is resolved."""
+        ...
+
     def resolve_action(self, action: str) -> int:
         """Acknowledge the open errors and warnings raised by an action, after that action has succeeded."""
         ...

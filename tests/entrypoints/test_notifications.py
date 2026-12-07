@@ -102,3 +102,75 @@ def test_a_success_is_dismissed_by_the_user(app):
     notice_id = log.open_notices()[0]["id"]
     TestClient(application).post(f"/notices/{notice_id}/dismiss", follow_redirects=False)
     assert log.open_notices() == []
+
+
+# --- dismissing: every kind, one or all, and a success clears what it fixed -------------------------------------------
+
+@pytest.mark.parametrize("kind", ["error", "warning", "info", "success"])
+def test_every_kind_of_toast_has_a_dismiss_form_that_posts_to_the_dismiss_route(app, kind):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice(kind, "engine", f"a {kind} notice")
+    notice_id = log.open_notices()[0]["id"]
+    page = TestClient(application).get("/runs").text
+    assert f'action="/notices/{notice_id}/dismiss"' in page and f'aria-label="Dismiss this {kind}"' in page
+
+
+def test_dismissing_an_error_removes_it_from_the_toasts_and_the_badge_but_keeps_the_record(app):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice("error", "engine", "Claude Code access is not turned on")
+    notice_id = log.open_notices()[0]["id"]
+    client = TestClient(application)
+    assert 'class="count">1<' in client.get("/runs").text
+    r = client.post(f"/notices/{notice_id}/dismiss", headers={"referer": "http://testserver/agents"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("/agents")      # back to the page it came from
+    page = client.get("/runs").text
+    assert "Claude Code access is not turned on" not in page and 'class="count"' not in page
+    import sqlite3
+    row = sqlite3.connect(db).execute("select message, acknowledged_at from notification").fetchone()
+    assert row[0] == "Claude Code access is not turned on" and row[1] is not None     # acknowledged, not deleted
+
+
+def test_the_notifications_page_can_dismiss_one_notice_or_all_of_them(app):
+    application, db = app
+    log = NotificationLog(db)
+    for n in range(3):
+        log.raise_notice("error" if n else "warning", "engine", f"problem {n}")
+    client = TestClient(application)
+    page = client.get("/notifications").text
+    assert page.count('/dismiss"') >= 3 and "Dismiss all (3)" in page
+    first = log.open_notices()[0]["id"]
+    client.post(f"/notices/{first}/dismiss", follow_redirects=False)
+    assert len(log.open_notices()) == 2 and "Dismiss all (2)" in client.get("/notifications").text
+    r = client.post("/notices/dismiss-all", headers={"referer": "http://testserver/notifications"}, follow_redirects=False)
+    assert r.status_code == 303 and log.open_notices() == []
+    assert "Nothing needs your attention." in client.get("/notifications").text and "Dismiss all" not in client.get("/notifications").text
+
+
+def test_a_single_notice_has_no_dismiss_all(app):
+    application, db = app
+    NotificationLog(db).raise_notice("error", "engine", "only one")
+    assert "Dismiss all" not in TestClient(application).get("/notifications").text
+
+
+def test_acknowledging_everything_returns_how_many_were_open_and_leaves_closed_ones_alone(app):
+    application, db = app
+    log = NotificationLog(db)
+    for n in range(3):
+        log.raise_notice("error", "engine", f"problem {n}")
+    log.acknowledge(log.open_notices()[0]["id"])
+    assert log.acknowledge_all() == 2 and log.acknowledge_all() == 0
+
+
+def test_a_later_good_run_clears_that_tickets_earlier_error_for_that_role_only(app):
+    application, db = app
+    log = NotificationLog(db)
+    log.raise_notice("error", "dev run", "ABC-1: the dev run could not start: Claude Code access is not turned on", ticket="ABC-1", stage="in_dev")
+    log.raise_notice("error", "dev run", "ABC-2: the dev run failed (exit 1)", ticket="ABC-2", stage="in_dev")
+    log.raise_notice("error", "qa run", "ABC-1: the qa run failed (exit 1)", ticket="ABC-1", stage="ready_for_qa")
+    log.raise_notice("warning", "dev run", "ABC-1: a warning", ticket="ABC-1")
+    assert log.resolve_ticket_run("dev run", "ABC-1") == 1
+    left = {(n["source"], n["ticket"], n["kind"]) for n in log.open_notices()}
+    assert left == {("dev run", "ABC-2", "error"), ("qa run", "ABC-1", "error"), ("dev run", "ABC-1", "warning")}
+    assert log.resolve_ticket_run("", "ABC-1") == 0 and log.resolve_ticket_run("dev run", "") == 0

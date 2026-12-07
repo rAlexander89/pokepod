@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-head"><div><h1>Notifications</h1>
-<p class="muted">Notices from the engine and its plugins that you have not acknowledged yet.</p></div></div>
+<p class="muted">Notices from the engine and its plugins that you have not acknowledged yet. Dismissing one keeps its record; it
+just stops showing here, in the corner and in the Activity count.</p></div>
+{% if vm.notices|length > 1 %}<form method="post" action="/notices/dismiss-all"><button type="submit">Dismiss all ({{ vm.notices|length }})</button></form>{% endif %}</div>
 {% if not vm.notices %}
 <div class="panel muted">Nothing needs your attention.</div>
 {% else %}
 <table>
-  <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th></tr>
+  <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th><th></th></tr>
   {% for n in vm.notices %}
-  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source }}</td><td>{{ n.message }}</td></tr>
+  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source }}{% if n.ticket %} &middot; {{ n.ticket }}{% endif %}</td><td>{{ n.message }}</td>
+    <td><form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form></td></tr>
   {% endfor %}
 </table>
 {% endif %}

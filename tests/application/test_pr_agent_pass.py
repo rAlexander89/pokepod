@@ -190,3 +190,43 @@ def test_a_closed_ticket_card_says_why_it_stopped():
         def last_note(self, key, kind): return {"pr": "https://h/p/1", review.ENDED: "closed"}.get(kind)
 
     assert review_text(Commands(), "K-1") == "pull request closed without merging: work stopped"
+
+
+# --- a good run clears the error the same role raised on the same ticket ---------------------------------------------
+
+def test_a_successful_run_acknowledges_the_earlier_could_not_start_notice_and_a_failed_one_does_not(world):
+    from types import SimpleNamespace
+    from pokepod.application.harness.passes import PassService
+    state, commands, runs, service, clock = world
+    state.add_ticket("K-1", "in_dev")
+    cleared, raised = [], []
+    outcomes = iter([SimpleNamespace(run=SimpleNamespace(exit_code=1, timed_out=False)),
+                     SimpleNamespace(run=SimpleNamespace(exit_code=0, timed_out=False))])
+    passes = PassService(pipeline=service, commands=commands, agents=SimpleNamespace(run=lambda *a, **k: next(outcomes)),
+                         settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
+                                                  bot_domain="", bot_credentials=""),
+                         log=SimpleNamespace(log=lambda m: None),
+                         notices=SimpleNamespace(raise_notice=lambda *a, **k: raised.append(a),
+                                                 resolve_ticket_run=lambda source, ticket: cleared.append((source, ticket)) or 1))
+    passes.run_agent("dev", "K-1")
+    assert cleared == [] and len(raised) == 1          # it failed: nothing is cleared, a notice is raised
+    passes.run_agent("dev", "K-1")
+    assert cleared == [("dev run", "K-1")] and len(raised) == 1
+
+
+def test_clearing_a_notice_can_never_fail_a_run(world):
+    from types import SimpleNamespace
+    from pokepod.application.harness.passes import PassService
+    state, commands, runs, service, clock = world
+    state.add_ticket("K-1", "in_dev")
+
+    def boom(*a):
+        raise OSError("database is locked")
+
+    passes = PassService(pipeline=service, commands=commands,
+                         agents=SimpleNamespace(run=lambda *a, **k: SimpleNamespace(run=SimpleNamespace(exit_code=0, timed_out=False))),
+                         settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
+                                                  bot_domain="", bot_credentials=""),
+                         log=SimpleNamespace(log=lambda m: None),
+                         notices=SimpleNamespace(raise_notice=lambda *a, **k: None, resolve_ticket_run=boom))
+    assert passes.run_agent("dev", "K-1").run.exit_code == 0
