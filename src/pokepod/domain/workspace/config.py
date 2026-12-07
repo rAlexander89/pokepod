@@ -10,6 +10,8 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from pokepod.domain.shared import concurrency
+
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 FORGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 BOARD_PROVIDERS = ("jira",)
@@ -76,6 +78,10 @@ class AgentsConfig:
     plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket Jira marks Ready for Dev is planned here first; False lets dev take it
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
+    max_concurrent_runs: int = 1  # agent runs in flight across all tickets
+    max_concurrent: dict = field(default_factory=dict)  # per role, e.g. {"qa": 2}; never above max_concurrent_runs
+    parallel_safe_repos: list = field(default_factory=list)  # repos whose tests and app are safe to run in parallel
+    app_base_port: int = 0  # 0: each app gets any free port; else the app command's {port} is this plus the run's slot
 
 
 BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")
@@ -147,6 +153,29 @@ class Config:
         """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
+
+    def set_concurrency(self, total, per_role: dict | None = None, safe_repos: list | None = None,
+                        base_port=None) -> list[str]:
+        """Set how many agent runs may be in flight. A per-role limit above the total is lowered to it. Returns what was
+        changed on the way, in words, for the person who typed it."""
+        total, clean, messages = concurrency.vet(total, per_role)
+        known = {r.name for r in self.repos}
+        if safe_repos is not None:
+            unknown = [n for n in safe_repos if n not in known]
+            if unknown:
+                raise ConfigError(f"no linked repo named {', '.join(unknown)}")
+            self.agents.parallel_safe_repos = sorted(set(safe_repos))
+        if base_port is not None:
+            try:
+                port = int(base_port or 0)
+            except (TypeError, ValueError):
+                raise ConfigError(f"the base port must be a whole number, got {base_port!r}") from None
+            if port != 0 and not 1024 <= port <= 65000:
+                raise ConfigError(f"the base port must be 0 (any free port) or between 1024 and 65000, got {port}")
+            self.agents.app_base_port = port
+        self.agents.max_concurrent_runs = total
+        self.agents.max_concurrent = clean
+        return messages
 
     # --- boards ------------------------------------------------------------
 

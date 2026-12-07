@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.shared.concurrency import Limits
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,8 @@ class Settings:
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""
+    limits: Limits = Limits()  # how many agent runs may be in flight at once
+    app_base_port: int = 0  # 0: any free port; else the app command's {port} is this plus the run's slot number
 
     def repo_path(self, name: str | None = None) -> Path:
         repos = {r.name: r for r in self.repos}

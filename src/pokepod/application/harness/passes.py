@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
+from typing import Callable
+
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.execution.agent import AgentRunService
+from pokepod.application.harness.inflight import RUNS, InFlight
 from pokepod.application.ports.harness import ActivityLog, RunLock
 from pokepod.application.settings import Settings
 from pokepod.domain.delivery import review
+from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.execution.agent_run import AgentResult
 from pokepod.application.delivery import workflow
 
@@ -15,7 +21,8 @@ from pokepod.application.delivery import workflow
 class PassService:
     def __init__(self, *, pipeline: PipelineService, commands: TicketCommands, agents: AgentRunService,
                  settings: Settings, log: ActivityLog, runner_secret: str = "", notices=None,
-                 run_lock: RunLock | None = None):
+                 run_lock: RunLock | None = None, clock: Callable[[], float] = lambda: 0.0, inflight: InFlight = RUNS,
+                 fresh: Callable[[], AbstractContextManager["PassService"]] | None = None):
         self._pipeline = pipeline
         self._commands = commands
         self._agents = agents
@@ -24,6 +31,12 @@ class PassService:
         self._runner_secret = runner_secret
         self._notices = notices
         self._run_lock = run_lock
+        self._clock = clock
+        self._inflight = inflight
+        self._fresh = fresh  # a pass service on its own board session: what a run on another thread uses
+
+    def _limits(self) -> Limits:
+        return getattr(self._settings, "limits", None) or Limits()
 
     def run_agent(self, role: str, key: str):
         """Run one agent on a ticket. Only one run per ticket at a time, across every process: a second start while a
@@ -32,18 +45,25 @@ class PassService:
             self._log.log(f"{key}: a run is already in progress, so this {role} run was not started")
             return AgentResult(key, "", role, None)
         try:
-            return self._run_agent(role, key)
+            slot, why = self._inflight.begin(str(role), key, self._limits(), self._clock())
+            if slot is None:
+                self._log.log(f"{key}: the {role} run was not started: {why}")
+                return AgentResult(key, "", role, None)
+            try:
+                return self._run_agent(role, key, slot.slot)
+            finally:
+                self._inflight.end(slot)
         finally:
             if self._run_lock is not None:
                 self._run_lock.release(key)
 
-    def _run_agent(self, role: str, key: str):
+    def _run_agent(self, role: str, key: str, slot: int = 0):
         s = self._settings
         try:
             res = self._agents.run(
                 role, key, access=s.claude_code_access, model=s.model, test_cmd=s.test_cmd, app_cmd=s.app_cmd,
                 app_url=s.app_url, bot_domain=s.bot_domain, bot_credentials=s.bot_credentials,
-                runner_secret=self._runner_secret)
+                runner_secret=self._runner_secret, app_port=getattr(s, "app_base_port", 0) + slot if getattr(s, "app_base_port", 0) else 0)
         except Exception as e:
             self._error(key, role, f"the {role} run could not start: {e}")
             raise
@@ -78,10 +98,15 @@ class PassService:
     def plan(self, dry_run: bool = True) -> list[dict]:
         """One pass over the board: the role for each ticket that needs one.
 
-        dry_run lists the work without running it. While work is paused, nothing is listed or run.
+        dry_run lists the work without running it. While work is paused, nothing is listed or run. The runs go side by
+        side up to the limits in Settings (one at a time by default), each on its own board session and worktree; a
+        run that fails does not stop the others.
         """
+        limits = self._limits()
+        running = self._inflight.pairs()
         actions: list[dict] = []
-        for planned in self._pipeline.plan_pass():
+        batch: list[dict] = []
+        for planned in self._pipeline.plan_pass(limits, running):
             action = planned.to_dict()
             if planned.flag_needs_human:
                 if not dry_run:
@@ -90,16 +115,47 @@ class PassService:
                 if planned.stage == "ready_for_dev":
                     self._commands.move_stage(planned.key, "in_dev", "dev", "dev pickup")
                     action["stage"] = "in_dev"
-                res = self.run_agent(planned.role, planned.key)
-                action["exit_code"] = res.run.exit_code if res.run else None
+                batch.append(action)
             actions.append(action)
+        self._execute(batch)
+        # a dry run has not run the first batch, so it counts as in flight; a real one has finished it
+        seen = running + ([(a["role"], a["key"]) for a in actions if not a.get("skipped")] if dry_run else [])
+        batch = []
         for planned in self._pipeline.plan_triage():
             action = planned.to_dict()
-            if not dry_run:
-                res = self.run_agent("triage", planned.key)
-                action["exit_code"] = res.run.exit_code if res.run else None
+            action["skipped"] = limits.admit("triage", planned.key, seen if limits.total > 1 else running)
+            if action["skipped"] is None:
+                seen.append(("triage", planned.key))
+                if not dry_run:
+                    batch.append(action)
             actions.append(action)
+        self._execute(batch)
         return actions
+
+    def _execute(self, batch: list[dict]) -> None:
+        """Run the agents for these actions, side by side up to the total limit. Each action gets its exit code, or the
+        error that kept its run from starting."""
+        total = self._limits().total
+        if total <= 1 or self._fresh is None or len(batch) <= 1:
+            for action in batch:
+                self._run_into(action, self)
+            return
+
+        def one(action):
+            with self._fresh() as svc:  # its own board session: a sqlite connection stays on its thread
+                self._run_into(action, svc)
+
+        with ThreadPoolExecutor(max_workers=min(total, len(batch)), thread_name_prefix="pokepod-run") as pool:
+            list(pool.map(one, batch))
+
+    def _run_into(self, action: dict, svc: "PassService") -> None:
+        try:
+            res = svc.run_agent(action["role"], action["key"])
+            action["exit_code"] = res.run.exit_code if res.run else None
+        except Exception as e:  # this run failed; the others go on, and its outcome is recorded on its own action
+            action["exit_code"] = None
+            action["error"] = str(e)
+            self._log.log(f"{action['key']}: the {action['role']} run failed: {e}")
 
     def ready(self) -> bool:
         """True when a pass would run an agent."""

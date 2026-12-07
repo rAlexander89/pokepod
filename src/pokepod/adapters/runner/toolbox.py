@@ -146,6 +146,7 @@ class AppSettings:
     worktree: Path | None = None
     app_cmd: str = ""  # the project's own command to start its app; "{port}" is replaced
     app_url: str = ""  # an app already running; used instead of starting one
+    app_port: int = 0  # the port for this run's app (a base port plus the run's slot); 0 picks any free one
     bot_email: str = ""
     bot_credentials: Path | None = None
     bot_app: str = "http://127.0.0.1:3002"  # the local app; bots sign in through its login form
@@ -178,7 +179,7 @@ class LocalAppSession:
         if self._app is not None and self._app.poll() is None:
             return {"url": f"http://127.0.0.1:{self._port}"}
         with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
+            sock.bind(("127.0.0.1", s.app_port))
             port = sock.getsockname()[1]
         cmd = s.app_cmd.replace("{port}", str(port))
         # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.

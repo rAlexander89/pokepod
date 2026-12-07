@@ -82,6 +82,8 @@ from pokepod.application.ports.execution import AgentRunner
 from pokepod.application.ports.forge import Forge
 from pokepod.application.ports.harness import ActivityLog, TaskRunner, Tracker
 from pokepod.application.ports.setup import AppEnvironment, BotAccounts, MachineChecks, RepoFinder
+from pokepod.domain.shared import concurrency
+from pokepod.domain.shared.concurrency import Limits
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
@@ -351,10 +353,17 @@ class Session:
             prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
             usage=self._c.usage_log())
 
-    def passes(self, s: Settings) -> PassService:
+    def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
+        @contextmanager
+        def fresh() -> Iterator[PassService]:
+            """A pass service on a board session of its own, for a run on another thread."""
+            with self._c.session() as other:
+                yield other.passes(s, parallel=False)
+
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
                            log=self._c.log, runner_secret=self._c.runner_secret,
-                           notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock())
+                           notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock(), clock=self._c.clock,
+                           fresh=fresh if parallel else None)
 
     def run_ticket(self, s: Settings) -> RunTicketService:
         return RunTicketService(commands=self.tickets, pipeline=self.pipeline(s), pause=self.pause,
@@ -444,6 +453,14 @@ class Session:
             work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk())
 
 
+def _limits(c) -> Limits:
+    """How many runs may be in flight, from the config. A hand-edited number that cannot work is made usable here too."""
+    total, per_role, _ = concurrency.vet(c.agents.max_concurrent_runs, c.agents.max_concurrent)
+    marked = bool(c.repos) and all(r.name in set(c.agents.parallel_safe_repos) for r in c.repos)
+    nothing_shared = not (c.agents.test_cmd or c.agents.app_cmd)  # no test command, no app to start: nothing to collide on
+    return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
+
+
 class _PullRequests:
     def __init__(self, status: Callable[[str], dict], status_now: Callable[[str], dict] | None = None):
         self.status = status  # may be up to a few seconds old: a page load does not call the forge every time
@@ -530,6 +547,15 @@ class Container:
         c.set_claude_code_access(enabled)
         self.save_config(c)
 
+    def set_concurrency(self, total, per_role: dict | None = None, safe_repos: list | None = None,
+                        base_port=None) -> list[str]:
+        """Save how many agent runs may be in flight. The next pass reads it, so no restart is needed. Returns what was
+        lowered or ignored, in words."""
+        c = self.config()
+        messages = c.set_concurrency(total, per_role, safe_repos, base_port)
+        self.save_config(c)
+        return messages
+
     def settings(self) -> Settings:
         c = self.config()
         return Settings(
@@ -539,7 +565,8 @@ class Container:
             model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
-            bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
+            bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
+            limits=_limits(c), app_base_port=c.agents.app_base_port)
 
     # --- what is not tied to one board connection ----------------------------------------------------
 

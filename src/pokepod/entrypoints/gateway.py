@@ -153,6 +153,7 @@ class Scope:
         self.worktree = Path(env["POKEPOD_WORKTREE"]) if env.get("POKEPOD_WORKTREE") else None
         self.test_cmd = env.get("POKEPOD_TEST_CMD", "")
         self.app_cmd = env.get("POKEPOD_APP_CMD", "")  # the project's own command to start its app; "{port}" is replaced
+        self.app_port = int(env.get("POKEPOD_APP_PORT") or 0)  # the port this run's app gets, when a base port is set
         self.app_url = env.get("POKEPOD_APP_URL", "")  # an app already running; used instead of starting one
         self.bot_email = env.get("POKEPOD_BOT_EMAIL", "")  # this run's app account
         self.bot_credentials = Path(env["POKEPOD_BOT_CREDENTIALS"]) if env.get("POKEPOD_BOT_CREDENTIALS") else None
@@ -174,7 +175,7 @@ class Gateway:
         self._container = Container(scope.db, Path(os.environ.get("POKEPOD_CONFIG", "workflow.json")))
         self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd)
         self._app = self._container.app_session(
-            role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url,
+            role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url, app_port=scope.app_port,
             bot_email=scope.bot_email, bot_credentials=scope.bot_credentials, bot_app=scope.bot_app,
             runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host)
 
