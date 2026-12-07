@@ -45,6 +45,12 @@ The rules behind it:
   their next run. Every new round of refinement needs a new approval. Set `agents.plan_approval` to `false` in
   `workflow.json` to let staff send plans straight to dev. Plan review has the same Jira status as refinement, so Jira
   never sees it.
+- **Fixing commits stays on this machine.** The `commit` tool puts the ticket key on every commit message. The dev agent can
+  `reword_commit` its last commit or `squash_branch` all of them into one, on the ticket's own local `pp-<KEY>` branch only,
+  never once the branch has been pushed or has a pull request, never mid-merge. A rewrite is a new commit to the reviewers, so
+  earlier approvals stop counting. If a review is refused because a commit has no ticket key, pokepod adds the key itself
+  (to commits that name no ticket at all; another ticket's commit is never renamed) and notes it on the ticket. Nothing ever
+  force-pushes. Neither agent has a shell.
 - **Planners read the comments first.** Product and staff are told, as the first thing they do, to read every comment on the
   ticket for starting points (files, packages, links, what was tried, who owns the area), to list the hints they used
   and who gave each, to check them against the code, and to say plainly when an attachment or link could not be opened.

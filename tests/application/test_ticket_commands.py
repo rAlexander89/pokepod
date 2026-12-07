@@ -258,3 +258,37 @@ def test_the_harness_holds_a_flagged_ticket_even_after_an_approval(pipeline, com
     assert pipeline.advance() == [] and state.tickets["K-2"].stage == "pr_open"
     commands.clear_flag("K-2", "needs-human", "user")
     assert pipeline.advance() == ["K-2"]
+
+
+# --- rewriting the branch: dev only, never after a pull request, and old approvals stop counting -----------------------------
+
+def test_a_rewrite_by_dev_returns_the_ids_notes_it_and_old_approvals_no_longer_count_at_the_new_head(tmp_path):
+    from pokepod.adapters.runner.toolbox import WorktreeToolbox
+    from pokepod.application.execution.gateway import RunTools
+    from tests.builders import git
+    repo = tmp_path / "repo"; repo.mkdir()
+    git(["init", "-q", "-b", "main"], repo); git(["config", "user.email", "t@x"], repo); git(["config", "user.name", "t"], repo)
+    (repo / "a.txt").write_text("1"); git(["add", "-A"], repo); git(["commit", "-qm", "base"], repo)
+    git(["update-ref", "refs/remotes/origin/main", "main"], repo)
+    wt = tmp_path / "wt"; git(["worktree", "add", "-q", "-b", "pp-K-1", str(wt)], repo)
+    (wt / "b.txt").write_text("x"); git(["add", "-A"], wt); git(["commit", "-qm", "K-1: first"], wt)
+    state = MemoryBoardState(); state.add_ticket("K-1", "in_dev")
+    commands = TicketCommands(lambda: MemoryBoardUnitOfWork(state), lambda: 9.0, build_event_bus())
+    old_head = git(["rev-parse", "HEAD"], wt)
+    commands.record_approval("K-1", "pr_review", old_head)
+
+    def tools(role):
+        return RunTools(role=role, key="K-1", commands=commands, queries=None, toolbox=WorktreeToolbox(worktree=wt, key="K-1"), app=None)
+
+    with pytest.raises(PermissionError, match="only the dev agent"):
+        tools("pr_review").reword_commit("x")
+    out = tools("dev").reword_commit("first, reworded")
+    assert out["old"] == old_head and out["new"] == git(["rev-parse", "HEAD"], wt) != old_head
+    assert commands.approvals_at("K-1", out["new"]) == set() and commands.approvals_at("K-1", old_head) == {"pr_review"}
+    assert f"reworded commit {old_head[:8]} -> {out['new'][:8]}" in commands.last_note("K-1", "rewrite")
+    squashed = tools("dev").squash_branch("one commit")
+    assert squashed["old"] == out["new"] and "squashed the branch into one commit" in commands.last_note("K-1", "rewrite")
+    commands.record_note("K-1", "harness", "pr", "https://github.com/acme/app/pull/7")
+    for call in (lambda: tools("dev").reword_commit("again"), lambda: tools("dev").squash_branch("again")):
+        with pytest.raises(PermissionError, match="already has a pull request"):
+            call()

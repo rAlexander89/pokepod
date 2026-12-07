@@ -62,6 +62,12 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "commit", "description": "Commit the worktree's changes to the run's branch.",
      "inputSchema": {"type": "object", "required": ["message"],
                      "properties": {"message": {"type": "string"}}}},
+    {"name": "reword_commit", "description": "Dev only: rewrite the message of the branch's last commit. The ticket key is added if "
+     "missing. Only on this ticket's local branch, and only before it has a pull request. Returns the old and new commit ids.",
+     "inputSchema": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}},
+    {"name": "squash_branch", "description": "Dev only: make every commit this branch has added since main into one commit with "
+     "this message. The ticket key is added if missing. Same limits as reword_commit. Returns the old and new commit ids.",
+     "inputSchema": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}},
     {"name": "post_comment", "description": "Comment on the ticket. Queued for Jira by the outbox.",
      "inputSchema": {"type": "object", "required": ["body"], "properties": {"body": {"type": "string"}}}},
     {"name": "approve_ticket", "description": "Approve the ticket at the worktree's current commit.",
@@ -210,6 +216,12 @@ class Gateway:
 
     def draft_pull_request(self, args: dict) -> dict:
         return self._run(lambda t: t.draft_pull_request(args["title"], args["body"]))
+
+    def reword_commit(self, args: dict) -> dict:
+        return self._run(lambda t: t.reword_commit(args["message"]))
+
+    def squash_branch(self, args: dict) -> dict:
+        return self._run(lambda t: t.squash_branch(args["message"]))
 
     def post_comment(self, args: dict) -> dict:
         return self._run(lambda t: t.post_comment(args["body"]))

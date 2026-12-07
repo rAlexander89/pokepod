@@ -86,14 +86,34 @@ class RunTools:
         self._commands.request_perf_check(self.key, self.role, reason)
         return {"requested": True}
 
+    def _repair_keys(self, stray: list[str]) -> None:
+        """Pokepod, not the dev agent, puts the ticket key on commits that lack it, while the branch is local. If it cannot,
+        the refusal says why and what to do."""
+        cause = (f"the branch has commit(s) without the ticket key {self.key} in their message, starting with {stray[0][:70]!r}")
+        if self._commands.last_note(self.key, "pr"):
+            raise PermissionError(f"not approving: {cause}, and the branch already has a pull request, so it cannot be rewritten. "
+                                  "A person has to fix the commit messages on the pull request.")
+        try:
+            changed = self._toolbox.repair_commit_keys()
+        except Exception as e:
+            raise PermissionError(f"not approving: {cause}. Pokepod tried to add the key itself and could not: {e}") from e
+        if not changed:
+            raise PermissionError(f"not approving: {cause}. Use request_changes and say which commits to remove or reword.")
+        self._commands.record_note(self.key, "harness", "rewrite",
+                                   f"added the ticket key to {changed} commit message{'s' if changed != 1 else ''}; earlier "
+                                   "approvals were for the old commits")
+
     def approve_ticket(self) -> dict:
-        head = self._toolbox.head()
         if self.role == "pr_review":
             ok, stray = self._toolbox.stray_commits()
             if not ok:
-                raise PermissionError(
-                    f"not approving: the branch would also add commits that are not {self.key}, "
-                    f"starting with {stray[0][:70]!r}. Use request_changes and say which commits to remove.")
+                self._repair_keys(stray)
+                ok, stray = self._toolbox.stray_commits()
+                if not ok:
+                    raise PermissionError(
+                        f"not approving: the branch would also add commits that are not {self.key}, "
+                        f"starting with {stray[0][:70]!r}. Use request_changes and say which commits to remove.")
+        head = self._toolbox.head()
         self._commands.record_approval(self.key, self.role, head)
         stage = self._commands.get(self.key).stage
         if self.role == "pr_review" and stage in ("pr_open", "pr_in_review"):
@@ -148,6 +168,24 @@ class RunTools:
 
     def commit(self, message: str) -> dict:
         return {"commit": self._toolbox.commit(message)}
+
+    def _rewrite(self, kind: str, do) -> dict:
+        """Change the tip or the whole branch of this ticket's own local branch. The dev agent only, and never once a pull
+        request exists. Approvals belong to one commit, so a new head starts them over: a note says so."""
+        if str(self.role) != "dev":
+            raise PermissionError("only the dev agent rewrites its own commits")
+        if self._commands.last_note(self.key, "pr"):
+            raise PermissionError("this ticket already has a pull request: its commits are pushed, so they cannot be rewritten")
+        old, new = do()
+        self._commands.record_note(self.key, self.role, "rewrite",
+                                   f"{kind} {old[:8]} -> {new[:8]}; approvals given at {old[:8]} no longer count")
+        return {"old": old, "new": new}
+
+    def reword_commit(self, message: str) -> dict:
+        return self._rewrite("reworded commit", lambda: self._toolbox.reword_commit(message))
+
+    def squash_branch(self, message: str) -> dict:
+        return self._rewrite("squashed the branch into one commit", lambda: self._toolbox.squash_branch(message))
 
     # --- the running app --------------------------------------------------------------------
 

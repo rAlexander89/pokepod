@@ -184,6 +184,42 @@ def _planners_read_comments_first(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
 
 
+DEV_COMMITS_MARKER = "reword_commit"
+DEV_COMMITS = (
+    "**12b. Your commits**\n"
+    "- The `commit` tool puts the ticket key at the front of every message itself, so write the message without worrying "
+    "about the key.\n"
+    "- You cannot push and you have no shell. To fix your own commit mistakes, use these on this ticket's local branch:\n"
+    "  - `reword_commit(message)` rewrites the message of your last commit. Use it when a review asked for a different message.\n"
+    "  - `squash_branch(message)` makes all your commits since main into one commit with this message. Use it when a review "
+    "asked for one commit, or the history is noisy.\n"
+    "- Both return the old and new commit ids. A rewrite is a new commit as far as the reviewers are concerned: earlier "
+    "approvals do not carry over, so the ticket is reviewed again.\n"
+    "- They refuse once the branch has been pushed or has a pull request. After that, only add commits.\n\n")
+
+
+def _dev_knows_its_commit_tools(conn: sqlite3.Connection) -> None:
+    """A new version of every dev agent that says the commit tool adds the key, and what reword_commit and squash_branch do,
+    for any whose prompt does not mention them. Every other column is carried over, so edits and skills survive. If the
+    person has granted dev an explicit tool list, the two tools are added to it."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role = 'dev' and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)"
+    ).fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        if DEV_COMMITS_MARKER in prompt:
+            continue
+        anchor = "**13. Review comments**"
+        new = prompt.replace(anchor, DEV_COMMITS + anchor, 1) if anchor in prompt else prompt.rstrip() + "\n\n" + DEV_COMMITS.rstrip() + "\n"
+        tools = json.loads(grants)
+        if tools and "commit" in tools:  # an explicit list: the two tools go beside commit
+            tools += [t for t in ("reword_commit", "squash_branch") if t not in tools]
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, json.dumps(tools), bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -193,4 +229,5 @@ STEPS = (
     (6, "the PR agent joins the standard agents", _add_pr_agent),
     (7, "product and staff know what to do with a ticket that came back from PR review", _product_and_staff_know_review_rounds),
     (8, "product and staff read the ticket's comments first", _planners_read_comments_first),
+    (9, "dev knows the commit tool adds the key, and can reword and squash its own commits", _dev_knows_its_commit_tools),
 )
