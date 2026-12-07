@@ -18,6 +18,7 @@ from pathlib import Path
 
 from pokepod.adapters.env import local_app
 from pokepod.adapters.runner.commits import BranchRewriter, with_key
+from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 
@@ -49,6 +50,23 @@ class WorktreeToolbox:
     def repair_commit_keys(self) -> int:
         """Add the ticket key to the branch's commits that lack it. Local, unpushed branches only. Returns how many."""
         return self._rewriter().add_the_key()
+
+    def _history(self) -> GitHistory:
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        return GitHistory(self._worktree, self._key)
+
+    def git_log(self, path: str = "", n: int = 20, since: str = "", author: str = "", grep: str = "") -> dict:
+        return self._history().log(path, n, since, author, grep)
+
+    def git_blame(self, path: str, start: int = 1, end: int = 0) -> dict:
+        return self._history().blame(path, start, end)
+
+    def git_show(self, commit: str, path: str = "") -> dict:
+        return self._history().show(commit, path)
+
+    def git_branch_commits(self) -> dict:
+        return self._history().branch_commits()
 
     def reword_commit(self, message: str) -> tuple[str, str]:
         return self._rewriter().reword(message)

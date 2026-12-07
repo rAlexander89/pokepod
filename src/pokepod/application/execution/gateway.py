@@ -187,6 +187,20 @@ class RunTools:
     def squash_branch(self, message: str) -> dict:
         return self._rewrite("squashed the branch into one commit", lambda: self._toolbox.squash_branch(message))
 
+    # --- read-only history of the worktree's repository ----------------------------------------
+
+    def git_log(self, path: str = "", n: int = 20, since: str = "", author: str = "", grep: str = "") -> dict:
+        return self._toolbox.git_log(path, n, since, author, grep)
+
+    def git_blame(self, path: str, start: int = 1, end: int = 0) -> dict:
+        return self._toolbox.git_blame(path, start, end)
+
+    def git_show(self, commit: str, path: str = "") -> dict:
+        return self._toolbox.git_show(commit, path)
+
+    def git_branch_commits(self) -> dict:
+        return self._toolbox.git_branch_commits()
+
     # --- the running app --------------------------------------------------------------------
 
     def start_app(self) -> dict:
