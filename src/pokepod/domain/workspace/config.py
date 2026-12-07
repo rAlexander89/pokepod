@@ -10,6 +10,8 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
+from pokepod.domain.shared.roles import SHELL_ROLES
+
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 FORGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 BOARD_PROVIDERS = ("jira",)
@@ -76,6 +78,10 @@ class AgentsConfig:
     plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket Jira marks Ready for Dev is planned here first; False lets dev take it
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
+    # run_command: role -> the command patterns a person allowed it, each {"pattern": "pnpm lint", "network": false}.
+    # Empty (the default) means no agent has a shell. Only dev, performance and qa can have entries.
+    commands: dict = field(default_factory=dict)
+    command_timeout: int = 600  # seconds one run_command may take before its whole process group is killed
 
 
 BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")
@@ -147,6 +153,24 @@ class Config:
         """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
+
+    def set_commands(self, role: str, entries: list[dict]) -> None:
+        """Replace the command patterns allowed for one role (already checked by the caller: see Container.set_agent_commands).
+        Refuses a role that may never have a shell. An empty list turns run_command off for the role."""
+        role = str(role).strip()
+        if role not in SHELL_ROLES:
+            raise ConfigError(f"run_command cannot be given to the {role!r} role; only {', '.join(SHELL_ROLES)} can have it")
+        clean: list[dict] = []
+        for e in entries:
+            pattern = str(e.get("pattern", "")).strip()
+            if pattern and not any(c["pattern"] == pattern for c in clean):
+                clean.append({"pattern": pattern, "network": e.get("network") is True})
+        commands = {r: list(v) for r, v in self.agents.commands.items()}
+        if clean:
+            commands[role] = clean
+        else:
+            commands.pop(role, None)
+        self.agents = replace(self.agents, commands=commands)
 
     # --- boards ------------------------------------------------------------
 

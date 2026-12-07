@@ -174,7 +174,7 @@ def test_a_run_stopped_because_the_pull_request_ended_is_not_reported_as_a_failu
     agents = SimpleNamespace(run=lambda *a, **k: SimpleNamespace(run=SimpleNamespace(exit_code=-15, timed_out=False)))
     passes = PassService(pipeline=service, commands=commands, agents=agents,
                          settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
-                                                  bot_domain="", bot_credentials=""),
+                                                  bot_domain="", bot_credentials="", commands_for=lambda role: (), command_timeout=600),
                          log=SimpleNamespace(log=logged.append), notices=SimpleNamespace(raise_notice=lambda *a, **k: raised.append(a)))
     passes.run_agent("dev", "K-1")
     assert raised == [] and any("stopped because the pull request ended" in m for m in logged)
@@ -204,7 +204,7 @@ def test_a_successful_run_acknowledges_the_earlier_could_not_start_notice_and_a_
                      SimpleNamespace(run=SimpleNamespace(exit_code=0, timed_out=False))])
     passes = PassService(pipeline=service, commands=commands, agents=SimpleNamespace(run=lambda *a, **k: next(outcomes)),
                          settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
-                                                  bot_domain="", bot_credentials=""),
+                                                  bot_domain="", bot_credentials="", commands_for=lambda role: (), command_timeout=600),
                          log=SimpleNamespace(log=lambda m: None),
                          notices=SimpleNamespace(raise_notice=lambda *a, **k: raised.append(a),
                                                  resolve_ticket_run=lambda source, ticket: cleared.append((source, ticket)) or 1))
@@ -226,7 +226,7 @@ def test_clearing_a_notice_can_never_fail_a_run(world):
     passes = PassService(pipeline=service, commands=commands,
                          agents=SimpleNamespace(run=lambda *a, **k: SimpleNamespace(run=SimpleNamespace(exit_code=0, timed_out=False))),
                          settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
-                                                  bot_domain="", bot_credentials=""),
+                                                  bot_domain="", bot_credentials="", commands_for=lambda role: (), command_timeout=600),
                          log=SimpleNamespace(log=lambda m: None),
                          notices=SimpleNamespace(raise_notice=lambda *a, **k: None, resolve_ticket_run=boom))
     assert passes.run_agent("dev", "K-1").run.exit_code == 0

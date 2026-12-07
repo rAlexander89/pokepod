@@ -193,7 +193,7 @@ def test_a_refused_run_leaves_a_notification_that_names_both_fixes(tmp_path):
     passes = PassService(pipeline=None, commands=SimpleNamespace(get=lambda key: ticket_, last_note=lambda *a: None),
                          agents=SimpleNamespace(run=refuse),
                          settings=SimpleNamespace(claude_code_access=False, model="m", test_cmd="", app_cmd="", app_url="",
-                                                  bot_domain="", bot_credentials=""),
+                                                  bot_domain="", bot_credentials="", commands_for=lambda role: (), command_timeout=600),
                          log=SimpleNamespace(log=lambda m: None),
                          notices=SimpleNamespace(raise_notice=lambda *a, **k: raised.append(a)))
     with pytest.raises(ProviderNotAllowed):

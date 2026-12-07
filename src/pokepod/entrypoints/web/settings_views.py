@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from pokepod.bootstrap import Container
+from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
@@ -24,6 +25,29 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         container.set_claude_code_access(on)  # the same call `pokepod model set` makes
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
+
+    def _back(message: str, failed: bool = False):
+        return RedirectResponse(f"/settings?msg={quote(message[:300])}&failed={int(failed)}#agent-commands", status_code=303)
+
+    @app.post("/settings/commands")
+    async def save_agent_commands(request: Request):
+        form = await request.form()
+        role = str(form.get("role", ""))
+        try:
+            container.set_agent_commands(role, str(form.get("patterns", "")))
+        except ConfigError as e:  # a role that may never have a shell, or a pattern that could never run: nothing is saved
+            return _back(str(e), True)
+        return _back(f"Saved the commands allowed for {role}. The next run uses them.")
+
+    @app.post("/settings/commands/preset")
+    async def add_agent_commands_preset(request: Request):
+        form = await request.form()
+        role, preset = str(form.get("role", "")), str(form.get("preset", ""))
+        try:
+            added = container.add_command_preset(role, preset)
+        except ConfigError as e:
+            return _back(str(e), True)
+        return _back(f"Added {added} command{'s' if added != 1 else ''} to {role}.")
 
     @app.post("/settings/save")
     async def save_settings(request: Request):

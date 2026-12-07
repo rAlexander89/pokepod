@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.execution.command_policy import DEFAULT_TIMEOUT, Rule, can_have_run_command
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,14 @@ class Settings:
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""
+    commands: dict = field(default_factory=dict)  # role -> the Rules a person allowed run_command; see commands_for
+    command_timeout: int = DEFAULT_TIMEOUT
+
+    def commands_for(self, role: str) -> tuple[Rule, ...]:
+        """What run_command may run for this role. Empty for every role that may never have it, whatever the config says."""
+        if not can_have_run_command(role):
+            return ()
+        return tuple(Rule(str(e["pattern"]), e.get("network") is True) for e in self.commands.get(str(role), ()) if e.get("pattern"))
 
     def repo_path(self, name: str | None = None) -> Path:
         repos = {r.name: r for r in self.repos}

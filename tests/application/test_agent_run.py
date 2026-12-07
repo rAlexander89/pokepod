@@ -184,3 +184,26 @@ def test_a_run_carries_the_skills_its_definition_lists_and_a_role_with_none_carr
     assert runner.requests[-1].skills == ("pr-review", "team-style")
     svc.run("pr_review", "K-1", access=True, model="m")
     assert runner.requests[-1].skills == ()
+
+
+# --- run_command: what a person allowed reaches the gateway, and nothing else does ------------------------------------------
+
+def test_the_commands_a_person_allowed_reach_the_gateway_environment_and_off_means_nothing():
+    from pokepod.domain.execution.command_policy import Rule, rules_from_json
+    e = env(role="dev", commands=(Rule("pnpm lint"), Rule("pnpm install --frozen-lockfile", True)), command_timeout=90,
+            command_home="/runs/home/K-1")
+    assert rules_from_json(e["POKEPOD_COMMANDS"]) == (Rule("pnpm lint"), Rule("pnpm install --frozen-lockfile", True))
+    assert e["POKEPOD_COMMAND_TIMEOUT"] == "90" and e["POKEPOD_COMMAND_HOME"] == "/runs/home/K-1"
+    assert "POKEPOD_COMMANDS" not in env()
+
+
+def test_a_roles_allowed_commands_become_its_tool_grant_and_a_run_without_them_gets_none(parts):
+    from pokepod.domain.execution.command_policy import Rule
+    state, svc, runs, runner, ws = parts
+    svc._prompts = Prompts(grants={"dev": ("get_ticket", "commit")})
+    svc.run("dev", "K-1", access=True, model="m")
+    assert runner.requests[-1].tools == ("get_ticket", "commit") and "POKEPOD_COMMANDS" not in runner.requests[-1].gateway_env
+    svc.run("dev", "K-1", access=True, model="m", commands=(Rule("pnpm lint"),), command_timeout=30)
+    req = runner.requests[-1]
+    assert req.tools == ("get_ticket", "commit", "run_command") and req.gateway_env["POKEPOD_TOOLS"].endswith("run_command")
+    assert req.gateway_env["POKEPOD_COMMAND_HOME"] == "/runs/home/K-1"
