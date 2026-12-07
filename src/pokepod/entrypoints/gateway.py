@@ -76,6 +76,24 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "squash_branch", "description": "Dev only: make every commit this branch has added since main into one commit with "
      "this message. The ticket key is added if missing. Same limits as reword_commit. Returns the old and new commit ids.",
      "inputSchema": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}},
+    {"name": "git_log", "description": "Read-only: the repository's commit history (short id, author, date, subject), newest first. "
+     "Optionally for one path (followed across renames), since a date, by author, or with a word in the message. Output is "
+     "capped and says when it was truncated.",
+     "inputSchema": {"type": "object", "properties": {
+         "path": {"type": "string"}, "n": {"type": "integer", "description": "at most 200, default 20"},
+         "since": {"type": "string", "description": "for example 2 weeks ago, or 2026-01-01"},
+         "author": {"type": "string"}, "grep": {"type": "string", "description": "text to find in commit messages"}}}},
+    {"name": "git_blame", "description": "Read-only: for each line of a file (or a line range), the commit, author, date and "
+     "summary that last changed it.",
+     "inputSchema": {"type": "object", "required": ["path"], "properties": {
+         "path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer", "description": "0 means to the end"}}}},
+    {"name": "git_show", "description": "Read-only: one commit's message and diff, or only one file's part of it. The commit is a "
+     "hex id, HEAD, origin/main or a pp-* branch. Size-capped, with a note when truncated.",
+     "inputSchema": {"type": "object", "required": ["commit"],
+                     "properties": {"commit": {"type": "string"}, "path": {"type": "string"}}}},
+    {"name": "git_branch_commits", "description": "Read-only: the commits this ticket's pp-<KEY> branch adds on top of origin/main, "
+     "with their subjects.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "post_comment", "description": "Comment on the ticket. Queued for Jira by the outbox.",
      "inputSchema": {"type": "object", "required": ["body"], "properties": {"body": {"type": "string"}}}},
     {"name": "approve_ticket", "description": "Approve the ticket at the worktree's current commit.",
@@ -245,6 +263,19 @@ class Gateway:
 
     def squash_branch(self, args: dict) -> dict:
         return self._run(lambda t: t.squash_branch(args["message"]))
+
+    def git_log(self, args: dict) -> dict:
+        return self._run(lambda t: t.git_log(args.get("path", ""), args.get("n", 20), args.get("since", ""),
+                                             args.get("author", ""), args.get("grep", "")))
+
+    def git_blame(self, args: dict) -> dict:
+        return self._run(lambda t: t.git_blame(args["path"], args.get("start", 1), args.get("end", 0)))
+
+    def git_show(self, args: dict) -> dict:
+        return self._run(lambda t: t.git_show(args["commit"], args.get("path", "")))
+
+    def git_branch_commits(self, _args: dict) -> dict:
+        return self._run(lambda t: t.git_branch_commits())
 
     def post_comment(self, args: dict) -> dict:
         return self._run(lambda t: t.post_comment(args["body"]))

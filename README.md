@@ -51,6 +51,10 @@ The rules behind it:
   earlier approvals stop counting. If a review is refused because a commit has no ticket key, pokepod adds the key itself
   (to commits that name no ticket at all; another ticket's commit is never renamed) and notes it on the ticket. Nothing ever
   force-pushes. Neither agent has a shell.
+- **Agents can read the repo's history, never change it.** Staff, dev, the reviewers, QA, performance, the PR agent and triage
+  have `git_log`, `git_blame`, `git_show` and `git_branch_commits` (product does not). The gateway runs git itself from
+  validated arguments (no flags from the model, only hex ids, `HEAD`, `origin/main` or `pp-*` branches, paths inside the
+  worktree), with no pager, external diff, textconv or hooks, and caps and flags truncated output.
 - **Planners read the comments first.** Product and staff are told, as the first thing they do, to read every comment on the
   ticket for starting points (files, packages, links, what was tried, who owns the area), to list the hints they used
   and who gave each, to check them against the code, and to say plainly when an attachment or link could not be opened.
@@ -120,6 +124,9 @@ The rules behind it:
   **Run <role> agent** button that starts the same run as the Agents page. It is disabled, with the reason beside it,
   while a run is going, work is paused, the ticket waits for you, agents are off or nothing is waiting. The Sprints page
   has a "Now" column that says the same for every ticket.
+- **Long comments never get cut off.** Comments in History, Comments (and the backlog page) show a short preview that
+  skips `agent: ...` style lines and ends in "..." with Show more / Show less, which opens the whole comment. Ticket keys
+  in the Activity log, the running-job tile, toasts and Notifications are links to the ticket.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names

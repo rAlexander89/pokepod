@@ -174,3 +174,13 @@ def test_a_later_good_run_clears_that_tickets_earlier_error_for_that_role_only(a
     left = {(n["source"], n["ticket"], n["kind"]) for n in log.open_notices()}
     assert left == {("dev run", "ABC-2", "error"), ("qa run", "ABC-1", "error"), ("dev run", "ABC-1", "warning")}
     assert log.resolve_ticket_run("", "ABC-1") == 0 and log.resolve_ticket_run("dev run", "") == 0
+
+
+def test_a_notice_links_its_ticket_in_the_toast_and_on_the_notifications_page(app):
+    application, db = app
+    NotificationLog(db).raise_notice("error", "agent", "ABC-4 failed: <b>bad</b>", ticket="ABC-4", stage="in_dev")
+    client = TestClient(application)
+    for page in ("/runs", "/notifications"):
+        text = client.get(page).text
+        assert text.count('<a href="/board/ticket/ABC-4">ABC-4</a>') >= 2, page  # the head and the message
+        assert "&lt;b&gt;bad&lt;/b&gt;" in text

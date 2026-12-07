@@ -86,6 +86,11 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     },
 }
 
+# Read-only git history (log, blame, show, the branch's commits) for every role but product.
+for _role, _spec in PROFILES.items():
+    if _role != "product":
+        _spec["allowed_tools"] += _tools("git_log", "git_blame", "git_show", "git_branch_commits")
+
 # Every role may sign in to the local app as its own bot account and sign out again.
 for _spec in PROFILES.values():
     _spec["allowed_tools"] += _tools("bot_login", "bot_logout")

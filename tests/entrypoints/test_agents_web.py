@@ -70,7 +70,7 @@ def test_a_paused_ticket_run_starts_nothing(client):
     client.post("/agents/pause", follow_redirects=False)
     r = client.post("/agents/run/ABC-1", follow_redirects=False)
     assert r.status_code == 303
-    assert "ABC-1: Not started: work is paused" in client.get("/agents/state").text
+    assert "</a>: Not started: work is paused" in client.get("/agents/state").text  # the key is a link
 
 
 def test_run_again_says_what_happened_on_the_ticket_page(client):

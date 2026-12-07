@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from pokepod.entrypoints.web.text import key_parts, preview
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 HERE = Path(__file__).parent
@@ -19,6 +20,8 @@ def _shared_context(request: Request) -> dict:
 
 
 templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])
+templates.env.filters["key_parts"] = key_parts
+templates.env.filters["preview"] = preview
 
 
 def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLResponse:

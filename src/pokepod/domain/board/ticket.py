@@ -18,6 +18,9 @@ from pokepod.domain.board.moves import FLAGS, may_move
 from pokepod.domain.board.stages import STAGES
 from pokepod.domain.shared.roles import APPROVER_ROLES, Actor, Role
 
+EVENT_DETAIL_LIMIT = 2000  # how much of a comment its history event keeps; the comment table has all of it
+
+
 def check_stage(stage: str) -> None:
     if stage not in STAGES:
         raise BoardError(f"unknown stage {stage!r}; choose one of {', '.join(STAGES)}")
@@ -103,7 +106,7 @@ class Ticket:
 
     def comment(self, author: str, body: str, at: int) -> None:
         check_comment(body)
-        self._pending.append(TicketCommented(self.key, at, author, body[:200]))
+        self._pending.append(TicketCommented(self.key, at, author, body[:EVENT_DETAIL_LIMIT]))
 
     def approve(self, role: str, head: str, at: int) -> None:
         """A reviewer approves the ticket at a specific commit."""

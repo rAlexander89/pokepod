@@ -10,7 +10,8 @@ import time
 import traceback
 
 _lock = threading.Lock()
-_state: dict = {"running": None, "log": [], "last": None, "finished_at": 0, "started_at": 0}
+_state: dict = {"running": None, "log": [], "last": None, "finished_at": 0, "started_at": 0,
+          "ticket": "", "role": ""}
 
 
 def log(msg: str) -> None:
@@ -18,13 +19,15 @@ def log(msg: str) -> None:
         _state["log"] = (_state["log"] + [f"{time.strftime('%H:%M:%S')}  {msg}"])[-30:]
 
 
-def start(label: str, fn) -> bool:
-    """Run one action at a time in the background. Returns False if one is already running."""
+def start(label: str, fn, ticket: str = "", role: str = "") -> bool:
+    """Run one action at a time in the background. Returns False if one is already running. `ticket` and `role` say
+    what the job is for (the job tile links to the ticket); the last job keeps them after it ends."""
     with _lock:
         if _state["running"]:
             return False
         _state["running"] = label
         _state["started_at"] = time.time()
+        _state["ticket"], _state["role"] = ticket, role
     log(f"started: {label}")
 
     def work():
@@ -50,7 +53,7 @@ def start(label: str, fn) -> bool:
 def snapshot() -> dict:
     with _lock:
         return {"running": _state["running"], "last": _state["last"], "log": list(_state["log"]),
-                "finished_at": _state["finished_at"], "started_at": _state["started_at"] if _state["running"] else 0}
+                "finished_at": _state["finished_at"], "ticket": _state["ticket"], "role": _state["role"], "started_at": _state["started_at"] if _state["running"] else 0}
 
 
 class Activity:
