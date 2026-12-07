@@ -44,7 +44,14 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.DISPATCHED),  # the person dispatched it
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.IN_DEV),  # main moved on and the branch no longer applies
     (Actor.HARNESS, Stage.DISPATCHED, Stage.DONE),  # the org merged the pull request
+    (Actor.HARNESS, Stage.DISPATCHED, Stage.IN_DEV),  # main moved on and the open pull request now conflicts with it
+    (Role.PR_AGENT, Stage.DISPATCHED, Stage.IN_REFINEMENT),  # a reviewer asked for a change worth making
 })
+
+# The org merged the pull request, so the ticket is done wherever the pod had got to with a further round: work in
+# progress on it is dropped. (From dispatched this is listed above.)
+ALLOWED_MOVES = ALLOWED_MOVES | frozenset(
+    (Actor.HARNESS, stage, Stage.DONE) for stage in Stage if stage not in (Stage.DONE, Stage.BACKLOG))
 
 
 # Where triage may send a ticket to get it going again. Never forward to dispatch.

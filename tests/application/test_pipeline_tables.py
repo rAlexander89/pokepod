@@ -33,7 +33,8 @@ def test_stage_role_table():
         "pr_in_review": "pr_review",
         "ready_for_perf_review": "perf_review",
         "ready_for_qa": "qa",
-    }
+    }  # the PR agent's stages are not here: it runs only when there is work, so no card says "next: PR agent"
+    assert roles.PR_AGENT_STAGES == ("ready_to_dispatch", "dispatched")
     assert roles.REFINEMENT_STAGES == ("in_refinement",)
 
 

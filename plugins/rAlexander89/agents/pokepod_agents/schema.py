@@ -111,10 +111,54 @@ def _add_skills(conn: sqlite3.Connection) -> None:
     conn.execute(f"alter table {TABLE} add column skills text not null default '[]'")
 
 
+def _add_pr_agent(conn: sqlite3.Connection) -> None:
+    """The PR agent joins the standard agents. A database that already has the others gets it as version 1; one that
+    already has it (a new database, seeded by step 2) is left alone."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] != "pr_agent":
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills) values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
+REVIEW_MARKER = "When the ticket came back from PR review"
+REVIEW_PARAGRAPH = (
+    '**When the ticket came back from PR review.** A ticket comment that starts "Review feedback to address:" means the '
+    "reviewers of the real pull request asked for changes, and the PR agent judged them worth making. Plan only those "
+    "changes. Do not reopen scope that was already settled, and do not rewrite the plan from scratch. State each change, "
+    "the files it probably touches, and how it will be checked, then hand off as usual.\n\n")
+HANDOFF = re.compile(r"^\*\*\d+\. Handoff\*\*", re.M)
+
+
+def _product_and_staff_know_review_rounds(conn: sqlite3.Connection) -> None:
+    """A new version of product and staff that says what to do with feedback from the pull request's reviewers, for any
+    whose prompt does not have it yet. Every other column is carried over, so a person's edits and choices survive. A
+    new database already has it in the seed, so nothing is added there."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role in ('product', 'staff') "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        if REVIEW_MARKER in prompt:
+            continue
+        found = HANDOFF.search(prompt)
+        new = (prompt[:found.start()] + REVIEW_PARAGRAPH + prompt[found.start():] if found
+               else prompt.rstrip() + "\n\n" + REVIEW_PARAGRAPH.rstrip() + "\n")
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
     (3, "reviewers read the diff; nothing is merged automatically", _review_the_diff),
     (4, "no dev-deploy or sprint-regression instructions", _no_org_side_work),
     (5, "each version lists the skills its agent may use", _add_skills),
+    (6, "the PR agent joins the standard agents", _add_pr_agent),
+    (7, "product and staff know what to do with a ticket that came back from PR review", _product_and_staff_know_review_rounds),
 )

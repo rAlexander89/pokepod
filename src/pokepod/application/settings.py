@@ -28,6 +28,7 @@ class Settings:
     model: str = ""
     claude_code_access: bool = False
     auto_run: bool = False
+    pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""
 

@@ -16,7 +16,7 @@ One developer's private team of agents, working between "in progress" and "ready
 - Nothing leaves the machine unless I dispatch it, apart from what agents send to Claude.
 - Ticket branches are `pp-<KEY>`. `pp-dev` is internal and never pushed.
 - Org `main` is fetched when a ticket branch is created, and when a PR being dispatched (or already open) needs a
-  conflict check or rebase. At no other time.
+  conflict check or to be brought up to date. At no other time.
 - Pocket Pod never changes the checkout in my own repo folder.
 
 ## Phases
@@ -67,9 +67,27 @@ Each phase ends with all tests passing and its own commit.
 ### 6. Internal PR page
 - Diff with line comments from the bots, review threads and verdicts, stored in SQLite.
 
+### 6b. The PR agent (done for GitHub)
+- A seeded agent, `pr_agent`, is the point of contact with the source control. At `ready_to_dispatch` it drafts the pull
+  request's title and description. At `dispatched` it answers reviewers: a reply with a reason for what it declines; for
+  what is worth doing, a ticket comment and a move back to `in_refinement`.
+- The harness reads the pull request each cycle and writes what it finds as notes on the ticket (`review_items`,
+  `review_state`, `review_handled`, `pr_draft`). The agent runs only when there is something new for it.
+- A follow-up on a ticket with an open pull request pushes to it, comments, and asks the reviewers to look again.
+- The first pull request is still the person's button. Replies are drafts the person posts (`agents.pr_replies:
+  "ask"`, the default) or are sent by the agent (`"auto"`); follow-up pushes and merging main in follow the same setting.
+- No round limit. The loop runs until GitHub says the pull request meets the repo's merge requirements
+  (`mergeStateStatus`, with the rulesets and branch protection read to say what is missing). Failing required checks are
+  work for the pod like a reviewer's comment. Only pull requests that point straight at main are followed.- Product rounds are counted per stay in refinement, so a ticket sent back from review is not blocked by earlier rounds.
+- Not followed, on purpose: GitLab, and pull requests that do not point straight at main (stacked ones join once they
+  are retargeted).
+- A pull request that is merged or closed ends the ticket's work at once, from any stage: the agent runs on the ticket
+  are stopped (found by their run folder), the gateway refuses any call still in flight, and passes, triage and pushes
+  skip it. Merged: `done`. Closed: flagged `needs-human`; reopening it, and a person clearing the flag, resumes.
+
 ### 7. Handoff and after
 - Dispatch moves the org ticket to "ready for review".
-- Org review comments and CI failures come back into the pod, are fixed on the same branch and pushed again.
+- CI failures on the open pull request come back into the pod too (review comments already do: see 6b).
 - Internal records for spikes and technical discussions.
 - Stop mirroring internal stages to the org board.
 

@@ -30,6 +30,10 @@ class Workspace(Protocol):
         """Fetch main and check the branch still applies. [] if so; else the files left conflicted for dev."""
         ...
 
+    def update_from_main(self, key: str) -> tuple[bool, list[str]]:
+        """Merge the latest main into the branch: (changed, conflicted files)."""
+        ...
+
     def build_pp_dev(self, key: str, others: list[str]) -> "Integration":
         """Rebuild pp-dev from main, merge the other tickets' branches, then this one."""
         ...

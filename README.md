@@ -24,8 +24,8 @@ Each ticket moves through these stages. Agents move it forward; only you move it
 | `ready_for_perf_review` | performance review | Reads the diff for performance problems. |
 | `ready_for_qa` | QA | Runs the app and the tests, checks the acceptance criteria, writes regression tests. |
 | `qa_approved` | the harness | Tries the ticket together with the others that passed, on `pp-dev`, and runs your tests there. |
-| `ready_to_dispatch` | you | It passed everything. You press **Dispatch PR**. |
-| `dispatched` | the org | The pull request is open on your org's repo. |
+| `ready_to_dispatch` | PR agent, then you | It passed everything. The PR agent writes the pull request's title and description. You press **Dispatch PR**. |
+| `dispatched` | PR agent, the org | The pull request is open on your org's repo. The PR agent answers its reviewers (see below). |
 | `done` | the org | The org merged it. Pocket Pod notices and closes the ticket. |
 
 The rules behind it:
@@ -43,7 +43,8 @@ The rules behind it:
   combination, the ticket is flagged for you and the notice names both tickets.
 - **Three approvals at the current commit** (PR review, performance review, QA) before a ticket is tried on `pp-dev`.
   A new commit makes earlier approvals stale.
-- **Fetch only when it matters.** Your org's `main` is fetched when a ticket's branch is created and when you dispatch.
+- **Fetch only when it matters.** Your org's `main` is fetched when a ticket's branch is created, when you dispatch,
+  and when an open pull request is behind main or conflicts with it.
   If the branch no longer applies, `main` is merged into the ticket's worktree, the ticket goes back to dev with the
   conflicted files, and review and QA run again.
 - **Dispatch is a button.** It pushes `pp-<KEY>` to the repo's `origin` and opens the pull request under your name.
@@ -51,6 +52,35 @@ The rules behind it:
 - **Stacked pull requests.** A ticket that depends on one unfinished ticket branches from that ticket's `pp-` branch.
   Its PR targets the parent's branch, and is dispatched only after the parent's PR exists. When the org merges the
   parent, a **Retarget to main** button appears on the child. Cards say "Stacked on X" or "Targets main".
+- **The PR agent** is the one point of contact with your source control (GitHub only, for pull requests that point
+  straight at `main`). After you dispatch, pokepod reads the pull request's reviews, comments and checks. For each thing
+  a reviewer wrote, the PR agent decides:
+  - **Worth acting on:** it writes the feedback on the internal ticket ("Review feedback to address: ..."), and sends
+    the ticket back to `in_refinement`. Product and staff plan only those changes, dev builds them, and the ticket runs
+    the usual review, QA and pp-dev again. A failing required check is handled the same way.
+  - **Not worth acting on:** it replies to the reviewer with its reason, politely and specifically.
+  When the ticket is back at `ready_to_dispatch`, pokepod pushes the new commits to the **same** pull request (never a
+  second one), comments on it, and asks the people who reviewed to look again. If main moves and the pull request falls
+  behind or conflicts, main is merged into the branch (a conflict goes back to dev).
+- **No round limit.** The loop continues until the pull request meets the repo's own merge requirements, and the
+  organization decides what those are: pokepod reads GitHub's verdict (`mergeStateStatus`) and the repo's rulesets or
+  branch protection, so "two approvals" or "these checks must pass" means whatever the repo says. It keeps no count of
+  its own. When the requirements are met the ticket says so and waits: pokepod never merges, the org does. If a
+  reviewer or a check changes that, the loop picks up again. (A run that crashes three times in a row still stops for
+  you, and product and staff still ask a person if they cannot agree in seven rounds of one planning pass.)
+- **A merged or closed pull request stops everything.** Pokepod checks every ticket's pull request each cycle (and at
+  once on a GitHub `pull_request` webhook), whatever stage the ticket is in. If the org **merged** it, the ticket is
+  `done` and any agent run still going on it is stopped, along with whatever was in progress (the rework is dropped).
+  If it was **closed without merging**, the runs are stopped, nothing more is started on the ticket, and the ticket is
+  flagged for you with a note saying why. Reopen the pull request, clear the flag, and the loop carries on.
+- **You can read before anything goes out.** By default (`agents.pr_replies` is `"ask"` in `workflow.json`) the PR agent
+  *drafts* its replies, and they wait on the ticket page under "Replies waiting for you": read, edit, then **Post
+  reply** or **Discard**. A branch that needs main merged in, or a new round of commits for an open pull request, waits
+  for **Update branch** / **Update PR**. Set `"pr_replies": "auto"` and the PR agent posts replies, and pokepod pushes
+  follow-ups, on its own, as you and through your `gh` login. Either way each reply ends with a note that it was written
+  with Claude Code, you press Dispatch PR for the first pull request, and pause and the kill switch stop everything. A
+  comment cannot make the PR agent do anything: what reviewers write is read as data. It has no shell, cannot edit code,
+  push or merge.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names
@@ -148,7 +178,8 @@ pokepod --help                           # everything else
 - `pokepod serve`, an install script, and `pokepod update`, so the steps above become one command each
 - Keeping your data in `~/.pokepod` instead of the folder you run from
 - An internal pull request page with line comments from the bots
-- Moving your org ticket to "ready for review" at dispatch, and handling your org's review comments
+- Moving your org ticket to "ready for review" at dispatch
+- Review comments on GitLab merge requests (the PR agent reads GitHub only so far)
 - A native Windows port
 
 See `docs/pocket-pod-plan.md`.

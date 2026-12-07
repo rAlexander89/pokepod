@@ -60,7 +60,8 @@ class GitWorkspace:
         return run_git(["git", "remote", "get-url", "origin"], self._repo).returncode == 0
 
     def fetch_main(self) -> None:
-        """Fetch the org's main. Called only when a branch is created and when a pull request is dispatched."""
+        """Fetch the org's main. Called when a branch is created, when a pull request is dispatched, and when an open pull
+        request is behind main or conflicts with it."""
         fetch = self._run(["git", "fetch", "-q", "origin", "main"], self._repo)
         if fetch.returncode != 0:
             raise RuntimeError(f"could not fetch the latest main: {fetch.stderr.strip()[-200:]}")
@@ -87,6 +88,24 @@ class GitWorkspace:
             raise RuntimeError(f"could not merge main into {branch_for(key)}: "
                                f"{(merge.stderr or merge.stdout).strip()[-200:]}")
         return files
+
+    def update_from_main(self, key: str) -> tuple[bool, list[str]]:
+        """Merge the latest main into the ticket's branch, for a pull request that is behind it or conflicts with it.
+        (changed, conflicted files). With conflicts, the markers are left in the worktree for dev to resolve and
+        commit. A merge, never a rebase, so the pushed branch needs no force push."""
+        if not self._has_origin():
+            return False, []
+        self.fetch_main()
+        worktree = self.ensure_worktree(key)
+        before = run_git(["git", "rev-parse", "HEAD"], worktree).stdout.strip()
+        merge = run_git(["git", "merge", "--no-ff", "origin/main", "-m", f"{key}: merge main"], worktree)
+        files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
+        if files:
+            return True, files
+        if merge.returncode != 0:
+            run_git(["git", "merge", "--abort"], worktree)
+            raise RuntimeError(f"could not merge main into {branch_for(key)}: {(merge.stderr or merge.stdout).strip()[-200:]}")
+        return run_git(["git", "rev-parse", "HEAD"], worktree).stdout.strip() != before, []
 
     def build_pp_dev(self, key: str, others: list[str]) -> Integration:
         """Rebuild pp-dev in its own worktree: main as last fetched, the other tickets, then this one.

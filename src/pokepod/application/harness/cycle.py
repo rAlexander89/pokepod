@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 from pokepod.application.delivery.integration import IntegrationService
-from pokepod.application.delivery.publish import PublishService
+from pokepod.application.delivery.publish import PublishBlocked, PublishService
+from pokepod.application.delivery.review import ReviewDesk
 from pokepod.application.harness.jira import JiraService
 from pokepod.application.harness.passes import PassService
 from pokepod.application.ports.board import BoardQueries
@@ -31,7 +32,8 @@ class BackgroundWork:
 class HarnessCycle:
     def __init__(self, *, settings: Settings, pause: PauseState, queries: BoardQueries, passes: PassService,
                  jira: JiraService, integration: IntegrationService,
-                 publish: PublishService, tasks: TaskRunner, work: BackgroundWork, log: ActivityLog):
+                 publish: PublishService, tasks: TaskRunner, work: BackgroundWork, log: ActivityLog,
+                 reviews: ReviewDesk | None = None):
         self._settings = settings
         self._pause = pause
         self._queries = queries
@@ -39,14 +41,37 @@ class HarnessCycle:
         self._jira = jira
         self._integration = integration
         self._publish = publish
+        self._reviews = reviews
         self._tasks = tasks
         self._work = work
         self._log = log
 
     def observe(self) -> None:
-        """Read the pull requests that were dispatched: one the org merged is done. Read-only on the forge."""
-        for key in self._publish.mark_merged():
-            self._log.log(f"{key}: the org merged its pull request")
+        """Read the tickets' pull requests: one that was merged or closed stops its ticket's work at once. Then the open ones'
+        reviews. Read-only on the forge."""
+        for key, outcome in self._publish.settle():
+            self._log.log({"merged": f"{key}: the org merged its pull request: done",
+                           "closed": f"{key}: its pull request was closed without merging: work stopped, flagged for you",
+                           "reopened": f"{key}: its pull request was reopened"}[outcome])
+        if self._reviews is not None:
+            for key in self._reviews.observe():
+                self._log.log(f"{key}: new review comments on its pull request")
+            for problem in self._reviews.problems:
+                self._log.log(f"could not read review feedback: {problem}")
+        if self._settings.pr_replies != "auto":
+            return  # pushes to an open pull request wait for the person's Update PR / Update branch button
+        for key in self._publish.refreshable():  # behind main or conflicting: merge main in and push it
+            try:
+                self._publish.keep_current(key, confirm=True)
+                self._log.log(f"{key}: brought its open pull request up to date with main")
+            except PublishBlocked as e:
+                self._log.log(f"{key}: not updated: {e}")
+        for key in self._publish.awaiting_update():  # another round passed the internal pipeline: push it to the open PR
+            try:
+                self._publish.open_pull_request(key, confirm=True)
+                self._log.log(f"{key}: pushed the changes to its open pull request")
+            except PublishBlocked as e:
+                self._log.log(f"{key}: not pushed: {e}")
 
     def run_once(self, *, jira_changed: bool) -> bool:
         """One wake-up. Returns True if a Jira change is still waiting to be read (the sync could not start)."""

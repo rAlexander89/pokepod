@@ -69,6 +69,8 @@ from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
 from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.delivery.publish import PublishService, PublishTarget
+from pokepod.application.delivery.review import ReviewDesk
+from pokepod.adapters.runner.stop import stop_runs
 from pokepod.application.execution.agent import AgentRunService
 from pokepod.application.harness.cycle import BackgroundWork, HarnessCycle
 from pokepod.application.harness.jira import JiraService
@@ -367,11 +369,18 @@ class Session:
                                hosted=link is None or link.forge not in ("", "local"))
 
         return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
-                              target=target, pull_requests=self.pull_requests)
+                              target=target, pull_requests=self.pull_requests,
+                              stop_runs=lambda key: stop_runs(s.runs_dir, key))
+
+    def review_desk(self) -> ReviewDesk:
+        """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
+        return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url,
+                          auto_reply=lambda: self._c.settings().pr_replies == "auto")
 
     @property
     def pull_requests(self) -> PullRequests:
-        return self._c.overrides.pull_requests or _PullRequests(_cached_status(lambda url: self.forge_for_url(url).pr_status(url)))
+        read = lambda url: self.forge_for_url(url).pr_status(url)  # noqa: E731
+        return self._c.overrides.pull_requests or _PullRequests(_cached_status(read), read)
 
     def tracker(self, s: Settings) -> Tracker:
         if self._c.overrides.tracker is not None:
@@ -427,12 +436,13 @@ class Session:
         return HarnessCycle(
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
             integration=self.integration(s), publish=self.publish(s), tasks=tasks,
-            work=self._c.background_work(s), log=self._c.log)
+            work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk())
 
 
 class _PullRequests:
-    def __init__(self, status: Callable[[str], dict]):
-        self.status = status
+    def __init__(self, status: Callable[[str], dict], status_now: Callable[[str], dict] | None = None):
+        self.status = status  # may be up to a few seconds old: a page load does not call the forge every time
+        self.status_now = status_now or status  # read from the forge now: used where a stale answer would cost work
 
 
 def _cached_status(read: Callable[[str], dict], seconds: float = 30.0,
@@ -516,6 +526,7 @@ class Container:
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
+            pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
 
     # --- what is not tied to one board connection ----------------------------------------------------

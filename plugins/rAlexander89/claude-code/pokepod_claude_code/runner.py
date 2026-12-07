@@ -69,6 +69,14 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
             "get_ticket", "move_ticket", "post_comment", "flag_ticket", "link_blocking", "set_order"),
     },
+    # The PR agent is the point of contact with the source control. It reads the diff and the reviewers' words and answers
+    # through gateway tools only: no shell, no edits, no commits. It never pushes or merges.
+    "pr_agent": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
+            "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
+            "post_comment", "flag_ticket"),
+    },
     "performance": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(

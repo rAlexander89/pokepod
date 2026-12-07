@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pokepod.application.delivery import integration
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import run_history
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
-from pokepod.entrypoints.web.viewmodels.pipeline import stack_text
+from pokepod.entrypoints.web.viewmodels.pipeline import review_text, stack_text
 
 
 @dataclass
@@ -25,6 +25,8 @@ class PrCardViewModel(ViewModel):
     stage: str = ""
     pp_dev: str = ""  # whether the commit has passed in pp-dev
     stack: str = ""
+    review: str = ""  # the review state of the open pull request, and the comments waiting for an answer
+    drafts: list = field(default_factory=list)  # replies the PR agent drafted, waiting for the person to post or discard
 
     @classmethod
     def load(cls, container, key: str) -> "PrCardViewModel | None":
@@ -34,12 +36,13 @@ class PrCardViewModel(ViewModel):
             ticket = s.tickets.get(key)
             if ticket is None:
                 return None
+            drafts = s.review_desk().drafts(key)  # a drafted reply is the person's to post whether or not a repo is linked now
             if not settings.repos:
-                return cls(empty="No repo linked.")
+                return cls(empty="No repo linked.", key=key, drafts=drafts)
             workspace = s.workspace(settings)
             head = workspace.branch_head(key)
             if head is None:
-                return cls(empty="No branch yet. The dev run creates it.")
+                return cls(empty="No branch yet. The dev run creates it.", key=key, drafts=drafts)
             stat = workspace.diff_stat(key)
             pr = s.tickets.last_note(key, "pr")
             approvals = sorted(s.tickets.approvals_at(key, head))
@@ -51,7 +54,8 @@ class PrCardViewModel(ViewModel):
                 approved=", ".join(approvals) if approvals else "none at this commit",
                 last_run="ok" if tests == 0 else "not ok" if tests is not None else "none",
                 stage=ticket.stage, pp_dev="passed at this commit" if passed else "not yet at this commit",
-                stack=stack_text(s.publish(settings), key))
+                stack=stack_text(s.publish(settings), key), review=review_text(s.tickets, key),
+                drafts=drafts)
 
     @staticmethod
     def diff(container, key: str) -> str:

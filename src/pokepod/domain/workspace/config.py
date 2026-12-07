@@ -73,6 +73,7 @@ class AgentsConfig:
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
     auto_run: bool = False  # start the next pass by itself when a ticket is ready (after a flag clears, etc.)
+    pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
 
 
 BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")
