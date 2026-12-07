@@ -8,6 +8,21 @@
   <label>Task template <span class="muted">(filled from the ticket: {{ '{{key}}' }}, {{ '{{summary}}' }}, {{ '{{description}}' }}, {{ '{{acceptance}}' }}, {{ '{{comments}}' }}, {{ '{{stage}}' }}, {{ '{{jira_status}}' }})</span></label><textarea name="task_template" required>{{ agent.task_template }}</textarea>
   <label>Model <span class="muted">(empty for the default)</span></label><input name="model" value="{{ agent.model }}">
   <label>Tool grants <span class="muted">(comma-separated operations, for example item.comment)</span></label><input name="tool_grants" value="{{ agent.tool_grants_text }}">
+  <fieldset class="skills">
+    <legend>Skills <span class="muted">(Claude Code skills this agent may use)</span></legend>
+    <p class="muted">Skills are read from <code>~/.claude/skills</code>. A skill's contents are your own files, and they are sent
+      to Claude when this agent uses one. An agent with no skills checked gets none.</p>
+    {% for s in skill_rows %}
+    <label class="check"><input type="checkbox" name="skills" value="{{ s.name }}"{% if s.checked %} checked{% endif %}>
+      {{ s.name }}{% if s.description %} <span class="muted">{{ s.description }}</span>{% endif %}
+      {% if not s.found %}<span class="error">Not found in ~/.claude/skills. If it lives in a repo's <code>.claude/skills</code>,
+        it is checked when the run starts; if not, the run goes without it and you get a notice.</span>{% endif %}</label>
+    {% else %}
+    <p class="muted">No skills found in <code>~/.claude/skills</code>.</p>
+    {% endfor %}
+    <label>Other skills <span class="muted">(names, comma-separated; for example a skill in a repo's <code>.claude/skills</code>)</span></label>
+    <input name="skills_extra" value="">
+  </fieldset>
   <label>Bot account email <span class="muted">(optional)</span></label><input name="bot_email" value="{{ agent.bot_email }}">
   <p><button type="submit">Save</button></p>
 </form>

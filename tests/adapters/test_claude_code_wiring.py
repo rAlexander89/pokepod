@@ -247,3 +247,39 @@ def test_cli_run_claude_runs_through_the_plugin_when_enabled(tmp_path, capsys, m
                      "--run-dir", str(tmp_path / "r"), "--gateway-cmd", "python -m gateway"])
     assert code == 0
     assert "result: done" in capsys.readouterr().out
+
+
+# --- skills cross the core's boundary as names --------------------------------------------------------------------
+
+def test_the_skills_of_a_run_reach_the_plugins_request(tmp_path):
+    seen = []
+
+    class Recording:
+        def run(self, request):
+            seen.append(request)
+            return api.AgentRunResult(status="completed", output="ok", exit_code=0, output_path=str(tmp_path / "o.jsonl"))
+
+    request = AgentRunRequest(worktree=tmp_path, prompt="p", system_prompt="s", model="m", run_dir=tmp_path / "run",
+                              role="pr_review", access=True, skills=("pr-review",))
+    PluginAgentRunner(Recording(), not_enabled="off").run(request)
+    PluginAgentRunner(Recording(), not_enabled="off").run(_run_request(tmp_path))
+    assert seen[0].skills == ("pr-review",) and seen[1].skills == ()
+
+
+def test_a_definitions_source_without_skills_gives_none_and_one_with_them_gives_them():
+    from pokepod.bootstrap import _DefinitionPrompts
+
+    class Old:
+        def system_prompt(self, agent_id): return "p"
+        def tool_grants(self, agent_id): return ()
+
+    class New(Old):
+        def skills(self, agent_id):
+            if agent_id == "nobody":
+                raise api.ContractError("no agent called 'nobody'")
+            return ("a", "b")
+
+    assert _DefinitionPrompts(Old()).skills("dev") == ()
+    assert _DefinitionPrompts(New()).skills("dev") == ("a", "b")
+    with pytest.raises(FileNotFoundError, match="nobody"):
+        _DefinitionPrompts(New()).skills("nobody")

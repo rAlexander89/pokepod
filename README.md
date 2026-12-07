@@ -52,6 +52,10 @@ The rules behind it:
   Its PR targets the parent's branch, and is dispatched only after the parent's PR exists. When the org merges the
   parent, a **Retarget to main** button appears on the child. Cards say "Stacked on X" or "Targets main".
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
+- **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
+  lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names
+  them. A skill that is not on the machine when the run starts is left out, and you get a notice. A skill's contents are
+  your own files and are sent to Claude when the agent uses it.
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 

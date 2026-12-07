@@ -159,6 +159,11 @@ class AgentDefinitions(Protocol):
         such agent."""
         ...
 
+    def skills(self, agent_id: str) -> tuple[str, ...]:
+        """The names of the skills the agent may use, from its current version. Optional: a source that has no skills
+        need not provide it. Raises ContractError if there is no such agent."""
+        ...
+
 
 @runtime_checkable
 class ToolLifecycle(Protocol):

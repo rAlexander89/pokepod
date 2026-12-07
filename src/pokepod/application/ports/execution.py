@@ -16,6 +16,10 @@ class PromptLibrary(Protocol):
         """The gateway tools the role is granted. None when no grants are known: the runner then uses its own profile."""
         ...
 
+    def skills(self, role: str) -> tuple[str, ...]:
+        """The names of the Claude Code skills the role may use. Empty when it has none."""
+        ...
+
 
 class AgentRunner(Protocol):
     """Runs one agent in a ticket's worktree, connected to the gateway with the request's scope."""

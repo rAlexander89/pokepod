@@ -97,3 +97,6 @@ class _Definitions:
 
     def tool_grants(self, agent_id: str) -> tuple[str, ...]:
         return tuple(self._current(agent_id).tool_grants)
+
+    def skills(self, agent_id: str) -> tuple[str, ...]:
+        return tuple(self._current(agent_id).skills)

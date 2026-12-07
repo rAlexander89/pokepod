@@ -71,11 +71,13 @@ class Runner:
 
 
 class Prompts:
-    def __init__(self, grants=None): self._grants = grants
+    def __init__(self, grants=None, skills=None): self._grants, self._skills = grants, skills or {}
 
     def role_prompt(self, role): return f"you are {role}"
 
     def tool_grants(self, role): return None if self._grants is None else self._grants.get(role, ())
+
+    def skills(self, role): return tuple(self._skills.get(role, ()))
 
 
 class Queries:
@@ -172,3 +174,12 @@ def test_a_triage_run_is_given_the_triage_report(parts):
     state, svc, runs, runner, ws = parts
     svc.run("triage", "K-1", access=True, model="m")
     assert "You have sent this ticket back 0 time(s) of 3 allowed." in runner.requests[-1].prompt
+
+
+def test_a_run_carries_the_skills_its_definition_lists_and_a_role_with_none_carries_none(parts):
+    state, svc, runs, runner, ws = parts
+    svc._prompts = Prompts(skills={"qa": ("pr-review", "team-style")})
+    svc.run("qa", "K-1", access=True, model="m")
+    assert runner.requests[-1].skills == ("pr-review", "team-style")
+    svc.run("pr_review", "K-1", access=True, model="m")
+    assert runner.requests[-1].skills == ()

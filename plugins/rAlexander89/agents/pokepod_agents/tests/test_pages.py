@@ -73,3 +73,62 @@ def test_a_new_agent_is_created_and_its_id_is_checked(client):
 def _conn(db):
     import sqlite3
     return sqlite3.connect(str(db), isolation_level=None)
+
+
+# --- the skills picker --------------------------------------------------------------------------------------------
+
+def _home(tmp_path, monkeypatch, *names):
+    for n in names:
+        (tmp_path / "ch" / ".claude" / "skills" / n).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "ch" / ".claude" / "skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: does {n}\n---\n")
+    monkeypatch.setenv("HOME", str(tmp_path / "ch"))
+
+
+def _form(c, **extra):
+    base = {"name": "PR review", "role": "pr_review", "system_prompt": "s", "task_template": "t"}
+    return {**base, **extra}
+
+
+def test_the_picker_lists_the_skills_found_and_says_their_contents_go_to_claude(client, tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch, "pr-review", "team-style")
+    c, _ = client
+    page = c.get("/agents-admin/pr_review").text
+    assert 'value="pr-review"' in page and "does team-style" in page
+    assert "sent" in page and "to Claude when this agent uses one" in page
+
+
+def test_choosing_skills_saves_a_version_the_history_shows_and_the_page_remembers(client, tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch, "pr-review", "team-style")
+    c, db = client
+    r = c.post("/agents-admin/pr_review", data={**_form(c), "skills": ["pr-review", "team-style"]}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/agents-admin/pr_review").text
+    assert 'value="pr-review" checked' in page and 'value="team-style" checked' in page
+    assert "pr-review, team-style" in page and ">none<" in page  # version 2 lists them, version 1 listed none
+
+
+def test_a_skill_typed_by_name_is_saved(client, tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch)
+    c, db = client
+    c.post("/agents-admin/dev", data={**_form(c), "skills_extra": "team-review, other"}, follow_redirects=False)
+    import sqlite3
+    assert AgentRepository(sqlite3.connect(str(db))).current("dev").skills == ("team-review", "other")
+
+
+def test_a_saved_skill_that_is_no_longer_found_shows_a_warning_and_stays_checked(client, tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch, "kept")
+    c, _ = client
+    c.post("/agents-admin/dev", data={**_form(c), "skills": ["kept", "vanished"]}, follow_redirects=False)
+    page = c.get("/agents-admin/dev").text
+    assert 'value="vanished" checked' in page and "Not found in ~/.claude/skills" in page
+    assert page.count("Not found in ~/.claude/skills") == 1  # only the one that is missing
+
+
+def test_an_unchecked_picker_saves_no_skills_and_a_bad_name_says_why(client, tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch, "pr-review")
+    c, _ = client
+    c.post("/agents-admin/dev", data={**_form(c), "skills": ["pr-review"]}, follow_redirects=False)
+    c.post("/agents-admin/dev", data=_form(c), follow_redirects=False)
+    assert 'value="pr-review" checked' not in c.get("/agents-admin/dev").text
+    r = c.post("/agents-admin/dev", data={**_form(c), "skills_extra": "two words"})
+    assert r.status_code == 400 and "not a skill name" in r.text

@@ -5,9 +5,9 @@
 {% include "form.html" %}
 <h2>Versions</h2>
 <table>
-  <tr><th>Version</th><th>Name</th><th>Saved</th></tr>
+  <tr><th>Version</th><th>Name</th><th>Skills</th><th>Saved</th></tr>
   {% for v in history %}
-  <tr><td>{{ v.version }}</td><td>{{ v.name }}</td><td>{{ v.updated_at_text }}</td></tr>
+  <tr><td>{{ v.version }}</td><td>{{ v.name }}</td><td>{{ v.skills|join(", ") or "none" }}</td><td>{{ v.updated_at_text }}</td></tr>
   {% endfor %}
 </table>
 {% endblock %}

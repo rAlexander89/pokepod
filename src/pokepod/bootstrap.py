@@ -216,6 +216,16 @@ class _DefinitionPrompts:
         except api.ContractError as e:
             raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
 
+    def skills(self, role: str) -> tuple[str, ...]:
+        """The skills the agent lists. A definitions source with no skills gives none."""
+        listed = getattr(self._definitions, "skills", None)
+        if listed is None:
+            return ()
+        try:
+            return tuple(listed(role))
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
 
 class NoSourceControl:
     """The forge a repo gets when it has no usable source control. Every call says why, and none is made."""

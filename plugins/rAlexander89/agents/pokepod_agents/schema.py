@@ -106,9 +106,15 @@ def _no_org_side_work(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time())))
 
 
+def _add_skills(conn: sqlite3.Connection) -> None:
+    """Each version lists the Claude Code skills its agent may use. Existing versions list none."""
+    conn.execute(f"alter table {TABLE} add column skills text not null default '[]'")
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
     (3, "reviewers read the diff; nothing is merged automatically", _review_the_diff),
     (4, "no dev-deploy or sprint-regression instructions", _no_org_side_work),
+    (5, "each version lists the skills its agent may use", _add_skills),
 )

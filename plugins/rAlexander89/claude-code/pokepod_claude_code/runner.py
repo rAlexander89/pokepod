@@ -201,10 +201,25 @@ def _is_worktree(path: Path) -> bool:
 class ClaudeCodeRunner:
     """AgentRunner over the Claude Code CLI: one `claude -p` process per run, connected to the gateway."""
 
-    def __init__(self, *, gateway_command: list[str], claude_bin: str | None = None, runner: Runner | None = None):
+    def __init__(self, *, gateway_command: list[str], claude_bin: str | None = None, runner: Runner | None = None,
+                 notify: Callable[..., None] | None = None):
+        self._notify = notify or (lambda kind, message, action="": None)
         self._gateway_command = list(gateway_command)
         self._claude_bin = claude_bin
         self._runner = runner or default_runner
+
+    def _skills(self, request: api.AgentRunRequest, spec: dict, worktree: Path) -> list[str]:
+        """The requested skills that exist on this machine, in order. One that does not is left out, and the person is
+        told which, so the run neither fails nor goes quietly without it."""
+        if spec is CONNECTOR_ONLY or not request.skills:
+            return []
+        have = {s.name for s in api.find_skills(workdir=worktree)}
+        wanted = list(dict.fromkeys(request.skills))
+        missing = [s for s in wanted if s not in have]
+        if missing:
+            self._notify("warning", f"The {request.agent} agent lists the skill(s) {', '.join(missing)}, which are not in "
+                                    "~/.claude/skills or the repo's .claude/skills. The run started without them.")
+        return [s for s in wanted if s in have]
 
     def run(self, request: api.AgentRunRequest) -> api.AgentRunResult:
         profile = request.agent
@@ -230,16 +245,22 @@ class ClaudeCodeRunner:
             raise api.ContractError("a run needs a run directory")
         worktree = Path(request.workdir) if request.workdir else Path(request.run_dir)
         run_dir = Path(request.run_dir)
+        builtin, system_prompt = list(spec["builtin_tools"]), request.system_prompt
+        skills = self._skills(request, spec, worktree)
+        if skills:  # only an agent that lists a skill gets the Skill tool
+            builtin, allowed = builtin + ["Skill"], allowed + ["Skill"]
+            system_prompt += (f"\n\nYou may use these skills with the Skill tool: {', '.join(skills)}. "
+                              "Use one when it fits the task.")
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         mcp_config = None if spec is CONNECTOR_ONLY else write_mcp_config(run_dir, self._gateway_command, dict(request.env))
         argv = build_argv(
             claude_bin=self._claude_bin,
             prompt=request.prompt,
-            system_prompt=request.system_prompt,
+            system_prompt=system_prompt,
             model=request.model,
             mcp_config=mcp_config,
-            builtin_tools=spec["builtin_tools"],
+            builtin_tools=builtin,
             allowed_tools=allowed + list(request.external_tools),
             add_dir=worktree,
         )

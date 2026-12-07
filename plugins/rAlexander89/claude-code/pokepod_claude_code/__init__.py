@@ -21,9 +21,9 @@ def _model(*, claude_bin: str | None = None) -> ClaudeCodeModel:
     return ClaudeCodeModel(claude_bin=claude_bin)
 
 
-def _agent_runner(*, gateway_command: list[str], claude_bin: str | None = None) -> ClaudeCodeRunner:
-    """The factory the host calls for the 'claude-code' agent runner."""
-    return ClaudeCodeRunner(gateway_command=gateway_command, claude_bin=claude_bin)
+def _agent_runner(*, gateway_command: list[str], claude_bin: str | None = None, notify=None) -> ClaudeCodeRunner:
+    """The factory the host calls for the 'claude-code' agent runner. `notify` raises a notice to the user."""
+    return ClaudeCodeRunner(gateway_command=gateway_command, claude_bin=claude_bin, notify=notify)
 
 
 class Plugin:
@@ -34,7 +34,7 @@ class Plugin:
 
     def register(self, host: api.Host) -> None:
         host.provide("ModelRunner", PROVIDER, _model)
-        host.provide("AgentRunner", PROVIDER, _agent_runner)
+        host.provide("AgentRunner", PROVIDER, lambda **kwargs: _agent_runner(notify=lambda *a, **k: host.notify(*a, **k), **kwargs))
 
 
 __all__ = ["ClaudeCodeModel", "ClaudeCodeRunner", "Plugin"]
