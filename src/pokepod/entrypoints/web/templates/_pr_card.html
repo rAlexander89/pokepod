@@ -19,7 +19,7 @@
     <div class="muted">Answering {{ d.about }}</div>
     <input type="hidden" name="item" value="{{ d.item }}">
     <textarea name="body" rows="4">{{ d.body }}</textarea>
-    <div class="row"><button class="primary" name="action" value="post">Post reply</button>
+    <div class="row"><button class="primary" name="action" value="post">Post reply</button> <span class="submit-hint" data-submit-hint></span>
       <button name="action" value="discard" formnovalidate onclick="this.form.dataset.confirmed='1'">Discard</button></div>
   </form>
   {% endfor %}</div>{% endif %}

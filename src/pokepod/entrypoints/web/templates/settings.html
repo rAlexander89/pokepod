@@ -31,7 +31,7 @@
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
     <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
-    <button class="primary" style="margin-top:6px">Save {{ r.role }}</button>
+    <button class="primary" style="margin-top:6px">Save {{ r.role }}</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   {% if command_presets %}
   <div class="muted" style="font-size:12px;margin:6px 0 0">Add for {{ r.role }}:

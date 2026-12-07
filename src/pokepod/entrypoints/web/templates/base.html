@@ -298,6 +298,39 @@
   });
 })();
 </script>
+<script>
+// Cmd+Enter (macOS) or Ctrl+Enter submits the form around the focused text box. One delegated listener; plain Enter still types a newline.
+// requestSubmit runs validation and fires the submit event, so data-confirm dialogs open as they do for a click. Forms with data-no-shortcut opt out.
+(function () {
+  var mac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
+  function hints() { document.querySelectorAll('[data-submit-hint]').forEach(function (s) { s.textContent = (mac ? 'Cmd' : 'Ctrl') + '+Enter to send'; }); }
+  hints(); document.addEventListener('htmx:afterSwap', hints);   // the PR card, with its reply form, arrives after the page
+  var TEXT = /^(text|search|url|email|tel)$/;
+  function defaultButton(f) {
+    for (var i = 0; i < f.elements.length; i++) {
+      var el = f.elements[i], t = (el.type || '').toLowerCase();
+      if ((el.tagName === 'BUTTON' && t === 'submit') || (el.tagName === 'INPUT' && t === 'submit')) return el;
+    }
+    return null;
+  }
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (e.defaultPrevented || !f.dataset) return;
+    f.dataset.submitting = '1'; setTimeout(function () { delete f.dataset.submitting; }, 3000);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+    var t = e.target; if (!t || !t.form) return;
+    if (!(t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && TEXT.test(t.type)))) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    var f = t.form; if (f.hasAttribute('data-no-shortcut') || !f.requestSubmit) return;
+    e.preventDefault();
+    if (e.repeat || f.dataset.submitting) return;
+    var b = defaultButton(f); if (b && b.disabled) return;
+    if (b) f.requestSubmit(b); else f.requestSubmit();
+  });
+})();
+</script>
+<style>.submit-hint { font-size:12px; color:var(--muted, #777); margin-left:8px; }</style>
 <div id="toast-stack" aria-live="polite">
   <div id="job" class="toast job" role="status" hidden></div>
   {% for n in toast_notices or [] %}
