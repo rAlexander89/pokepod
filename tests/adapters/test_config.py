@@ -55,7 +55,7 @@ def test_load_missing_file_is_empty(tmp_path):
             "api_key_env": "ANTHROPIC_API_KEY",
             "claude_code_access": False,
         },
-        "agents": {"runs_dir": "~/pokepod-runs", "test_cmd": "make test", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": False, "plan_approval": True, "pr_replies": "ask"},
+        "agents": {"runs_dir": "~/pokepod-runs", "test_cmd": "make test", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": False, "plan_approval": True, "plan_for_ready_tickets": True, "pr_replies": "ask"},
         "bots": {"enabled": False, "domain": "", "roles": [], "credentials_file": ""},
     }
 

@@ -74,6 +74,7 @@ class AgentsConfig:
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
     auto_run: bool = False  # start the next pass by itself when a ticket is ready (after a flag clears, etc.)
     plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
+    plan_for_ready_tickets: bool = True  # a ticket Jira marks Ready for Dev is planned here first; False lets dev take it
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
 
 

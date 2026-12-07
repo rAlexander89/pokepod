@@ -71,7 +71,7 @@ def test_approving_with_the_confirm_sends_it_to_dev_and_records_who(tmp_path):
     r = client.post("/board/ticket/ABC-1/plan/approve", data={"note": "title only", "confirm": "yes"}, follow_redirects=False)
     assert r.status_code == 303 and stage_of(db) == "ready_for_dev"
     page = client.get(r.headers["location"]).text
-    assert "Plan approved. Dev starts on the next pass." in page and "Plan approved by user." in page
+    assert "Plan approved. Dev starts on the next pass." in page and "approved by user" in page
     with Container(db, cfg).session() as s:
         assert json.loads(s.tickets.last_note("ABC-1", "plan_approved"))["by"] == "user"
         assert any("title only" in c for c in [c["body"] for c in s.queries.ticket_detail("ABC-1")["comments"]])

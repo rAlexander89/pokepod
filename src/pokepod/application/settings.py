@@ -29,6 +29,7 @@ class Settings:
     claude_code_access: bool = False
     auto_run: bool = False
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
+    plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""

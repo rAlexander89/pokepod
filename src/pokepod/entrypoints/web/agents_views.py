@@ -81,6 +81,10 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.refresh(key, confirm)
         return redirect("/agents")
 
+    @app.post("/board/ticket/{key}/plan/run")
+    def run_planning(key: str):
+        return RedirectResponse(commands.ticket_url(key, commands.run_planning(key)), status_code=303)
+
     @app.post("/board/ticket/{key}/pr-reply")
     def pr_reply(key: str, item: str = Form(...), body: str = Form(""), action: str = Form("post"), confirm: str = Form("")):
         notice = commands.reply_to_reviewer(key, item, body, action, confirm)

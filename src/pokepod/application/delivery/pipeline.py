@@ -6,12 +6,14 @@ Each method gathers facts through the injected ports, asks a pure function in
 
 from __future__ import annotations
 
+import json
+
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.delivery import pipeline as rules
-from pokepod.domain.delivery import review
+from pokepod.domain.delivery import plan_gate, review
 from pokepod.domain.execution import run_history
 from pokepod.domain.delivery.roles import (
     PAUSABLE, PR_AGENT_ROLE, PR_AGENT_STAGES, REFINEMENT_STAGES, STAGE_ROLE, next_refinement_role, unmet_blockers,
@@ -22,7 +24,10 @@ HARNESS = "harness"
 
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
-                 runs: AgentRunRepository, workspace: Workspace):
+                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True,
+                 plan_approval: bool = True):
+        self._plan_first = plan_for_ready_tickets  # a ticket Jira marks Ready for Dev is planned here before dev
+        self._plan_approval = plan_approval
         self._commands = commands
         self._queries = queries
         self._pause = pause
@@ -46,6 +51,16 @@ class PipelineService:
         for row in self._queries.kicked_back_dependents(PAUSABLE):
             self._move(row["key"], rules.paused_move(row["blocker"]))
             moved.append(row["key"])
+        for row in self._queries.keys_in_stages(("ready_for_dev",)):
+            key, ticket = row["key"], self._commands.get(row["key"])
+            if ticket is None or ticket.flags or self._ended(key):
+                continue
+            where = self._planning_route(key)
+            if where is not None:  # no plan was made here: product and staff go first, then you approve it, then dev
+                self._move(key, rules.Move(where, "no plan made here yet: " + (
+                    "product and staff already looked, so you approve the plan" if where == "plan_review"
+                    else "product and staff plan it first")))
+                moved.append(key)
         for row in self._queries.keys_in_stages(rules.ADVANCE_STAGES):
             ticket = self._commands.get(row["key"])
             if ticket is None or ticket.flags or self._ended(row["key"]):
@@ -55,6 +70,29 @@ class PipelineService:
                 self._move(row["key"], move)
                 moved.append(row["key"])
         return moved
+
+    def _planning(self, key: str) -> tuple[set[str], bool]:
+        """Which planners (product, staff) have looked at this ticket, and whether a person approved its current plan.
+        A planner has looked if it ran on the ticket or left a comment."""
+        detail = self._queries.ticket_detail(key)
+        comments = [c for c in (detail["comments"] if detail else []) if c.get("author") in plan_gate.PLANNERS]
+        seen = {c["author"] for c in comments} | {r.role for r in self._runs.runs_for(key) if r.role in plan_gate.PLANNERS}
+        plan_at = max((c.get("created_at") or 0 for c in comments), default=0)
+        note = self._commands.last_note(key, "plan_approved")
+        try:
+            approved_at = json.loads(note).get("plan_at", 0) if note else None
+        except ValueError:
+            approved_at = None
+        return seen, approved_at is not None and approved_at >= plan_at
+
+    def _planning_route(self, key: str) -> str | None:
+        """Where a ticket at ready_for_dev must go before dev may start, or None when dev may."""
+        if not self._plan_first:
+            return None
+        seen, approved = self._planning(key)
+        return plan_gate.route(enabled=True, stage="ready_for_dev",
+                               has_dev_run=any(r.role == "dev" for r in self._runs.runs_for(key)), approved=approved,
+                               plan_approval=self._plan_approval, planners_seen=seen)
 
     def _move(self, key: str, move: rules.Move) -> None:
         self._commands.move_stage(key, move.to_stage, HARNESS, move.reason)
@@ -143,6 +181,7 @@ class PipelineService:
             failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
             if stage == "ready_for_dev" else (),
+            awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
         )
 
     def refinement_role(self, key: str) -> str:
@@ -195,4 +234,5 @@ class PipelineService:
             finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
             else self._finished_and_unchanged(key, stage),
             pr_work=self._pr_work(key, stage) if stage in PR_AGENT_STAGES else False,
+            awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
         ))

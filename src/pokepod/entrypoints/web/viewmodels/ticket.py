@@ -50,6 +50,8 @@ class TicketViewModel(ViewModel):
     title: str = ""
     failures: list = field(default_factory=list)
     flow: list = field(default_factory=list)
+    plan_view: dict | None = None  # the plan so far, shown whatever the stage; None once the ticket is past planning with none
+    plan_missing: bool = False  # before dev, and neither product nor staff has said anything: "No plan yet"
     plan: dict | None = None  # the plan to approve, while the ticket is in plan review
     approved: dict | None = None  # the last approval of a plan: who, when
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
@@ -88,7 +90,10 @@ class TicketViewModel(ViewModel):
             t = detail["ticket"]
             t["flag_list"] = json.loads(t["flags"] or "[]")
             t["label_list"] = json.loads(t["labels"] or "[]")
-            plan = s.plan_review().plan(key) if t["stage"] == "plan_review" else None
+            everything = s.plan_review().plan(key)
+            plan = everything if t["stage"] == "plan_review" else None
+            before_dev = t["stage"] in ("backlog", "in_refinement", "plan_review", "ready_for_dev")
+            plan_view = everything if t["stage"] != "plan_review" and (everything["comments"] or before_dev) else None
             approved = s.plan_review().approval(key)
             pr_url = s.tickets.last_note(key, "pr")
             gh = s.pull_requests.status(pr_url) if pr_url else {}
@@ -110,7 +115,8 @@ class TicketViewModel(ViewModel):
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
                 stages=stage_view.progress(stage), title=key, failures=failures,
-                plan=plan, approved=approved, status=status, other=None,
+                plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
+                plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key), org_pr=bool(pr_url),
                 mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
                          "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},

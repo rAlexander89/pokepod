@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.delivery.plan_gate import PLAN_FIRST
 from pokepod.domain.shared.sprint import SprintState
 from pokepod.domain.shared.stage import Stage
 from pokepod.domain.delivery.roles import (
@@ -75,6 +76,7 @@ class TicketFacts:
     failed_in_a_row: int = 0
     unmet_blockers: tuple[str, ...] = ()
     pr_work: bool = False  # in a PR agent stage: reviewers are waiting for an answer, or the pull request needs a draft
+    awaiting_planning: bool = False  # at ready_for_dev with no plan made here: product and staff go first, not dev
 
 
 @dataclass
@@ -167,6 +169,10 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts]) -> list[
             actions.append(action)
             continue
         if t.stage == "ready_for_dev":
+            if f.awaiting_planning:
+                action.skipped = PLAN_FIRST
+                actions.append(action)
+                continue
             if dev_busy is not None:
                 action.skipped = f"dev is busy with {dev_busy}"
                 actions.append(action)
@@ -199,6 +205,7 @@ class IdleFacts:
     unmet_blockers: tuple[str, ...] = ()
     finished_and_unchanged: bool = False
     pr_work: bool = False
+    awaiting_planning: bool = False
 
 
 def idle_reason(f: IdleFacts) -> dict | None:
@@ -233,6 +240,8 @@ def idle_reason(f: IdleFacts) -> dict | None:
         return {"why": f"{MAX_RUNS_PER_STAGE} runs in a row failed here. A person has to look at the last run.",
                 "can_run": True}
     elif f.stage == "ready_for_dev":
+        if f.awaiting_planning:
+            return {"why": PLAN_FIRST, "can_run": False}
         if f.unmet_blockers:
             return {"why": f"Waiting for {', '.join(f.unmet_blockers)} to be finished first.", "can_run": False}
     elif f.finished_and_unchanged:

@@ -369,6 +369,18 @@ class PipelineCommands:
         if not activity.start(f"retarget {key}", work):
             self.log("another action is already running")
 
+    def run_planning(self, key: str) -> str:
+        """Start planning on a ticket that has no plan: it goes to refinement, and the next agent in turn runs. Returns what
+        to tell the person."""
+        try:
+            with self.c.session() as s:
+                ticket = s.tickets.get(key)
+                if ticket is not None and ticket.stage in ("backlog", "ready_for_dev"):
+                    s.tickets.move_stage(key, "in_refinement", "user", "planning started by hand")
+        except BoardError as e:
+            return str(e)
+        return self.run_one(key)
+
     def refresh(self, key: str, confirm: str) -> None:
         if confirm != "yes":
             return self.log(f"{key}: updating the branch needs the confirm box ticked")

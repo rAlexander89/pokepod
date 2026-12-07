@@ -135,7 +135,7 @@ def test_the_flow_strip_marks_the_next_step_whatever_the_stage():
 
 # --- the pages ---------------------------------------------------------------------------------------------------------------
 
-def build(tmp_path, stage="ready_for_dev", access=True, jira_status="Ready for dev"):
+def build(tmp_path, stage="ready_for_dev", access=True, jira_status="Ready for dev", plan_first=False):
     db = migrated(tmp_path)
     with board_over(db) as b:
         sync(b.conn, payload(tickets=[ticket("ABC-1", status=jira_status)]))
@@ -143,6 +143,7 @@ def build(tmp_path, stage="ready_for_dev", access=True, jira_status="Ready for d
     cfg = tmp_path / "workflow.json"
     c = cfgmod.Config()
     c.set_claude_code_access(access)
+    c.agents.plan_for_ready_tickets = plan_first   # most of these pages are about what a ticket that is ready for dev shows
     cfgmod.save(c, cfg)
     return TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t")), db, cfg
 
@@ -286,3 +287,49 @@ def test_the_board_card_and_column_name_the_world(tmp_path):
     client, db, cfg = build(tmp_path, stage="dispatched", jira_status="In review")
     page = client.get("/agents").text
     assert "GitHub: With the org (GitHub review)" in page and "Jira and GitHub (external)" in page and "Pokepod (internal)" in page
+
+
+# --- planning first (issue 23): what the ticket page says -------------------------------------------------------------------
+
+def test_a_ready_ticket_with_no_plan_says_why_dev_has_not_started_and_offers_to_run_planning(tmp_path):
+    client, db, cfg = build(tmp_path, plan_first=True)
+    page = client.get("/board/ticket/ABC-1").text
+    assert "Waiting for planning: product and staff have not run yet" in page and "Nothing to do: Waiting" not in page
+    assert "No plan yet. Product and staff have not run on this ticket." in page
+    assert 'action="/board/ticket/ABC-1/plan/run"' in page and ">Run planning</button>" in page
+
+
+def test_run_planning_sends_the_ticket_to_refinement_and_starts_the_next_agent(tmp_path):
+    client, db, cfg = build(tmp_path, plan_first=True)
+    r = client.post("/board/ticket/ABC-1/plan/run", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/board/ticket/ABC-1?notice=")
+    with board_over(db) as b:
+        assert b.conn.execute("select stage from ticket").fetchone()[0] == "in_refinement"
+
+
+def test_the_plan_section_shows_both_findings_in_full_and_what_could_not_be_checked_whatever_the_stage(tmp_path):
+    client, db, cfg = build(tmp_path, stage="in_dev")
+    long_text = "Staff: " + "touch search.py and the tests. " * 20 + "I could not open the transcript attachment, so it is not checked."
+    with Container(db, cfg).session() as s:
+        s.tickets.add_comment("ABC-1", "product", "Product: search by title and key.\nSecond line of the plan.")
+        s.tickets.add_comment("ABC-1", "staff", long_text)
+    page = client.get("/board/ticket/ABC-1").text
+    section = page.split('id="plan-so-far"')[1].split("</section>")[0]
+    assert "Second line of the plan." in section and long_text in section             # in full, not one collapsed line
+    assert "The plan is incomplete." in section and "could not open the transcript attachment" in section
+    assert "No plan yet" not in page
+
+
+def test_a_ticket_past_dev_with_no_planning_shows_no_plan_section_at_all(tmp_path):
+    client, db, cfg = build(tmp_path, stage="pr_in_review")
+    assert "plan-so-far" not in client.get("/board/ticket/ABC-1").text
+
+
+def test_the_agent_runs_panel_lists_planning_runs_too(tmp_path):
+    client, db, cfg = build(tmp_path, stage="plan_review")
+    from pokepod.domain.execution.run_history import AgentRunRecord
+    with Container(db, cfg).session() as s:
+        s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "product", 10, 0, False, "/o"))
+        s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "staff", 20, 0, False, "/o"))
+    page = client.get("/board/ticket/ABC-1").text
+    assert "<b>product</b> <span class=\"muted\">on in_refinement</span>" in page and "<b>staff</b>" in page
