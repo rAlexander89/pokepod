@@ -6,13 +6,31 @@ import dataclasses
 import json
 from dataclasses import dataclass, field
 
+from pokepod.application.delivery.plan import limitations
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.delivery import review
+from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web.viewmodels.board import when
 
 SEND_BACK_STAGES = ("in_dev", "pr_open", "ready_for_qa")
+
+
+def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[dict]:
+    """The status chips of a ticket page, each naming its owner: Jira's status, Pokepod's stage, and the org's pull
+    request, in the colours of their world."""
+    import re
+    chips = [{"text": f"Jira: {t['jira_status'] or 'unknown'}", "world": "external"},
+             {"text": stage_view.stage_chip(stage), "world": stage_view.world_of(stage)}]
+    if pr_url:
+        number = re.search(r"/pull/(\d+)", pr_url)
+        state = review.state(s.tickets.last_note(key, review.STATE))
+        word = ("merged" if stage == "done" or state.get("state") == "MERGED" else "closed" if state.get("state") == "CLOSED"
+                else review.status_line(state) or "open")
+        chips.append({"text": f"GitHub PR{' #' + number.group(1) if number else ''}: {word}", "world": "external", "href": pr_url})
+    return chips
 
 
 @dataclass
@@ -31,13 +49,20 @@ class TicketViewModel(ViewModel):
     stages: list = field(default_factory=list)
     title: str = ""
     failures: list = field(default_factory=list)
-    marker: tuple = ()
     flow: list = field(default_factory=list)
     plan: dict | None = None  # the plan to approve, while the ticket is in plan review
     approved: dict | None = None  # the last approval of a plan: who, when
+    status: dict = field(default_factory=dict)  # the one status line, and the Run button
+    other: str | None = None
+    chips: list = field(default_factory=list)  # [{text, world, href?}]: each says whose status it is
+    mapping: dict = field(default_factory=dict)  # the Pokepod stage and the Jira status it sends
+    history_filter: str = ""
+    history_sources: list = field(default_factory=list)  # [(source, count)]
+    history_note: str = ""  # what to say when there is nothing to list
+    org_pr: bool = False  # a pull request exists on the org's repo
 
     @classmethod
-    def load(cls, container, key: str, notice: str = "") -> "TicketViewModel | None":
+    def load(cls, container, key: str, notice: str = "", history: str = "") -> "TicketViewModel | None":
         settings = container.settings()
         with container.session() as s:
             detail = s.queries.ticket_detail(key)
@@ -45,11 +70,16 @@ class TicketViewModel(ViewModel):
                 return None
             runs = [dict(dataclasses.asdict(r), when=when(r.started_at, "%b %d %H:%M"))
                     for r in s.agent_runs.runs_for(key)]
-            events = [dict(e, when=when(e["at"], "%b %d %H:%M")) for e in reversed(detail["events"])]
-            noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")]
+            events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
+            noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
+                     or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
+            counts = {name: sum(1 for e in events if e["source"] == name) for name in ("Pokepod", "Jira", "GitHub")}
+            shown = [e for e in events if not history or e["source"].lower() == history.lower()]
             for c in detail["comments"]:
                 c["preview"] = (c["body"] or "").strip().splitlines()[0][:160] if c.get("body") else ""
+                c["source"] = comment_source(c)
+                c["limits"] = limitations(c["body"] or "")
             failures = [
                 {"step": f"{r['role']} agent on {r['stage']}", "job": "agent run", "url": "",
                  "reasons": ["timed out" if r["timed_out"] else f"exit {r['exit_code']}"],
@@ -63,13 +93,28 @@ class TicketViewModel(ViewModel):
             pr_url = s.tickets.last_note(key, "pr")
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
+            status = status_for_ticket(s, settings, key)
+            expected = s.tickets.status_for(t["project_key"], stage) if stage else None
+            fallback = ""
+            if not shown:
+                moved = next((e for e in noise + events if e["kind"] == "stage"), None)
+                fallback = ("" if history else (
+                    f"Set by sync: Jira's status {t['jira_status']!r} put it in {stage_view.STAGE_INFO.get(stage, (stage,))[0]}."
+                    if not moved or moved["actor"] == "sync" else
+                    f"Moved {(moved['from_value'] or '').replace('_', ' ')} to {(moved['to_value'] or '').replace('_', ' ')} by {moved['actor']}."))
+                if history:
+                    fallback = f"No {history} events."
             return cls(
-                ticket=t, comments=detail["comments"], events=events, noise_count=len(noise),
+                ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
-                stages=stage_view.progress(stage), title=key, failures=failures, marker=stage_view.stage_marker(stage),
-                plan=plan, approved=approved,
+                stages=stage_view.progress(stage), title=key, failures=failures,
+                plan=plan, approved=approved, status=status, other=None,
+                chips=ticket_chips(t, stage, pr_url, s, key), org_pr=bool(pr_url),
+                mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
+                         "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},
+                history_filter=history.lower(), history_sources=[(n, c) for n, c in counts.items()], history_note=fallback,
                 flow=stage_view.flow_states(
                     stage,
                     last_run_failed=bool(runs and (runs[0]["exit_code"] != 0 or runs[0]["timed_out"])),

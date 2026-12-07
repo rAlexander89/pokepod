@@ -120,6 +120,12 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         vm = PrCardViewModel.load(container, key)
         return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
 
+    @app.get("/board/ticket/{key}/org-pr", response_class=HTMLResponse)
+    def org_pr_card(request: Request, key: str):
+        from pokepod.entrypoints.web.viewmodels.org_pr import OrgPrViewModel
+        vm = OrgPrViewModel.load(container, key)
+        return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
+
     @app.get("/board/ticket/{key}/diff", response_class=PlainTextResponse)
     def diff(key: str):
         return PlainTextResponse(PrCardViewModel.diff(container, key))

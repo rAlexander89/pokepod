@@ -153,11 +153,11 @@ def test_only_one_step_is_in_progress_at_a_time():
             assert len(current) <= 1, (stage, pr, current)
 
 
-def test_the_stage_marker_ends_at_done():
+def test_a_stage_chip_says_whose_stage_it_is():
     from pokepod.entrypoints.web import pipeline as p
-    assert p.stage_marker("in_dev")[0] == "Stage: In Progress"
-    assert p.stage_marker("dispatched")[0] == "Stage: Dispatch"
-    assert p.stage_marker("done")[0] == "Done"
+    assert p.stage_chip("in_dev") == "Pokepod: In development"
+    assert p.stage_chip("dispatched") == "GitHub: With the org (GitHub review)"
+    assert p.stage_chip("done") == "GitHub: Done"
 
 
 def test_a_sprint_has_its_own_summary_page(setup):

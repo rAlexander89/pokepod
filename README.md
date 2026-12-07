@@ -89,6 +89,19 @@ The rules behind it:
   with Claude Code, you press Dispatch PR for the first pull request, and pause and the kill switch stop everything. A
   comment cannot make the PR agent do anything: what reviewers write is read as data. It has no shell, cannot edit code,
   push or merge.
+- **Two worlds, named everywhere.** Everything on a ticket belongs to **Pokepod (internal)**, what happens on this machine,
+  or to **Jira and GitHub (external)**, what your team and the org see. Chips say whose they are: `Pokepod: Dev`,
+  `Jira: In review`, `GitHub PR #7: changes requested`; the same colours run through the Board, the Sprints and Backlog
+  rows (Pokepod and Jira are separate columns), the ticket page and its history, whose events and comments are tagged
+  Pokepod, Jira or GitHub and can be filtered. "Internal review" is Pokepod's own PR review agent on the local branch;
+  "With the org (GitHub review)" is the real pull request, which has its own panel (checks, review state, merge
+  readiness) next to the internal one. The ticket page also shows the mapping once: the Pokepod stage and the Jira
+  status it sends, and says when Jira disagrees.
+- **A status line on every ticket.** Right under the title: `Running now: dev agent, started 14:02`, `Waiting for the dev
+  agent (next pass)`, `Waiting for you: ...`, `Waiting for the org (pull request open)`, or `Nothing to do: <why>`, with a
+  **Run <role> agent** button that starts the same run as the Agents page. It is disabled, with the reason beside it,
+  while a run is going, work is paused, the ticket waits for you, agents are off or nothing is waiting. The Sprints page
+  has a "Now" column that says the same for every ticket.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names

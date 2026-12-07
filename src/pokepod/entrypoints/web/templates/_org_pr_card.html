@@ -1,0 +1,14 @@
+<div class="panel">
+  <div class="row between"><b><a href="{{ url }}" target="_blank" rel="noopener">GitHub PR{% if number %} #{{ number }}{% endif %}</a></b>
+    <span class="chip world-external">GitHub: {{ state }}</span></div>
+  <div class="item">Checks: {{ checks }}</div>
+  {% if review %}<div class="item">Review: {{ review }}</div>{% endif %}
+  {% if ready is not none %}
+  <div class="item">Merge readiness: {% if ready %}<b class="ok">meets the repo's merge requirements</b>
+    {% else %}<b class="bad">not yet</b>{% if blockers %}: {{ blockers|join('; ') }}{% endif %}{% endif %}</div>
+  {% endif %}
+  {% if policy %}<div class="item muted">The repo requires: {{ policy }}</div>{% endif %}
+  {% if waiting %}<div class="item">{{ waiting }} reviewer comment{{ '' if waiting == 1 else 's' }} waiting for an answer</div>{% endif %}
+  {% if drafts %}<div class="item">{{ drafts }} drafted repl{{ 'y' if drafts == 1 else 'ies' }} waiting for you (see the internal panel)</div>{% endif %}
+  <div class="item muted">Merging belongs to the org: Pokepod never merges.</div>
+</div>

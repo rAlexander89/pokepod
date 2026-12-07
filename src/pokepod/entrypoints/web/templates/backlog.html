@@ -13,7 +13,7 @@
   .bl-title a:hover { text-decoration:underline; }
   .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; background:var(--chip); color:var(--muted);
           white-space:nowrap; }
-  .pill.todo { background:var(--info-bg); color:var(--info); }
+  .pill.world-pokepod { background:var(--lav, #e9e4fb); color:var(--fg); } .pill.world-external { background:var(--sand, #f3ead9); color:var(--fg); }
   .pill.none { background:transparent; border:1px dashed var(--line); color:var(--muted); }
   .who { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   .avatar { width:26px; height:26px; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font-size:11px;
@@ -80,8 +80,8 @@
       <td class="bl-key">{{ t.key }}</td>
       <td class="bl-title"><a href="/board/item/{{ t.key }}">{{ t.summary }}</a></td>
       <td>
-        <span class="pill">Jira: {{ t.jira_status or 'unknown' }}</span>
-        <span class="pill {{ 'todo' if t.stage_label == 'To do' else 'none' }}">{{ t.stage_label }}</span>
+        <span class="pill world-external">Jira: {{ t.jira_status or 'unknown' }}</span>
+        <span class="pill world-{{ t.world }}">{{ t.stage_label }}</span>
       </td>
       <td>
         {% if t.assignee_name %}

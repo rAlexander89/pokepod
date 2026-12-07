@@ -90,8 +90,13 @@ class CardViewModel(ViewModel):
         return stage_view.STAGE_INFO.get(self.stage, (self.stage, ""))[0]
 
     @property
+    def stage_chip(self) -> str:
+        """"Pokepod: Dev" or "GitHub: With the org": the stage and whose it is."""
+        return stage_view.stage_chip(self.stage)
+
+    @property
     def tone(self) -> str:
-        return lane_of(self.stage)[2]
+        return stage_view.world_tone(self.stage)  # lavender for Pokepod's own stages, sand for what the org and Jira own
 
     @property
     def progress(self) -> int:
@@ -133,6 +138,10 @@ class ColumnViewModel(ViewModel):
     owner: str = ""
     role: str | None = None
     tickets: list = field(default_factory=list)
+
+    @property
+    def world(self) -> str:
+        return stage_view.WORLDS[stage_view.world_of(self.stage)][0]
 
     def bindings(self) -> dict:
         return {"col": self, "vm": self}
@@ -253,18 +262,18 @@ class TicketLiveViewModel(ViewModel):
     """A ticket page's live status: whether it is running, and why it is not moving."""
     template = "_ticket_live.html"
     ticket: dict = field(default_factory=dict)
-    idle: dict | None = None
-    running: str | None = None
+    status: dict = field(default_factory=dict)  # the one line: running, waiting for an agent, for you, for the org, or idle
     other: str | None = None
 
     @classmethod
     def load(cls, container, key: str) -> "TicketLiveViewModel":
+        from pokepod.entrypoints.web.viewmodels.status import for_ticket
         settings = container.settings()
         with container.session() as s:
-            idle = s.pipeline(settings).idle_reason(key)
+            status = for_ticket(s, settings, key)
         running = activity.snapshot()["running"]
-        mine = running if running and running.startswith(key + " ") else None
-        return cls(ticket={"key": key}, idle=idle, running=mine, other=running if running and not mine else None)
+        return cls(ticket={"key": key}, status=status,
+                   other=running if running and not running.startswith(key + " ") else None)
 
 
 def board_events(prev_cards: dict, prev_cols: dict, cards: dict, cols: dict) -> list[dict]:

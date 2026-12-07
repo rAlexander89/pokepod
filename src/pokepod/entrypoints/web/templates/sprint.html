@@ -18,14 +18,16 @@
 </div>
 <h2>Tickets</h2>
 <table>
-  <tr><th>Ticket</th><th>Summary</th><th>Stage</th><th>Runs</th><th>Tokens in</th><th>Tokens out</th></tr>
+  <tr><th>Ticket</th><th>Summary</th><th>Pokepod</th><th>Jira</th><th>Now</th><th>Runs</th><th>Tokens in</th><th>Tokens out</th></tr>
   {% for t in tickets %}
   <tr><td style="white-space:nowrap"><a href="/board/ticket/{{ t.key }}"><b>{{ t.key }}</b></a></td><td>{{ t.summary }}</td>
-    <td><span class="chip {{ 'ok' if t.stage == 'done' else '' }}">{{ t.stage_label }}</span></td>
+    <td><span class="chip world-{{ t.world }}">{{ t.stage_label }}</span></td>
+    <td><span class="chip world-external">Jira: {{ t.jira_status or 'unknown' }}</span></td>
+    <td class="now">{{ t.now }}</td>
     <td>{{ n(t.tokens.runs) if t.tokens else "none" }}</td>
     <td>{{ n(t.tokens.total_input) if t.tokens else "" }}</td><td>{{ n(t.tokens.output) if t.tokens else "" }}</td></tr>
   {% else %}
-  <tr><td colspan="6" class="muted">No tickets in this sprint.</td></tr>
+  <tr><td colspan="8" class="muted">No tickets in this sprint.</td></tr>
   {% endfor %}
 </table>
 {% if overall.runs %}
@@ -39,5 +41,7 @@
   .shero .track { flex:1; height:8px; border-radius:99px; background:rgba(255,255,255,.7); overflow:hidden; }
   .shero .track i { display:block; height:100%; background:var(--accent); border-radius:99px; }
   .crumb { font-size:13px; margin-bottom:10px; }
+  .chip.world-pokepod { background:var(--lav, #e9e4fb); } .chip.world-external { background:var(--sand, #f3ead9); }
+  td.now { white-space:nowrap; font-size:13px; }
 </style>
 {% endblock %}

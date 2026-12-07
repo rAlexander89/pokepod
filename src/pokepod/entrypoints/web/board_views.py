@@ -39,8 +39,8 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
 
     @app.get("/board/ticket/{key}", response_class=HTMLResponse)
-    def ticket_page(request: Request, key: str, notice: str = ""):
-        vm = TicketViewModel.load(container, key, notice)
+    def ticket_page(request: Request, key: str, notice: str = "", history: str = ""):
+        vm = TicketViewModel.load(container, key, notice, history if history in ("pokepod", "jira", "github") else "")
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
 
     @app.post("/board/ticket/{key}/send-back")

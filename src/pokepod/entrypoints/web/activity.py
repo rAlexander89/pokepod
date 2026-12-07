@@ -10,7 +10,7 @@ import time
 import traceback
 
 _lock = threading.Lock()
-_state: dict = {"running": None, "log": [], "last": None, "finished_at": 0}
+_state: dict = {"running": None, "log": [], "last": None, "finished_at": 0, "started_at": 0}
 
 
 def log(msg: str) -> None:
@@ -24,6 +24,7 @@ def start(label: str, fn) -> bool:
         if _state["running"]:
             return False
         _state["running"] = label
+        _state["started_at"] = time.time()
     log(f"started: {label}")
 
     def work():
@@ -49,7 +50,7 @@ def start(label: str, fn) -> bool:
 def snapshot() -> dict:
     with _lock:
         return {"running": _state["running"], "last": _state["last"], "log": list(_state["log"]),
-                "finished_at": _state["finished_at"]}
+                "finished_at": _state["finished_at"], "started_at": _state["started_at"] if _state["running"] else 0}
 
 
 class Activity:

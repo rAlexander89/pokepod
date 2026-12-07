@@ -7,8 +7,12 @@ from dataclasses import dataclass, field
 from pokepod.application.delivery import integration
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import run_history
+from pokepod.domain.shared.stage import WORKFLOW_ORDER, Stage
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web.viewmodels.pipeline import review_text, stack_text
+
+
+PAST_DEV = tuple(str(s) for s in WORKFLOW_ORDER[WORKFLOW_ORDER.index(Stage.IN_DEV) + 1:])  # after dev: nothing makes a branch now
 
 
 @dataclass
@@ -42,7 +46,9 @@ class PrCardViewModel(ViewModel):
             workspace = s.workspace(settings)
             head = workspace.branch_head(key)
             if head is None:
-                return cls(empty="No branch yet. The dev run creates it.", key=key, drafts=drafts)
+                past_dev = str(ticket.stage) in PAST_DEV
+                return cls(empty=("No internal branch: this ticket reached this stage without a dev run." if past_dev
+                                  else "No branch yet. The dev run creates it."), key=key, drafts=drafts)
             stat = workspace.diff_stat(key)
             pr = s.tickets.last_note(key, "pr")
             approvals = sorted(s.tickets.approvals_at(key, head))
