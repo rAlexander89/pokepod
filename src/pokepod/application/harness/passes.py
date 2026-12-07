@@ -51,6 +51,11 @@ class PassService:
         if (run is None or run.exit_code != 0 or run.timed_out) and review.ended(self._commands.last_note(key, review.ENDED)):
             self._log.log(f"{key}: the {role} run was stopped because the pull request ended")
             return res  # not a failure: it was stopped on purpose
+        if run is not None and run.exit_code == 0 and not run.timed_out and self._notices is not None:
+            try:  # it worked this time: what stopped an earlier run of this role on this ticket is no longer in the way
+                self._notices.resolve_ticket_run(f"{role} run", key)
+            except Exception:
+                pass  # clearing a notice must never fail a run
         if run is None or run.exit_code != 0 or run.timed_out:
             what = "timed out" if run is not None and run.timed_out else "failed" + (
                 f" (exit {run.exit_code})" if run is not None else "")

@@ -291,7 +291,7 @@
     <div class="t-actions">
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}
       <button type="button" data-message="{{ n.message }}" onclick="navigator.clipboard && navigator.clipboard.writeText(this.dataset.message)">Copy</button>
-      {% if n.kind == 'success' %}<form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form>{% endif %}
+      <form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit" aria-label="Dismiss this {{ n.kind }}">Dismiss</button></form>
     </div>
   </div>
   {% endfor %}

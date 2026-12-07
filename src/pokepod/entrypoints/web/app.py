@@ -115,6 +115,11 @@ def create_app(
         container.notices().acknowledge(notice_id)
         return redirect(request.headers.get("referer") or "/runs")
 
+    @app.post("/notices/dismiss-all")
+    def dismiss_all_notices(request: Request):
+        container.notices().acknowledge_all()
+        return redirect(request.headers.get("referer") or "/notifications")
+
     @app.get("/notifications", response_class=HTMLResponse)
     def notifications_page(request: Request):
         from pokepod.entrypoints.web.viewmodels.notifications import NotificationsViewModel
