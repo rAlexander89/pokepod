@@ -12,12 +12,18 @@ ITEMS = "review_items"      # the reviewers' items not answered yet, as the harn
 HANDLED = "review_handled"  # keys of the items the PR agent answered or turned into rework
 STATE = "review_state"      # the pull request's state, decision and approvals, as last read
 DRAFT = "pr_draft"          # the title and body the PR agent wrote for the pull request, for one commit
+ENDED = "pr_ended"          # "merged" or "closed" once the pull request ended, "open" if it was reopened; work stops on both
 READY = "review_ready"      # "yes" while the pull request meets the repo's merge requirements, "no" after it stops
 REPLIES = "review_replies"  # replies the PR agent drafted that wait for the person to post them
 
 MAX_TITLE = 200
 MAX_BODY = 6000
 MAX_REPLY = 3000
+
+
+def ended(note: str | None) -> bool:
+    """The pull request was merged or closed, so no more work is done on its ticket."""
+    return note in ("merged", "closed")
 
 
 def encode(value) -> str:

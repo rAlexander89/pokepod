@@ -8,6 +8,7 @@ It never creates a remote.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
@@ -36,7 +37,9 @@ class PublishTarget:
 
 class PublishService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, workspace: Workspace,
-                 target: PublishTarget, pull_requests: PullRequests):
+                 target: PublishTarget, pull_requests: PullRequests,
+                 stop_runs: Callable[[str], list[int]] = lambda key: []):
+        self._stop_runs = stop_runs  # ends the agent runs on a ticket; their process ids
         self._commands = commands
         self._queries = queries
         self._workspace = workspace
@@ -205,13 +208,56 @@ class PublishService:
         self._commands.record_note(key, HARNESS, "retargeted", url)
         self._commands.add_comment(key, HARNESS, f"pull request retargeted to main: {url}")
 
-    def mark_merged(self) -> list[str]:
-        """Dispatched tickets whose pull request the org has merged are done. Returns their keys."""
-        done = []
-        for row in self._queries.keys_in_stages(("dispatched",)):
-            key = row["key"]
+    # --- the pull request ended ------------------------------------------------------------------------
+
+    def settle(self) -> list[tuple[str, str]]:
+        """Look at every ticket that has a pull request and deal with one that ended, whatever stage the ticket is in:
+
+        - merged by the org: work stops at once and the ticket is done; anything in progress is dropped.
+        - closed without merging: work stops at once and the ticket is flagged for a person.
+        - reopened after a close: the ticket says so; a person clears the flag and it carries on.
+
+        Returns [(key, "merged" | "closed" | "reopened")]. Read-only on the forge."""
+        out: list[tuple[str, str]] = []
+        for key, stage in sorted(self._queries.stage_by_key().items()):
             url = self._commands.last_note(key, "pr")
-            if url and self._prs.status(url).get("merged"):
-                self._commands.move_stage(key, "done", HARNESS, "the org merged the pull request")
-                done.append(key)
-        return done
+            if not url or stage in ("done", "backlog"):
+                continue
+            status = getattr(self._prs, "status_now", self._prs.status)(url)  # not a cached answer: a merge stops work now
+            if not status.get("ok"):
+                continue
+            was = self._commands.last_note(key, review.ENDED)
+            if status.get("merged"):
+                outcome = "merged"
+            elif status.get("state") == "CLOSED":
+                outcome = "closed"
+            elif status.get("state") == "OPEN" and was == "closed":
+                outcome = "reopened"
+            else:
+                continue
+            if outcome == was or (outcome == "reopened" and was == "open"):
+                continue  # already dealt with
+            self._end(key, stage, url, outcome)
+            out.append((key, outcome))
+        return out
+
+    def _end(self, key: str, stage: str, url: str, outcome: str) -> None:
+        if outcome == "reopened":
+            self._commands.record_note(key, HARNESS, review.ENDED, "open")
+            self._commands.add_comment(key, HARNESS, f"The pull request {url} was reopened. Clear the flag on this ticket "
+                                                     "and the loop carries on from where it was.")
+            return
+        # First the note, so a run still in progress is refused at the gateway, then end the runs, then the ticket.
+        self._commands.record_note(key, HARNESS, review.ENDED, outcome)
+        stopped = self._stop_runs(key)
+        self._commands.record_note(key, HARNESS, review.REPLIES, review.encode([]))  # replies to a pull request that ended
+        working = f" It was in {stage.replace('_', ' ')}: work in progress was stopped and dropped." if stage != "dispatched" else ""
+        ran = f" {len(stopped)} agent run(s) were stopped." if stopped else ""
+        if outcome == "merged":
+            self._commands.move_stage(key, "done", HARNESS, "the org merged the pull request")
+            self._commands.add_comment(key, HARNESS, f"The org merged the pull request {url}. This ticket is done.{working}{ran}")
+        else:
+            self._commands.set_flag(key, "needs-human", HARNESS, f"the pull request was closed without merging: {url}")
+            self._commands.add_comment(
+                key, HARNESS, f"The pull request {url} was closed without merging. Work on this ticket stopped.{working}{ran} "
+                              "If it should carry on, reopen the pull request, clear this flag, and the loop continues.")

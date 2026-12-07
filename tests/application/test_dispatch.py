@@ -131,8 +131,8 @@ def test_a_pull_request_the_org_merged_makes_the_ticket_done(board_parts):
     state.tickets["K-1"].stage = "ready_to_dispatch"
     svc = publisher(state, commands, Forge())
     svc.open_pull_request("K-1", confirm=True)
-    assert publisher(state, commands, Forge()).mark_merged() == [] and state.tickets["K-1"].stage == "dispatched"
-    assert publisher(state, commands, Forge(), prs=Prs(merged=True)).mark_merged() == ["K-1"]
+    assert publisher(state, commands, Forge()).settle() == [] and state.tickets["K-1"].stage == "dispatched"
+    assert publisher(state, commands, Forge(), prs=Prs(merged=True)).settle() == [("K-1", "merged")]
     assert state.tickets["K-1"].stage == "done"
 
 
@@ -314,3 +314,89 @@ def test_updating_the_branch_needs_a_confirm_a_push_that_works_and_no_flag(board
         svc.keep_current("K-1", confirm=True)
     state.tickets["K-1"].flags = ["needs-human"]
     assert svc.refreshable() == []
+
+
+# --- the pull request ended: work stops at once and the ticket is dealt with -------------------------------------------
+
+class Ended(Prs):
+    def __init__(self, merged=False, state="OPEN"):
+        super().__init__(merged)
+        self.state = state
+
+    def status(self, url):
+        return {"ok": True, "merged": self.merged, "state": "MERGED" if self.merged else self.state}
+
+
+def with_pr(board_parts, stage, prs, stopped=None, flags=()):
+    from pokepod.domain.delivery import review
+    state, commands = board_parts
+    state.tickets["K-1"].stage = stage
+    state.tickets["K-1"].flags = list(flags)
+    commands.record_note("K-1", "harness", "pr", "https://h/p/1")
+    commands.record_note("K-1", "pr_agent", review.REPLIES, review.encode([{"item": "x", "body": "draft"}]))
+    svc = PublishService(commands=commands, queries=MemoryBoardQueries(state), workspace=Workspace(), target=PublishTarget(Forge(), "o/r"),
+                         pull_requests=prs, stop_runs=lambda key: (stopped.append(key) or [41, 42]) if stopped is not None else [])
+    return svc, state, commands
+
+
+@pytest.mark.parametrize("stage", ["dispatched", "in_refinement", "ready_for_dev", "in_dev", "pr_open", "ready_for_perf_review",
+                                   "ready_for_qa", "qa_approved", "ready_to_dispatch"])
+def test_a_merged_pull_request_finishes_the_ticket_from_wherever_it_was(board_parts, stage):
+    stopped = []
+    svc, state, commands = with_pr(board_parts, stage, Ended(merged=True), stopped)
+    assert svc.settle() == [("K-1", "merged")]
+    assert state.tickets["K-1"].stage == "done" and stopped == ["K-1"]
+    note = [c["body"] for c in state.comments][-1]
+    assert "merged the pull request" in note and "2 agent run(s) were stopped" in note
+    assert ("work in progress was stopped and dropped" in note) == (stage != "dispatched")
+    from pokepod.domain.delivery import review
+    assert commands.last_note("K-1", review.ENDED) == "merged" and review.drafts(commands.last_note("K-1", review.REPLIES)) == []
+
+
+def test_a_closed_pull_request_stops_the_work_and_flags_the_ticket_for_a_person(board_parts):
+    stopped = []
+    svc, state, commands = with_pr(board_parts, "in_dev", Ended(state="CLOSED"), stopped)
+    assert svc.settle() == [("K-1", "closed")]
+    assert state.tickets["K-1"].stage == "in_dev" and state.tickets["K-1"].flags == ["needs-human"] and stopped == ["K-1"]
+    assert "was closed without merging" in state.comments[-1]["body"] and "reopen" in state.comments[-1]["body"]
+    from pokepod.domain.delivery import review
+    assert commands.last_note("K-1", review.ENDED) == "closed"
+
+
+def test_an_ended_pull_request_is_dealt_with_once(board_parts):
+    stopped = []
+    svc, state, commands = with_pr(board_parts, "in_dev", Ended(state="CLOSED"), stopped)
+    svc.settle()
+    assert svc.settle() == [] and stopped == ["K-1"] and len(state.comments) == 1
+
+
+def test_a_reopened_pull_request_is_noted_and_the_person_clears_the_flag(board_parts):
+    svc, state, commands = with_pr(board_parts, "in_dev", Ended(state="CLOSED"))
+    svc.settle()
+    svc._prs = Ended(state="OPEN")
+    assert svc.settle() == [("K-1", "reopened")]
+    from pokepod.domain.delivery import review
+    assert commands.last_note("K-1", review.ENDED) == "open" and not review.ended(commands.last_note("K-1", review.ENDED))
+    assert "Clear the flag" in state.comments[-1]["body"] and svc.settle() == []
+    svc._prs = Ended(state="CLOSED")
+    assert svc.settle() == [("K-1", "closed")]  # and if it is closed again, it ends again
+
+
+def test_an_open_pull_request_a_ticket_with_none_and_a_done_ticket_are_left_alone(board_parts):
+    svc, state, commands = with_pr(board_parts, "in_dev", Ended())
+    state.add_ticket("K-2", "in_dev")
+    state.add_ticket("K-3", "done")
+    commands.record_note("K-3", "harness", "pr", "https://h/p/3")
+    assert svc.settle() == [] and state.tickets["K-1"].stage == "in_dev"
+
+
+def test_settling_asks_the_forge_now_not_for_a_cached_answer(board_parts):
+    class Prs2(Ended):
+        def status(self, url):
+            return {"ok": True, "merged": False, "state": "OPEN"}   # the cached, stale answer
+
+        def status_now(self, url):
+            return {"ok": True, "merged": True, "state": "MERGED"}
+
+    svc, state, commands = with_pr(board_parts, "in_dev", Prs2())
+    assert svc.settle() == [("K-1", "merged")]

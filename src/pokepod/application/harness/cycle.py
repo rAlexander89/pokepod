@@ -47,9 +47,12 @@ class HarnessCycle:
         self._log = log
 
     def observe(self) -> None:
-        """Read the pull requests that were dispatched: one the org merged is done. Read-only on the forge."""
-        for key in self._publish.mark_merged():
-            self._log.log(f"{key}: the org merged its pull request")
+        """Read the tickets' pull requests: one that was merged or closed stops its ticket's work at once. Then the open ones'
+        reviews. Read-only on the forge."""
+        for key, outcome in self._publish.settle():
+            self._log.log({"merged": f"{key}: the org merged its pull request: done",
+                           "closed": f"{key}: its pull request was closed without merging: work stopped, flagged for you",
+                           "reopened": f"{key}: its pull request was reopened"}[outcome])
         if self._reviews is not None:
             for key in self._reviews.observe():
                 self._log.log(f"{key}: new review comments on its pull request")

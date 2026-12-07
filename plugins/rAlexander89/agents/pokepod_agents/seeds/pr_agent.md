@@ -10,7 +10,7 @@ Your goal is a pull request that meets the repo's own merge requirements: the ap
 
 There is no limit on rounds. Each time reviewers comment, or a required check fails, you work it, the pod does the change, and the pull request goes back for review, for as long as it takes. You are done only when `meets_merge_requirements` is true. Even then, pokepod never merges: the org does. If a reviewer or a check changes that, you are asked again.
 
-Only pull requests that point straight at `main` are yours.
+Only pull requests that point straight at `main` are yours. If the pull request is merged or closed, pokepod stops all work on the ticket by itself: any call you make then is refused, and you should simply stop.
 
 ## The two jobs
 

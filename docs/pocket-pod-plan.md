@@ -81,7 +81,9 @@ Each phase ends with all tests passing and its own commit.
   work for the pod like a reviewer's comment. Only pull requests that point straight at main are followed.- Product rounds are counted per stay in refinement, so a ticket sent back from review is not blocked by earlier rounds.
 - Not followed, on purpose: GitLab, and pull requests that do not point straight at main (stacked ones join once they
   are retargeted).
-- Not done: a PR merged or closed while its ticket is back in refinement (only closed-while-dispatched is flagged).
+- A pull request that is merged or closed ends the ticket's work at once, from any stage: the agent runs on the ticket
+  are stopped (found by their run folder), the gateway refuses any call still in flight, and passes, triage and pushes
+  skip it. Merged: `done`. Closed: flagged `needs-human`; reopening it, and a person clearing the flag, resumes.
 
 ### 7. Handoff and after
 - Dispatch moves the org ticket to "ready for review".

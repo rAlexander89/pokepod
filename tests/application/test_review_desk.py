@@ -79,13 +79,13 @@ def test_a_pull_request_that_cannot_be_read_changes_nothing(desk):
     assert d.observe() == [] and commands.last_note("K-1", review.ITEMS) is None
 
 
-def test_a_pull_request_closed_without_merging_flags_the_ticket_for_a_person(desk):
+def test_a_pull_request_that_ended_is_left_to_settle_and_nothing_is_answered(desk):
     d, commands, forge, state = desk
     forge.feedback = {**forge.feedback, "state": "CLOSED"}
-    d.observe()
-    assert commands.get("K-1").flags == ["needs-human"]
-    assert "closed without merging" in events(state, "flag")[-1].detail
-    assert commands.last_note("K-1", review.ITEMS) is None
+    assert d.observe() == [] and commands.last_note("K-1", review.ITEMS) is None and commands.get("K-1").flags == []
+    forge.feedback = {**forge.feedback, "state": "OPEN"}
+    commands.record_note("K-1", "harness", review.ENDED, "closed")     # settle already dealt with it
+    assert d.observe() == [] and commands.last_note("K-1", review.ITEMS) is None
 
 
 def test_only_dispatched_tickets_with_a_pull_request_are_read(desk):
@@ -184,7 +184,7 @@ def test_a_cycle_reads_the_reviews_and_pushes_the_next_round_to_the_open_pull_re
     pushed, logged = [], []
 
     class Publish:
-        def mark_merged(self): return []
+        def settle(self): return []
         def refreshable(self): return ["K-3"]
         def awaiting_update(self): return ["K-1", "K-2"]
 
@@ -217,7 +217,7 @@ def test_a_pull_request_that_cannot_be_read_is_logged_not_silent(desk):
     logged = []
 
     class Publish:
-        def mark_merged(self): return []
+        def settle(self): return []
         def refreshable(self): return []
         def awaiting_update(self): return []
 
@@ -318,7 +318,7 @@ def test_when_replies_wait_for_the_person_the_cycle_pushes_nothing_by_itself(des
     d, commands, forge, state = desk
 
     class Publish:
-        def mark_merged(self): return []
+        def settle(self): return []
         def refreshable(self): raise AssertionError("must not look for branches to push")
         def awaiting_update(self): raise AssertionError("must not push")
 

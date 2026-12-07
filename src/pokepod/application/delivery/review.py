@@ -41,7 +41,7 @@ class ReviewDesk:
         for row in self._queries.keys_in_stages(("dispatched",)):
             key = row["key"]
             url = self._commands.last_note(key, "pr")
-            if not url:
+            if not url or review.ended(self._commands.last_note(key, review.ENDED)):
                 continue
             feedback = self._forge_for_url(url).pr_feedback(url)
             if not feedback.get("ok"):
@@ -53,10 +53,8 @@ class ReviewDesk:
                 k: feedback.get(k) for k in ("state", "decision", "approvals", "changes_requested", "ready", "blockers",
                                              "merge_state", "policy")}), once=True)
             self._note_readiness(key, feedback)
-            ticket = self._commands.get(key)
-            if feedback.get("state") == "CLOSED" and ticket is not None and not ticket.flags:
-                self._commands.set_flag(key, "needs-human", HARNESS, f"the pull request was closed without merging: {url}")
-                continue
+            if feedback.get("state") in ("CLOSED", "MERGED"):
+                continue  # the next `settle` ends the ticket's work; nothing here is worth answering
             handled = self._commands.last_note(key, review.HANDLED)
             before = {i["key"] for i in review.pending(self._commands.last_note(key, review.ITEMS), handled)}
             items = review.unanswered(feedback.get("items") or [], handled)

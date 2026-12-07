@@ -301,3 +301,26 @@ def test_every_gateway_tool_a_profile_names_exists():
         for tool in spec["allowed_tools"]:
             if tool.startswith("mcp__gateway__"):
                 assert tool.removeprefix("mcp__gateway__") in offered, (role, tool)
+
+
+# --- a pull request that ended stops the run that is still going ------------------------------------------------------
+
+@pytest.mark.parametrize("outcome", ["merged", "closed"])
+def test_every_tool_is_refused_once_the_pull_request_ended(dispatched, tmp_path, outcome):
+    from pokepod.bootstrap import Container
+    from pokepod.domain.delivery import review
+    with Container(dispatched, tmp_path / "workflow.json").session() as s:
+        s.tickets.record_note("ABC-1", "harness", review.ENDED, outcome)
+    for role, tool, args in (("dev", "get_ticket", {}), ("dev", "commit", {"message": "x"}),
+                             ("pr_agent", "get_pr_feedback", {}), ("qa", "approve_ticket", {})):
+        res = call(gw(dispatched, role=role), tool, args)
+        assert res["isError"] is True and f"was {outcome}" in res["content"][0]["text"] and "Stop" in res["content"][0]["text"], tool
+
+
+def test_a_reopened_pull_request_lets_the_tools_work_again(dispatched, tmp_path):
+    from pokepod.bootstrap import Container
+    from pokepod.domain.delivery import review
+    with Container(dispatched, tmp_path / "workflow.json").session() as s:
+        s.tickets.record_note("ABC-1", "harness", review.ENDED, "closed")
+        s.tickets.record_note("ABC-1", "harness", review.ENDED, "open")
+    assert call(gw(dispatched, role="dev"), "get_ticket")["isError"] is False

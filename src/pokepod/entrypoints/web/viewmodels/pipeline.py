@@ -45,6 +45,8 @@ def review_text(commands, key: str) -> str:
     the ticket has no open pull request or nothing has been read."""
     if not commands.last_note(key, "pr"):
         return ""
+    if commands.last_note(key, review.ENDED) == "closed":
+        return "pull request closed without merging: work stopped"
     line = review.status_line(review.state(commands.last_note(key, review.STATE)))
     waiting = len(review.pending(commands.last_note(key, review.ITEMS), commands.last_note(key, review.HANDLED)))
     drafted = len(review.drafts(commands.last_note(key, review.REPLIES)))
@@ -176,7 +178,8 @@ class PipelineBoardViewModel(ViewModel):
                     key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
                     idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
-                    can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags,
+                    can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags
+                    and not review.ended(s.tickets.last_note(r["key"], review.ENDED)),
                     pr_url=s.tickets.last_note(r["key"], "pr") or "",
                     stack=stack_text(publisher, r["key"]), can_retarget=publisher.needs_retarget(r["key"]),
                     review=review_text(s.tickets, r["key"]) if r["stage"] != "done" else "",

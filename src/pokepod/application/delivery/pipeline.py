@@ -48,8 +48,8 @@ class PipelineService:
             moved.append(row["key"])
         for row in self._queries.keys_in_stages(rules.ADVANCE_STAGES):
             ticket = self._commands.get(row["key"])
-            if ticket is None or ticket.flags:
-                continue  # held until a person clears the flag
+            if ticket is None or ticket.flags or self._ended(row["key"]):
+                continue  # held until a person clears the flag; or its pull request ended
             move = rules.advance_move(self._advance_facts(row["key"], row["stage"]))
             if move is not None:
                 self._move(row["key"], move)
@@ -71,7 +71,7 @@ class PipelineService:
         """Which ticket gets which role this pass, and which are held back and why. Empty while paused."""
         if self._pause.is_paused():
             return []
-        rows = self._queries.pipeline_rows()
+        rows = [r for r in self._queries.pipeline_rows() if not self._ended(r["key"])]
         stage_of = {r["key"]: r["stage"] for r in rows}
         tickets = [rules.PassTicket(r["key"], r["stage"], tuple(r["flags"]), r["sort_order"], r["sprint_state"])
                    for r in rows]
@@ -90,7 +90,7 @@ class PipelineService:
         now = int(_time.time()) if now is None else now
         tickets, facts = [], {}
         for r in self._queries.pipeline_rows():
-            if r["stage"] not in rules.TRIAGE_STAGES:
+            if r["stage"] not in rules.TRIAGE_STAGES or self._ended(r["key"]):
                 continue
             detail = self._queries.ticket_detail(r["key"])
             events = detail["events"] if detail else []
@@ -113,6 +113,10 @@ class PipelineService:
                 flagged_by_a_person=bool(flag and flag.get("actor") == "user"), triaged_since_flag=triaged,
                 flag_reason=(flag.get("detail") or "") if flag else "", idle_after_run=idle)
         return rules.plan_triage(tickets, facts)
+
+    def _ended(self, key: str) -> bool:
+        """The ticket's pull request was merged or closed: no agent works on it any more."""
+        return review.ended(self._commands.last_note(key, review.ENDED))
 
     def _pr_work(self, key: str, stage: str) -> bool:
         """Whether the PR agent has something to do for this ticket: reviewers waiting for an answer on the open pull

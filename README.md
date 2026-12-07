@@ -68,6 +68,11 @@ The rules behind it:
   its own. When the requirements are met the ticket says so and waits: pokepod never merges, the org does. If a
   reviewer or a check changes that, the loop picks up again. (A run that crashes three times in a row still stops for
   you, and product and staff still ask a person if they cannot agree in seven rounds of one planning pass.)
+- **A merged or closed pull request stops everything.** Pokepod checks every ticket's pull request each cycle (and at
+  once on a GitHub `pull_request` webhook), whatever stage the ticket is in. If the org **merged** it, the ticket is
+  `done` and any agent run still going on it is stopped, along with whatever was in progress (the rework is dropped).
+  If it was **closed without merging**, the runs are stopped, nothing more is started on the ticket, and the ticket is
+  flagged for you with a note saying why. Reopen the pull request, clear the flag, and the loop carries on.
 - **You can read before anything goes out.** By default (`agents.pr_replies` is `"ask"` in `workflow.json`) the PR agent
   *drafts* its replies, and they wait on the ticket page under "Replies waiting for you": read, edit, then **Post
   reply** or **Discard**. A branch that needs main merged in, or a new round of commits for an open pull request, waits

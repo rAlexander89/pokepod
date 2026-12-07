@@ -143,3 +143,50 @@ def test_there_is_no_limit_on_review_rounds(world):
         commands.add_comment("K-1", "harness", "1 new review comment(s) on the pull request")
         assert plan(service) == [("K-1", "dispatched", "pr_agent", None)], n
     assert run_history.product_rounds(service._work_runs("K-1")) == 0  # the latest stay in refinement has had no round yet
+
+
+# --- a pull request that ended: no agent works on the ticket ---------------------------------------------------------
+
+def test_no_pass_gives_work_to_a_ticket_whose_pull_request_ended(world):
+    state, commands, runs, service, clock = world
+    for key, stage in (("K-1", "in_dev"), ("K-2", "ready_for_qa"), ("K-3", "dispatched"), ("K-4", "in_dev")):
+        state.add_ticket(key, stage)
+        state.sprint_state[key] = "active"
+    waiting(commands, "K-3")
+    commands.record_note("K-1", "harness", "pr", "https://github.com/acme/app/pull/1")
+    commands.record_note("K-1", "harness", review.ENDED, "closed")
+    commands.record_note("K-2", "harness", review.ENDED, "merged")
+    commands.record_note("K-3", "harness", review.ENDED, "closed")
+    assert [(k, r) for k, _, r, _ in plan(service)] == [("K-4", "dev")]
+    del state.tickets["K-4"]            # the fake queries cannot read a live ticket's detail; the ended ones are skipped before that
+    assert service.plan_triage(now=10**9) == []
+    commands.record_note("K-1", "harness", review.ENDED, "open")   # reopened: it is a ticket like any other again
+    assert ("K-1", "dev") in [(k, r) for k, _, r, _ in plan(service)]
+
+
+def test_a_run_stopped_because_the_pull_request_ended_is_not_reported_as_a_failure(world):
+    from types import SimpleNamespace
+    from pokepod.application.harness.passes import PassService
+    state, commands, runs, service, clock = world
+    state.add_ticket("K-1", "in_dev")
+    commands.record_note("K-1", "harness", review.ENDED, "merged")
+    raised, logged = [], []
+    agents = SimpleNamespace(run=lambda *a, **k: SimpleNamespace(run=SimpleNamespace(exit_code=-15, timed_out=False)))
+    passes = PassService(pipeline=service, commands=commands, agents=agents,
+                         settings=SimpleNamespace(claude_code_access=True, model="m", test_cmd="", app_cmd="", app_url="",
+                                                  bot_domain="", bot_credentials=""),
+                         log=SimpleNamespace(log=logged.append), notices=SimpleNamespace(raise_notice=lambda *a, **k: raised.append(a)))
+    passes.run_agent("dev", "K-1")
+    assert raised == [] and any("stopped because the pull request ended" in m for m in logged)
+    commands.record_note("K-1", "harness", review.ENDED, "open")
+    passes.run_agent("dev", "K-1")
+    assert len(raised) == 1   # a real failure is still reported
+
+
+def test_a_closed_ticket_card_says_why_it_stopped():
+    from pokepod.entrypoints.web.viewmodels.pipeline import review_text
+
+    class Commands:
+        def last_note(self, key, kind): return {"pr": "https://h/p/1", review.ENDED: "closed"}.get(kind)
+
+    assert review_text(Commands(), "K-1") == "pull request closed without merging: work stopped"

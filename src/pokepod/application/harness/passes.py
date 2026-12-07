@@ -7,6 +7,7 @@ from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.execution.agent import AgentRunService
 from pokepod.application.ports.harness import ActivityLog, RunLock
 from pokepod.application.settings import Settings
+from pokepod.domain.delivery import review
 from pokepod.domain.execution.agent_run import AgentResult
 from pokepod.application.delivery import workflow
 
@@ -47,6 +48,9 @@ class PassService:
             self._error(key, role, f"the {role} run could not start: {e}")
             raise
         run = res.run
+        if (run is None or run.exit_code != 0 or run.timed_out) and review.ended(self._commands.last_note(key, review.ENDED)):
+            self._log.log(f"{key}: the {role} run was stopped because the pull request ended")
+            return res  # not a failure: it was stopped on purpose
         if run is None or run.exit_code != 0 or run.timed_out:
             what = "timed out" if run is not None and run.timed_out else "failed" + (
                 f" (exit {run.exit_code})" if run is not None else "")

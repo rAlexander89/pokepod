@@ -27,6 +27,7 @@ from typing import Any
 
 from pokepod.application.execution.gateway import RunTools
 from pokepod.bootstrap import Container
+from pokepod.domain.delivery import review
 from pokepod.domain.execution.gateway_rules import (  # noqa: F401  (the gateway's public helpers)
     MAX_FETCH_BYTES, RUNNER_SECRET_HEADER, is_signup_path, runner_headers,
 )
@@ -156,6 +157,9 @@ class Gateway:
     def _run(self, call):
         """Call a tool with this run's scope on a fresh board session."""
         with self._container.session() as s:
+            ended = s.tickets.last_note(self.scope.key, review.ENDED)
+            if review.ended(ended):  # the pull request was merged or closed while this run was going: nothing more to do
+                raise PermissionError(f"the pull request for {self.scope.key} was {ended}. Stop: this ticket needs no more work.")
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
                                  toolbox=self._toolbox, app=self._app, desk=s.review_desk))
 
