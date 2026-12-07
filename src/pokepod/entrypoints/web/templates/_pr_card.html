@@ -6,7 +6,7 @@
 <div class="item">pp-dev: {{ pp_dev }}</div>
 {% if stack %}<div class="item">Pull request: {{ stack }}</div>{% endif %}
 <div class="item">Last dev run: {{ last_run }}</div>
-<div class="item"><a href="/board/ticket/{{ key }}/diff" target="_blank">View the diff</a></div>
+<div class="item"><a href="/board/ticket/{{ key }}/diff" target="_blank">View the diff</a> <span class="muted">of {{ branch }} at commit {{ head[:10] }}, against main</span></div>
 {% if pr %}<div class="item">Pull request on the org's repo: <a href="{{ pr }}" target="_blank">{{ pr }}</a>
 {% if stage == 'done' %}<b class="ok">merged</b>{% endif %}</div>
 {% if review %}<div class="item">Review: {{ review }}</div>{% endif %}
