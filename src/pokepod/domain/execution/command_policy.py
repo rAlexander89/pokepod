@@ -257,8 +257,13 @@ def _secret_in(token: str) -> str | None:
     return None
 
 
+KEY_VALUE = re.compile(r"^[A-Za-z_][\w.\-]*=(.*)$", re.S)  # dd's of=/tmp/x, make's OUT=../x: a name, then a value
+
+
 def _candidates(token: str) -> list[str]:
-    """The path-like strings inside one argument: the argument itself, or the value of --opt=value, or of -I/path."""
+    """The path-like strings inside one argument: the argument itself, or the value of --opt=value, of NAME=value, or of -I/path."""
+    if not token.startswith("-") and (kv := KEY_VALUE.match(token)):
+        return [kv.group(1)] if kv.group(1) else []
     if token.startswith("-"):
         if "=" in token:
             return [token.split("=", 1)[1]]

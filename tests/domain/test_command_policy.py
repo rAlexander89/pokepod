@@ -314,3 +314,19 @@ def test_every_preset_pattern_is_acceptable_to_the_policy():
     for p in cp.presets_for(["package.json", "pnpm-lock.yaml", "A.sln", "Makefile", "pyproject.toml"]):
         for r in p["rules"]:
             assert cp.validate_pattern(r["pattern"]) == r["pattern"]
+
+
+# --- NAME=value arguments name paths too (found by attacking the policy with `dd of=/tmp/x`) ----------------------------
+
+@pytest.mark.parametrize("command", [
+    "dd if=/dev/zero of=/tmp/x", "dd if=/etc/passwd of=out.txt", "dd of=../x", "dd of=out-link/x",
+    "make OUT=../x test", "make FOO=/etc/passwd test", "make DB=/data/pokepod.sqlite", "make CFG=/home/me/pokepod/workflow.json",
+    "make HOME=~/.ssh", "make KEY=~/.ssh/id_rsa", "make X=.git/config"])
+def test_a_name_equals_value_argument_may_not_name_a_path_outside_the_worktree(command):
+    denied(command, rules=(Rule("make *"), Rule("dd *")))
+
+
+@pytest.mark.parametrize("command", ["make test OUT=build", "make MODE=release test", "dd if=in.bin of=out.bin", "make EMPTY= test",
+                                     "make URL_FREE=1 test", "make NAME=src/app test"])
+def test_a_name_equals_value_argument_inside_the_worktree_is_fine(command):
+    assert plan(command, rules=(Rule("make *"), Rule("dd *"))).steps
