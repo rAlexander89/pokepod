@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from pokepod.domain.board import stages as mapping
 from pokepod.domain.board.events import DomainEvent, TicketEvent
 from pokepod.domain.board.ticket import Ticket
 
@@ -99,6 +100,7 @@ class SqliteStageMappings:
         self._conn = conn
 
     def status_for(self, project_key: str, stage: str) -> str | None:
+        stage = str(mapping.SHARES_STATUS_WITH.get(stage, stage))  # plan review has the Jira status of refinement
         row = self._conn.execute(
             "select status_name from stage_mapping where project_key = ? and stage = ? and status_name is not null",
             (project_key, stage)).fetchone()

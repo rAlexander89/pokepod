@@ -33,6 +33,8 @@ class TicketViewModel(ViewModel):
     failures: list = field(default_factory=list)
     marker: tuple = ()
     flow: list = field(default_factory=list)
+    plan: dict | None = None  # the plan to approve, while the ticket is in plan review
+    approved: dict | None = None  # the last approval of a plan: who, when
 
     @classmethod
     def load(cls, container, key: str, notice: str = "") -> "TicketViewModel | None":
@@ -56,6 +58,8 @@ class TicketViewModel(ViewModel):
             t = detail["ticket"]
             t["flag_list"] = json.loads(t["flags"] or "[]")
             t["label_list"] = json.loads(t["labels"] or "[]")
+            plan = s.plan_review().plan(key) if t["stage"] == "plan_review" else None
+            approved = s.plan_review().approval(key)
             pr_url = s.tickets.last_note(key, "pr")
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
@@ -65,6 +69,7 @@ class TicketViewModel(ViewModel):
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
                 stages=stage_view.progress(stage), title=key, failures=failures, marker=stage_view.stage_marker(stage),
+                plan=plan, approved=approved,
                 flow=stage_view.flow_states(
                     stage,
                     last_run_failed=bool(runs and (runs[0]["exit_code"] != 0 or runs[0]["timed_out"])),
@@ -85,6 +90,25 @@ class TicketViewModel(ViewModel):
                 s.tickets.move_stage(key, to, "user", f"sent back: {text[:120]}")
         except BoardError:
             pass
+
+    @staticmethod
+    def approve_plan(container, key: str, note: str, confirm: str) -> str:
+        """Send the agreed plan to dev, with an optional note the dev agent reads. Returns what to tell the person."""
+        try:
+            with container.session() as s:
+                s.plan_review().approve(key, confirm=confirm == "yes", note=note)
+            return "Plan approved. Dev starts on the next pass."
+        except BoardError as e:
+            return str(e)
+
+    @staticmethod
+    def request_plan_changes(container, key: str, text: str) -> str:
+        try:
+            with container.session() as s:
+                s.plan_review().request_changes(key, text)
+            return "Sent back to refinement. Product and staff read your note on their next run."
+        except BoardError as e:
+            return str(e)
 
     @staticmethod
     def answer(container, key: str, answer: str) -> None:

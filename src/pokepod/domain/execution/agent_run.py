@@ -10,8 +10,8 @@ from pokepod.domain.execution.usage import TokenUsage
 
 STAGE_NOTES = {
     "in_refinement": ("This is refinement. Product and Staff take turns on this ticket. Product shapes the work "
-                      "with the user's intent; Staff checks it technically. Staff moves the ticket to Ready for dev "
-                      "when the two agree. Until then, leave your reasons in a comment for the other agent."),
+                      "with the user's intent; Staff checks it technically. Staff moves the ticket to plan review "
+                      "when the two agree; a person approves the plan there before dev starts. Until then, leave your reasons in a comment for the other agent."),
 }
 
 REVIEW_STAGES = ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa")

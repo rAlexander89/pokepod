@@ -10,6 +10,7 @@ def test_stage_owner_table():
     assert routing.STAGE_OWNERS == {
         "backlog": None,
         "in_refinement": "planning",
+        "plan_review": None,  # waiting for the person to approve the plan
         "ready_for_dev": "dev",
         "in_dev": "dev",
         "pr_open": "pr_review",

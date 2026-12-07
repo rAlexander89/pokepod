@@ -8,6 +8,7 @@ from pokepod.domain.delivery.roles import STAGE_ROLE
 STAGE_INFO: dict[str, tuple[str, str]] = {
     "backlog": ("To do", "Not started"),
     "in_refinement": ("In refinement", "Product and Staff"),
+    "plan_review": ("Plan review", "You"),
     "ready_for_dev": ("Ready for dev", "Dev"),
     "in_dev": ("In development", "Dev"),
     "pr_open": ("PR open", "PR review"),
@@ -76,7 +77,7 @@ def flow_states(stage: str | None, *, last_run_failed: bool, flagged: bool = Fal
     return out
 
 
-IN_PROGRESS_STAGES = {"backlog", "in_refinement", "ready_for_dev", "in_dev",
+IN_PROGRESS_STAGES = {"backlog", "in_refinement", "plan_review", "ready_for_dev", "in_dev",
                       "pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved"}
 DEVELOPMENT_STAGES = {"ready_to_dispatch", "dispatched"}
 

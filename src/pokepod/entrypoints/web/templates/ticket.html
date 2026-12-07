@@ -72,6 +72,30 @@
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 </section>
 
+{% if plan %}
+<section class="callout warn-callout" id="plan">
+  <b>Approve the plan</b> <span class="muted">Product and staff agree. Nothing is built until you approve it.</span>
+  {% if plan.limitations %}
+  <div class="callout" style="margin-top:10px"><b>The plan is incomplete.</b> An agent reported something it could not check:
+    <ul style="margin:6px 0 0 18px">{% for role, text in plan.limitations %}<li><span class="chip">{{ role }}</span> {{ text }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% for c in plan.comments %}
+  <div style="margin-top:12px"><b>{{ c.role|capitalize }}</b>
+    <div style="white-space:pre-wrap;margin-top:4px">{{ c.body }}</div></div>
+  {% else %}<p class="muted">Neither product nor staff has written a plan on this ticket yet.</p>{% endfor %}
+  {% if plan.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan.acceptance }}</div></div>{% endif %}
+  <form method="post" action="/board/ticket/{{ ticket.key }}/plan/approve" style="margin-top:14px;display:block" data-confirm-title="Approve the plan for {{ ticket.key }}?" data-confirm="The ticket goes to the dev agent, which edits code in its own worktree." data-confirm-label="Approve plan">
+    <textarea name="note" rows="2" placeholder="Optional: add a note for the dev agent to read with the plan." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
+    <button class="primary" style="margin-top:8px">Approve plan</button>
+  </form>
+  <form method="post" action="/board/ticket/{{ ticket.key }}/plan/changes" style="margin-top:14px;display:block">
+    <textarea name="text" rows="3" required placeholder="What should change? Product and staff read this on their next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
+    <button style="margin-top:8px">Request changes</button>
+  </form>
+</section>
+{% endif %}
+{% if approved and ticket.stage != 'plan_review' %}<p class="muted">Plan approved by {{ approved.by }}.</p>{% endif %}
+
 {% if ticket.flag_list %}
 <div class="callout">
   <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}

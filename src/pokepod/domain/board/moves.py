@@ -19,7 +19,8 @@ FLAGS = tuple(Flag)
 # prompts. The user may move anything. This list is not complete: add a row when a
 # prompt gains a new allowed move. Anything not listed is refused.
 ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
-    (Role.STAFF, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),
+    (Role.STAFF, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # product and staff agree: a person approves the plan
+    (Role.STAFF, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # only when plan approval is switched off (see RunTools)
     (Actor.HARNESS, Stage.BACKLOG, Stage.IN_REFINEMENT),
     (Actor.HARNESS, Stage.IN_DEV, Stage.READY_FOR_DEV),
     (Actor.HARNESS, Stage.PR_OPEN, Stage.READY_FOR_DEV),
@@ -65,5 +66,7 @@ def may_move(actor: str, from_stage: str | None, to_stage: str) -> bool:
     if actor == Actor.USER:
         return True
     if actor == Role.TRIAGE:
+        if from_stage == Stage.PLAN_REVIEW or (from_stage == Stage.IN_REFINEMENT and to_stage == Stage.READY_FOR_DEV):
+            return False  # triage never approves a plan: that is the person's, or staff's through plan review
         return to_stage in TRIAGE_TARGETS and from_stage != to_stage
     return (actor, from_stage, to_stage) in ALLOWED_MOVES
