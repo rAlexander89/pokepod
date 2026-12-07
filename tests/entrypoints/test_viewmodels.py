@@ -59,7 +59,7 @@ def test_group_by_stage_puts_unmapped_tickets_last():
 def test_the_backlog_shows_initials_and_a_stage_label(seeded):
     vm = BacklogViewModel.load(seeded, sent=True)
     assert vm.sent is True and [t["key"] for t in vm.tickets] == ["ABC-9"]
-    assert vm.tickets[0]["initials"] == "PT" and vm.tickets[0]["stage_label"] == "Pokepod: To do" and vm.tickets[0]["world"] == "pokepod"
+    assert vm.tickets[0]["initials"] == "PT" and vm.tickets[0]["stage_label"] == "To do" and vm.tickets[0]["stage_title"] == "Pokepod: To do" and vm.tickets[0]["world"] == "pokepod"
     assert vm.active_sprint["id"] == "101"
 
 

@@ -64,6 +64,14 @@ class BoardViewModel(ViewModel):
                        blocked=[dict(r) for r in s.queries.unmapped_stages()], sync=sync_line(s, "active"))
 
 
+def chips_of(stage: str | None, jira_status: str | None, *, running: bool = False, flagged: bool = False) -> dict:
+    """What a table row's two status chips say: Pokepod's (or the org's) stage, and Jira's status."""
+    return {"stage_label": stage_view.stage_short(stage), "stage_title": stage_view.stage_chip(stage),
+            "stage_owner": stage_view.owner_of(stage),
+            "stage_state": stage_view.stage_state(stage, running=running, flagged=flagged),
+            "jira_state": stage_view.jira_state(jira_status)}
+
+
 @dataclass
 class BacklogViewModel(ViewModel):
     """The user's tickets that are in no sprint, newest first."""
@@ -82,7 +90,7 @@ class BacklogViewModel(ViewModel):
                 t = dict(r)
                 parts = (t.get("assignee_name") or "").split()
                 t["initials"] = "".join(p[0] for p in parts[:2]).upper()
-                t["stage_label"] = stage_view.stage_chip(t["stage"]) if t["stage"] else "Pokepod: To do"
+                t.update(chips_of(t["stage"] or "backlog", t.get("jira_status")))
                 t["world"] = stage_view.world_of(t["stage"])
                 t["updated_text"] = when(t.get("jira_updated"), "%b %d")
                 rows.append(t)
@@ -142,12 +150,13 @@ class SprintViewModel(ViewModel):
                                     next_role=pipeline.next_role(t["key"]), access=settings.claude_code_access)
         runs = [r for r in container.usage_log().run_usage() if r.sprint == sprint_id]
         spent = {t.name: t for t in summarize([r for r in runs if r.key], lambda r: r.key)}
-        tickets = [{**t, "stage_label": stage_view.stage_chip(t["stage"]), "world": stage_view.world_of(t["stage"]),
+        tickets = [{**t, **chips_of(t["stage"], t.get("jira_status"), running=bool(t["now"] and t["now"]["state"] == "active"),
+                                flagged=bool(t["flags"])), "world": stage_view.world_of(t["stage"]),
                     "tokens": spent.get(t["key"])} for t in row["tickets"]]
         info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
                 "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}
         return cls(sprint=info, tickets=tickets, done=sum(1 for t in tickets if t["stage"] == "done"),
-                   overall=total(runs), by_agent=summarize(runs, lambda r: r.role))
+                   overall=total(runs), by_agent=summarize(runs, lambda r: stage_view.role_name(r.role)))
 
 
 @dataclass
@@ -162,6 +171,8 @@ class ItemViewModel(ViewModel):
     labels: list = field(default_factory=list)
     stage: str | None = None
     stage_label: str = ""
+    owner: str = "pokepod"  # whose stage it is, for its chip
+    jira_tone: str = "neutral"
     active_sprint: dict | None = None
     in_active_sprint: bool = False
     sprint_name: str | None = None
@@ -182,7 +193,8 @@ class ItemViewModel(ViewModel):
                 comments=[dict(x, when=when(x["created_at"])) for x in detail["comments"]],
                 events=[dict(x, when=when(x["at"])) for x in reversed(detail["events"])],
                 labels=json.loads(t["labels"] or "[]"), stage=stage,
-                stage_label=stage_view.STAGE_INFO.get(stage, ("To do", ""))[0] if stage else "Not started",
+                stage_label=stage_view.stage_short(stage) if stage else "Not started",
+                owner=stage_view.owner_of(stage), jira_tone=stage_view.jira_state(t["jira_status"]),
                 active_sprint=dict(active) if active else None,
                 in_active_sprint=bool(active and t["sprint_id"] == active["id"]),
                 sprint_name=s.queries.sprint_name(t["sprint_id"]) if t["sprint_id"] else None,

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Backlog{% endblock %}
 {% block content %}
+{% from "_macros.html" import chip %}
 <style>
   .bl-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:20px; }
   .bl-table { width:100%; border-collapse:collapse; }
@@ -11,10 +12,9 @@
   .bl-key { font-family:ui-monospace,Menlo,monospace; color:var(--muted); font-size:13px; white-space:nowrap; }
   .bl-title a { color:var(--fg); text-decoration:none; font-weight:600; }
   .bl-title a:hover { text-decoration:underline; }
-  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; background:var(--chip); color:var(--muted);
-          white-space:nowrap; }
-  .pill.world-pokepod { background:var(--lav, #e9e4fb); color:var(--fg); } .pill.world-external { background:var(--sand, #f3ead9); color:var(--fg); }
-  .pill.none { background:transparent; border:1px dashed var(--line); color:var(--muted); }
+  .bl-chips { display:flex; gap:6px; }
+  .bl-table td.bl-title { width:100%; max-width:0; min-width:12em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @media (max-width:1279px) { .bl-table .bl-low { display:none; } }
   .who { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   .avatar { width:26px; height:26px; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font-size:11px;
             font-weight:700; display:flex; align-items:center; justify-content:center; }
@@ -71,17 +71,18 @@
 </div>
 
 {% if tickets %}
+<div class="table-scroll">
 <table class="bl-table" id="backlog-table">
-  <thead><tr><th style="width:34px"></th><th>Key</th><th>Ticket</th><th>State</th><th>Assigned to</th><th>Priority</th><th>Updated</th></tr></thead>
+  <thead><tr><th style="width:34px"></th><th>Key</th><th>Ticket</th><th>State</th><th>Assigned to</th><th class="bl-low">Priority</th><th class="bl-low">Updated</th></tr></thead>
   <tbody>
   {% for t in tickets %}
     <tr class="bl-row" data-key="{{ t.key }}" data-summary="{{ t.summary }}" data-assignee="{{ t.assignee_name or '' }}">
       <td><input class="bl-check" type="checkbox" aria-label="Select {{ t.key }}"></td>
       <td class="bl-key">{{ t.key }}</td>
-      <td class="bl-title"><a href="/board/item/{{ t.key }}">{{ t.summary }}</a></td>
+      <td class="bl-title" title="{{ t.summary }}"><a href="/board/item/{{ t.key }}">{{ t.summary }}</a></td>
       <td>
-        <span class="pill world-external">Jira: {{ t.jira_status or 'unknown' }}</span>
-        <span class="pill world-{{ t.world }}">{{ t.stage_label }}</span>
+        <span class="bl-chips">{{ chip(t.jira_status or 'unknown', 'jira', t.jira_state) }}
+        {{ chip(t.stage_label, t.stage_owner, t.stage_state, title=t.stage_title) }}</span>
       </td>
       <td>
         {% if t.assignee_name %}
@@ -90,12 +91,13 @@
         <span class="who unassigned"><span class="avatar">?</span>Unassigned</span>
         {% endif %}
       </td>
-      <td class="muted-cell">{{ t.priority or '—' }}</td>
-      <td class="muted-cell">{{ t.updated_text }}</td>
+      <td class="muted-cell bl-low">{{ t.priority or '—' }}</td>
+      <td class="muted-cell bl-low">{{ t.updated_text or '—' }}</td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 <div class="bl-foot"><button class="btn" type="button" id="add-to-hopper">Stage selected for sprint</button></div>
 {% else %}
 <div class="empty">No backlog tickets. Press <b>Sync from Jira</b> to pull them in.</div>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
+{% from "_macros.html" import chip %}
 <h1>Settings</h1>
 <p class="muted">Each box belongs to a plugin and holds the values it uses. Secrets are saved but never shown again; leave a
   secret blank to keep the one that is saved.</p>
@@ -27,18 +28,18 @@
   {% for r in command_roles %}
   <form method="post" action="/settings/commands" style="margin-top:12px">
     <input type="hidden" name="role" value="{{ r.role }}">
-    <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px">{{ r.role }}
+    <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px">{{ r.role|role_name }}
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
     <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
-    <button class="primary" style="margin-top:6px">Save {{ r.role }}</button>
+    <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button>
   </form>
   {% if command_presets %}
-  <div class="muted" style="font-size:12px;margin:6px 0 0">Add for {{ r.role }}:
+  <div class="muted" style="font-size:12px;margin:6px 0 0">Add for {{ r.role|role_name }}:
     {% for p in command_presets %}
     <form method="post" action="/settings/commands/preset" style="display:inline">
       <input type="hidden" name="role" value="{{ r.role }}"><input type="hidden" name="preset" value="{{ p.id }}">
-      <button type="submit" class="chip" title="{% for x in p.rules %}{{ x.pattern }}{% if x.network %} (network){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}">{{ p.title }}</button>
+      <button type="submit" class="preset" title="{% for x in p.rules %}{{ x.pattern }}{% if x.network %} (network){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}">{{ p.title }}</button>
     </form>
     {% endfor %}</div>
   {% endif %}
@@ -56,7 +57,7 @@
     <label style="display:block;margin:0 0 10px">
       <span style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600">
         <input type="checkbox" {% if f.value %}checked{% endif %} {% if f.readonly %}disabled aria-readonly="true"{% else %}name="{{ f.name }}"{% endif %}>
-        {{ f.label }}{% if f.readonly %} <span class="chip">fixed</span>{% endif %}</span>
+        {{ f.label }}{% if f.readonly %} {{ chip('fixed') }}{% endif %}</span>
       {% if f.help %}<span class="muted" style="display:block;font-size:12px;margin:3px 0 0 24px">{{ f.help }}</span>{% endif %}
     </label>
     {% else %}

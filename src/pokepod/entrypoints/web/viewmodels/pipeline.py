@@ -23,9 +23,9 @@ LANES = (("plan", "Plan", "blue", ("backlog", "in_refinement", "plan_review", "r
          ("build", "Build", "lav", ("in_dev",)),
          ("check", "Check", "sand", ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved")),
          ("dispatch", "Dispatch", "sage", ("ready_to_dispatch", "dispatched", "done")))
-AGENTS = (("product", "PM", "Product", "blue"), ("staff", "ST", "Staff", "lav"), ("dev", "DV", "Dev", "sage"),
-          ("pr_review", "PR", "PR review", "sand"), ("perf_review", "PF", "Performance review", "blue"),
-          ("qa", "QA", "QA", "lav"), ("performance", "PE", "Performance", "sage"), ("triage", "TR", "Triage", "sand"))
+AGENTS = tuple((role, initials, stage_view.role_name(role), tone) for role, initials, tone in (
+    ("product", "PM", "blue"), ("staff", "ST", "lav"), ("dev", "DV", "sage"), ("pr_review", "PR", "sand"),
+    ("perf_review", "PF", "blue"), ("qa", "QA", "lav"), ("performance", "PE", "sage"), ("triage", "TR", "sand")))
 _AGENT = {a[0]: a for a in AGENTS}
 
 
@@ -93,6 +93,21 @@ class CardViewModel(ViewModel):
     def stage_chip(self) -> str:
         """"Pokepod: Dev" or "GitHub: With the org": the stage and whose it is."""
         return stage_view.stage_chip(self.stage)
+
+    @property
+    def chip_text(self) -> str:
+        return stage_view.stage_short(self.stage)
+
+    @property
+    def chip_owner(self) -> str:
+        return stage_view.owner_of(self.stage)
+
+    @property
+    def chip_state(self) -> str:
+        from pokepod.entrypoints.web.viewmodels.status import running_on
+        running = running_on(self.state or {}, self.key)
+        return stage_view.stage_state(self.stage, running=running, flagged=bool(self.flag_list),
+                                      failed=bool(self.last and self.last["exit_code"] != 0))
 
     @property
     def tone(self) -> str:
@@ -247,7 +262,7 @@ class PipelineViewModel(PipelineBoardViewModel):
             runs = [r for r in runs if r.sprint == str(page.sprint["id"])]
         by_agent = summarize(runs, lambda r: r.role)
         top = max((g.total_input + g.output for g in by_agent), default=0)
-        page.spend = [(_AGENT.get(g.name, (g.name, g.name[:2].upper(), g.name, "blue"))[2],
+        page.spend = [(_AGENT.get(g.name, (g.name, g.name[:2].upper(), stage_view.role_name(g.name), "blue"))[2],
                        _AGENT.get(g.name, (g.name, g.name[:2].upper()))[1],
                        _AGENT.get(g.name, ("", "", "", "blue"))[3], short_count(g.total_input + g.output),
                        round(100 * (g.total_input + g.output) / top) if top else 0) for g in by_agent[:5]]
