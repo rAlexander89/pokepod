@@ -63,7 +63,7 @@ class FlagCleared(DomainEvent):
 
 @dataclass(frozen=True)
 class TicketCommented(DomainEvent):
-    preview: str  # the first 200 characters
+    preview: str  # the first 2000 characters; the full text is in the comment table
 
     def record(self) -> TicketEvent:
         return TicketEvent(self.ticket_key, self.at, self.actor, "comment", None, None, self.preview)

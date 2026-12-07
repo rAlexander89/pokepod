@@ -345,7 +345,7 @@ class PipelineCommands:
                 code = s.run_ticket(settings).execute(plan)
             self.log(f"{key}: {plan.role} finished (exit {code})")
 
-        if not activity.start(f"{key} {plan.role}", work):
+        if not activity.start(f"{key} {plan.role}", work, ticket=key, role=plan.role):
             notice = "Not started: another action is already running. Try again when it finishes."
         else:
             notice = f"Started the {plan.role} agent on {key}. The result appears below and in the Activity log."
