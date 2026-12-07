@@ -1,34 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Diff {{ key }}{% endblock %}
 {% block content %}
+{% from "_icons.html" import icon %}
 {% macro code(l) %}{% if l.words %}{% for t, ch in l.words %}{% if ch %}<span class="w">{{ t }}</span>{% else %}{{ t }}{% endif %}{% endfor %}{% else %}{{ l.text }}{% endif %}{% if l.no_newline %}<span class="nonl"> (no newline at end of file)</span>{% endif %}{% endmacro %}
-<div class="crumb muted"><a href="/board/ticket/{{ key }}">{{ key }}</a> <span aria-hidden="true">/</span> Diff</div>
-<div class="page-head">
-  <div><h1>Changes for {{ key }}</h1>{% if label %}<p class="muted">{{ label }}</p>{% endif %}</div>
-  <div class="row">
-    <span class="seg" role="group" aria-label="Diff layout">
-      <a href="{{ unified_href }}" data-view="unified" {% if mode == 'unified' %}class="on" aria-current="true"{% endif %}>Unified</a>
-      <a href="{{ split_href }}" data-view="split" {% if mode == 'split' %}class="on" aria-current="true"{% endif %}>Side by side</a>
-    </span>
-    <a class="btn" href="{{ text_href }}">Plain text</a>
-    <a class="btn" href="{{ patch_href }}">.patch</a>
+<section class="dhero">
+  <div class="crumb muted"><a href="/board/ticket/{{ key }}">{{ key }}</a> <span aria-hidden="true">/</span> Diff</div>
+  <div class="dhead">
+    <div><h1>Changes for {{ key }}</h1>{% if label %}<p class="muted">{{ label }}</p>{% endif %}</div>
+    <div class="row">
+      <span class="subnav seg" role="group" aria-label="Diff layout">
+        <a href="{{ unified_href }}" data-view="unified" {% if mode == 'unified' %}class="on" aria-current="true"{% endif %}>Unified</a>
+        <a href="{{ split_href }}" data-view="split" {% if mode == 'split' %}class="on" aria-current="true"{% endif %}>Side by side</a>
+      </span>
+      <a class="btn" href="{{ text_href }}">Plain text</a>
+      <a class="btn" href="{{ patch_href }}">.patch</a>
+    </div>
   </div>
-</div>
+</section>
 {% if empty %}<div class="panel muted">{{ empty }}</div>
 {% else %}
 <div class="diffv {{ mode }}">
-  <div class="dsummary">
-    <b>{{ file_count }} file{{ '' if file_count == 1 else 's' }} changed,
-      <span class="dadd">+{{ adds }}</span> <span class="ddel">-{{ dels }}</span></b>
-    {% if held %}<span class="muted">{{ held }} file{{ '' if held == 1 else 's' }} not drawn yet: too large to show at once.</span>{% endif %}
-    <ul class="flist">
-      {% for v in files %}
-      <li><a href="#{{ v.anchor }}">{{ v.file.title }}</a>
-        <span class="counts"><span class="dadd">+{{ v.file.adds }}</span> <span class="ddel">-{{ v.file.dels }}</span></span>
-        <span class="dbar" aria-hidden="true">{% for c in v.bar %}<i class="{{ c }}"></i>{% endfor %}</span></li>
-      {% endfor %}
-    </ul>
+  <div class="tiles">
+    <div class="tile"><i class="lav">{{ icon('backlog') }}</i><span><b>{{ file_count }} file{{ '' if file_count == 1 else 's' }} changed</b>on this branch</span></div>
+    <div class="tile"><i class="sage sign">+</i><span><b>Lines added</b><span class="dadd">+{{ adds }}</span></span></div>
+    <div class="tile"><i class="rose sign">&minus;</i><span><b>Lines removed</b><span class="ddel">-{{ dels }}</span></span></div>
   </div>
+  {% if held %}<p class="muted">{{ held }} file{{ '' if held == 1 else 's' }} not drawn yet: too large to show at once.</p>{% endif %}
+  <table class="flist">
+    <tr><th>File</th><th>Added</th><th>Removed</th><th></th></tr>
+    {% for v in files %}
+    <tr><td><a href="#{{ v.anchor }}">{{ v.file.title }}</a></td>
+      <td class="counts"><span class="dadd">+{{ v.file.adds }}</span></td>
+      <td class="counts"><span class="ddel">-{{ v.file.dels }}</span></td>
+      <td class="barcell"><span class="dbar" aria-hidden="true">{% for c in v.bar %}<i class="{{ c }}"></i>{% endfor %}</span></td></tr>
+    {% endfor %}
+  </table>
   {% for v in files %}{% set f = v.file %}
   <details class="dfile" id="{{ v.anchor }}" {% if v.open or not f.hunks or not v.rendered %}open{% endif %}>
     <summary>
@@ -67,59 +73,39 @@
 </div>
 {% endif %}
 <style>
+  /* The app is light. These are its own tokens (see base.html), spelled out so the contrast test can read them. */
   /* COLORS-LIGHT */
-  .diffv { --d-bg:#ffffff; --d-fg:#1c2033; --d-num:#565b70; --d-num-bg:#f3f4f8; --d-hunk-bg:#e9ecf5; --d-hunk-fg:#394061;
-           --d-add-bg:#e4f5e9; --d-add-fg:#12361f; --d-add-num-bg:#c9ecd4; --d-add-mark:#14602f; --d-add-word:#a6e0ba;
-           --d-del-bg:#fbe5e9; --d-del-fg:#4a1019; --d-del-num-bg:#f6ccd3; --d-del-mark:#9b1c34; --d-del-word:#f2b0bc;
-           --d-none-bg:#f3f4f8; }
+  .diffv { --d-bg:#ffffff; --d-fg:#1c2033; --d-num:#5d6275; --d-num-bg:#eef0f5; --d-hunk-bg:#e2ddf0; --d-hunk-fg:#55438a;
+           --d-add-bg:#e9f3ee; --d-add-fg:#1c2033; --d-add-num-bg:#dcebe3; --d-add-mark:#2f6b4d; --d-add-word:#bcdccb;
+           --d-del-bg:#fbedf0; --d-del-fg:#1c2033; --d-del-num-bg:#f8e1e5; --d-del-mark:#a8324a; --d-del-word:#f0c2cb;
+           --d-none-bg:#f2f3f7; }
   /* END */
-  /* COLORS-DARK-AUTO */
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .diffv {
-           --d-bg:#161926; --d-fg:#e6e8f2; --d-num:#a3a9c0; --d-num-bg:#1e2233; --d-hunk-bg:#252a40; --d-hunk-fg:#c3c9e3;
-           --d-add-bg:#12301d; --d-add-fg:#d6f5e0; --d-add-num-bg:#17402a; --d-add-mark:#7fe0a2; --d-add-word:#1f6b3d;
-           --d-del-bg:#3d151f; --d-del-fg:#fbdde2; --d-del-num-bg:#501c28; --d-del-mark:#ff9fb0; --d-del-word:#8a2a40;
-           --d-none-bg:#1e2233; } }
-  /* END */
-  /* COLORS-DARK-SET */
-  :root[data-theme="dark"] .diffv {
-           --d-bg:#161926; --d-fg:#e6e8f2; --d-num:#a3a9c0; --d-num-bg:#1e2233; --d-hunk-bg:#252a40; --d-hunk-fg:#c3c9e3;
-           --d-add-bg:#12301d; --d-add-fg:#d6f5e0; --d-add-num-bg:#17402a; --d-add-mark:#7fe0a2; --d-add-word:#1f6b3d;
-           --d-del-bg:#3d151f; --d-del-fg:#fbdde2; --d-del-num-bg:#501c28; --d-del-mark:#ff9fb0; --d-del-word:#8a2a40;
-           --d-none-bg:#1e2233; }
-  /* END */
-  /* The rest of the page follows the same choice, on this page only. */
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-    color-scheme:dark; --bg:#10121c; --panel:#161926; --fg:#e6e8f2; --muted:#a3a9c0; --line:#2b3048; --chip:#232842; --side:#171a2a; --link:#b5a6e8;
-    --accent-ink:#c9bdf2; --ok:#7fe0a2; --bad:#ff9fb0; --ok-bg:#12301d; --bad-bg:#3d151f; --lav:#2b2a4a; --lav-ink:#c9bdf2; }
-    :root:not([data-theme="light"]) body { background:#0b0d16; background-image:none; }
-    :root:not([data-theme="light"]) .nav a, :root:not([data-theme="light"]) .nav a.on { color:var(--fg); }
-    :root:not([data-theme="light"]) .nav a.on { background:var(--panel); } }
-  :root[data-theme="dark"] {
-    color-scheme:dark; --bg:#10121c; --panel:#161926; --fg:#e6e8f2; --muted:#a3a9c0; --line:#2b3048; --chip:#232842; --side:#171a2a; --link:#b5a6e8;
-    --accent-ink:#c9bdf2; --ok:#7fe0a2; --bad:#ff9fb0; --ok-bg:#12301d; --bad-bg:#3d151f; --lav:#2b2a4a; --lav-ink:#c9bdf2; }
-  :root[data-theme="dark"] body { background:#0b0d16; background-image:none; }
-  :root[data-theme="dark"] .nav a, :root[data-theme="dark"] .nav a.on { color:var(--fg); }
-  :root[data-theme="dark"] .nav a.on { background:var(--panel); }
-  .seg { display:inline-flex; gap:2px; padding:3px; background:var(--chip); border-radius:8px; }
-  .seg a { padding:5px 12px; border-radius:6px; text-decoration:none; color:var(--muted); font-size:13px; }
-  .seg a.on { background:var(--panel); color:var(--fg); font-weight:600; box-shadow:var(--shadow); }
-  .dsummary { position:sticky; top:0; z-index:3; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin-bottom:14px; box-shadow:var(--shadow); max-height:34vh; overflow:auto; }
-  .dsummary .flist { list-style:none; margin:8px 0 0; padding:0; columns:2 380px; font-size:13px; }
-  .dsummary .flist li { display:flex; gap:10px; align-items:center; padding:2px 0; break-inside:avoid; }
-  .dsummary .flist a { overflow-wrap:anywhere; flex:1 1 auto; }
-  .dadd { color:var(--d-add-mark); font-weight:600; } .ddel { color:var(--d-del-mark); font-weight:600; }
+  .dhero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); }
+  .dhero h1 { margin:0; } .dhero p { margin:6px 0 0; } .dhero .crumb { font-size:13px; margin-bottom:6px; }
+  .dhead { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+  .dhero .btn { background:#fff; }
+  .subnav.seg { margin:0; padding:3px; background:rgba(255,255,255,.55); border-radius:999px; }
+  .tile i.rose { background:var(--bad-bg); color:var(--bad); }
+  .tile i.sign { font-style:normal; font-weight:700; font-size:20px; }
+  .tile span { font-size:13px; }
+  .flist { margin-bottom:18px; font-size:13px; }
+  .flist td:first-child { overflow-wrap:anywhere; }
+  .flist th:not(:first-child), .flist td:not(:first-child) { width:1%; white-space:nowrap; }
+  .dadd { color:var(--ok); font-weight:600; } .ddel { color:var(--bad); font-weight:600; }
   .counts { font:12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space:nowrap; }
   .dbar { display:inline-flex; gap:2px; } .dbar i { width:8px; height:8px; border-radius:2px; background:var(--line); }
-  .dbar i.add { background:var(--d-add-mark); } .dbar i.del { background:var(--d-del-mark); }
-  .dfile { background:var(--d-bg); border:1px solid var(--line); border-radius:8px; margin-bottom:14px; scroll-margin-top:110px; overflow:hidden; }
-  .dfile > summary { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 12px; background:var(--d-num-bg); color:var(--d-fg); cursor:pointer; list-style:none; }
+  .dbar i.add { background:var(--sage-dot); } .dbar i.del { background:var(--bad); }
+  .dfile { background:var(--panel); border:1px solid var(--line); border-radius:14px; margin-bottom:14px; scroll-margin-top:14px; overflow:hidden; box-shadow:var(--shadow); }
+  .dfile > summary { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 16px; cursor:pointer; list-style:none; }
+  .dfile[open] > summary { border-bottom:1px solid var(--line); }
   .dfile > summary::-webkit-details-marker { display:none; }
-  .dfile .tog::before { content:"\25B8"; display:inline-block; width:1em; } .dfile[open] .tog::before { content:"\25BE"; }
-  .dfile .path { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
-  .dfile .showhint { font-size:12px; color:var(--d-num); } .dfile[open] .showhint { display:none; }
-  .dnote { padding:12px 14px; color:var(--d-fg); }
+  .dfile .tog::before { content:"\25B8"; display:inline-block; width:1em; color:var(--muted); } .dfile[open] .tog::before { content:"\25BE"; }
+  .dfile .path { font:600 13px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:anywhere; }
+  .dfile .showhint { font-size:12px; color:var(--muted); } .dfile[open] .showhint { display:none; }
+  .dnote { padding:12px 16px; color:var(--muted); }
   .dscroll { overflow-x:auto; }
-  .dt { width:100%; border-collapse:collapse; border:0; border-radius:0; box-shadow:none; background:var(--d-bg); font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .dt { width:100%; border-collapse:collapse; border:0; border-radius:0; box-shadow:none; background:var(--d-bg); font:12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .dt tr:hover td { filter:none; }
   .dt td { padding:0 8px; border:0; vertical-align:top; color:var(--d-fg); background:var(--d-bg); }
   .dt td.n { width:1%; min-width:46px; text-align:right; color:var(--d-num); background:var(--d-num-bg); user-select:none; white-space:nowrap; }
   .dt td.m { width:1%; text-align:center; user-select:none; font-weight:700; padding:0 6px; }
@@ -136,9 +122,8 @@
   .dt .w { border-radius:3px; }
   .dt tr.add .w, .dt td.add .w { background:var(--d-add-word); } .dt tr.del .w, .dt td.del .w { background:var(--d-del-word); }
   .dt .nonl { opacity:.8; font-style:italic; }
-  .dt tr.hunk td { background:var(--d-hunk-bg); color:var(--d-hunk-fg); padding:2px 12px; }
+  .dt tr.hunk td { background:var(--d-hunk-bg); color:var(--d-hunk-fg); padding:3px 14px; }
   .dt tr.hunk .ctx { font-style:italic; }
-  @media (max-width:760px) { .dsummary .flist { columns:1; } }
 </style>
 <script>
 // The choice of layout is remembered in this browser; the query parameter wins when it is there.
