@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod.adapters.env import local_app
+from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, with_key
 from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
@@ -29,10 +30,25 @@ def _has_conflict_markers(path: Path) -> bool:
 
 
 class WorktreeToolbox:
-    def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = ""):
+    def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = "", home: Path | None = None,
+                 protected: tuple[str, ...] = ()):
         self._worktree = worktree
         self._key = key
         self._test_cmd = test_cmd
+        self._home = home  # the private HOME commands get; None means a new empty one for each call
+        self._protected = protected  # the pokepod database and config: no command may read them
+
+    def worktree_path(self) -> str:
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        return str(self._worktree)
+
+    def realpath(self, path: str) -> str:
+        return shell.realpath(path)
+
+    def run_steps(self, steps, timeout: float) -> dict:
+        """Run the steps `run_command` allowed, in the worktree, scrubbed and sandboxed. See adapters.runner.shell."""
+        return shell.ScopedShell(Path(self.worktree_path()), home=self._home, protected=self._protected).run(steps, timeout)
 
     def head(self) -> str:
         if self._worktree is None:

@@ -55,6 +55,12 @@ class Host(Protocol):
         the plugin that raised it, and shown on the Notifications page until it is acknowledged."""
         ...
 
+    def run_command_grants(self) -> Mapping[str, Sequence[Mapping[str, Any]]]:
+        """Read only: for each role that can have the run_command tool (dev, performance, qa), the command patterns a person
+        allowed it, as {"pattern": str, "network": bool}. An empty list means the tool is off for that role. Edited in
+        the core's Settings page, never from a plugin."""
+        ...
+
     def wake(self) -> None:
         """Ask the auto loop to check now, rather than at its next scheduled pass. A webhook uses this."""
         ...

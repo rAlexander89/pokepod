@@ -9,6 +9,8 @@ environment when the process starts, so an agent can't change them per call:
     POKEPOD_DB         the board's SQLite file
     POKEPOD_WORKTREE   the git worktree this run may change
     POKEPOD_TEST_CMD   the shell command that runs the project's tests (optional)
+    POKEPOD_COMMANDS   the command patterns a person allowed this role for run_command (JSON); unset means none
+    POKEPOD_COMMAND_TIMEOUT / POKEPOD_COMMAND_HOME   run_command's time limit in seconds, and its private HOME directory
 
 Tools are the ones the Claude Code profiles name: get_ticket, move_ticket, flag_ticket,
 run_tests, commit, open_pr. open_pr is refused: no agent opens a real pull request. The person
@@ -28,6 +30,7 @@ from typing import Any
 from pokepod.application.execution.gateway import RunTools
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import review
+from pokepod.domain.execution import command_policy
 from pokepod.domain.execution.gateway_rules import (  # noqa: F401  (the gateway's public helpers)
     MAX_FETCH_BYTES, RUNNER_SECRET_HEADER, is_signup_path, runner_headers,
 )
@@ -59,6 +62,11 @@ TOOLS: list[dict[str, Any]] = [
                                     "reason": {"type": "string"}}}},
     {"name": "run_tests", "description": "Run the project's test command in this run's worktree.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "run_command", "description": "Run one command in this ticket's worktree, if a person allowed it for your role in "
+     "pokepod's settings. No shell: give the program and its arguments; only && may join commands, each allowed on its own. "
+     "No git push or other remote work, no network unless the pattern allows it, no paths outside the worktree, no secrets. "
+     "Refused with a reason when not allowed. Returns exit_code and the tail of the output; killed after the time limit.",
+     "inputSchema": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}},
     {"name": "commit", "description": "Commit the worktree's changes to the run's branch.",
      "inputSchema": {"type": "object", "required": ["message"],
                      "properties": {"message": {"type": "string"}}}},
@@ -144,6 +152,14 @@ class Scope:
         # the tools this agent is granted, comma-separated; unset or empty means every tool, as before grants
         granted = [n.strip() for n in env.get("POKEPOD_TOOLS", "").split(",") if n.strip()]
         self.tools: frozenset[str] | None = frozenset(granted) or None
+        # what run_command may run: fixed here, from the environment the core wrote, never from anything the agent sends
+        self.commands = command_policy.rules_from_json(env.get("POKEPOD_COMMANDS", ""))
+        try:
+            self.command_timeout = float(env.get("POKEPOD_COMMAND_TIMEOUT") or command_policy.DEFAULT_TIMEOUT)
+        except ValueError:
+            self.command_timeout = float(command_policy.DEFAULT_TIMEOUT)
+        self.command_home = Path(env["POKEPOD_COMMAND_HOME"]) if env.get("POKEPOD_COMMAND_HOME") else None
+        self.config = env.get("POKEPOD_CONFIG", "workflow.json")
         if not self.role or not self.key:
             raise ValueError("POKEPOD_ROLE and POKEPOD_KEY are required")
 
@@ -154,7 +170,10 @@ class Gateway:
     def __init__(self, scope: Scope):
         self.scope = scope
         self._container = Container(scope.db, Path(os.environ.get("POKEPOD_CONFIG", "workflow.json")))
-        self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd)
+        protected = (str(scope.db), str(Path(scope.config).resolve()))  # no command may read the board or the config
+        self._grant = command_policy.Grant(scope.commands, scope.command_timeout, protected)
+        self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd,
+                                                    home=scope.command_home, protected=protected)
         self._app = self._container.app_session(
             role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url,
             bot_email=scope.bot_email, bot_credentials=scope.bot_credentials, bot_app=scope.bot_app,
@@ -168,7 +187,8 @@ class Gateway:
                 raise PermissionError(f"the pull request for {self.scope.key} was {ended}. Stop: this ticket needs no more work.")
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
                                  toolbox=self._toolbox, app=self._app, desk=s.review_desk,
-                                 plan_approval=self._container.settings().plan_approval, notify=self._notify))
+                                 plan_approval=self._container.settings().plan_approval, notify=self._notify,
+                                 grant=self._grant))
 
     def _notify(self, message: str, stage: str) -> None:
         """Tell the person a ticket needs them (the plan is ready to approve). A notice that cannot be raised changes nothing."""
@@ -204,6 +224,9 @@ class Gateway:
 
     def commit(self, args: dict) -> dict:
         return self._run(lambda t: t.commit(args["message"]))
+
+    def run_command(self, args: dict) -> dict:
+        return self._run(lambda t: t.run_command(str(args.get("command", ""))))
 
     def get_pr_feedback(self, _args: dict) -> dict:
         return self._run(lambda t: t.get_pr_feedback())

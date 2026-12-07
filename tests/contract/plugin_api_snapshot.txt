@@ -60,6 +60,7 @@ protocol Host
   def notify(self, kind: 'str', message: 'str', action: 'str' = '') -> 'None'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
   def route(self, path: 'str', handler: 'Callable[..., Any]', methods: 'Sequence[str]' = ('GET',)) -> 'None'
+  def run_command_grants(self) -> 'Mapping[str, Sequence[Mapping[str, Any]]]'
   def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str') -> 'None'
   def settings_box(self, id: 'str', title: 'str', fields: "Sequence['SettingField']", save: 'Callable[[Mapping[str, str]], str | None]', *, values: 'Callable[[], Mapping[str, str]] | None' = None, status: 'Callable[[], str] | None' = None, help: 'str' = '') -> 'None'
   def store(self) -> 'Any'

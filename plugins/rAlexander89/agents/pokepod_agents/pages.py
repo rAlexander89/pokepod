@@ -67,21 +67,33 @@ def _fields(form) -> dict:
             "tool_grants": grants, "bot_email": str(form.get("bot_email", "")).strip()}
 
 
-def list_page(repo: AgentRepository) -> str:
+def shell_rows(grants) -> list[dict]:
+    """Per role that can have the run_command tool: whether it is on and the patterns allowed. The allowlist is edited in the
+    core's Settings page; here it is only shown. `grants` is Host.run_command_grants(), or None when the host has none."""
+    rows = []
+    for role, entries in (grants or {}).items():
+        entries = [e for e in entries if e.get("pattern")]
+        rows.append({"role": role, "on": bool(entries),
+                     "patterns": [{"pattern": e["pattern"], "network": e.get("network") is True} for e in entries]})
+    return rows
+
+
+def list_page(repo: AgentRepository, grants=None) -> str:
     agents = [_View.of(d) for d in repo.list_current()]
     return TEMPLATES.get_template("list.html").render(title="Agents", agents=agents, error=None, agent=_View.blank(),
                                                       action="/agents-admin/create", create=True,
-                                                      skill_rows=skill_choices(()))
+                                                      skill_rows=skill_choices(()), shell=shell_rows(grants))
 
 
-def edit_page(repo: AgentRepository, agent_id: str, error: str | None = None) -> str | None:
+def edit_page(repo: AgentRepository, agent_id: str, error: str | None = None, grants=None) -> str | None:
     current = repo.current(agent_id)
     if current is None:
         return None
     history = [_View.of(d) for d in repo.history(agent_id)]
     return TEMPLATES.get_template("edit.html").render(
         title=current.name, agent=_View.of(current), history=history, error=error,
-        action=f"/agents-admin/{agent_id}", create=False, skill_rows=skill_choices(tuple(current.skills)))
+        action=f"/agents-admin/{agent_id}", create=False, skill_rows=skill_choices(tuple(current.skills)),
+        shell=[r for r in shell_rows(grants) if r["role"] in (current.agent_id, current.role)])
 
 
 def save_edit(repo: AgentRepository, agent_id: str, form) -> tuple[int, str]:

@@ -30,13 +30,14 @@ def _tools(*names: str) -> list[str]:
 # Connector-only runs: no built-in tools and no gateway tools. The connector tools come from the request.
 CONNECTOR_ONLY: dict[str, list[str]] = {"builtin_tools": [], "allowed_tools": []}
 
-# Each role gets only the gateway tools its job needs. Only dev and performance may edit files.
+# Each role gets only the gateway tools its job needs. Only dev and performance may edit files. run_command is named only for
+# dev, performance and qa, and refuses everything until a person allows commands for the role in settings.
 PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "commit", "reword_commit", "squash_branch",
-            "post_comment", "start_app", "fetch_local", "stop_app", "request_perf_check"),
+            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
+            "squash_branch", "post_comment", "start_app", "fetch_local", "stop_app", "request_perf_check"),
     },
     "perf_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
@@ -51,8 +52,8 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "qa": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "move_ticket", "flag_ticket", "run_tests", "approve_ticket", "post_comment",
-            "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app"),
+            "get_ticket", "get_diff", "move_ticket", "flag_ticket", "run_tests", "run_command", "approve_ticket",
+            "post_comment", "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app"),
     },
     "product": {
         "builtin_tools": ["Read", "Glob", "Grep"],
@@ -80,8 +81,8 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "performance": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "run_tests", "commit", "post_comment", "flag_ticket", "approve_ticket",
-            "start_app", "fetch_local", "stop_app"),
+            "get_ticket", "get_diff", "run_tests", "run_command", "commit", "post_comment", "flag_ticket",
+            "approve_ticket", "start_app", "fetch_local", "stop_app"),
     },
 }
 
