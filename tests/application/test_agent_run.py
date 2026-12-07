@@ -17,13 +17,14 @@ def detail(stage="in_dev", comments=()):
                        "description": "make it", "acceptance": "it works"}, "comments": list(comments)}
 
 
-def test_the_brief_has_the_ticket_notes_for_the_stage_and_the_last_ten_comments():
+def test_the_brief_has_the_ticket_notes_for_the_stage_and_the_whole_short_thread():
     comments = [{"author": f"a{i}", "body": f"c{i}"} for i in range(12)] + [{"author": "z", "body": ""}]
     text = agent_run.brief(detail("in_refinement", comments))
     assert text.startswith("Ticket K-1: add search\nStatus in Jira: In Dev. Internal stage: in_refinement.")
     assert "This is refinement." in text and "Acceptance criteria:\nit works" in text
     assert agent_run.REVIEW_NOTE in agent_run.brief(detail("pr_open"))
-    assert "- a2: c2" in text and "- a1: c1" not in text and "z:" not in text
+    assert "- a2 (unknown, undated): c2" in text and "- a1 (unknown, undated): c1" in text and "z (" not in text  # empty ones are dropped
+    assert "left out" not in text
     assert "(none)" in agent_run.brief({"ticket": {**detail()["ticket"], "description": None}})
 
 
@@ -164,7 +165,7 @@ def test_the_runner_gets_the_whole_task_not_just_the_ticket_brief(parts):
                                                  {"author": "dev", "body": "fixed it"}]))
     svc.run("qa", "K-1", access=True, model="m")
     first = runner.requests[-1].prompt
-    assert "- dev: fixed it" in first and "my old verdict" not in first  # a role reviews afresh
+    assert "- dev (" in first and "fixed it" in first and "my old verdict" not in first  # a role reviews afresh
     assert "Previous qa run on this ticket: none." in first
     svc.run("qa", "K-1", access=True, model="m")
     assert "Previous qa run on this ticket: ok" in runner.requests[-1].prompt
