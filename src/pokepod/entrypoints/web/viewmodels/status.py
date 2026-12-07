@@ -95,13 +95,16 @@ def for_ticket(s, settings, key: str) -> dict:
     from pokepod.domain.delivery import review
     row = s.queries.pipeline_row(key)
     pipeline = s.pipeline(settings)
-    snap = activity.snapshot()
-    running = snap["running"]
-    mine = running and running.startswith(key + " ")
+    snap = activity.snapshot(settings.limits.total)
+    labels = [j["label"] for j in snap["jobs"]]
+    running = next((j for j in snap["jobs"] if j["label"].startswith(key + " ")), None)
+    mine = running["label"] if running else None
+    others = [j["label"] for j in snap["jobs"] if j["label"] != mine]
     return status_line(
         key=key, stage=row["stage"] if row else None, flags=list(row["flags"]) if row else [],
         flag_reason=s.tickets.last_note(key, "flag") or "", next_role=pipeline.next_role(key), idle=pipeline.idle_reason(key),
-        running=running if mine else None, started_at=snap["started_at"], other_running=running if running and not mine else None,
+        running=mine, started_at=running["started_at"] if running else snap["started_at"],
+        other_running=(others[0] if others and snap["full"] and not mine else None),
         paused=s.pause.is_paused(), access=settings.claude_code_access, pr_url=s.tickets.last_note(key, "pr") or "",
         review=review_text(s.tickets, key), pr_ended=s.tickets.last_note(key, review.ENDED))
 

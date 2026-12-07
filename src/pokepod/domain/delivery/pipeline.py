@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.delivery.plan_gate import PLAN_FIRST
 from pokepod.domain.shared.sprint import SprintState
 from pokepod.domain.shared.stage import Stage
@@ -77,6 +78,7 @@ class TicketFacts:
     unmet_blockers: tuple[str, ...] = ()
     pr_work: bool = False  # in a PR agent stage: reviewers are waiting for an answer, or the pull request needs a draft
     awaiting_planning: bool = False  # at ready_for_dev with no plan made here: product and staff go first, not dev
+    related: tuple[str, ...] = ()  # tickets on the same stack, or its prerequisites and dependents: never run together
 
 
 @dataclass
@@ -138,14 +140,20 @@ def is_candidate(t: PassTicket) -> bool:
     return role is not None and t.sprint_state == SprintState.ACTIVE and not t.flags
 
 
-def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts]) -> list[PlannedAction]:
+def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: Limits | None = None,
+              running=()) -> list[PlannedAction]:
     """Which ticket gets which role this pass, and which are held back and why.
 
-    One dev at a time: a ready ticket is picked up only when no ticket is in development, and only when
-    its prerequisites are on dev. A ticket in refinement gets at most MAX_REFINEMENT_ROUNDS product
-    rounds before a person is asked.
+    `limits` say how many runs may be in flight (the default is one at a time) and `running` is the (role, key) pairs
+    in flight already. With a total of one the actions run in turn; with more they run side by side. A ticket is held back when its run would go over the total, over its role's limit, or next to a
+    related ticket (same stack, prerequisite). Dev is counted by tickets in development: a ticket in `in_dev` holds a
+    dev slot, so a ready ticket starts only when a slot is free and its prerequisites are on dev. A ticket in
+    refinement gets at most MAX_REFINEMENT_ROUNDS product rounds before a person is asked.
     """
-    dev_busy = next((t.key for t in tickets if t.stage == Stage.IN_DEV and t.sprint_state == SprintState.ACTIVE), None)
+    limits = limits or Limits()
+    running = list(running)
+    busy: list[tuple[str, str]] = list(running)
+    in_dev = [t.key for t in work_order(tickets) if t.stage == Stage.IN_DEV and t.sprint_state == SprintState.ACTIVE]
     actions: list[PlannedAction] = []
     for t in work_order(tickets):
         if not is_candidate(t):
@@ -173,20 +181,31 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts]) -> list[
                 action.skipped = PLAN_FIRST
                 actions.append(action)
                 continue
-            if dev_busy is not None:
-                action.skipped = f"dev is busy with {dev_busy}"
+            holders = list(dict.fromkeys(in_dev + [k for r, k in busy if r == "dev" and k != t.key]))
+            if len(holders) >= limits.limit_for("dev"):
+                action.skipped = (f"dev is busy with {holders[0]}" if limits.limit_for("dev") == 1 else
+                                  f"{len(holders)} of {limits.limit_for('dev')} dev runs in flight "
+                                  f"(agents.max_concurrent.dev is {limits.limit_for('dev')}): {', '.join(holders)}")
                 actions.append(action)
                 continue
             if f.unmet_blockers:
                 action.skipped = f"waiting for {', '.join(f.unmet_blockers)} to be finished"
                 actions.append(action)
                 continue
-        if t.stage == Stage.IN_DEV and dev_busy != t.key:
-            action.skipped = f"dev is busy with {dev_busy}"
+        if t.stage == Stage.IN_DEV and in_dev.index(t.key) >= limits.limit_for("dev"):
+            action.skipped = (f"dev is busy with {in_dev[0]}" if limits.limit_for("dev") == 1 else
+                              f"{len(in_dev)} tickets in development, over the dev limit of {limits.limit_for('dev')} "
+                              f"(agents.max_concurrent.dev): {', '.join(in_dev)}")
             actions.append(action)
             continue
-        if t.stage == "ready_for_dev":
-            dev_busy = t.key  # the dev holds this ticket now; no other ready ticket starts this pass
+        # With one run at a time the executor runs the planned actions one after another, so only runs already in
+        # flight count; with more, the actions of this pass run side by side and count against each other.
+        why = limits.admit(str(role), t.key, busy if limits.total > 1 else running, f.related)
+        if why is not None:
+            action.skipped = why
+            actions.append(action)
+            continue
+        busy.append((str(role), t.key))
         actions.append(action)
     return actions
 

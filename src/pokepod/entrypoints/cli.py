@@ -512,6 +512,40 @@ def cmd_model_set(args) -> int:
     return 0
 
 
+CONFIG_KEYS = ("agents.max_concurrent_runs", "agents.max_concurrent.<role>", "agents.app_base_port",
+               "agents.parallel_safe_repos")
+
+
+def cmd_config_set(args) -> int:
+    """Set one of the concurrency settings, the same call the Settings page makes. A role limit above the total is
+    lowered to it, and the command says so."""
+    container = _container(args)
+    c = container.config()
+    key, value = args.key, args.value
+    total, per_role = c.agents.max_concurrent_runs, dict(c.agents.max_concurrent)
+    safe, port = None, None
+    if key == "agents.max_concurrent_runs":
+        total = value
+    elif key.startswith("agents.max_concurrent."):
+        per_role[key.removeprefix("agents.max_concurrent.")] = value
+    elif key == "agents.app_base_port":
+        port = value
+    elif key == "agents.parallel_safe_repos":
+        safe = [n.strip() for n in value.split(",") if n.strip()]
+    else:
+        print(f"error: {key!r} cannot be set here; settable: {', '.join(CONFIG_KEYS)}", file=sys.stderr)
+        return 2
+    try:
+        messages = container.set_concurrency(total, per_role, safe, port)
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    for m in messages:
+        print(m)
+    print(f"{key} = {value}")
+    return 0
+
+
 def _settings_for(args, container: Container) -> Settings:
     """The settings with this command's choices applied: which repo, where runs go, which model and tests."""
     s = container.settings()
@@ -870,6 +904,13 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
                         help="allow Claude Code runs on this machine (operator-provisioned only)")
     access.add_argument("--disable-claude-code", dest="claude_code_access", action="store_const", const=False)
     mset.set_defaults(func=cmd_model_set)
+
+    cf = sub.add_parser("config", help="set how many agent runs may be in flight at once")
+    csub = cf.add_subparsers(dest="config_cmd", required=True)
+    cs = csub.add_parser("set", help=f"set one value in workflow.json: {', '.join(CONFIG_KEYS)}")
+    cs.add_argument("key")
+    cs.add_argument("value")
+    cs.set_defaults(func=cmd_config_set)
 
     rc = sub.add_parser("run-claude", help="start one Claude Code run in a ticket's worktree")
     rc.add_argument("--worktree", required=True, help="the ticket's git worktree")

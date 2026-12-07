@@ -17,6 +17,35 @@
     <button class="primary">Save</button>
   </form>
 </div>
+{% if concurrency is defined and concurrency %}
+<div class="panel" id="concurrency" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Concurrency</b><span class="muted" style="font-size:12px">core</span></div>
+  <div style="margin-top:2px">{{ concurrency.total }} agent run{{ '' if concurrency.total == 1 else 's' }} at once at most.</div>
+  <p class="muted" style="margin:8px 0 0">How many agents may work at the same time. Each run has its own worktree, but runs share your
+    machine: the ports an app binds, a test database the tests share, the CPU, and your token budget. Leave it at 1 unless your
+    project's tests and app can run side by side.</p>
+  {% if concurrency.multiplies %}<p class="warn" style="margin:8px 0 0">A limit above 1 multiplies token use: every run in flight spends tokens at the same time.</p>{% endif %}
+  <form method="post" action="/settings/concurrency" style="margin-top:12px">
+    <label style="display:block;font-size:13px;font-weight:600;margin:0 0 10px">Total runs at once
+      <input type="number" name="total" min="1" value="{{ concurrency.total }}" style="width:70px;margin-left:8px"></label>
+    <div class="muted" style="font-size:12px;margin:0 0 4px">Per role (blank: Dev, Performance review and Performance run one at a time, the others up to the total). A role never goes above the total.</div>
+    {% for r in concurrency.roles %}
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 6px">
+      <input type="number" name="role_{{ r.role }}" min="1" value="{{ r.value }}" placeholder="{{ r.effective }}" style="width:70px">{{ r.role|role_name }}</label>
+    {% endfor %}
+    <div style="font-size:13px;font-weight:600;margin:10px 0 4px">Tests and the app are safe to run in parallel in</div>
+    {% for repo in concurrency.repos %}
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0 0 6px">
+      <input type="checkbox" name="safe_repo" value="{{ repo.name }}" {% if repo.safe %}checked{% endif %}>{{ repo.name }}</label>
+    {% else %}<p class="muted" style="margin:0">No repo is linked yet.</p>{% endfor %}
+    <p class="muted" style="font-size:12px;margin:2px 0 10px">While a repo is not ticked, only one run at a time may run its tests or start its app, whatever the total says. Tick it only when the tests use no fixed port or shared database.</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:0 0 10px">App base port
+      <input type="number" name="base_port" min="0" value="{{ concurrency.base_port or '' }}" placeholder="0" style="width:90px;margin-left:8px">
+      <span class="muted" style="display:block;font-size:12px;font-weight:400">0 picks any free port. Otherwise each run's app command gets <code>{port}</code> = this port plus the run's slot number (0, 1, 2, ...).</span></label>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
 <div class="panel" id="agent-commands" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Agent commands (run_command)</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">No agent has a shell. <code>run_command</code> lets dev, performance and QA run only the commands
@@ -32,7 +61,7 @@
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
     <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
-    <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button>
+    <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   {% if command_presets %}
   <div class="muted" style="font-size:12px;margin:6px 0 0">Add for {{ r.role|role_name }}:

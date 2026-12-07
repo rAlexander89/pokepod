@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from pokepod.domain.execution import command_policy
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
+from pokepod.domain.shared.concurrency import ROLES
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -20,6 +21,7 @@ class SettingsViewModel(ViewModel):
     claude_access: bool = False  # Claude Code access, which a person turns on here or with `pokepod model set`
     claude_allows: str = ""
     claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
+    concurrency: dict = field(default_factory=dict)  # the Concurrency box: total, a row per role, the repo switches
     command_roles: list = field(default_factory=list)  # run_command per role: [{role, on, text, entries}]
     command_presets: list = field(default_factory=list)  # ready-made entries this repo's files suggest
     command_howto: str = ""
@@ -52,4 +54,18 @@ class SettingsViewModel(ViewModel):
                  for role, entries in container.command_grants().items()]
         return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
-                   command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE)
+                   command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
+                   concurrency=_concurrency(container))
+
+
+def _concurrency(container) -> dict:
+    """The Concurrency box: how many runs at once, in total and per role, and whether each repo's tests may run side by side."""
+    c = container.config()
+    limits = container.settings().limits
+    safe = set(c.agents.parallel_safe_repos)
+    return {
+        "total": limits.total, "base_port": c.agents.app_base_port,
+        "roles": [{"role": r, "value": c.agents.max_concurrent.get(r, ""), "effective": limits.limit_for(r)} for r in ROLES],
+        "repos": [{"name": r.name, "safe": r.name in safe} for r in c.repos],
+        "multiplies": limits.total > 1 or any(limits.limit_for(r) > 1 for r in ROLES),
+    }

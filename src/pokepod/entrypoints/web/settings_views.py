@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from pokepod.bootstrap import Container
+from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
@@ -26,6 +27,18 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/concurrency")
+    async def save_concurrency(request: Request):
+        form = await request.form()
+        per_role = {r: str(form.get(f"role_{r}", "")).strip() for r in ROLES if str(form.get(f"role_{r}", "")).strip()}
+        try:
+            changed = container.set_concurrency(
+                str(form.get("total", "1")).strip(), per_role, [str(n) for n in form.getlist("safe_repo")],
+                str(form.get("base_port", "")).strip())
+            msg, failed = " ".join(["Saved. The next pass uses it."] + changed), 0
+        except ConfigError as e:  # nothing is saved
+            msg, failed = str(e), 1
+        return RedirectResponse(f"/settings?msg={quote(msg[:300])}&failed={failed}", status_code=303)
     def _back(message: str, failed: bool = False):
         return RedirectResponse(f"/settings?msg={quote(message[:300])}&failed={int(failed)}#agent-commands", status_code=303)
 
