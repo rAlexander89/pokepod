@@ -1,18 +1,19 @@
+{% from "_macros.html" import chip %}
 <article class="card clickable" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}'">
-  <span class="tag {{ t.tone }}" title="{{ t.stage_chip }}">{{ t.stage_chip }}</span>
+  {{ chip(t.chip_text, t.chip_owner, t.chip_state, title=t.stage_chip) }}
   <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
   <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
-  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason }}</div>{% endif %}
+  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words }}</div>{% endif %}
   {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
   <div class="row chips">
-    {% if not t.in_sprint and not t.done %}<span class="chip warn">not in sprint</span>{% endif %}
-    {% for f in t.flag_list %}<span class="chip bad">{{ f }}</span>{% endfor %}
-    {% if t.last and t.last.exit_code != 0 %}<span class="chip bad">last run failed</span>{% endif %}
+    {% if not t.in_sprint and not t.done %}{{ chip('not in sprint', state='warn') }}{% endif %}
+    {% for f in t.flag_list %}{{ chip(f, state='warn') }}{% endfor %}
+    {% if t.last and t.last.exit_code != 0 %}{{ chip('last run failed', state='bad') }}{% endif %}
   </div>
   {% if t.idle %}
   <div class="idle">
-    <span>{{ t.idle.why }}</span>
+    <span>{{ t.idle.why|role_words }}</span>
     {% if t.idle.can_run %}
     <form method="post" action="/agents/run/{{ t.key }}"><button {% if state.full or state.jobs | selectattr('ticket', 'equalto', t.key) | list %}disabled{% endif %}>Run again</button></form>
     {% endif %}

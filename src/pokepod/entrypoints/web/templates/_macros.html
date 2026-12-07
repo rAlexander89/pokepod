@@ -12,3 +12,12 @@
 {%- if is_key -%}<a href="/board/ticket/{{ part }}">{{ part }}</a>{%- else -%}{{ part }}{%- endif -%}
 {%- endfor -%}
 {%- endmacro %}
+
+{# The one status marker. `owner` ('pokepod'|'jira'|'github'|none) picks the hue family and, unless `compact` (the column
+   header already names the owner), a small owner label. `state` is 'neutral'|'active'|'good'|'warn'|'bad'. The tooltip
+   holds the full text, so a chip may be cut short but never wraps. Its styles are in base.html. #}
+{% macro chip(text, owner=none, state='neutral', compact=false, title='', href='') -%}
+{%- set name = {'pokepod': 'Pokepod', 'jira': 'Jira', 'github': 'GitHub'}.get(owner, '') -%}
+{%- set short = {'pokepod': 'Pod'}.get(owner, name) -%}
+<{{ 'a' if href else 'span' }} class="chip" data-owner="{{ owner or 'none' }}" data-state="{{ state }}" title="{{ title or (name ~ ': ' ~ text if name else text) }}"{% if href %} href="{{ href }}" target="_blank" rel="noopener"{% endif %}><i class="chip-dot" aria-hidden="true"></i>{% if short and not compact %}<b class="chip-own">{{ short }}</b>{% endif %}<span class="chip-txt">{{ text }}</span></{{ 'a' if href else 'span' }}>
+{%- endmacro %}

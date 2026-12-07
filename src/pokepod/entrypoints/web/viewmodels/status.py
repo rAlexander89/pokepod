@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 
 from pokepod.domain.delivery.review import ended
+from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words
 
 # The words for who a ticket is waiting on. "you" is a person, "org" is the organization's reviewers.
 KINDS = ("running", "agent", "you", "org", "idle", "done")
@@ -26,6 +27,12 @@ def role_of_running(label: str | None, key: str) -> str | None:
     return None
 
 
+def running_on(snapshot: dict, key: str) -> bool:
+    """Whether any job in flight is on this ticket: the activity snapshot lists one job, or several in `jobs`."""
+    labels = [j["label"] for j in snapshot.get("jobs") or []] or [snapshot.get("running")]
+    return any(str(label or "").startswith(key + " ") for label in labels)
+
+
 def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = "", next_role: str | None,
                 idle: dict | None, running: str | None, started_at: float | None, other_running: str | None = None,
                 paused: bool = False, access: bool = True, pr_url: str = "", review: str = "", pr_ended: str | None = None) -> dict:
@@ -34,7 +41,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     `run` is the Run button: labelled with the role that would run, and disabled with the reason whenever a run would not
     start (one is going now, work is paused, the ticket waits for a person, agents are off, or nothing is waiting)."""
     role = next_role
-    label = f"Run {role} agent" if role else "Run"
+    label = f"Run {agent_name(role)}" if role else "Run"
+    waiting = f"Waiting for the {agent_name(role)}"
 
     def out(kind: str, text: str, enabled: bool = False, why_not: str = "", shown: bool = True) -> dict:
         return {"kind": kind, "text": text, "role": role if kind in ("agent", "running") else None,
@@ -42,10 +50,10 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
 
     now = role_of_running(running, key)
     if running and running.startswith(key + " "):
-        who = f"{now} agent" if now else "an action"
+        who = agent_name(now) if now else "an action"
         since = started_text(started_at)
         return {"kind": "running", "text": f"Running now: {who}{', started ' + since if since else ''}", "role": now,
-                "run": {"label": label, "enabled": False, "why_not": f"a {now or 'run'} is already running on this ticket"}}
+                "run": {"label": label, "enabled": False, "why_not": f"a {role_name(now) or 'run'} is already running on this ticket"}}
     if stage == "done":
         return out("done", "Done: the org merged the pull request.", shown=False)
     if pr_ended == "closed":
@@ -62,13 +70,14 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     if paused:
         return out("idle", "Nothing is running: work is paused. It resumes when you press Resume work.", why_not="work is paused")
     if other_running and role:
-        return out("agent", f"Waiting for the {role} agent: another action is running first ({other_running}).", why_not=f"another action is running: {other_running}")
+        busy = role_words(other_running)
+        return out("agent", f"{waiting}: another action is running first ({busy}).", why_not=f"another action is running: {busy}")
     if role and not access:
-        return out("agent", f"Waiting for the {role} agent, but agents are off: turn on Claude Code access in Settings.",
+        return out("agent", f"{waiting}, but agents are off: turn on Claude Code access in Settings.",
                    why_not="Claude Code access is off")
     if role and not idle:
         verb = "to answer the reviewers" if stage == "dispatched" else "to write the pull request" if stage == "ready_to_dispatch" else "(next pass)"
-        return out("agent", f"Waiting for the {role} agent {verb}", enabled=True)
+        return out("agent", f"{waiting} {verb}", enabled=True)
     if stage == "dispatched" or (pr_url and stage not in ("backlog", "in_refinement")):
         tail = f" {review}." if review else ""
         return out("org", f"Waiting for the org (pull request open).{tail}", why_not="nothing for an agent to do while the org reviews")
@@ -122,16 +131,25 @@ def comment_source(comment: dict) -> str:
     return "Pokepod"
 
 
-def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True) -> str:
-    """The Sprints page's "Now" column for one ticket: the role running, "next: <role>", "you", or "org"."""
+def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True) -> dict | None:
+    """The Sprints page's "Now" marker for one ticket, as a chip {text, state, title}: the role running, the role next,
+    what waits for you, or the org. None when there is nothing to do."""
+    def chip(text: str, state: str = "neutral", title: str = "") -> dict:
+        return {"text": text, "state": state, "title": title or text}
+
     if running_role:
-        return f"{running_role} running"
+        return chip(f"Running · {role_name(running_role)}", "active")
     if stage == "done":
-        return ""
-    if flags or stage in ("plan_review", "ready_to_dispatch"):
-        return "you"
+        return None
+    if flags:
+        return chip("You · clear flag", "warn", f"You · clear flag ({', '.join(flags)})")
+    if stage == "plan_review":
+        return chip("You · approve plan", "warn")
+    if stage == "ready_to_dispatch":
+        return chip("You · dispatch PR", "warn")
     if stage == "dispatched":
-        return "org"
+        return chip("Org · review")
     if next_role:
-        return f"next: {next_role}" if access else f"next: {next_role} (agents off)"
-    return ""
+        text = f"Next · {role_name(next_role)}"
+        return chip(text) if access else chip(text, "warn", f"{text} (agents are off: Claude Code access is not enabled)")
+    return None

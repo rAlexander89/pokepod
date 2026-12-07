@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.key }}{% endblock %}
 {% block content %}
-{% from "_macros.html" import preview %}
+{% from "_macros.html" import preview, chip %}
 <div id="ticket-status">
 <style>
   .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
   .thero h1 { margin:0 0 10px; }
-  .thero .chip, .thero .step { background:rgba(255,255,255,.72); }
+  .thero .step { background:rgba(255,255,255,.72); }
   .thero .step.current { background:var(--warn-bg); } .thero .step.failed { background:var(--bad-bg); }
   .thero .strip { margin:14px 0 0; }
   .head { display:flex; justify-content:space-between; gap:16px; align-items:flex-start; }
@@ -32,18 +32,11 @@
   .jnode.failed { border-color:var(--bad); } .jnode.failed .jdot { background:var(--bad); }
   .jnode.cancelled, .jnode.skipped, .jnode.waiting { opacity:.6; }
   .jarrow { display:none; }
-  .chip.dev { background:var(--ok-bg); color:var(--ok); }
-  .chip.prod { background:var(--accent); color:var(--accent-fg); }
-  .chip.done { background:var(--ok-bg); color:var(--ok); font-weight:600; }
-  .chip.wip { background:var(--warn-bg); color:var(--warn); }
-  .chip.world-pokepod { background:var(--lav, #e9e4fb); } .chip.world-external { background:var(--sand, #f3ead9); }
   .mapline { font-size:12px; margin-top:6px; }
   .statusline { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:10px 14px; margin:0 0 10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); font-size:14px; }
   .statusline.running { border-color:var(--ok); background:var(--ok-bg); } .statusline.you { border-color:var(--warn); background:var(--warn-bg); }
   .statusline .sl-text { font-weight:600; } .statusline .sl-run { margin:0 0 0 auto; display:flex; align-items:center; gap:8px; } .statusline .sl-why { font-size:12px; }
   .step.next { box-shadow:0 0 0 1px var(--accent); color:var(--fg); }
-  .src { font-size:11px; padding:1px 7px; border-radius:99px; background:var(--chip); color:var(--muted); }
-  .src.Jira, .src.GitHub { background:var(--sand, #f3ead9); } .src.Pokepod { background:var(--lav, #e9e4fb); }
   .callout { border:1px solid var(--bad); background:var(--bad-bg); border-radius:10px; padding:12px 14px; margin-top:12px; }
   .callout b { color:var(--bad); }
   .ok-callout { border-color:var(--ok); background:var(--ok-bg); } .ok-callout b { color:var(--ok); }
@@ -64,13 +57,12 @@
     <div class="muted crumb"><a href="/agents">Board</a> <span aria-hidden="true">/</span> {{ ticket.key }}</div>
     <h1>{{ ticket.summary }}</h1>
     <div class="row" style="gap:6px">
-      {% for c in chips %}{% if c.href %}<a class="chip world-{{ c.world }}" href="{{ c.href }}" target="_blank" rel="noopener">{{ c.text }}</a>
-      {% else %}<span class="chip world-{{ c.world }}">{{ c.text }}</span>{% endif %}{% endfor %}
-      <span class="chip">{{ ticket.issue_type or 'issue' }}</span>
+      {% for c in chips %}{{ chip(c.text, c.owner, c.state, title=c.title, href=c.href) }}{% endfor %}
+      {{ chip(ticket.issue_type or 'issue') }}
     </div>
     <div class="muted mapline">Pokepod stage: {{ mapping.stage }}
       {% if mapping.expected %}&rarr; Jira status when sent: {{ mapping.expected }}{% else %}&rarr; no Jira status for this stage: nothing is sent{% endif %}
-      {% if mapping.differs %}<span class="chip warn">Jira says {{ mapping.jira }}: they differ</span>{% endif %}</div>
+      {% if mapping.differs %}{{ chip('Jira says ' ~ mapping.jira ~ ': they differ', state='warn') }}{% endif %}</div>
   </div>
   <div class="row">
     {% if ticket.flag_list %}
@@ -89,10 +81,10 @@
   <b>Approve the plan</b> <span class="muted">Product and staff agree. Nothing is built until you approve it.</span>
   {% if plan.limitations %}
   <div class="callout" style="margin-top:10px"><b>The plan is incomplete.</b> An agent reported something it could not check:
-    <ul style="margin:6px 0 0 18px">{% for role, text in plan.limitations %}<li><span class="chip">{{ role }}</span> {{ text }}</li>{% endfor %}</ul></div>
+    <ul style="margin:6px 0 0 18px">{% for role, text in plan.limitations %}<li>{{ chip(role|role_name) }} {{ text }}</li>{% endfor %}</ul></div>
   {% endif %}
   {% for c in plan.comments %}
-  <div style="margin-top:12px"><b>{{ c.role|capitalize }}</b>
+  <div style="margin-top:12px"><b>{{ c.role|role_name }}</b>
     <div style="white-space:pre-wrap;margin-top:4px">{{ c.body }}</div></div>
   {% else %}<p class="muted">Neither product nor staff has written a plan on this ticket yet.</p>{% endfor %}
   {% if plan.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan.acceptance }}</div></div>{% endif %}
@@ -109,17 +101,17 @@
 {% if plan_view %}
 <section class="panel" id="plan-so-far" style="margin:0 0 14px">
   <b>Plan</b>
-  {% if approved and ticket.stage != 'plan_review' %}<span class="chip ok">approved by {{ approved.by }}</span>{% endif %}
+  {% if approved and ticket.stage != 'plan_review' %}{{ chip('approved by ' ~ approved.by|role_name, state='good') }}{% endif %}
   {% if plan_missing %}
   <p style="margin:8px 0">No plan yet. Product and staff have not run on this ticket.</p>
   <form method="post" action="/board/ticket/{{ ticket.key }}/plan/run"><button class="primary">Run planning</button></form>
   {% else %}
   {% if plan_view.limitations %}
   <div class="callout" style="margin-top:10px"><b>The plan is incomplete.</b> An agent reported something it could not check:
-    <ul style="margin:6px 0 0 18px">{% for role, text in plan_view.limitations %}<li><span class="chip">{{ role }}</span> {{ text }}</li>{% endfor %}</ul></div>
+    <ul style="margin:6px 0 0 18px">{% for role, text in plan_view.limitations %}<li>{{ chip(role|role_name) }} {{ text }}</li>{% endfor %}</ul></div>
   {% endif %}
   {% for c in plan_view.comments %}
-  <div style="margin-top:12px"><b>{{ c.role|capitalize }}</b>
+  <div style="margin-top:12px"><b>{{ c.role|role_name }}</b>
     <div style="white-space:pre-wrap;margin-top:4px">{{ c.body }}</div></div>
   {% endfor %}
   {% if plan_view.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan_view.acceptance }}</div></div>{% endif %}
@@ -130,7 +122,7 @@
 {% if ticket.flag_list %}
 <div class="callout">
   <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}
-  <div style="margin-top:4px">{{ flag_reason }}</div>
+  <div style="margin-top:4px">{{ flag_reason|role_words }}</div>
   <form method="post" action="/board/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
     <textarea name="answer" rows="3" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
     <div class="row" style="margin-top:8px">
@@ -178,16 +170,16 @@
       {% endif %}
       {% for r in runs[:5] %}
       <div class="item runline" title="{{ r.output_path }}">
-        <b>{{ r.role }}</b> <span class="muted">on {{ r.stage }}</span>
-        <span class="chip {{ 'ok' if r.exit_code == 0 else 'bad' }}">{{ 'ok' if r.exit_code == 0 else 'failed' }}{% if r.timed_out %}, timed out{% endif %}</span>
+        <b>{{ r.role|role_name }}</b> <span class="muted">on {{ r.stage|stage_name }}</span>
+        {{ chip(('ok' if r.exit_code == 0 else 'failed') ~ (', timed out' if r.timed_out else ''), state='good' if r.exit_code == 0 else 'bad') }}
         <span class="meta">{{ r.when }}</span>
       </div>
       {% else %}<div class="muted">No runs yet.</div>{% endfor %}
       {% if runs|length > 5 %}<details><summary>{{ runs|length - 5 }} earlier run{{ '' if runs|length - 5 == 1 else 's' }}</summary>
         {% for r in runs[5:] %}
         <div class="item runline" title="{{ r.output_path }}">
-          <b>{{ r.role }}</b> <span class="muted">on {{ r.stage }}</span>
-          <span class="chip {{ 'ok' if r.exit_code == 0 else 'bad' }}">{{ 'ok' if r.exit_code == 0 else 'failed' }}{% if r.timed_out %}, timed out{% endif %}</span>
+          <b>{{ r.role|role_name }}</b> <span class="muted">on {{ r.stage|stage_name }}</span>
+          {{ chip(('ok' if r.exit_code == 0 else 'failed') ~ (', timed out' if r.timed_out else ''), state='good' if r.exit_code == 0 else 'bad') }}
           <span class="meta">{{ r.when }}</span>
         </div>
         {% endfor %}
@@ -199,8 +191,8 @@
       {% for c in comments %}
       {% if loop.index == 7 %}<details><summary>{{ comments|length - 6 }} earlier comment{{ '' if comments|length - 6 == 1 else 's' }}</summary>{% endif %}
       <div class="item">
-        <b>{{ c.author }}</b> <span class="src {{ c.source }}">{{ c.source }}</span> <span class="meta">{{ c.origin }}</span>
-        {% if c.limits %}<span class="chip warn" title="{{ c.limits|join(' / ') }}">could not check something</span>{% endif %}
+        <b>{{ c.author|role_name }}</b> {{ chip(c.source, c.source|lower, compact=true) }} <span class="meta">{{ c.origin }}</span>
+        {% if c.limits %}{{ chip('could not check something', state='warn', title=c.limits|join(' / ')) }}{% endif %}
         <div>{{ preview(c.body) }}</div>
         {% if c.limits %}<div class="meta" style="color:var(--warn)">{{ c.limits[0] }}</div>{% endif %}
       </div>
@@ -214,7 +206,7 @@
     <h2>Jira moves</h2>
     <div class="panel">
       {% for i in live_moves %}
-      <div class="item">→ {{ i.target_stage|replace('_', ' ') }} <span class="chip">{{ i.status }}</span></div>
+      <div class="item">→ {{ i.target_stage|stage_name }} {{ chip(i.status) }}</div>
       {% else %}<div class="muted">Nothing waiting to go to Jira.</div>{% endfor %}
       {% if old_moves %}<details><summary>{{ old_moves|length }} superseded move{{ '' if old_moves|length == 1 else 's' }}</summary>
         {% for i in old_moves %}<div class="item meta">→ {{ i.target_stage|replace('_', ' ') }}</div>{% endfor %}
@@ -230,7 +222,7 @@
       {% for f in failures %}
       <div class="item">
         <div><b class="bad">{{ f.step }}</b> <span class="meta">{{ f.job }}</span></div>
-        {% for r in f.reasons %}<div class="meta">{{ r }}</div>{% endfor %}
+        {% for r in f.reasons %}<div class="meta">{{ r|role_words }}</div>{% endfor %}
         {% if f.url %}<div><a href="{{ f.url }}" target="_blank">Open the job on GitHub</a></div>{% endif %}
         {% if f.output %}<div class="meta"><code>{{ f.output }}</code></div>{% endif %}
         {% if f.stderr %}<div class="meta"><code>{{ f.stderr }}</code></div>{% endif %}
@@ -250,22 +242,22 @@
         {%- set v = (e.to_value or e.detail or '') -%}
         {%- if e.kind == 'stage' -%}{{ (e.from_value or '')|replace('_', ' ') }} → {{ (e.to_value or '')|replace('_', ' ') }}
         {%- elif e.kind == 'comment' -%}{{ preview(e.body or e.detail) }}
-        {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ e.detail[:200] }}{% endif %}
+        {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ (e.detail|role_words)[:200] }}{% endif %}
         {%- elif e.kind == 'unflag' -%}{{ e.from_value }} cleared
         {%- elif e.kind == 'approve' -%}Approved {{ v[:8] }}
         {%- elif e.kind == 'observe' and v.startswith('release:workflow:') -%}Release workflow: {{ v[17:] }}
         {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
-        {%- else -%}{{ v }}{%- endif -%}
+        {%- else -%}{{ v|role_words }}{%- endif -%}
       {%- endmacro %}
       {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen'} %}
       {% for e in events[:8] %}
       <div class="item">
-        <div><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="src {{ e.source }}">{{ e.source }}</span> <span class="meta">{{ e.actor }} · {{ e.when }}</span></div>
+        <div><b>{{ kinds.get(e.kind, e.kind) }}</b> {{ chip(e.source, e.source|lower, compact=true) }} <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span></div>
         <div class="{{ '' if e.kind in ('stage', 'flag') else 'meta' }}">{{ what(e) }}</div>
       </div>
       {% else %}<div class="muted">{{ history_note or 'No history.' }}{% if noise_count %} ({{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden.){% endif %}</div>{% endfor %}
       {% if events|length > 8 %}<details><summary>{{ events|length - 8 }} older events</summary>
-        {% for e in events[8:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
+        {% for e in events[8:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
       </details>{% endif %}
       {% if noise_count %}<div class="meta" style="margin-top:8px">{{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden</div>{% endif %}
     </div>

@@ -112,18 +112,21 @@ The rules behind it:
   comment cannot make the PR agent do anything: what reviewers write is read as data. It has no shell, cannot edit code,
   push or merge.
 - **Two worlds, named everywhere.** Everything on a ticket belongs to **Pokepod (internal)**, what happens on this machine,
-  or to **Jira and GitHub (external)**, what your team and the org see. Chips say whose they are: `Pokepod: Dev`,
-  `Jira: In review`, `GitHub PR #7: changes requested`; the same colours run through the Board, the Sprints and Backlog
-  rows (Pokepod and Jira are separate columns), the ticket page and its history, whose events and comments are tagged
+  or to **Jira and GitHub (external)**, what your team and the org see. Every status is the same one-line chip. Its
+  outline (and, while waiting or running, its fill) is blue for Pokepod and sand for Jira and GitHub; green means good,
+  orange needs you, red failed, and a pulsing dot is running now. A chip standing alone carries a small `POD`, `JIRA` or
+  `GITHUB` label; in a table whose column names the owner it shows only the state. The same chips run through the Board,
+  the Sprints and Backlog rows (Pokepod and Jira are separate columns), the ticket page and its history, whose events and comments are tagged
   Pokepod, Jira or GitHub and can be filtered. "Internal review" is Pokepod's own PR review agent on the local branch;
   "With the org (GitHub review)" is the real pull request, which has its own panel (checks, review state, merge
   readiness) next to the internal one. The ticket page also shows the mapping once: the Pokepod stage and the Jira
   status it sends, and says when Jira disagrees.
-- **A status line on every ticket.** Right under the title: `Running now: dev agent, started 14:02`, `Waiting for the dev
+- **A status line on every ticket.** Right under the title: `Running now: Dev agent, started 14:02`, `Waiting for the Dev
   agent (next pass)`, `Waiting for you: ...`, `Waiting for the org (pull request open)`, or `Nothing to do: <why>`, with a
   **Run <role> agent** button that starts the same run as the Agents page. It is disabled, with the reason beside it,
   while a run is going, work is paused, the ticket waits for you, agents are off or nothing is waiting. The Sprints page
-  has a "Now" column that says the same for every ticket.
+  has a "Now" column that says the same in a few words for every ticket: `Running · PR review`, `Next · Dev`,
+  `You · approve plan`, or a dash when there is nothing to do.
 - **Long comments never get cut off.** Comments in History, Comments (and the backlog page) show a short preview that
   skips `agent: ...` style lines and ends in "..." with Show more / Show less, which opens the whole comment. Ticket keys
   in the Activity log, the running-job tile, toasts and Notifications are links to the ticket.

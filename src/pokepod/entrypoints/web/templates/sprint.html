@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% from "_usage_table.html" import totals, n %}
 {% from "_icons.html" import icon %}
+{% from "_macros.html" import chip %}
 {% block title %}{{ sprint.name }}{% endblock %}
 {% block content %}
 <div class="crumb muted"><a href="/board/sprints">Sprints</a> <span aria-hidden="true">/</span> {{ sprint.name }}</div>
 <section class="shero">
-  <div class="row"><h1>{{ sprint.name }}</h1><span class="chip {{ 'ok' if sprint.state == 'active' else '' }}">{{ sprint.state }}</span></div>
+  <div class="row"><h1>{{ sprint.name }}</h1>{{ chip(sprint.state, state='good' if sprint.state == 'active' else 'neutral') }}</div>
   {% if sprint.goal %}<p>{{ sprint.goal }}</p>{% endif %}
   <p class="muted">{% if sprint.start %}Started {{ sprint.start }}{% endif %}{% if sprint.end %} · planned end {{ sprint.end }}{% endif %}{% if sprint.completed %} · closed {{ sprint.completed }}{% endif %}</p>
   <div class="row progress"><div class="track"><i style="width:{{ vm.percent }}%"></i></div><b>{{ done }} of {{ tickets|length }} merged by the org</b></div>
@@ -17,19 +18,22 @@
   <div class="tile"><i class="sand">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
 </div>
 <h2>Tickets</h2>
-<table>
-  <tr><th>Ticket</th><th>Summary</th><th>Pokepod</th><th>Jira</th><th>Now</th><th>Runs</th><th>Tokens in</th><th>Tokens out</th></tr>
+<div class="table-scroll">
+<table class="sprint-tickets">
+  <tr><th>Ticket</th><th>Summary</th><th>Pokepod</th><th>Jira</th><th>Now</th><th>Runs</th><th class="tok">Tokens in</th><th class="tok">Tokens out</th></tr>
   {% for t in tickets %}
-  <tr><td style="white-space:nowrap"><a href="/board/ticket/{{ t.key }}"><b>{{ t.key }}</b></a></td><td>{{ t.summary }}</td>
-    <td><span class="chip world-{{ t.world }}">{{ t.stage_label }}</span></td>
-    <td><span class="chip world-external">Jira: {{ t.jira_status or 'unknown' }}</span></td>
-    <td class="now">{{ t.now }}</td>
-    <td>{{ n(t.tokens.runs) if t.tokens else "none" }}</td>
-    <td>{{ n(t.tokens.total_input) if t.tokens else "" }}</td><td>{{ n(t.tokens.output) if t.tokens else "" }}</td></tr>
+  <tr><td><a href="/board/ticket/{{ t.key }}"><b>{{ t.key }}</b></a></td><td class="sum" title="{{ t.summary }}">{{ t.summary }}</td>
+    <td>{{ chip(t.stage_label, t.stage_owner, t.stage_state, compact=t.stage_owner == 'pokepod', title=t.stage_title) }}</td>
+    <td>{% if t.jira_status %}{{ chip(t.jira_status, 'jira', t.jira_state, compact=true) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if t.now %}{{ chip(t.now.text, state=t.now.state, title=t.now.title) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if t.tokens %}{{ n(t.tokens.runs) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="tok">{% if t.tokens %}{{ n(t.tokens.total_input) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="tok">{% if t.tokens %}{{ n(t.tokens.output) }}{% else %}<span class="muted">—</span>{% endif %}</td></tr>
   {% else %}
   <tr><td colspan="8" class="muted">No tickets in this sprint.</td></tr>
   {% endfor %}
 </table>
+</div>
 {% if overall.runs %}
 <h2>Tokens by agent <a class="muted" href="/usage/sprint/{{ sprint.id }}" style="font-size:12px;font-weight:400">full breakdown</a></h2>
 {{ totals("Agent", by_agent) }}
@@ -41,7 +45,9 @@
   .shero .track { flex:1; height:8px; border-radius:99px; background:rgba(255,255,255,.7); overflow:hidden; }
   .shero .track i { display:block; height:100%; background:var(--accent); border-radius:99px; }
   .crumb { font-size:13px; margin-bottom:10px; }
-  .chip.world-pokepod { background:var(--lav, #e9e4fb); } .chip.world-external { background:var(--sand, #f3ead9); }
-  td.now { white-space:nowrap; font-size:13px; }
+  .sprint-tickets th, .sprint-tickets td { padding:10px 10px; white-space:nowrap; }
+  .sprint-tickets td.sum { width:100%; max-width:0; min-width:11em; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:1279px) { .sprint-tickets .tok { display:none; } }
+  @media (max-width:999px) { .sprint-tickets th, .sprint-tickets td { padding:10px 7px; } .sprint-tickets td.sum { min-width:7em; } }
 </style>
 {% endblock %}

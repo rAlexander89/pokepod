@@ -7,7 +7,7 @@
   <div class="row between"><b>Agents</b><span class="muted"{% if not paused %} data-job-text="idle" data-busy="1 running"{% endif %}>{% if paused %}paused{% elif state.running %}{% if state.limit > 1 or state.in_flight > 1 %}{{ state.in_flight }} of {{ state.limit }} runs in flight{% else %}1 running{% endif %}{% else %}idle{% endif %}</span></div>
   <div class="faces">{% for initials, name, tone, busy in agents %}<a href="/agents-admin" class="face {{ tone }} {% if busy %}busy{% endif %}" title="{{ name }}{% if busy %} (running){% endif %}">{{ initials }}</a>{% endfor %}</div>
   {% set resting %}{% if needs %}{{ needs|length }} ticket{{ '' if needs|length == 1 else 's' }} waiting on you.{% else %}Nothing is blocked.{% endif %}{% endset %}
-  <p data-job-text="{{ resting }}" data-busy="{job}">{% if state.running %}{{ state.running }}{% else %}{{ resting }}{% endif %}</p>
+  <p data-job-text="{{ resting }}" data-busy="{job}">{% if state.running %}{{ state.running|role_words }}{% else %}{{ resting }}{% endif %}</p>
 </div>
 {% endblock %}
 
@@ -15,7 +15,7 @@
 <div class="hello">
   <div>
     <h1>{{ greeting }}</h1>
-    <p class="muted">{% if paused %}<b>Work is paused</b> since {{ paused_text }}{% if state.running %}, finishing {{ state.running }}{% endif %}.{% else %}<b>Work is running</b><span data-job-text=", waiting for the next change." data-busy=": {job}.">{% if state.running %}: {{ state.running }}.{% else %}, waiting for the next change.{% endif %}</span>{% endif %}
+    <p class="muted">{% if paused %}<b>Work is paused</b> since {{ paused_text }}{% if state.running %}, finishing {{ state.running|role_words }}{% endif %}.{% else %}<b>Work is running</b><span data-job-text=", waiting for the next change." data-busy=": {job}.">{% if state.running %}: {{ state.running|role_words }}.{% else %}, waiting for the next change.{% endif %}</span>{% endif %}
       {% if needs %}{{ needs|length }} ticket{{ ' needs' if needs|length == 1 else 's need' }} you.{% endif %}</p>
   </div>
   <div class="row">
@@ -52,7 +52,7 @@
 {% include "_board.html" %}
 
 <details class="log">
-  <summary>Activity log <span class="muted">{% if state.last %}{{ state.last }}{% endif %}</span></summary>
+  <summary>Activity log <span class="muted">{% if state.last %}{{ state.last|role_words }}{% endif %}</span></summary>
   <div class="panel" id="activity">{% include "_agents_state.html" %}</div>
 </details>
 <p class="envline">
@@ -89,7 +89,6 @@
   .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 15px; margin-bottom:12px; box-shadow:var(--shadow); transition:border-color .15s, transform .15s ease-out; }
   .card.clickable { cursor:pointer; } .card.clickable:hover { border-color:var(--accent-line); transform:translateY(-1px); }
   .card[hidden] { display:none; }
-  .tag { display:inline-block; font-size:11px; font-weight:650; border-radius:7px; padding:3px 9px; }
   .card .sum { display:block; margin-top:11px; color:var(--fg); font-weight:650; text-decoration:none; line-height:1.4; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .card .key { display:block; margin-top:4px; font-size:12px; color:var(--muted); text-decoration:none; }
   .card .reason { margin-top:10px; font-size:12px; color:var(--bad); background:var(--bad-bg); border-radius:10px; padding:7px 10px; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
@@ -168,7 +167,7 @@ document.addEventListener('DOMContentLoaded', function () {
 <div class="box">
   <h2>Needs you</h2>
   {% for t in needs[:4] %}
-  <a class="need" href="/board/ticket/{{ t.key }}"><span class="key {{ t.tone }}">{{ t.key.split('-')[0] }}<b>{{ t.key.split('-')[-1] }}</b></span><span class="what"><b>{{ t.summary }}</b><span>{{ 'Ready to dispatch' if t.can_publish else t.flag_reason or (t.idle.why if t.idle else '') }}</span></span></a>
+  <a class="need" href="/board/ticket/{{ t.key }}"><span class="key {{ t.tone }}">{{ t.key.split('-')[0] }}<b>{{ t.key.split('-')[-1] }}</b></span><span class="what"><b>{{ t.summary }}</b><span>{{ 'Ready to dispatch' if t.can_publish else (t.flag_reason or (t.idle.why if t.idle else ''))|role_words }}</span></span></a>
   {% else %}<p class="muted">Nothing is waiting on you.</p>{% endfor %}
 </div>
 <div class="box">

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Sprints{% endblock %}
 {% block content %}
+{% from "_macros.html" import chip %}
 <div class="page-head">
   <div><h1>Sprints</h1>
     <p class="muted">Your organization runs its sprints. This shows what pokepod has read from Jira.</p></div>
@@ -15,7 +16,7 @@
   {% for s in sprints %}
   <tr>
     <td><a href="/board/sprints/{{ s.id }}"><b>{{ s.name }}</b></a></td>
-    <td><span class="chip {{ 'ok' if s.sprint_state == 'active' else '' }}">{{ s.sprint_state }}</span></td>
+    <td>{{ chip(s.sprint_state, state='good' if s.sprint_state == 'active' else 'neutral') }}</td>
     <td>{{ s.done }} of {{ s.total }}</td>
   </tr>
   {% else %}

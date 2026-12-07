@@ -5,7 +5,7 @@
 <table>
   <tr><th>Agent</th><th>Version</th><th>Last changed</th></tr>
   {% for a in agents %}
-  <tr><td><a href="/agents-admin/{{ a.agent_id }}">{{ a.name }}</a> <span class="muted">{{ a.agent_id }}</span></td>
+  <tr><td><a href="/agents-admin/{{ a.agent_id }}">{{ a.name }}</a></td>
       <td>{{ a.version }}</td><td>{{ a.updated_at_text }}</td></tr>
   {% endfor %}
 </table>

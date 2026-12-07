@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.key }}{% endblock %}
 {% block content %}
+{% from "_macros.html" import chip %}
 {% from "_macros.html" import preview %}
 <style>
   .it-back { color:var(--muted); text-decoration:none; font-size:14px; }
   .it-key { font-family:ui-monospace,Menlo,monospace; color:var(--muted); margin-top:14px; }
   .it-title { margin:4px 0 12px; font-size:26px; }
   .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
-  .chip { padding:4px 10px; border-radius:999px; background:var(--chip); color:var(--muted); font-size:13px; }
-  .chip.todo { background:var(--info-bg); color:var(--info); }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:16px; }
   .card h2 { margin:0 0 12px; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
   .body { white-space:pre-wrap; word-wrap:break-word; line-height:1.55; color:var(--fg); margin:0; font-family:inherit; }
@@ -30,10 +29,10 @@
 <div class="it-key">{{ ticket.key }} · {{ ticket.issue_type or 'Ticket' }}</div>
 <h1 class="it-title">{{ ticket.summary }}</h1>
 <div class="chips">
-  <span class="chip">Jira: {{ ticket.jira_status or 'unknown' }}</span>
-  <span class="chip {{ 'todo' if not ticket.stage }}">{{ stage_label }}</span>
-  {% if ticket.priority %}<span class="chip">{{ ticket.priority }}</span>{% endif %}
-  {% for l in labels %}<span class="chip">{{ l }}</span>{% endfor %}
+  {{ chip(ticket.jira_status or 'unknown', 'jira', jira_tone) }}
+  {{ chip(stage_label, 'pokepod' if not ticket.stage else owner, 'neutral') }}
+  {% if ticket.priority %}{{ chip(ticket.priority) }}{% endif %}
+  {% for l in labels %}{{ chip(l) }}{% endfor %}
 </div>
 
 <div class="card">
@@ -79,7 +78,7 @@
 <div class="card">
   <h2>Comments ({{ comments|length }})</h2>
   {% for c in comments %}
-  <div class="cmt"><div class="who-line"><b style="color:var(--fg)">{{ c.author }}</b> · {{ c.when }}</div>
+  <div class="cmt"><div class="who-line"><b style="color:var(--fg)">{{ c.author|role_name }}</b> · {{ c.when }}</div>
     <div class="body">{{ preview(c.body) }}</div></div>
   {% else %}<div class="hint">No comments.</div>{% endfor %}
 </div>
@@ -87,7 +86,7 @@
 <div class="card">
   <h2>Activity</h2>
   {% for e in events %}
-  <div class="ev">{{ e.when }} · {{ e.actor }} · {{ e.kind }}{% if e.detail %} · {{ e.detail }}{% endif %}</div>
+  <div class="ev">{{ e.when }} · {{ e.actor|role_name }} · {{ e.kind }}{% if e.detail %} · {{ e.detail|role_words }}{% endif %}</div>
   {% else %}<div class="hint">No activity yet.</div>{% endfor %}
 </div>
 {% if stage %}<p><a href="/board/ticket/{{ ticket.key }}" style="color:var(--accent-ink)">Open this ticket in the pipeline →</a></p>{% endif %}

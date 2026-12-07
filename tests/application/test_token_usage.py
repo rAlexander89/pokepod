@@ -78,7 +78,7 @@ def test_backfill_reads_old_logs_once_and_the_pages_show_them(tmp_path):
 
     web = TestClient(create_app(config_path=tmp_path / "workflow.json", db_path=db))
     page = web.get("/usage")
-    assert page.status_code == 200 and "1,205" in page.text and "ready_for_qa" in page.text and "/usage/K-1" in page.text
+    assert page.status_code == 200 and "1,205" in page.text and "Ready for QA" in page.text and "ready_for_qa" not in page.text and "/usage/K-1" in page.text
     ticket = web.get("/usage/K-1")
     assert ticket.status_code == 200 and "Round 1" in ticket.text and "1,205" in ticket.text
     assert web.get("/usage/K-9").status_code == 404
@@ -128,5 +128,5 @@ def test_usage_is_totalled_per_sprint_and_a_carried_over_ticket_is_split(tmp_pat
     assert one.status_code == 200 and "Sprint one" in one.text and "1,011" in one.text and "1,022" not in one.text
     assert "Sprint two" in web.get("/usage/K-1").text
     ticket_rows = one.text.split("By ticket")[1].split("By agent")[0]
-    assert "K-1" in ticket_rows and ">dev<" in ticket_rows  # each ticket is broken down by agent
+    assert "K-1" in ticket_rows and ">Dev<" in ticket_rows  # each ticket is broken down by agent
     assert web.get("/usage/sprint/9").status_code == 404
