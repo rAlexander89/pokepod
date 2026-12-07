@@ -178,7 +178,7 @@ class PipelineBoardViewModel(ViewModel):
     @classmethod
     def load(cls, container) -> "PipelineBoardViewModel":
         settings = container.settings()
-        state = activity.snapshot()
+        state = activity.snapshot(settings.limits.total)
         link = settings.link()
         hosted = link is not None and link.forge not in ("", "local")
         with container.session() as s:
@@ -271,9 +271,8 @@ class TicketLiveViewModel(ViewModel):
         settings = container.settings()
         with container.session() as s:
             status = for_ticket(s, settings, key)
-        running = activity.snapshot()["running"]
-        return cls(ticket={"key": key}, status=status,
-                   other=running if running and not running.startswith(key + " ") else None)
+        others = [j["label"] for j in activity.snapshot()["jobs"] if not j["label"].startswith(key + " ")]
+        return cls(ticket={"key": key}, status=status, other=others[0] if others else None)
 
 
 def board_events(prev_cards: dict, prev_cols: dict, cards: dict, cols: dict) -> list[dict]:
@@ -345,8 +344,10 @@ class PipelineCommands:
                 code = s.run_ticket(settings).execute(plan)
             self.log(f"{key}: {plan.role} finished (exit {code})")
 
-        if not activity.start(f"{key} {plan.role}", work, ticket=key, role=plan.role):
-            notice = "Not started: another action is already running. Try again when it finishes."
+        why = activity.try_start(f"{key} {plan.role}", work, ticket=key, role=plan.role,
+                                 limit=settings.limits.total)
+        if why:
+            notice = f"Not started: {why}."
         else:
             notice = f"Started the {plan.role} agent on {key}. The result appears below and in the Activity log."
         self.log(f"{key}: {notice}")

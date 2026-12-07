@@ -92,3 +92,89 @@ def test_idle_reasons_say_who_can_run_it():
     finished = idle(finished_and_unchanged=True)
     assert finished["can_run"] is True and "The dev agent finished its last run here" in finished["why"]
     assert idle(stage="ready_for_dev", finished_and_unchanged=True) is None
+
+
+# --- how many runs at once ------------------------------------------------------------------------
+
+from pokepod.domain.shared.concurrency import Limits, vet  # noqa: E402
+
+
+def planned(plan):
+    return [(a.key, a.role, a.skipped) for a in plan]
+
+
+def test_the_defaults_plan_exactly_as_before_one_dev_and_the_same_message():
+    tickets = [t("K-1", "in_dev"), t("K-2", "ready_for_dev", 1), t("K-3", "pr_open")]
+    f = {"K-1": facts(), "K-2": facts(), "K-3": facts()}
+    assert plan_pass(tickets, f, Limits(), ()) == plan_pass(tickets, f)
+    assert planned(plan_pass(tickets, f))[1] == ("K-2", "dev", "dev is busy with K-1")
+
+
+def test_two_ready_tickets_both_start_with_a_dev_limit_of_two_and_a_third_waits_naming_the_limit():
+    limits = Limits(total=3, per_role={"dev": 2}, tests_safe=True)
+    tickets = [t("K-1", "ready_for_dev", 1), t("K-2", "ready_for_dev", 2), t("K-3", "ready_for_dev", 3)]
+    plan = plan_pass(tickets, {k: facts() for k in ("K-1", "K-2", "K-3")}, limits)
+    assert [(a.key, a.skipped is None) for a in plan] == [("K-1", True), ("K-2", True), ("K-3", False)]
+    assert "2 of 2 dev runs" in plan[2].skipped and "agents.max_concurrent.dev" in plan[2].skipped
+
+
+def test_a_ticket_in_development_holds_a_dev_slot():
+    limits = Limits(total=3, per_role={"dev": 2}, tests_safe=True)
+    tickets = [t("K-1", "in_dev"), t("K-2", "ready_for_dev", 1), t("K-3", "ready_for_dev", 2)]
+    plan = plan_pass(tickets, {k: facts() for k in ("K-1", "K-2", "K-3")}, limits)
+    assert [a.skipped is None for a in plan] == [True, True, False]
+
+
+def test_runs_already_in_flight_count_against_the_total_and_the_role():
+    limits = Limits(total=2, per_role={"pr_review": 2}, tests_safe=True)
+    tickets = [t("K-1", "pr_open"), t("K-2", "pr_open")]
+    plan = plan_pass(tickets, {"K-1": facts(), "K-2": facts()}, limits, running=[("qa", "K-9")])
+    assert [a.skipped is None for a in plan] == [True, False]
+    assert plan[1].skipped.startswith("2 of 2 runs in flight") and "agents.max_concurrent_runs" in plan[1].skipped
+
+
+def test_a_ticket_already_running_is_not_planned_twice():
+    plan = plan_pass([t("K-1", "pr_open")], {"K-1": facts()}, Limits(total=3), running=[("pr_review", "K-1")])
+    assert plan[0].skipped == "K-1 already has a run in flight"
+
+
+def test_a_role_limit_counts_that_role_only():
+    limits = Limits(total=4, per_role={"pr_review": 2}, tests_safe=True)
+    tickets = [t(f"K-{i}", "pr_open", i) for i in (1, 2, 3)] + [t("K-4", "ready_for_qa", 4)]
+    plan = plan_pass(tickets, {x.key: facts() for x in tickets}, limits)
+    assert [a.skipped is None for a in plan] == [True, True, False, True]
+    assert "pr_review" in plan[2].skipped
+
+
+def test_related_tickets_never_run_together_whatever_the_limits_say():
+    limits = Limits(total=5, per_role={"pr_review": 5}, tests_safe=True)
+    tickets = [t("K-1", "pr_open", 1), t("K-2", "pr_open", 2), t("K-3", "pr_open", 3)]
+    plan = plan_pass(tickets, {"K-1": facts(), "K-2": facts(related=("K-1",)), "K-3": facts()}, limits)
+    assert [a.skipped is None for a in plan] == [True, False, True]
+    assert "K-1" in plan[1].skipped and "same stack" in plan[1].skipped
+    plan = plan_pass(tickets, {"K-1": facts(), "K-2": facts(related=("K-9",)), "K-3": facts()}, limits,
+                     running=[("dev", "K-9")])
+    assert plan[1].skipped is not None  # a related ticket's run in flight holds it back too
+
+
+def test_while_tests_are_not_safe_in_parallel_one_run_at_a_time_uses_them():
+    tickets = [t("K-1", "ready_for_qa", 1), t("K-2", "ready_for_perf_review", 2), t("K-3", "pr_open", 3)]
+    f = {x.key: facts() for x in tickets}
+    plan = plan_pass(tickets, f, Limits(total=3, per_role={"qa": 2}))
+    assert [a.skipped is None for a in plan] == [True, False, True]  # the PR review does not run tests
+    assert "not marked safe to run in parallel" in plan[1].skipped
+    plan = plan_pass(tickets, f, Limits(total=3, tests_safe=True))
+    assert [a.skipped is None for a in plan] == [True, True, True]
+
+
+def test_a_per_role_limit_above_the_total_is_lowered_and_the_person_is_told():
+    total, per_role, messages = vet(2, {"dev": 5, "qa": 1, "staff": 0, "triage": "x"})
+    assert (total, per_role) == (2, {"dev": 2, "qa": 1})
+    assert any("dev limit 5 is above the total 2" in m for m in messages) and len(messages) == 3
+    assert Limits(total=2, per_role={"dev": 9}).limit_for("dev") == 2  # a hand-edited file cannot get past it either
+    assert vet(0)[0] == 1 and vet("many")[0] == 1
+
+
+def test_defaults_per_role():
+    limits = Limits(total=3)
+    assert [limits.limit_for(r) for r in ("dev", "perf_review", "performance", "qa", "pr_review")] == [1, 1, 1, 3, 3]

@@ -272,7 +272,7 @@ def _palettes():
     from pokepod.entrypoints.web.rendering import HERE
     css = (HERE / "templates" / "diff.html").read_text()
     out = {}
-    for name in ("LIGHT", "DARK-AUTO", "DARK-SET"):
+    for name in ("LIGHT",):
         block = css.split(f"/* COLORS-{name} */")[1].split("/* END */")[0]
         out[name] = dict(re.findall(r"--(d-[\w-]+):(#[0-9a-fA-F]{6})", block))
     return out
@@ -285,9 +285,23 @@ PAIRS = [("d-fg", "d-bg"), ("d-num", "d-num-bg"), ("d-hunk-fg", "d-hunk-bg"),
          ("d-add-mark", "d-hunk-bg")]
 
 
-def test_the_diff_colors_pass_wcag_aa_in_light_and_dark():
+def test_the_diff_colors_pass_wcag_aa():
     palettes = _palettes()
-    assert palettes["DARK-AUTO"] == palettes["DARK-SET"] and len(palettes["LIGHT"]) == len(palettes["DARK-AUTO"]) >= 15
+    assert len(palettes["LIGHT"]) >= 15
     for name, p in palettes.items():
         for fg, bg in PAIRS:
             assert contrast(p[fg], p[bg]) >= 4.5, f"{name}: {fg} on {bg} is {contrast(p[fg], p[bg]):.2f}:1"
+
+
+def test_the_diff_page_is_dressed_like_the_rest_of_the_app():
+    """The app is light, with a lavender hero, stat tiles and rounded tables. The diff page uses those, not a theme of its own."""
+    from pokepod.entrypoints.web.rendering import HERE
+    page = (HERE / "templates" / "diff.html").read_text()
+    base = (HERE / "templates" / "base.html").read_text()
+    assert "prefers-color-scheme" not in page and "data-theme" not in page and "color-scheme:dark" not in page
+    assert "prefers-color-scheme" not in base                     # the app itself has no dark theme to follow
+    assert "--hero" in page and 'class="tiles"' in page and 'class="tile"' in page and 'class="subnav' in page
+    assert "var(--shadow)" in page and "border-radius:14px" in page
+    for token, value in (("--d-fg", "--fg"), ("--d-add-mark", "--ok"), ("--d-del-mark", "--bad"), ("--d-hunk-bg", "--lav")):
+        used = re.search(rf"{token}:(#[0-9a-f]{{6}})", page).group(1)
+        assert re.search(rf"{value}:{used}", base), f"{token} is not the app's {value}"

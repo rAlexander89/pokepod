@@ -7,12 +7,14 @@ Each method gathers facts through the injected ports, asks a pure function in
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.delivery import plan_gate, review
 from pokepod.domain.execution import run_history
 from pokepod.domain.delivery.roles import (
@@ -105,16 +107,37 @@ class PipelineService:
 
     # --- one pass ---------------------------------------------------------------------------
 
-    def plan_pass(self) -> list[rules.PlannedAction]:
-        """Which ticket gets which role this pass, and which are held back and why. Empty while paused."""
+    def plan_pass(self, limits: Limits | None = None, running=()) -> list[rules.PlannedAction]:
+        """Which ticket gets which role this pass, and which are held back and why. Empty while paused.
+        `limits` and `running` (the (role, key) pairs in flight) decide how many may start; the default is one at a time."""
         if self._pause.is_paused():
             return []
         rows = [r for r in self._queries.pipeline_rows() if not self._ended(r["key"])]
         stage_of = {r["key"]: r["stage"] for r in rows}
         tickets = [rules.PassTicket(r["key"], r["stage"], tuple(r["flags"]), r["sort_order"], r["sprint_state"])
                    for r in rows]
-        facts = {t.key: self._ticket_facts(t.key, t.stage, stage_of) for t in tickets if rules.is_candidate(t)}
-        return rules.plan_pass(tickets, facts)
+        related = self._related(rows)
+        facts = {t.key: replace(self._ticket_facts(t.key, t.stage, stage_of), related=related.get(t.key, ()))
+                 for t in tickets if rules.is_candidate(t)}
+        return rules.plan_pass(tickets, facts, limits, running)
+
+    def _related(self, rows: list[dict]) -> dict[str, tuple[str, ...]]:
+        """For each ticket, the tickets it never runs beside: its prerequisites, the tickets that wait for it, and those
+        on the same stack."""
+        links: dict[str, set[str]] = {r["key"]: set() for r in rows}
+        for r in rows:
+            parents = set(self._commands.blockers(r["key"]))
+            stacked = self._commands.last_note(r["key"], "stack")
+            if stacked:
+                parents.add(stacked)
+            for p in parents:
+                links[r["key"]].add(p)
+                links.setdefault(p, set()).add(r["key"])
+        # tickets on one stack are related through their shared parent too
+        for key, neighbours in list(links.items()):
+            for a in neighbours:
+                links.setdefault(a, set()).update(neighbours - {a})
+        return {k: tuple(sorted(v - {k})) for k, v in links.items()}
 
     def _work_runs(self, key: str):
         return run_history.without_triage(self._runs.runs_for(key))

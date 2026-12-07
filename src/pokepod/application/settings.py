@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.execution.command_policy import DEFAULT_TIMEOUT, Rule, can_have_run_command
 
 
@@ -34,6 +35,8 @@ class Settings:
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""
+    limits: Limits = Limits()  # how many agent runs may be in flight at once
+    app_base_port: int = 0  # 0: any free port; else the app command's {port} is this plus the run's slot number
     commands: dict = field(default_factory=dict)  # role -> the Rules a person allowed run_command; see commands_for
     command_timeout: int = DEFAULT_TIMEOUT
 
