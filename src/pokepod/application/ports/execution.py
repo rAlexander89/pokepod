@@ -46,6 +46,18 @@ class Toolbox(Protocol):
         """exit_code and the tail of the output."""
         ...
 
+    def repair_commit_keys(self) -> int:
+        """Put the ticket key on the branch's commits that lack it. Refused for a pushed branch. Returns how many changed."""
+        ...
+
+    def reword_commit(self, message: str) -> tuple[str, str]:
+        """Rewrite the tip commit's message on the ticket's own unpushed branch. Returns (old id, new id)."""
+        ...
+
+    def squash_branch(self, message: str) -> tuple[str, str]:
+        """Make the branch's commits one. Same limits as reword_commit. Returns (old tip, new commit)."""
+        ...
+
     def commit(self, message: str) -> str:
         """Commit everything in the worktree to the run's branch. Returns the head commit."""
         ...

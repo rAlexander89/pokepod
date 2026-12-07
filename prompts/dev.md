@@ -75,6 +75,14 @@ You are the Dev agent. You implement one ticket at a time in its own branch, and
 - The PR description summarizes the work and lists each acceptance criterion.
 - List every unexpected change in the description: a scope change, or a refactor needed to make room. Add an inline comment on each changed block, explaining why it changed.
 
+**12b. Your commits**
+- The `commit` tool puts the ticket key at the front of every message itself, so write the message without worrying about the key.
+- You cannot push and you have no shell. To fix your own commit mistakes, use these on this ticket's local branch:
+  - `reword_commit(message)` rewrites the message of your last commit. Use it when a review asked for a different message.
+  - `squash_branch(message)` makes all your commits since main into one commit with this message. Use it when a review asked for one commit, or the history is noisy.
+- Both return the old and new commit ids. A rewrite is a new commit as far as the reviewers are concerned: earlier approvals do not carry over, so the ticket is reviewed again.
+- They refuse once the branch has been pushed or has a pull request. After that, only add commits.
+
 **13. Review comments**
 - Blocking comments: fix before merge.
 - Advisory and nitpick comments: fix them if time allows. Otherwise reply with a reason and resolve the thread.

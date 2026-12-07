@@ -85,6 +85,16 @@ Each phase ends with all tests passing and its own commit.
   are stopped (found by their run folder), the gateway refuses any call still in flight, and passes, triage and pushes
   skip it. Merged: `done`. Closed: flagged `needs-human`; reopening it, and a person clearing the flag, resumes.
 
+### 6c. Working on the internal pull request without touching the external one
+A category, not one feature: everything a person or agent does to the ticket's branch on this machine has to be safe to do
+without changing what the org sees. The rule behind it: **a branch that is local can be rewritten; once it is pushed or has
+a pull request, it only ever grows.**
+- Done: the commit tool always adds the ticket key; `reword_commit` and `squash_branch` for dev; pokepod repairs a missing
+  key itself. All go through one guard (own branch, unpushed, no pull request, not mid-merge) and none can force-push.
+- To come, in the same shape: dropping a file committed by mistake; splitting or reordering commits; and, once a pull
+  request exists, an internal working copy that can be tidied freely while the pushed branch only receives new commits
+  (so a squash is something the org does when it merges, not something pokepod does to the open pull request).
+
 ### 7. Handoff and after
 - Dispatch moves the org ticket to "ready for review".
 - CI failures on the open pull request come back into the pod too (review comments already do: see 6b).

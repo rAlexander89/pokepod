@@ -131,6 +131,32 @@ def test_start_app_needs_a_configured_command(db, tmp_path):
     assert res["isError"] is True
 
 
+def stray_repo(tmp_path, subject):
+    from tests.builders import git
+    repo = tmp_path / "r"; repo.mkdir()
+    git(["init", "-q", "-b", "main"], repo)
+    (repo / "a.txt").write_text("1"); git(["add", "-A"], repo); git(["commit", "-q", "-m", "base"], repo)
+    git(["checkout", "-q", "-b", "pp-ABC-1"], repo)
+    (repo / "a.txt").write_text("2"); git(["commit", "-qam", subject], repo)
+    git(["update-ref", "refs/remotes/origin/main", "main"], repo)
+    return repo
+
+
+def test_pr_review_adds_the_missing_key_itself_to_a_local_branch_and_then_approves(db, tmp_path):
+    repo = stray_repo(tmp_path, "chore(deps): remove an unused package")
+    res = call(gw(db, role="pr_review", worktree=repo), "approve_ticket")
+    assert res["isError"] is False
+    from tests.builders import git
+    assert git(["log", "-1", "--format=%s"], repo) == "ABC-1: chore(deps): remove an unused package"
+
+
+def test_pr_review_will_not_rename_another_tickets_commit_into_this_ones(db, tmp_path):
+    repo = stray_repo(tmp_path, "ABC-2: someone else's change")
+    res = call(gw(db, role="pr_review", worktree=repo), "approve_ticket")
+    text = res["content"][0]["text"]
+    assert res["isError"] is True and "not approving" in text and "another ticket" in text and "someone else's change" in text
+
+
 def test_pr_review_will_not_approve_a_branch_with_stray_commits(db, tmp_path):
     import subprocess as sp
     from tests.builders import git, GIT_ENV
@@ -138,7 +164,7 @@ def test_pr_review_will_not_approve_a_branch_with_stray_commits(db, tmp_path):
     git(["init", "-q", "-b", "main"], repo)
     (repo / "a.txt").write_text("1"); git(["add", "-A"], repo); git(["commit", "-q", "-m", "base"], repo)
     git(["checkout", "-q", "-b", "pp-ABC-1"], repo)
-    (repo / "a.txt").write_text("2"); git(["commit", "-qam", "unrelated listing change"], repo)
+    (repo / "a.txt").write_text("2"); git(["commit", "-qam", "ABC-2: unrelated listing change"], repo)
     git(["update-ref", "refs/remotes/origin/main", "main"], repo)
     g = gw(db, role="pr_review", worktree=repo)
     res = call(g, "approve_ticket")
@@ -324,3 +350,25 @@ def test_a_reopened_pull_request_lets_the_tools_work_again(dispatched, tmp_path)
         s.tickets.record_note("ABC-1", "harness", review.ENDED, "closed")
         s.tickets.record_note("ABC-1", "harness", review.ENDED, "open")
     assert call(gw(dispatched, role="dev"), "get_ticket")["isError"] is False
+
+
+def test_only_dev_has_the_rewrite_tools_and_no_role_has_a_shell():
+    from pokepod_claude_code.runner import PROFILES
+    for role, spec in PROFILES.items():
+        names = set(spec["allowed_tools"])
+        assert ("mcp__gateway__reword_commit" in names) == (role == "dev"), role
+        assert ("mcp__gateway__squash_branch" in names) == (role == "dev"), role
+        assert "Bash" not in names and "Bash" not in spec["builtin_tools"], role
+    offered = {t["name"] for t in gateway_server.TOOLS}
+    assert {"reword_commit", "squash_branch"} <= offered and "force_push" not in offered
+
+
+def test_the_gateway_refuses_a_rewrite_from_any_other_role(db, tmp_path):
+    repo = stray_repo(tmp_path, "ABC-1: a change")
+    for role in ("qa", "pr_review", "staff"):
+        res = call(gw(db, role=role, worktree=repo), "reword_commit", {"message": "x"})
+        assert res["isError"] is True and "only the dev agent" in res["content"][0]["text"], role
+    res = call(gw(db, role="dev", worktree=repo), "reword_commit", {"message": "a better message"})
+    assert res["isError"] is False
+    from tests.builders import git
+    assert git(["log", "-1", "--format=%s"], repo) == "ABC-1: a better message"

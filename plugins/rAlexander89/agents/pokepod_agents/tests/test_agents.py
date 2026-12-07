@@ -271,3 +271,44 @@ def test_the_planning_prompt_leads_an_agent_to_say_what_it_could_not_read_which_
     from pokepod.application.delivery.plan import limitations
     text = AgentRepository(db).current("staff").system_prompt
     assert "could not read the attached transcript" in text and limitations("I could not read the attached transcript.")
+
+
+# --- dev and its commits ----------------------------------------------------------------------------------------------------
+
+def test_the_dev_seed_says_the_commit_tool_adds_the_key_and_what_reword_and_squash_do(db):
+    text = AgentRepository(db).current("dev").system_prompt
+    assert "puts the ticket key at the front of every message itself" in text and "`reword_commit(message)`" in text
+    assert "`squash_branch(message)`" in text and "cannot push" in text and "refuse once the branch has been pushed" in text
+    assert text.index("**12b. Your commits**") < text.index("**13. Review comments**")
+    from pathlib import Path
+    assert "reword_commit" in (Path(__file__).resolve().parents[5] / "prompts" / "dev.md").read_text()
+    assert "reword_commit" not in AgentRepository(db).current("qa").system_prompt
+
+
+def test_an_older_database_gets_the_commit_note_as_a_new_dev_version_keeping_edits_skills_and_grants(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:8]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    repo = AgentRepository(conn)
+    stripped = repo.current("dev").system_prompt.replace("reword_commit", "x").replace("**12b. Your commits**", "**12b. Other**")
+    repo.update("dev", system_prompt=stripped + "\n\nA line the person added.", personality="terse", model="m1",
+                tool_grants=("get_ticket", "commit", "run_tests"), bot_email="d@bots.test", skills=("team-style",))
+    before = {a: repo.current(a) for a in ("dev", "qa")}
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    now = repo.current("dev")
+    assert now.version == before["dev"].version + 1 and "`reword_commit(message)`" in now.system_prompt
+    assert "A line the person added." in now.system_prompt and (now.personality, now.model, now.bot_email, now.skills) == ("terse", "m1", "d@bots.test", ("team-style",))
+    assert now.tool_grants == ("get_ticket", "commit", "run_tests", "reword_commit", "squash_branch")
+    assert repo.history("dev")[1].system_prompt == before["dev"].system_prompt and repo.current("qa").version == before["qa"].version
+    conn.close()
+
+
+def test_a_dev_with_no_explicit_grants_stays_that_way_and_a_second_run_adds_nothing(db):
+    from pokepod_agents.schema import _dev_knows_its_commit_tools as step
+    assert AgentRepository(db).current("dev").tool_grants == ()
+    before = db.execute(f"select count(*) from {TABLE}").fetchone()
+    step(db)
+    step(db)
+    assert db.execute(f"select count(*) from {TABLE}").fetchone() == before

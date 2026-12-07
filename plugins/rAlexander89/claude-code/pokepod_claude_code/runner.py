@@ -35,8 +35,8 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "commit", "post_comment",
-            "start_app", "fetch_local", "stop_app", "request_perf_check"),
+            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "commit", "reword_commit", "squash_branch",
+            "post_comment", "start_app", "fetch_local", "stop_app", "request_perf_check"),
     },
     "perf_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],

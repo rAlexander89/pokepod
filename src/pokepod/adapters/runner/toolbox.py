@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod.adapters.env import local_app
+from pokepod.adapters.runner.commits import BranchRewriter, with_key
 from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 
@@ -42,6 +43,19 @@ class WorktreeToolbox:
     def stray_commits(self) -> tuple[bool, list[str]]:
         return GitWorkspace(self._worktree).stray_commits(self._key)
 
+    def _rewriter(self) -> BranchRewriter:
+        return BranchRewriter(self._worktree, self._key)
+
+    def repair_commit_keys(self) -> int:
+        """Add the ticket key to the branch's commits that lack it. Local, unpushed branches only. Returns how many."""
+        return self._rewriter().add_the_key()
+
+    def reword_commit(self, message: str) -> tuple[str, str]:
+        return self._rewriter().reword(message)
+
+    def squash_branch(self, message: str) -> tuple[str, str]:
+        return self._rewriter().squash(message)
+
     def diff(self, path: str = "") -> tuple[str, str]:
         if self._worktree is None:
             raise ValueError("no worktree for this run")
@@ -66,8 +80,7 @@ class WorktreeToolbox:
             marked = [f for f in unmerged if _has_conflict_markers(wt / f)]
             if marked:
                 raise RuntimeError(f"resolve the conflict markers first: {', '.join(marked)}")
-            if self._key not in message:  # every commit the branch adds carries the ticket key
-                message = f"{self._key}: {message}"
+        message = with_key(self._key, message)  # every commit the branch adds carries the ticket key, merge or not
         subprocess.run(["git", "add", "-A"], cwd=wt, check=True, capture_output=True)
         proc = subprocess.run(["git", "commit", "-m", message], cwd=wt, capture_output=True, text=True, check=False)
         if proc.returncode != 0 and "nothing to commit" not in (proc.stdout + proc.stderr):
