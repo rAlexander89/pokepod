@@ -69,6 +69,7 @@ from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
 from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.delivery.publish import PublishService, PublishTarget
+from pokepod.application.delivery.review import ReviewDesk
 from pokepod.application.execution.agent import AgentRunService
 from pokepod.application.harness.cycle import BackgroundWork, HarnessCycle
 from pokepod.application.harness.jira import JiraService
@@ -369,6 +370,10 @@ class Session:
         return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
                               target=target, pull_requests=self.pull_requests)
 
+    def review_desk(self) -> ReviewDesk:
+        """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
+        return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url)
+
     @property
     def pull_requests(self) -> PullRequests:
         return self._c.overrides.pull_requests or _PullRequests(_cached_status(lambda url: self.forge_for_url(url).pr_status(url)))
@@ -427,7 +432,7 @@ class Session:
         return HarnessCycle(
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
             integration=self.integration(s), publish=self.publish(s), tasks=tasks,
-            work=self._c.background_work(s), log=self._c.log)
+            work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk())
 
 
 class _PullRequests:

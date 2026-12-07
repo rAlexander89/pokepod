@@ -11,8 +11,11 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.delivery import review
 from pokepod.domain.execution import run_history
-from pokepod.domain.delivery.roles import PAUSABLE, REFINEMENT_STAGES, STAGE_ROLE, next_refinement_role, unmet_blockers
+from pokepod.domain.delivery.roles import (
+    PAUSABLE, PR_AGENT_ROLE, PR_AGENT_STAGES, REFINEMENT_STAGES, STAGE_ROLE, next_refinement_role, unmet_blockers,
+)
 
 HARNESS = "harness"
 
@@ -111,11 +114,27 @@ class PipelineService:
                 flag_reason=(flag.get("detail") or "") if flag else "", idle_after_run=idle)
         return rules.plan_triage(tickets, facts)
 
+    def _pr_work(self, key: str, stage: str) -> bool:
+        """Whether the PR agent has something to do for this ticket: reviewers waiting for an answer on the open pull
+        request, or a pull request that has no title and description yet. A run that finished and changed nothing does
+        not run again until something does (a new review comment is a change)."""
+        if stage == "dispatched":
+            work = bool(review.pending(self._commands.last_note(key, review.ITEMS),
+                                       self._commands.last_note(key, review.HANDLED)))
+        elif stage == "ready_to_dispatch" and not self._commands.last_note(key, "pr"):
+            head = self._workspace.branch_head(key)
+            work = head is not None and review.draft_for(self._commands.last_note(key, review.DRAFT), head) is None
+        else:
+            work = False
+        return work and not self._finished_and_unchanged(key, stage)
+
     def _ticket_facts(self, key: str, stage: str, stage_of: dict[str, str]) -> rules.TicketFacts:
         in_refinement = stage in REFINEMENT_STAGES
         return rules.TicketFacts(
+            pr_work=self._pr_work(key, stage) if stage in PR_AGENT_STAGES else False,
             refinement_role=self.refinement_role(key) if in_refinement else None,
-            finished_and_unchanged=False if in_refinement else self._finished_and_unchanged(key, stage),
+            finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
+            else self._finished_and_unchanged(key, stage),
             product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
             failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
@@ -146,7 +165,8 @@ class PipelineService:
             return None
         stage = row["stage"]
         in_refinement = stage in REFINEMENT_STAGES
-        role = self.refinement_role(key) if in_refinement else STAGE_ROLE.get(stage)
+        role = (self.refinement_role(key) if in_refinement
+                else PR_AGENT_ROLE if stage in PR_AGENT_STAGES else STAGE_ROLE.get(stage))
         return rules.idle_reason(rules.IdleFacts(
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,
@@ -154,5 +174,7 @@ class PipelineService:
             failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), self._queries.stage_by_key()))
             if stage == "ready_for_dev" else (),
-            finished_and_unchanged=False if in_refinement else self._finished_and_unchanged(key, stage),
+            finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
+            else self._finished_and_unchanged(key, stage),
+            pr_work=self._pr_work(key, stage) if stage in PR_AGENT_STAGES else False,
         ))

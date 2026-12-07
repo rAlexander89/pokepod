@@ -8,7 +8,7 @@ error record, or the triage agent can read.
 from __future__ import annotations
 
 from pokepod.domain.board.moves import ALLOWED_MOVES, TRIAGE_TARGETS
-from pokepod.domain.delivery.roles import REFINEMENT_STAGES, STAGE_ROLE
+from pokepod.domain.delivery.roles import PR_AGENT_ROLE, PR_AGENT_STAGES, REFINEMENT_STAGES, STAGE_ROLE
 from pokepod.domain.shared.stage import WORKFLOW_ORDER, Stage
 
 # What each actor does. This is the one place the duties are written down.
@@ -21,6 +21,8 @@ DUTIES: dict[str, str] = {
     "qa": "tests the change in the running app, approves it, or sends it back to dev",
     "performance": "optimizes performance when a performance check is requested",
     "harness": "moves tickets between the automatic stages, tries finished tickets together in pp-dev, and opens the pull request when the person dispatches it",
+    "pr_agent": "drafts the pull request's description, then answers its reviewers: replies with reasons to changes it will "
+                "not make, and sends feedback worth acting on back to refinement",
     "triage": "diagnoses a stuck ticket, writes a note, and sends it back to an earlier stage",
 }
 
@@ -29,6 +31,8 @@ def runners(stage: str) -> tuple[str, ...]:
     """The roles that run at a stage. Empty when the harness moves the ticket on by itself."""
     if stage in REFINEMENT_STAGES:
         return ("product", "staff")
+    if Stage(stage) in PR_AGENT_STAGES:
+        return (str(PR_AGENT_ROLE),)  # when there is something for it to do: see TicketFacts.pr_work
     role = STAGE_ROLE.get(Stage(stage))
     return (str(role),) if role else ()
 

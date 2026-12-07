@@ -12,11 +12,19 @@ SHA = "f" * 40
 class Forge:
     name = "github"
 
-    def __init__(self):
-        self.opened, self.bases, self.retargeted = [], [], []
+    def __init__(self, reviewers=True, comment_ok=True):
+        self.opened, self.bases, self.retargeted, self.comments, self.asked = [], [], [], [], []
+        self.bodies = []
+        self.reviewers, self.comment_ok = reviewers, comment_ok
+
+    def comment_pr(self, url, body):
+        self.comments.append((url, body)); return self.comment_ok
+
+    def rerequest_review(self, url):
+        self.asked.append(url); return self.reviewers
 
     def open_pr(self, repo, branch, title, body, base="main"):
-        self.opened.append((repo, branch, title)); self.bases.append(base); return "https://h/p/1"
+        self.opened.append((repo, branch, title)); self.bases.append(base); self.bodies.append(body); return "https://h/p/1"
 
     def retarget_pr(self, url, base):
         self.retargeted.append((url, base)); return True
@@ -158,3 +166,96 @@ def test_once_the_parent_is_merged_the_stacked_pull_request_can_be_retargeted_to
         svc.retarget("K-2", confirm=False)
     svc.retarget("K-2", confirm=True)
     assert forge.retargeted == [("https://h/p/1", "main")] and not svc.needs_retarget("K-2")
+
+
+# --- a pull request that is already open gets the new commits, not a second pull request ----------------------------
+
+class Open(Prs):
+    def __init__(self, state="OPEN"):
+        super().__init__()
+        self.state = state
+
+    def status(self, url):
+        return {"ok": True, "merged": False, "state": self.state}
+
+
+def second_round(board_parts, forge=None, workspace=None, prs=None):
+    state, commands = board_parts
+    forge = forge or Forge()
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    commands.record_note("K-1", "harness", "pr", "https://h/p/1")
+    workspace = workspace or Workspace()
+    return forge, workspace, publisher(state, commands, forge, workspace, prs=prs or Open()), state, commands
+
+
+def test_a_ticket_with_an_open_pull_request_pushes_to_it_and_asks_the_reviewers_to_look_again(board_parts):
+    forge, ws, svc, state, commands = second_round(board_parts)
+    assert svc.open_pull_request("K-1", confirm=True) == "https://h/p/1"
+    assert forge.opened == [] and ws.pushed == ["K-1"]  # no second pull request
+    assert forge.asked == ["https://h/p/1"] and "pushed" in forge.comments[0][1].lower()
+    assert commands.last_note("K-1", "pushed") == "h" * 40
+    assert state.tickets["K-1"].stage == "dispatched" and commands.last_note("K-1", "pr") == "https://h/p/1"
+
+
+def test_when_nobody_can_be_asked_the_push_still_lands_and_the_ticket_says_so(board_parts):
+    forge, ws, svc, state, commands = second_round(board_parts, forge=Forge(reviewers=False, comment_ok=False))
+    svc.open_pull_request("K-1", confirm=True)
+    bodies = [c["body"] for c in state.comments]
+    assert state.tickets["K-1"].stage == "dispatched" and ws.pushed == ["K-1"]
+    assert any("comment on it could not be posted" in b for b in bodies) and any("Nobody could be asked" in b for b in bodies)
+
+
+@pytest.mark.parametrize("pr_state", ["CLOSED", "MERGED"])
+def test_a_pull_request_that_is_no_longer_open_is_not_pushed_to(board_parts, pr_state):
+    forge, ws, svc, state, commands = second_round(board_parts, prs=Open(pr_state))
+    with pytest.raises(PublishBlocked, match="is not open"):
+        svc.open_pull_request("K-1", confirm=True)
+    assert ws.pushed == [] and state.tickets["K-1"].stage == "ready_to_dispatch"
+
+
+def test_a_follow_up_conflicting_with_main_goes_back_to_dev_unpushed(board_parts):
+    forge, ws, svc, state, commands = second_round(board_parts, workspace=Workspace(conflicts=["a.py"]))
+    with pytest.raises(PublishBlocked, match="sent back to dev"):
+        svc.open_pull_request("K-1", confirm=True)
+    assert ws.pushed == [] and state.tickets["K-1"].stage == "in_dev"
+
+
+def test_a_follow_up_needs_the_commit_to_have_passed_in_pp_dev_and_a_confirm(board_parts):
+    forge, ws, svc, state, commands = second_round(board_parts)
+    with pytest.raises(PublishBlocked, match="explicit confirm"):
+        svc.open_pull_request("K-1", confirm=False)
+    commands.record_note("K-1", "harness", "ppdev", "ok:" + "0" * 40)
+    with pytest.raises(PublishBlocked, match="has not passed in pp-dev"):
+        svc.open_pull_request("K-1", confirm=True)
+    assert ws.pushed == []
+
+
+def test_the_tickets_waiting_to_push_are_those_with_an_open_pull_request_and_no_flag(board_parts):
+    forge, ws, svc, state, commands = second_round(board_parts)
+    state.add_ticket("K-2", "ready_to_dispatch")                       # never dispatched: the person's button
+    state.add_ticket("K-3", "ready_to_dispatch", flags=["needs-human"])
+    commands.record_note("K-3", "harness", "pr", "https://h/p/3")      # flagged: held
+    assert svc.awaiting_update() == ["K-1"]
+
+
+def test_the_description_the_pr_agent_wrote_for_this_commit_is_what_the_pull_request_opens_with(board_parts):
+    from pokepod.domain.delivery import review
+    state, commands = board_parts
+    forge = Forge()
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    svc = publisher(state, commands, forge)
+    commands.record_note("K-1", "pr_agent", review.DRAFT, review.draft_note("h" * 40, "K-1: Search by title", "Adds title search."))
+    svc.open_pull_request("K-1", confirm=True)
+    assert forge.opened[0][2] == "K-1: Search by title"
+    assert forge.bodies[0].startswith("Adds title search.") and "Generated with [Claude Code]" in forge.bodies[0]
+
+
+def test_a_draft_for_another_commit_is_not_used(board_parts):
+    from pokepod.domain.delivery import review
+    state, commands = board_parts
+    forge = Forge()
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    svc = publisher(state, commands, forge)
+    commands.record_note("K-1", "pr_agent", review.DRAFT, review.draft_note("old" * 13, "stale title", "stale"))
+    svc.open_pull_request("K-1", confirm=True)
+    assert forge.opened[0][2] == "K-1: add search" and "Passed internal review and QA." in forge.bodies[0]

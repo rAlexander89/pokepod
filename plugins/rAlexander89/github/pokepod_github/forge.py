@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .checks import pairs_state as checks_state
+from .reviews import decode_pages, feedback, pr_parts, reviewers_to_ask
 
 Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
@@ -57,6 +58,83 @@ class GitHub:
 
     def retarget_pr(self, url: str, base: str) -> bool:
         return self.runner(["gh", "pr", "edit", url, "--base", base], Path(".")).returncode == 0
+
+    # --- reviews: what reviewers said, and the answers --------------------------------------------------
+
+    def _api(self, path: str, *, method: str = "GET", body: str | None = None, paginate: bool = False,
+             fields: list[tuple[str, str]] | None = None):
+        argv = ["gh", "api", path] + (["--paginate"] if paginate else []) + (["-X", method] if method != "GET" else [])
+        if body is not None:
+            argv += ["-f", f"body={body}"]
+        for name, value in fields or []:
+            argv += ["-f", f"{name}={value}"]
+        proc = self.runner(argv, Path("."))
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or f"gh api {path} failed").strip()[-300:])
+        return decode_pages(proc.stdout) if paginate else json.loads(proc.stdout or "{}")
+
+    def pr_feedback(self, url: str) -> dict:
+        """The pull request's review state and the reviewers' words, with the signed-in user's own and bots' left out."""
+        parts = pr_parts(url)
+        if parts is None:
+            return {"ok": False, "error": f"not a GitHub pull request address: {url}"}
+        owner, repo, number = parts
+        base = f"repos/{owner}/{repo}"
+        try:
+            view = self.runner(["gh", "pr", "view", url, "--json", "state,reviewDecision"], Path("."))
+            if view.returncode != 0:
+                raise RuntimeError((view.stderr or "gh pr view failed").strip()[-300:])
+            return feedback(json.loads(view.stdout or "{}"), str(self._api("user").get("login", "")),
+                            self._api(f"{base}/pulls/{number}/reviews", paginate=True),
+                            self._api(f"{base}/pulls/{number}/comments", paginate=True),
+                            self._api(f"{base}/issues/{number}/comments", paginate=True))
+        except (RuntimeError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+
+    def reply_to_review(self, url: str, item_key: str, body: str) -> bool:
+        """Answer one item: an inline comment gets a reply in its thread; a review or a conversation comment gets a
+        comment on the pull request."""
+        parts = pr_parts(url)
+        kind, _, ident = item_key.partition(":")
+        if parts is None or not ident.isdigit():
+            return False
+        owner, repo, number = parts
+        path = (f"repos/{owner}/{repo}/pulls/{number}/comments/{ident}/replies" if kind == "inline"
+                else f"repos/{owner}/{repo}/issues/{number}/comments")
+        try:
+            self._api(path, method="POST", body=body)
+            return True
+        except RuntimeError:
+            return False
+
+    def rerequest_review(self, url: str) -> bool:
+        """Ask everyone who reviewed (except the author and bots) to look again. False when nobody reviewed, or GitHub
+        refused."""
+        parts = pr_parts(url)
+        if parts is None:
+            return False
+        owner, repo, number = parts
+        try:
+            view = self.runner(["gh", "pr", "view", url, "--json", "author"], Path("."))
+            author = (json.loads(view.stdout or "{}").get("author") or {}).get("login", "") if view.returncode == 0 else ""
+            names = reviewers_to_ask(self._api(f"repos/{owner}/{repo}/pulls/{number}/reviews", paginate=True), author)
+            if not names:
+                return False
+            self._api(f"repos/{owner}/{repo}/pulls/{number}/requested_reviewers", method="POST",
+                      fields=[("reviewers[]", n) for n in names])
+            return True
+        except (RuntimeError, ValueError):
+            return False
+
+    def comment_pr(self, url: str, body: str) -> bool:
+        parts = pr_parts(url)
+        if parts is None:
+            return False
+        try:
+            self._api(f"repos/{parts[0]}/{parts[1]}/issues/{parts[2]}/comments", method="POST", body=body)
+            return True
+        except RuntimeError:
+            return False
 
     def merge_pr(self, url: str) -> bool:
         return self.runner(["gh", "pr", "merge", url, "--merge"], Path(".")).returncode == 0

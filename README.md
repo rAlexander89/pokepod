@@ -24,8 +24,8 @@ Each ticket moves through these stages. Agents move it forward; only you move it
 | `ready_for_perf_review` | performance review | Reads the diff for performance problems. |
 | `ready_for_qa` | QA | Runs the app and the tests, checks the acceptance criteria, writes regression tests. |
 | `qa_approved` | the harness | Tries the ticket together with the others that passed, on `pp-dev`, and runs your tests there. |
-| `ready_to_dispatch` | you | It passed everything. You press **Dispatch PR**. |
-| `dispatched` | the org | The pull request is open on your org's repo. |
+| `ready_to_dispatch` | PR agent, then you | It passed everything. The PR agent writes the pull request's title and description. You press **Dispatch PR**. |
+| `dispatched` | PR agent, the org | The pull request is open on your org's repo. The PR agent answers its reviewers (see below). |
 | `done` | the org | The org merged it. Pocket Pod notices and closes the ticket. |
 
 The rules behind it:
@@ -51,6 +51,20 @@ The rules behind it:
 - **Stacked pull requests.** A ticket that depends on one unfinished ticket branches from that ticket's `pp-` branch.
   Its PR targets the parent's branch, and is dispatched only after the parent's PR exists. When the org merges the
   parent, a **Retarget to main** button appears on the child. Cards say "Stacked on X" or "Targets main".
+- **The PR agent** is the one point of contact with your source control. After you dispatch, pokepod reads the pull
+  request's reviews and comments (GitHub, through `gh`). For each thing a reviewer wrote, the PR agent decides:
+  - **Worth acting on:** it replies with one line, writes the feedback on the internal ticket ("Review feedback to
+    address: ..."), and sends the ticket back to `in_refinement`. Product and staff plan only those changes, dev builds
+    them, and the ticket runs the usual review, QA and pp-dev again.
+  - **Not worth acting on:** it replies to the reviewer with its reason, politely and specifically.
+  When the ticket is back at `ready_to_dispatch`, pokepod pushes the new commits to the **same** pull request (never a
+  second one), comments on it, and asks the people who reviewed to look again. This repeats until the repo's own
+  rules call the pull request approved ("two approvals" or whatever the branch rules say; pokepod reads GitHub's
+  decision, it keeps no count of its own), and then it waits for the org to merge.
+- **What goes out without a button:** you press Dispatch PR for the first pull request. After that, the PR agent's
+  replies and the follow-up pushes go out on their own, as you (through your `gh` login), each ending with a note
+  that it was written with Claude Code. Pause work and the kill switch stop all of it. A comment cannot make the PR
+  agent do anything: what reviewers write is read as data. It has no shell, cannot edit code, push or merge.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names
@@ -148,7 +162,8 @@ pokepod --help                           # everything else
 - `pokepod serve`, an install script, and `pokepod update`, so the steps above become one command each
 - Keeping your data in `~/.pokepod` instead of the folder you run from
 - An internal pull request page with line comments from the bots
-- Moving your org ticket to "ready for review" at dispatch, and handling your org's review comments
+- Moving your org ticket to "ready for review" at dispatch
+- Review comments on GitLab merge requests (the PR agent reads GitHub only so far)
 - A native Windows port
 
 See `docs/pocket-pod-plan.md`.

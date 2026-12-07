@@ -15,7 +15,8 @@ from pokepod.domain.execution import agent_run, gateway_rules
 
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
-                 toolbox: Toolbox, app: AppSession):
+                 toolbox: Toolbox, app: AppSession, desk=None):
+        self._desk_factory = desk  # builds the review desk when the PR agent first needs it
         self.role = role
         self.key = key
         self._commands = commands
@@ -98,6 +99,27 @@ class RunTools:
         self._commands.move_stage(self.key, "in_dev", self.role, reason)
         self._commands.add_comment(self.key, self.role, reason)
         return {"moved_to": "in_dev"}
+
+    # --- the pull request (PR agent only) -----------------------------------------------------
+
+    def _desk(self):
+        if str(self.role) != "pr_agent":
+            raise PermissionError("only the PR agent works with the pull request")
+        if self._desk_factory is None:
+            raise BoardError("the pull request desk is not available in this run")
+        return self._desk_factory()
+
+    def get_pr_feedback(self) -> dict:
+        return self._desk().feedback(self.key)
+
+    def reply_to_review(self, item: str, body: str) -> dict:
+        return self._desk().reply(self.key, item, body)
+
+    def request_rework(self, summary: str, items: list[str]) -> dict:
+        return self._desk().request_rework(self.key, summary, list(items or []))
+
+    def draft_pull_request(self, title: str, body: str) -> dict:
+        return self._desk().draft(self.key, self._toolbox.head(), title, body)
 
     # --- the worktree ----------------------------------------------------------------------
 

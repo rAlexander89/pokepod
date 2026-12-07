@@ -8,7 +8,7 @@ from pokepod.application.delivery import integration
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import run_history
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
-from pokepod.entrypoints.web.viewmodels.pipeline import stack_text
+from pokepod.entrypoints.web.viewmodels.pipeline import review_text, stack_text
 
 
 @dataclass
@@ -25,6 +25,7 @@ class PrCardViewModel(ViewModel):
     stage: str = ""
     pp_dev: str = ""  # whether the commit has passed in pp-dev
     stack: str = ""
+    review: str = ""  # the review state of the open pull request, and the comments waiting for an answer
 
     @classmethod
     def load(cls, container, key: str) -> "PrCardViewModel | None":
@@ -51,7 +52,7 @@ class PrCardViewModel(ViewModel):
                 approved=", ".join(approvals) if approvals else "none at this commit",
                 last_run="ok" if tests == 0 else "not ok" if tests is not None else "none",
                 stage=ticket.stage, pp_dev="passed at this commit" if passed else "not yet at this commit",
-                stack=stack_text(s.publish(settings), key))
+                stack=stack_text(s.publish(settings), key), review=review_text(s.tickets, key))
 
     @staticmethod
     def diff(container, key: str) -> str:

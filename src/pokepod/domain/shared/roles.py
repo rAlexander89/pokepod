@@ -16,7 +16,7 @@ class Role(StrEnum):
     QA = "qa"
     PERFORMANCE = "performance"
     TRIAGE = "triage"
-
+    PR_AGENT = "pr_agent"  # the point of contact with the source control: drafts the pull request, answers reviewers
 
 class Actor(StrEnum):
     """A non-agent actor. A role is also an actor, so history records `actor` as plain text."""

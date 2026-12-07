@@ -82,6 +82,19 @@ class GitLab:
         except RuntimeError:
             return False
 
+    # Reading reviews and answering them is built for GitHub first.
+    def pr_feedback(self, url: str) -> dict:
+        return {"ok": False, "error": "reading reviews is not supported for GitLab yet"}
+
+    def reply_to_review(self, url: str, item_key: str, body: str) -> bool:
+        return False
+
+    def comment_pr(self, url: str, body: str) -> bool:
+        return False
+
+    def rerequest_review(self, url: str) -> bool:
+        return False
+
     def merge_pr(self, url: str) -> bool:
         try:
             project, iid = self._mr_parts(url)

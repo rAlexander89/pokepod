@@ -57,8 +57,15 @@ def failed_in_a_row(runs: list[AgentRunRecord], stage: str) -> int:
 
 
 def product_rounds(runs: list[AgentRunRecord]) -> int:
-    """How many times the product agent has run on the ticket, at any stage."""
-    return sum(1 for r in runs if r.role == "product")
+    """How many times the product agent has run in the ticket's current stay in refinement. `runs` is newest first.
+    A run at another stage ends the count: a ticket sent back from review starts refinement again with a clean count,
+    so earlier rounds never push it past the limit."""
+    n = 0
+    for r in runs:
+        if r.stage != "in_refinement":
+            break
+        n += r.role == "product"
+    return n
 
 
 def last_exit_code(runs: list[AgentRunRecord], role: str | None = None) -> int | None:

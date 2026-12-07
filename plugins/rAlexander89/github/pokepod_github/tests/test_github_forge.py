@@ -98,3 +98,118 @@ def test_jobs_carry_their_steps_with_lowercase_states():
     jobs = GitHub(runner=lambda argv, cwd: subprocess.CompletedProcess(argv, 0, stdout=json.dumps(payload), stderr="")).jobs("o/r", "5")
     assert jobs[0]["steps"] == [{"name": "Migrate", "status": "completed", "conclusion": "success"},
                                 {"name": "Ship", "status": "in_progress", "conclusion": ""}]
+
+
+# --- reviews ----------------------------------------------------------------------------------------------------
+
+PR = "https://github.com/acme/app/pull/7"
+
+
+def user(login, bot=False):
+    return {"login": login, "type": "Bot" if bot else "User"}
+
+
+REVIEWS = [
+    {"id": 1, "user": user("sam"), "state": "CHANGES_REQUESTED", "body": "Please add a test", "submitted_at": "2026-12-01T10:00:00Z"},
+    {"id": 2, "user": user("ana"), "state": "APPROVED", "body": "", "submitted_at": "2026-12-01T11:00:00Z"},
+    {"id": 3, "user": user("sam"), "state": "COMMENTED", "body": "  ", "submitted_at": "2026-12-01T12:00:00Z"},
+    {"id": 4, "user": user("me"), "state": "COMMENTED", "body": "my own words", "submitted_at": "2026-12-01T13:00:00Z"},
+]
+INLINE = [{"id": 11, "user": user("sam"), "body": "rename this", "path": "a.py", "line": 4, "created_at": "2026-12-01T10:00:01Z"},
+          {"id": 12, "user": user("me"), "body": "done", "path": "a.py", "line": 4, "created_at": "2026-12-01T14:00:00Z"},
+          {"id": 13, "user": user("codecov", bot=True), "body": "coverage fell", "path": "a.py", "line": 1,
+           "created_at": "2026-12-01T10:30:00Z"}]
+COMMENTS = [{"id": 21, "user": user("lee"), "body": "what about mobile?", "created_at": "2026-12-01T09:00:00Z"}]
+
+
+class Gh:
+    def __init__(self, reviews=REVIEWS, inline=INLINE, comments=COMMENTS, decision="CHANGES_REQUESTED", fail=()):
+        self.calls, self.reviews, self.inline, self.comments = [], reviews, inline, comments
+        self.decision, self.fail = decision, set(fail)
+
+    def __call__(self, argv, cwd):
+        self.calls.append(argv)
+        out = ""
+        if argv[:3] == ["gh", "pr", "view"]:
+            out = json.dumps({"state": "OPEN", "reviewDecision": self.decision})
+        elif argv[:2] == ["gh", "api"]:
+            path = argv[2]
+            if any(f in path for f in self.fail):
+                return subprocess.CompletedProcess(argv, 1, stdout="", stderr="HTTP 404")
+            out = (json.dumps({"login": "me"}) if path == "user" else
+                   json.dumps(self.reviews) if path.endswith("/reviews") else
+                   json.dumps(self.inline[:2]) + json.dumps(self.inline[2:]) if path.endswith("/pulls/7/comments") else
+                   json.dumps(self.comments) if path.endswith("/issues/7/comments") else "{}")
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+
+def test_feedback_lists_what_reviewers_said_and_leaves_out_mine_and_bots():
+    fb = GitHub(runner=Gh()).pr_feedback(PR)
+    assert fb["ok"] and fb["state"] == "OPEN" and fb["decision"] == "CHANGES_REQUESTED"
+    assert [i["key"] for i in fb["items"]] == ["comment:21", "review:1", "inline:11"]  # oldest first
+    inline = fb["items"][2]
+    assert (inline["author"], inline["path"], inline["line"], inline["body"]) == ("sam", "a.py", 4, "rename this")
+    assert fb["me"] == "me"
+
+
+def test_approvals_count_the_people_whose_latest_review_approves():
+    fb = GitHub(runner=Gh()).pr_feedback(PR)
+    assert fb["approvals"] == 1 and fb["changes_requested"] == ["sam"]
+    later = REVIEWS + [{"id": 5, "user": user("sam"), "state": "APPROVED", "body": "", "submitted_at": "2026-12-02T10:00:00Z"}]
+    fb = GitHub(runner=Gh(reviews=later, decision="APPROVED")).pr_feedback(PR)
+    assert fb["approvals"] == 2 and fb["changes_requested"] == [] and fb["decision"] == "APPROVED"
+
+
+def test_a_pull_request_with_no_review_rule_has_no_decision():
+    assert GitHub(runner=Gh(decision="")).pr_feedback(PR)["decision"] == ""
+
+
+def test_feedback_that_cannot_be_read_is_reported_not_raised():
+    assert GitHub(runner=Gh(fail=["/reviews"])).pr_feedback(PR) == {"ok": False, "error": "HTTP 404"}
+    assert GitHub(runner=Gh()).pr_feedback("https://example.test/x")["ok"] is False
+
+
+def test_an_inline_comment_is_answered_in_its_thread_and_the_rest_on_the_pull_request():
+    gh = Gh()
+    forge = GitHub(runner=gh)
+    assert forge.reply_to_review(PR, "inline:11", "Done: renamed")
+    assert forge.reply_to_review(PR, "review:1", "Added a test")
+    assert forge.reply_to_review(PR, "comment:21", "Mobile is covered")
+    posts = [(a[2], a[a.index("-f") + 1]) for a in gh.calls if "-X" in a]
+    assert posts == [("repos/acme/app/pulls/7/comments/11/replies", "body=Done: renamed"),
+                     ("repos/acme/app/issues/7/comments", "body=Added a test"),
+                     ("repos/acme/app/issues/7/comments", "body=Mobile is covered")]
+
+
+def test_a_reply_that_fails_or_names_nothing_returns_false():
+    assert GitHub(runner=Gh(fail=["/replies"])).reply_to_review(PR, "inline:11", "x") is False
+    assert GitHub(runner=Gh()).reply_to_review(PR, "inline:abc", "x") is False
+    assert GitHub(runner=Gh()).reply_to_review("https://example.test/x", "inline:1", "x") is False
+
+
+def test_a_comment_on_the_pull_request():
+    gh = Gh()
+    assert GitHub(runner=gh).comment_pr(PR, "Pushed a fix") is True
+    assert [a[2] for a in gh.calls if "-X" in a] == ["repos/acme/app/issues/7/comments"]
+
+
+def test_review_is_asked_again_of_everyone_who_reviewed_but_the_author_and_bots():
+    class G(Gh):
+        def __call__(self, argv, cwd):
+            if argv[:3] == ["gh", "pr", "view"] and "author" in argv:
+                self.calls.append(argv)
+                return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"author": {"login": "ana"}}), stderr="")
+            return super().__call__(argv, cwd)
+
+    gh = G(reviews=REVIEWS + [{"id": 9, "user": user("ci", bot=True), "state": "COMMENTED", "body": "x", "submitted_at": "z"}])
+    assert GitHub(runner=gh).rerequest_review(PR) is True
+    post = next(a for a in gh.calls if "-X" in a)
+    assert post[2] == "repos/acme/app/pulls/7/requested_reviewers"
+    asked = [post[i + 1] for i, a in enumerate(post) if a == "-f"]
+    assert asked == ["reviewers[]=sam", "reviewers[]=me"]  # ana wrote the pull request; ci is a bot
+
+
+def test_nobody_to_ask_or_a_refusal_is_false():
+    assert GitHub(runner=Gh(reviews=[])).rerequest_review(PR) is False
+    assert GitHub(runner=Gh(fail=["/requested_reviewers"])).rerequest_review(PR) is False
+    assert GitHub(runner=Gh()).rerequest_review("https://example.test/x") is False

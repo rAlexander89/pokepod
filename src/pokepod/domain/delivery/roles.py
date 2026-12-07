@@ -16,6 +16,13 @@ STAGE_ROLE: dict[Stage, Role | None] = {
     Stage.READY_FOR_QA: Role.QA,
 }
 
+# The stages the PR agent works in. They are not in STAGE_ROLE: that table says who runs a stage every time, and the
+# PR agent runs only when there is something for it to do (see TicketFacts.pr_work): a draft to write, or reviewers
+# waiting for an answer. Listing them above would put "next: PR agent" on every dispatched card. A pull request
+# outlives its sprint, so the PR agent works whether or not the sprint is still active.
+PR_AGENT_STAGES = (Stage.READY_TO_DISPATCH, Stage.DISPATCHED)
+PR_AGENT_ROLE = Role.PR_AGENT
+
 REFINEMENT_STAGES = (Stage.IN_REFINEMENT,)
 MAX_RUNS_PER_STAGE = 3  # loop guard: a ticket that fails this often in a row needs a human
 MAX_REFINEMENT_ROUNDS = 7  # product rounds without the staff bot's agreement: a person is asked

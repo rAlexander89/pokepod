@@ -9,4 +9,5 @@
 <div class="item"><a href="/board/ticket/{{ key }}/diff" target="_blank">View the diff</a></div>
 {% if pr %}<div class="item">Pull request on the org's repo: <a href="{{ pr }}" target="_blank">{{ pr }}</a>
 {% if stage == 'done' %}<b class="ok">merged</b>{% endif %}</div>
+{% if review %}<div class="item">Review: {{ review }}</div>{% endif %}
 {% endif %}</div>{% endif %}

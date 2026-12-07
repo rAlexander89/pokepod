@@ -67,9 +67,21 @@ Each phase ends with all tests passing and its own commit.
 ### 6. Internal PR page
 - Diff with line comments from the bots, review threads and verdicts, stored in SQLite.
 
+### 6b. The PR agent (done for GitHub)
+- A seeded agent, `pr_agent`, is the point of contact with the source control. At `ready_to_dispatch` it drafts the pull
+  request's title and description. At `dispatched` it answers reviewers: a reply with a reason for what it declines; for
+  what is worth doing, a ticket comment and a move back to `in_refinement`.
+- The harness reads the pull request each cycle and writes what it finds as notes on the ticket (`review_items`,
+  `review_state`, `review_handled`, `pr_draft`). The agent runs only when there is something new for it.
+- A follow-up on a ticket with an open pull request pushes to it, comments, and asks the reviewers to look again.
+- The first pull request is still the person's button. Replies and follow-up pushes are automatic.
+- Product rounds are counted per stay in refinement, so a ticket sent back from review is not blocked by earlier rounds.
+- Not done: GitLab; a PR merged or closed while its ticket is back in refinement (only closed-while-dispatched is
+  flagged); stacked pull requests whose parent goes back to refinement.
+
 ### 7. Handoff and after
 - Dispatch moves the org ticket to "ready for review".
-- Org review comments and CI failures come back into the pod, are fixed on the same branch and pushed again.
+- CI failures on the open pull request come back into the pod too (review comments already do: see 6b).
 - Internal records for spikes and technical discussions.
 - Stop mirroring internal stages to the org board.
 

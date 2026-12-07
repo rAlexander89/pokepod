@@ -147,3 +147,22 @@ def test_a_readonly_checkbox_setting_shows_checked_and_cannot_be_changed(tmp_pat
             {"name": "only_mine", "label": "Only my tickets", "kind": "checkbox", "placeholder": "", "help": "h",
              "readonly": True, "value": "yes"}]}])
     assert "checked" in html and "disabled" in html and 'name="only_mine"' not in html and "fixed" in html
+
+
+def test_a_card_says_the_review_state_and_how_many_comments_wait():
+    from pokepod.domain.delivery import review
+    from pokepod.entrypoints.web.viewmodels.pipeline import review_text
+
+    class Commands:
+        def __init__(self, notes): self.notes = notes
+        def last_note(self, key, kind): return self.notes.get(kind)
+
+    assert review_text(Commands({}), "K-1") == ""  # no pull request
+    notes = {"pr": "https://h/p/1"}
+    assert review_text(Commands(notes), "K-1") == ""  # nothing read yet
+    notes[review.STATE] = review.encode({"state": "OPEN", "decision": "CHANGES_REQUESTED", "approvals": 1})
+    assert review_text(Commands(notes), "K-1") == "changes requested, 1 approval"
+    notes[review.ITEMS] = review.encode([{"key": "a"}, {"key": "b"}])
+    assert review_text(Commands(notes), "K-1") == "changes requested, 1 approval; 2 comments waiting for an answer"
+    notes[review.HANDLED] = review.encode(["a"])
+    assert review_text(Commands(notes), "K-1").endswith("1 comment waiting for an answer")

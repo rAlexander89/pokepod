@@ -111,7 +111,11 @@ def test_run_history_rules_read_a_tickets_runs_newest_first():
     assert h.last_role_at(runs, "in_dev") == "dev" and h.last_role_at(runs, "x") is None
     assert h.last_exit_code(runs) == 0 and h.last_exit_code(runs, "qa") == 7 and h.last_exit_code(runs, "pm") is None
     product = [run(stage="in_refinement", role="product"), run(stage="in_refinement", role="staff"),
-               run(stage="in_dev", role="product")]
-    assert h.product_rounds(product) == 2
+               run(stage="in_refinement", role="product"), run(stage="in_dev", role="dev"),
+               run(stage="in_refinement", role="product")]
+    assert h.product_rounds(product) == 2  # the earlier stay in refinement, before dev ran, is not counted
+    old_stay = [run(stage="in_refinement", role="product" if i % 2 else "staff") for i in range(14)]
+    back_from_review = [run(stage="in_refinement", role="product")] + [run(stage="dispatched", role="pr_agent")] + old_stay
+    assert h.product_rounds(old_stay) == 7 and h.product_rounds(back_from_review) == 1  # not blocked by earlier rounds
     assert h.last_exit_code([]) is None
     assert R("K", "s", "r", 1, None, False, "o").failed and not R("K", "s", "r", 1, 0, False, "o").failed

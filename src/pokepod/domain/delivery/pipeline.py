@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from pokepod.domain.shared.sprint import SprintState
 from pokepod.domain.shared.stage import Stage
 from pokepod.domain.delivery.roles import (
-    MAX_RUNS_PER_STAGE, REFINEMENT_STAGES, STAGE_ROLE, refinement_limit_reached, run_limit_reached,
+    MAX_RUNS_PER_STAGE, PR_AGENT_ROLE, PR_AGENT_STAGES, REFINEMENT_STAGES, STAGE_ROLE, refinement_limit_reached,
+    run_limit_reached,
 )
 
 # Stages whose next step the harness decides without an agent.
@@ -73,6 +74,7 @@ class TicketFacts:
     product_rounds: int = 0
     failed_in_a_row: int = 0
     unmet_blockers: tuple[str, ...] = ()
+    pr_work: bool = False  # in a PR agent stage: reviewers are waiting for an answer, or the pull request needs a draft
 
 
 @dataclass
@@ -124,10 +126,13 @@ def work_order(tickets: list[PassTicket]) -> list[PassTicket]:
 
 
 def is_candidate(t: PassTicket) -> bool:
-    """A ticket an agent may work on: it has a role, is in an active sprint, and is not flagged."""
+    """A ticket an agent may work on: it has a role, is in an active sprint, and is not flagged. A pull request outlives
+    its sprint, so the PR agent's tickets need no active sprint."""
     role = STAGE_ROLE.get(t.stage)
     if t.stage in REFINEMENT_STAGES:
         role = "product"  # the actual turn is a fact: see TicketFacts.refinement_role
+    if t.stage in PR_AGENT_STAGES:
+        return not t.flags
     return role is not None and t.sprint_state == SprintState.ACTIVE and not t.flags
 
 
@@ -144,7 +149,10 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts]) -> list[
         if not is_candidate(t):
             continue
         f = facts[t.key]
-        role = f.refinement_role if t.stage in REFINEMENT_STAGES else STAGE_ROLE.get(t.stage)
+        role = (f.refinement_role if t.stage in REFINEMENT_STAGES
+                else PR_AGENT_ROLE if t.stage in PR_AGENT_STAGES else STAGE_ROLE.get(t.stage))
+        if t.stage in PR_AGENT_STAGES and not f.pr_work:
+            continue  # nothing for the PR agent to do: no reviewer is waiting and no draft is missing
         if t.stage not in REFINEMENT_STAGES and f.finished_and_unchanged:
             continue  # the last run here succeeded and nothing has changed since: wait for a change
         action = PlannedAction(t.key, t.stage, role)
@@ -190,6 +198,7 @@ class IdleFacts:
     failed_in_a_row: int = 0
     unmet_blockers: tuple[str, ...] = ()
     finished_and_unchanged: bool = False
+    pr_work: bool = False
 
 
 def idle_reason(f: IdleFacts) -> dict | None:
@@ -206,6 +215,14 @@ def idle_reason(f: IdleFacts) -> dict | None:
         return {"why": f"Flagged: {', '.join(f.flags)}. Clear the flag first.", "can_run": False}
     if f.role is None:
         return None  # nothing is expected to happen here (backlog, done): no notice
+    if f.stage in PR_AGENT_STAGES:
+        if run_limit_reached(f.failed_in_a_row):
+            return {"why": f"{MAX_RUNS_PER_STAGE} runs in a row failed here. A person has to look at the last run.",
+                    "can_run": True}
+        if f.pr_work:
+            return None
+        return {"why": ("Waiting for reviewers. The PR agent answers when they comment." if f.stage == "dispatched"
+                        else "Waiting for you to dispatch the pull request."), "can_run": False}
     if f.sprint_state != SprintState.ACTIVE:
         return {"why": "Not in an active sprint, so no agent picks it up.", "can_run": False}
     if f.stage in REFINEMENT_STAGES:

@@ -15,6 +15,7 @@ from pokepod.application.ports.delivery import PullRequests, Workspace
 from pokepod.application.ports.forge import Forge
 from pokepod.domain.board.errors import BoardError
 from pokepod.application.delivery import integration
+from pokepod.domain.delivery import review
 from pokepod.domain.delivery.branches import branch_for
 
 HARNESS = "harness"
@@ -55,6 +56,9 @@ class PublishService:
         if not self._workspace.remote_url():
             raise PublishBlocked("the repo has no origin remote; nothing is created automatically")
         branch = branch_for(key)
+        existing = self._commands.last_note(key, "pr")
+        if existing:  # the pull request is already open: this is a follow-up for the reviewers, not a second one
+            return self._push_update(key, existing)
         parent = self.stacked_on(key)
         base, stack_line = "main", ""
         if parent:  # stacked: the pull request goes underneath the parent's, so that one has to exist first
@@ -78,15 +82,59 @@ class PublishService:
         pushed, error = self._workspace.push_branch(key)
         if not pushed:
             raise PublishBlocked(f"could not push {branch}: {error}")
-        body = (f"Ticket {key}: {ticket.summary}\n\n{stack_line}Passed internal review and QA.\n\n"
-                f"{ATTRIBUTION}")
+        title, body = f"{key}: {ticket.summary}", f"Ticket {key}: {ticket.summary}\n\nPassed internal review and QA."
+        drafted = review.draft_for(self._commands.last_note(key, review.DRAFT), head)
+        if drafted:  # the PR agent wrote this one for this commit
+            title, body = drafted
+        body = f"{body}\n\n{stack_line}{ATTRIBUTION}" if stack_line else f"{body}\n\n{ATTRIBUTION}"
         try:
-            url = self._target.forge.open_pr(self._target.project, branch, f"{key}: {ticket.summary}", body, base)
+            url = self._target.forge.open_pr(self._target.project, branch, title, body, base)
         except RuntimeError as e:
             raise PublishBlocked(f"could not open the PR: {e}")
         self._commands.record_note(key, HARNESS, "pr", url)
         self._commands.move_stage(key, "dispatched", HARNESS, f"pull request opened: {url}")
         return url
+
+    def _push_update(self, key: str, url: str) -> str:
+        """More commits for a pull request that is open: bring the branch up to date, push it, and say so on the pull
+        request. The branch is merged with main, never rebased, so no force push is ever needed."""
+        head = self._workspace.branch_head(key)
+        if head is None or self._commands.last_note(key, integration.NOTE) != integration.passed_note(head):
+            raise PublishBlocked(f"{key} has not passed in pp-dev at its current commit yet")
+        status = self._prs.status(url)
+        if not status.get("ok") or status.get("state") != "OPEN":
+            raise PublishBlocked(f"the pull request {url} is not open ({status.get('state') or status.get('error', 'unknown')})")
+        try:
+            conflicts = self._workspace.bring_up_to_date(key)
+        except RuntimeError as e:
+            raise PublishBlocked(str(e))
+        if conflicts:
+            why = (f"main moved and now conflicts with this branch. Main is merged into the worktree with conflict "
+                   f"markers in: {', '.join(conflicts)}. Resolve them, run the tests, and commit.")
+            self._commands.move_stage(key, "in_dev", HARNESS, why)
+            self._commands.add_comment(key, HARNESS, why)
+            raise PublishBlocked(f"{key} conflicts with main: sent back to dev, nothing was pushed")
+        pushed, error = self._workspace.push_branch(key)
+        if not pushed:
+            raise PublishBlocked(f"could not push {branch_for(key)}: {error}")
+        say = f"Pushed changes for the review feedback (the branch is now at {head[:8]}).\n\n{ATTRIBUTION}"
+        if not self._target.forge.comment_pr(url, say):
+            self._commands.add_comment(key, HARNESS, f"pushed to {url}, but the comment on it could not be posted")
+        if not self._target.forge.rerequest_review(url):
+            self._commands.add_comment(key, HARNESS, f"pushed to {url}. Nobody could be asked to look again "
+                                                     "(no one has reviewed it yet, or the forge refused): ask the reviewers yourself.")
+        self._commands.record_note(key, HARNESS, "pushed", head)
+        self._commands.move_stage(key, "dispatched", HARNESS, f"pull request updated: {url}")
+        return url
+
+    def awaiting_update(self) -> list[str]:
+        """Tickets that finished another round and have an open pull request to push to. Not flagged ones."""
+        out = []
+        for row in self._queries.keys_in_stages(("ready_to_dispatch",)):
+            ticket = self._commands.get(row["key"])
+            if ticket is not None and not ticket.flags and self._commands.last_note(row["key"], "pr"):
+                out.append(row["key"])
+        return out
 
     def stacked_on(self, key: str) -> str | None:
         """The ticket this one's pull request sits on, while that one is not done. None once it targets main."""

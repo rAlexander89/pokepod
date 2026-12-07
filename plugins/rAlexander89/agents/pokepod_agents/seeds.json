@@ -42,6 +42,12 @@
     "file": "performance.md"
   },
   {
+    "agent_id": "pr_agent",
+    "name": "PR agent",
+    "role": "pr_agent",
+    "file": "pr_agent.md"
+  },
+  {
     "agent_id": "triage",
     "name": "Triage",
     "role": "triage",

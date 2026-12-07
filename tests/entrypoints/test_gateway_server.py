@@ -235,3 +235,69 @@ def test_an_empty_grant_list_means_every_tool_as_before(db):
 def test_without_pokepod_tools_nothing_changes(db):
     names = {t["name"] for t in rpc(gw(db), "tools/list")["result"]["tools"]}
     assert {"get_ticket", "move_ticket", "open_pr"} <= names
+
+
+# --- the PR agent's tools --------------------------------------------------------------------------------------
+
+PR_TOOLS = ("get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request")
+ITEMS = [{"key": "inline:11", "kind": "inline", "id": 11, "author": "sam", "body": "rename this", "path": "a.py", "line": 4},
+         {"key": "comment:21", "kind": "comment", "id": 21, "author": "lee", "body": "what about mobile?"}]
+
+
+@pytest.fixture
+def dispatched(db, tmp_path):
+    """ABC-1 is dispatched, its pull request is open, and two reviewer items wait for an answer."""
+    from pokepod.bootstrap import Container
+    from pokepod.domain.delivery import review
+    from tests.builders import set_stage
+    with board_over(db) as b:
+        set_stage(b.conn, "ABC-1", "dispatched")
+    with Container(db, tmp_path / "workflow.json").session() as s:
+        s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
+        s.tickets.record_note("ABC-1", "harness", review.ITEMS, review.encode(ITEMS))
+    return db
+
+
+@pytest.mark.parametrize("tool", PR_TOOLS)
+@pytest.mark.parametrize("role", ["dev", "qa", "pr_review", "triage"])
+def test_only_the_pr_agent_may_work_with_the_pull_request(dispatched, role, tool):
+    res = call(gw(dispatched, role=role), tool, {"item": "inline:11", "body": "x", "summary": "x", "items": ["inline:11"], "title": "t"})
+    assert res["isError"] is True and "only the PR agent" in res["content"][0]["text"]
+
+
+def test_the_pr_agent_reads_what_reviewers_are_waiting_on(dispatched):
+    out = json.loads(call(gw(dispatched, role="pr_agent"), "get_pr_feedback")["content"][0]["text"])
+    assert out["pull_request"].endswith("/pull/7") and [i["key"] for i in out["items"]] == ["inline:11", "comment:21"]
+
+
+def test_the_pr_agent_turns_feedback_into_rework_and_the_ticket_returns_to_refinement(dispatched):
+    g = gw(dispatched, role="pr_agent")
+    res = call(g, "request_rework", {"summary": "rename the helper", "items": ["inline:11"]})
+    assert res["isError"] is False
+    assert json.loads(call(gw(dispatched, role="pr_agent"), "get_ticket")["content"][0]["text"])["ticket"]["stage"] == "in_refinement"
+    again = call(gw(dispatched, role="pr_agent"), "get_pr_feedback")
+    assert [i["key"] for i in json.loads(again["content"][0]["text"])["items"]] == ["comment:21"]
+
+
+def test_the_pr_agent_cannot_move_a_ticket_anywhere_else(dispatched):
+    for stage in ("done", "in_dev", "ready_to_dispatch", "ready_for_dev"):
+        res = call(gw(dispatched, role="pr_agent"), "move_ticket", {"stage": stage, "reason": "x"})
+        assert res["isError"] is True, stage
+
+
+def test_the_pr_agent_gets_no_tool_to_open_push_merge_edit_or_commit():
+    from pokepod_claude_code.runner import PROFILES
+    allowed = set(PROFILES["pr_agent"]["allowed_tools"])
+    for banned in ("Edit", "Write", "mcp__gateway__commit", "mcp__gateway__run_tests", "mcp__gateway__open_pr",
+                   "mcp__gateway__approve_ticket", "mcp__gateway__start_app"):
+        assert banned not in allowed, banned
+    assert PROFILES["pr_agent"]["builtin_tools"] == ["Read", "Glob", "Grep"]
+
+
+def test_every_gateway_tool_a_profile_names_exists():
+    from pokepod_claude_code.runner import PROFILES
+    offered = {t["name"] for t in gateway_server.TOOLS}
+    for role, spec in PROFILES.items():
+        for tool in spec["allowed_tools"]:
+            if tool.startswith("mcp__gateway__"):
+                assert tool.removeprefix("mcp__gateway__") in offered, (role, tool)
