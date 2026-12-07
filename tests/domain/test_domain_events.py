@@ -26,7 +26,7 @@ def test_each_change_records_one_typed_event_that_reads_as_a_history_line():
     t.move_to(Stage.IN_DEV, Role.DEV, "pickup", 5)
     t.flag("blocked", Role.DEV, "why", 6)
     t.clear_flag("blocked", Actor.USER, 7)
-    t.comment(Role.QA, "x" * 300, 8)
+    t.comment(Role.QA, "x" * 2500, 8)
     t.approve(Role.QA, "abc1234", 9)
     t.set_order(2, Role.STAFF, 10)
     t.blocked_by(Ticket("K-0", "P", Stage.IN_DEV), Role.STAFF, "needs it", 11)
@@ -41,7 +41,7 @@ def test_each_change_records_one_typed_event_that_reads_as_a_history_line():
                        ("unflag", "user", "blocked", None), ("comment", "qa", None, None),
                        ("approve", "qa", None, "abc1234"), ("order", "staff", None, "2"),
                        ("link", "staff", None, "K-0"), ("outbox", "jira-agent", None, "In Dev")]
-    assert len(events[3].preview) == 200
+    assert len(events[3].preview) == 2000
 
 
 def test_a_refused_change_records_nothing():

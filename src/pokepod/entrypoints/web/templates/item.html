@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.key }}{% endblock %}
 {% block content %}
+{% from "_macros.html" import preview %}
 <style>
   .it-back { color:var(--muted); text-decoration:none; font-size:14px; }
   .it-key { font-family:ui-monospace,Menlo,monospace; color:var(--muted); margin-top:14px; }
@@ -79,7 +80,7 @@
   <h2>Comments ({{ comments|length }})</h2>
   {% for c in comments %}
   <div class="cmt"><div class="who-line"><b style="color:var(--fg)">{{ c.author }}</b> · {{ c.when }}</div>
-    <pre class="body">{{ c.body }}</pre></div>
+    <div class="body">{{ preview(c.body) }}</div></div>
   {% else %}<div class="hint">No comments.</div>{% endfor %}
 </div>
 

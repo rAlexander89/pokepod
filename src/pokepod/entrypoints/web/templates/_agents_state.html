@@ -1,9 +1,10 @@
-<div id="agents-state" data-running="{{ state.running or '' }}" data-last="{{ state.last or '' }}" data-finished="{{ state.finished_at or 0 }}">
+{% from "_macros.html" import linked %}
+<div id="agents-state" data-running="{{ state.running or '' }}" data-last="{{ state.last or '' }}" data-finished="{{ state.finished_at or 0 }}" data-ticket="{{ state.ticket or '' }}" data-role="{{ state.role or '' }}">
   <div class="row between">
-    <span>{% if state.running %}<span class="warn">● Running</span> {{ state.running }}{% else %}<span class="muted">Idle</span>{% endif %}</span>
-    {% if state.last %}<span class="muted">{{ state.last }}</span>{% endif %}
+    <span>{% if state.running %}<span class="warn">● Running</span> {{ linked(state.running) }}{% else %}<span class="muted">Idle</span>{% endif %}</span>
+    {% if state.last %}<span class="muted">{{ linked(state.last) }}</span>{% endif %}
   </div>
-  <pre>{% for line in state.log %}{{ line }}
+  <pre>{% for line in state.log %}{{ linked(line) }}
 {% else %}Nothing yet.
 {% endfor %}</pre>
 </div>

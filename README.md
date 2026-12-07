@@ -120,6 +120,9 @@ The rules behind it:
   **Run <role> agent** button that starts the same run as the Agents page. It is disabled, with the reason beside it,
   while a run is going, work is paused, the ticket waits for you, agents are off or nothing is waiting. The Sprints page
   has a "Now" column that says the same for every ticket.
+- **Long comments never get cut off.** Comments in History, Comments (and the backlog page) show a short preview that
+  skips `agent: ...` style lines and ends in "..." with Show more / Show less, which opens the whole comment. Ticket keys
+  in the Activity log, the running-job tile, toasts and Notifications are links to the ticket.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names

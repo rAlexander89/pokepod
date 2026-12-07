@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% from "_macros.html" import linked %}
 <div class="page-head"><div><h1>Notifications</h1>
 <p class="muted">Notices from the engine and its plugins that you have not acknowledged yet. Dismissing one keeps its record; it
 just stops showing here, in the corner and in the Activity count.</p></div>
@@ -10,7 +11,7 @@ just stops showing here, in the corner and in the Activity count.</p></div>
 <table>
   <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th><th></th></tr>
   {% for n in vm.notices %}
-  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source }}{% if n.ticket %} &middot; {{ n.ticket }}{% endif %}</td><td>{{ n.message }}</td>
+  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}">{{ n.ticket }}</a>{% endif %}</td><td>{{ linked(n.message) }}</td>
     <td><form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form></td></tr>
   {% endfor %}
 </table>

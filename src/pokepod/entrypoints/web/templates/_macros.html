@@ -1,0 +1,14 @@
+{# Shared bits. `preview`: a comment cut on a word boundary with Show more / Show less (no JS), or whole when short. #}
+{% macro preview(body, limit=160) -%}
+{%- set p = (body or '')|preview(limit) -%}
+{%- if p.more -%}
+<details class="more"><summary><span class="pv">{{ p.text }}</span> <span class="more-on">Show more</span><span class="more-off">Show less</span></summary><div class="full">{{ (body or '').strip() }}</div></details>
+{%- else -%}<span class="full">{{ (body or '').strip() }}</span>{%- endif -%}
+{%- endmacro %}
+
+{# A line of text with each ticket key linked to its page. Everything is escaped by the template. #}
+{% macro linked(text) -%}
+{%- for part, is_key in (text or '')|key_parts -%}
+{%- if is_key -%}<a href="/board/ticket/{{ part }}">{{ part }}</a>{%- else -%}{{ part }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}

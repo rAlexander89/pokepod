@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ ticket.key }}{% endblock %}
 {% block content %}
+{% from "_macros.html" import preview %}
 <div id="ticket-status">
 <style>
   .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
@@ -200,7 +201,7 @@
       <div class="item">
         <b>{{ c.author }}</b> <span class="src {{ c.source }}">{{ c.source }}</span> <span class="meta">{{ c.origin }}</span>
         {% if c.limits %}<span class="chip warn" title="{{ c.limits|join(' / ') }}">could not check something</span>{% endif %}
-        <details><summary>{{ c.preview }}</summary><pre>{{ c.body }}</pre></details>
+        <div>{{ preview(c.body) }}</div>
         {% if c.limits %}<div class="meta" style="color:var(--warn)">{{ c.limits[0] }}</div>{% endif %}
       </div>
       {% if loop.last and loop.index > 6 %}</details>{% endif %}
@@ -248,7 +249,7 @@
       {% macro what(e) -%}
         {%- set v = (e.to_value or e.detail or '') -%}
         {%- if e.kind == 'stage' -%}{{ (e.from_value or '')|replace('_', ' ') }} → {{ (e.to_value or '')|replace('_', ' ') }}
-        {%- elif e.kind == 'comment' -%}{{ (e.detail or '').splitlines()[0][:140] if e.detail else '' }}
+        {%- elif e.kind == 'comment' -%}{{ preview(e.body or e.detail) }}
         {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ e.detail[:200] }}{% endif %}
         {%- elif e.kind == 'unflag' -%}{{ e.from_value }} cleared
         {%- elif e.kind == 'approve' -%}Approved {{ v[:8] }}

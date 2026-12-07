@@ -167,3 +167,52 @@ def test_a_card_says_the_review_state_and_how_many_comments_wait():
     assert review_text(Commands(notes), "K-1") == "changes requested, 1 approval; 2 comments waiting for an answer"
     notes[review.HANDLED] = review.encode(["a"])
     assert review_text(Commands(notes), "K-1").endswith("1 comment waiting for an answer")
+
+
+def test_a_long_comment_expands_in_history_to_its_full_text_even_when_the_event_kept_less(seeded):
+    body = "agent: pr_review\n" + "Correction: the ticket is NOT approved. " * 15 + "\nLast line asked for the key."
+    with seeded.session() as s:
+        s.tickets.add_comment("ABC-2", "pr_review", body)
+    import sqlite3
+    with sqlite3.connect(seeded.db_path) as conn:  # an old event kept only 200 characters
+        conn.execute("update ticket_event set detail = substr(detail, 1, 200) where kind = 'comment'")
+    vm = TicketViewModel.load(seeded, "ABC-2")
+    event = next(e for e in vm.events if e["kind"] == "comment")
+    assert len(event["detail"]) == 200 and event["body"] == body
+    html = render_to_string(vm)
+    assert html.count('class="more"') >= 2  # History and Comments use the same control
+    assert "Show more" in html and "Show less" in html and "Last line asked for the key." in html
+    assert "agent: pr_review" in html  # the full text keeps its metadata lines
+
+
+def test_a_short_comment_has_no_show_more_control(seeded):
+    with seeded.session() as s:
+        s.tickets.add_comment("ABC-2", "dev", "Short note.")
+    html = render_to_string(TicketViewModel.load(seeded, "ABC-2"))
+    assert "Short note." in html and 'class="more"' not in html
+
+
+def test_the_activity_log_links_ticket_keys_and_escapes_everything_else():
+    from pokepod.entrypoints.web import activity
+    from pokepod.entrypoints.web.viewmodels.pipeline import ActivityViewModel
+    activity.log("ABC-1: <script>alert(1)</script> and (ABC-2), but not xABC-3")
+    html = render_to_string(ActivityViewModel.load())
+    assert '<a href="/board/ticket/ABC-1">ABC-1</a>: &lt;script&gt;alert(1)&lt;/script&gt;' in html
+    assert '(<a href="/board/ticket/ABC-2">ABC-2</a>)' in html
+    assert "<script>" not in html and "/board/ticket/ABC-3" not in html
+
+
+def test_the_running_job_carries_its_ticket_and_role_for_the_tile_to_link():
+    import threading
+    from pokepod.entrypoints.web import activity
+    from pokepod.entrypoints.web.viewmodels.pipeline import ActivityViewModel
+    gate = threading.Event()
+    assert activity.start("ZZZ-7 dev", gate.wait, ticket="ZZZ-7", role="dev")
+    try:
+        snap = activity.snapshot()
+        assert snap["running"] == "ZZZ-7 dev" and snap["ticket"] == "ZZZ-7" and snap["role"] == "dev"
+        html = render_to_string(ActivityViewModel.load())
+        assert 'data-ticket="ZZZ-7"' in html and 'data-role="dev"' in html
+        assert '<a href="/board/ticket/ZZZ-7">ZZZ-7</a> dev' in html
+    finally:
+        gate.set()

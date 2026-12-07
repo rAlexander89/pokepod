@@ -33,6 +33,14 @@ def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[d
     return chips
 
 
+def full_comment(event: dict, comments: list[dict]) -> str:
+    """The whole text behind a comment event, found in the comment table by author and time (the event keeps only its
+    first characters, and older ones fewer). Falls back to what the event kept."""
+    kept = event.get("detail") or ""
+    same = [c for c in comments if c["author"] == event["actor"] and c["created_at"] == event["at"] and c["body"]]
+    return next((c["body"] for c in same if c["body"].startswith(kept)), kept)
+
+
 @dataclass
 class TicketViewModel(ViewModel):
     template = "ticket.html"
@@ -76,10 +84,12 @@ class TicketViewModel(ViewModel):
             noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
                      or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
+            for e in events:
+                if e["kind"] == "comment":
+                    e["body"] = full_comment(e, detail["comments"])
             counts = {name: sum(1 for e in events if e["source"] == name) for name in ("Pokepod", "Jira", "GitHub")}
             shown = [e for e in events if not history or e["source"].lower() == history.lower()]
             for c in detail["comments"]:
-                c["preview"] = (c["body"] or "").strip().splitlines()[0][:160] if c.get("body") else ""
                 c["source"] = comment_source(c)
                 c["limits"] = limitations(c["body"] or "")
             failures = [
