@@ -312,3 +312,49 @@ def test_a_dev_with_no_explicit_grants_stays_that_way_and_a_second_run_adds_noth
     step(db)
     step(db)
     assert db.execute(f"select count(*) from {TABLE}").fetchone() == before
+
+
+# --- staff, dev and the git history tools -----------------------------------------------------------------------------------
+
+def test_the_staff_and_dev_seeds_and_fallbacks_mention_the_history_tools_and_others_do_not(db):
+    from pathlib import Path
+    repo = AgentRepository(db)
+    for role in ("staff", "dev"):
+        text = repo.current(role).system_prompt
+        assert "`git_blame(path, start, end)`" in text and "`git_branch_commits()`" in text and "read-only" in text, role
+        assert "git_blame" in (Path(__file__).resolve().parents[5] / "prompts" / f"{role}.md").read_text(), role
+    assert "git_blame" not in repo.current("qa").system_prompt and "git_blame" not in repo.current("product").system_prompt
+    assert repo.current("staff").system_prompt.index("**History.**") < repo.current("staff").system_prompt.index("**8. Never**")
+
+
+def test_an_older_database_gets_the_history_note_as_a_new_version_keeping_edits_skills_and_grants(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:9]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    repo = AgentRepository(conn)
+    for role, grants in (("staff", ("get_ticket", "post_comment")), ("dev", ())):
+        stripped = repo.current(role).system_prompt.replace("git_blame", "x")
+        repo.update(role, system_prompt=stripped + "\n\nA line the person added.", personality="terse", model="m1",
+                    tool_grants=grants, bot_email="a@bots.test", skills=("team-style",))
+    before = {a: repo.current(a) for a in ("staff", "dev", "qa")}
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    for role in ("staff", "dev"):
+        now = repo.current(role)
+        assert now.version == before[role].version + 1 and "`git_log(path, n, since, author, grep)`" in now.system_prompt
+        assert "A line the person added." in now.system_prompt
+        assert (now.personality, now.model, now.bot_email, now.skills) == ("terse", "m1", "a@bots.test", ("team-style",))
+        assert repo.history(role)[1].system_prompt == before[role].system_prompt
+    assert repo.current("staff").tool_grants == ("get_ticket", "post_comment", "git_log", "git_blame", "git_show", "git_branch_commits")
+    assert repo.current("dev").tool_grants == ()
+    assert repo.current("qa").version == before["qa"].version
+    conn.close()
+
+
+def test_running_the_history_step_twice_adds_nothing(db):
+    from pokepod_agents.schema import _staff_and_dev_know_the_history_tools as step
+    before = db.execute(f"select count(*) from {TABLE}").fetchone()
+    step(db)
+    step(db)
+    assert db.execute(f"select count(*) from {TABLE}").fetchone() == before

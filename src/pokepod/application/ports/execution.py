@@ -58,6 +58,22 @@ class Toolbox(Protocol):
         """Make the branch's commits one. Same limits as reword_commit. Returns (old tip, new commit)."""
         ...
 
+    def git_log(self, path: str = "", n: int = 20, since: str = "", author: str = "", grep: str = "") -> dict:
+        """Read-only: commits (short id, author, date, subject), capped. {text, truncated, note?}."""
+        ...
+
+    def git_blame(self, path: str, start: int = 1, end: int = 0) -> dict:
+        """Read-only: the commit, author, date and summary behind each line of a file range."""
+        ...
+
+    def git_show(self, commit: str, path: str = "") -> dict:
+        """Read-only: one commit's message and diff (or one file's part of it), size-capped."""
+        ...
+
+    def git_branch_commits(self) -> dict:
+        """Read-only: the commits the ticket's branch adds on top of origin/main."""
+        ...
+
     def commit(self, message: str) -> str:
         """Commit everything in the worktree to the run's branch. Returns the head commit."""
         ...

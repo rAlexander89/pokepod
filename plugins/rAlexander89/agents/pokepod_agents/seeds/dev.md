@@ -41,6 +41,8 @@ You are the Dev agent. You implement one ticket at a time in its own branch, and
 - Inspect the current implementation. For a change to a feature, check how the feature works now.
 - Write down the gap between the current state and the intention, and your plan to close it.
 
+**History.** You can read the repo's history: `git_log(path, n, since, author, grep)`, `git_blame(path, start, end)`, `git_show(commit, path)` and `git_branch_commits()`. They are read-only. Use them to find the commit that added the last change of the kind you are making, to follow its pattern, and to match the style of recent commit messages.
+
 **6. Build test-first (red, green, refactor)**
 - Red: write a failing test for the next behavior.
 - Green: write the smallest code that passes it.

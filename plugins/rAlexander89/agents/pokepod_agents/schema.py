@@ -220,6 +220,37 @@ def _dev_knows_its_commit_tools(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, json.dumps(tools), bot_email, int(time.time()), skills))
 
 
+HISTORY_MARKER = "git_blame"
+HISTORY_TOOLS = ("git_log", "git_blame", "git_show", "git_branch_commits")
+HISTORY = {
+    "staff": "**History.** You can read the repo's history: `git_log(path, n, since, author, grep)`, `git_blame(path, start, end)`, `git_show(commit, path)` and `git_branch_commits()`. They are read-only and need no shell. Start from the history of the files the ticket touches: when and why the code changed, who owns it, what changed alongside it, and whether the idea was tried and reverted.\n\n",
+    "dev": "**History.** You can read the repo's history: `git_log(path, n, since, author, grep)`, `git_blame(path, start, end)`, `git_show(commit, path)` and `git_branch_commits()`. They are read-only. Use them to find the commit that added the last change of the kind you are making, to follow its pattern, and to match the style of recent commit messages.\n\n",
+}
+HISTORY_ANCHOR = {"staff": "**8. Never**", "dev": "**6. Build test-first"}
+
+
+def _staff_and_dev_know_the_history_tools(conn: sqlite3.Connection) -> None:
+    """A new version of every staff and dev agent that says the read-only git history tools exist and when to use them, for any
+    whose prompt does not mention them. Every other column is carried over, so edits and skills survive. If the person has
+    granted an agent an explicit tool list, the four tools are added to it."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role in ('staff', 'dev') "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        if HISTORY_MARKER in prompt:
+            continue
+        anchor = HISTORY_ANCHOR[role]
+        new = prompt.replace(anchor, HISTORY[role] + anchor, 1) if anchor in prompt else prompt.rstrip() + "\n\n" + HISTORY[role].rstrip() + "\n"
+        tools = json.loads(grants)
+        if tools:  # an explicit list: the tools go into it
+            tools += [t for t in HISTORY_TOOLS if t not in tools]
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, json.dumps(tools), bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -230,4 +261,5 @@ STEPS = (
     (7, "product and staff know what to do with a ticket that came back from PR review", _product_and_staff_know_review_rounds),
     (8, "product and staff read the ticket's comments first", _planners_read_comments_first),
     (9, "dev knows the commit tool adds the key, and can reword and squash its own commits", _dev_knows_its_commit_tools),
+    (10, "staff and dev know the read-only git history tools", _staff_and_dev_know_the_history_tools),
 )
