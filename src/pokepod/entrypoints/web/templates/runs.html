@@ -6,7 +6,7 @@
 
 <form method="post" action="/runs" class="panel startrun">
   <textarea name="request" placeholder="Describe the work to start" required></textarea>
-  <div class="row between"><span class="muted">An agent plans it and stops for your approval before it changes anything.</span><button class="primary">Start run</button></div>
+  <div class="row between"><span class="muted">An agent plans it and stops for your approval before it changes anything.</span><button class="primary">Start run</button> <span class="submit-hint" data-submit-hint></span></div>
 </form>
 
 <div x-data="{ filter: 'all' }">

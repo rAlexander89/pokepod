@@ -98,11 +98,11 @@
   {% if plan.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan.acceptance }}</div></div>{% endif %}
   <form method="post" action="/board/ticket/{{ ticket.key }}/plan/approve" style="margin-top:14px;display:block" data-confirm-title="Approve the plan for {{ ticket.key }}?" data-confirm="The ticket goes to the dev agent, which edits code in its own worktree." data-confirm-label="Approve plan">
     <textarea name="note" rows="2" placeholder="Optional: add a note for the dev agent to read with the plan." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
-    <button class="primary" style="margin-top:8px">Approve plan</button>
+    <button class="primary" style="margin-top:8px">Approve plan</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   <form method="post" action="/board/ticket/{{ ticket.key }}/plan/changes" style="margin-top:14px;display:block">
     <textarea name="text" rows="3" required placeholder="What should change? Product and staff read this on their next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
-    <button style="margin-top:8px">Request changes</button>
+    <button style="margin-top:8px">Request changes</button> <span class="submit-hint" data-submit-hint></span>
   </form>
 </section>
 {% endif %}
@@ -134,7 +134,7 @@
   <form method="post" action="/board/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
     <textarea name="answer" rows="3" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
     <div class="row" style="margin-top:8px">
-      <button class="primary">Send answer and clear flag</button>
+      <button class="primary">Send answer and clear flag</button> <span class="submit-hint" data-submit-hint></span>
       <span class="meta">The flag clears, then you can run the next step.</span>
     </div>
   </form>
@@ -150,7 +150,7 @@
       <option value="ready_for_qa">QA (run QA again)</option>
     </select>
     <textarea name="reason" rows="2" required placeholder="What is wrong, in one or two lines. The agent reads this on its next run." style="flex:1;min-width:260px;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
-    <button>Send back</button>
+    <button>Send back</button> <span class="submit-hint" data-submit-hint></span>
   </form>
 </details>
 </div>
