@@ -78,6 +78,19 @@ class Toolbox(Protocol):
         """Commit everything in the worktree to the run's branch. Returns the head commit."""
         ...
 
+    def worktree_path(self) -> str:
+        """The run's worktree. Raises ValueError if the run has no worktree."""
+        ...
+
+    def realpath(self, path: str) -> str:
+        """The path with every symlink and .. resolved."""
+        ...
+
+    def run_steps(self, steps, timeout: float) -> dict:
+        """Run the commands the policy allowed (a plan's steps), in the worktree, with a scrubbed environment, a time limit
+        that kills the whole process group and an output cap. exit_code, output_tail, duration_s, timed_out."""
+        ...
+
 
 class AppSession(Protocol):
     """The project's app, as one agent run uses it: start it, fetch pages, sign in as its bot."""

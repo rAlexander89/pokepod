@@ -78,6 +78,7 @@ class Registry:
     cycle_steps: list[Hook] = field(default_factory=list)
     wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
     notifier: Callable[..., None] = lambda kind, source, message, action="": None  # set by the composition root
+    command_reader: Callable[[], dict] = lambda: {}  # role -> the run_command patterns a person allowed; set by the composition root
     screens: list[Screen] = field(default_factory=list)
     settings_boxes: list[SettingsBox] = field(default_factory=list)
     store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
@@ -145,6 +146,9 @@ class PluginHost:
 
     def wake(self) -> None:
         self._registry.wake_handler()
+
+    def run_command_grants(self) -> dict:
+        return {role: [dict(e) for e in entries] for role, entries in self._registry.command_reader().items()}
 
     def notify(self, kind: str, message: str, action: str = "") -> None:
         if kind not in ("error", "warning", "info", "success"):

@@ -2,6 +2,7 @@
 {% block body %}
 <h1>{{ agent.name }} <span class="muted">version {{ agent.version }}</span></h1>
 <p><a href="/agents-admin">All agents</a></p>
+{% include "shell.html" %}
 {% include "form.html" %}
 <h2>Versions</h2>
 <table>

@@ -31,3 +31,7 @@ class Actor(StrEnum):
 
 # Roles that may record an approval of a commit.
 APPROVER_ROLES: tuple[Role, ...] = (Role.PR_REVIEW, Role.PERF_REVIEW, Role.QA, Role.PERFORMANCE)
+
+
+# The roles that edit or run code. Only these can be given the run_command tool; every other role never has a shell.
+SHELL_ROLES: tuple[str, ...] = (Role.DEV.value, Role.PERFORMANCE.value, Role.QA.value)

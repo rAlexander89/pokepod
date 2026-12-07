@@ -1,0 +1,12 @@
+{% if shell %}
+<h2>Shell access (run_command)</h2>
+<p class="muted">Off unless a person allows commands for the role. Edit them in <a href="/settings#agent-commands">Settings</a>.
+  Pushes, remotes, the network (unless marked), secrets and paths outside the worktree are never allowed.</p>
+<table>
+  <tr><th>Role</th><th>run_command</th><th>Allowed commands</th></tr>
+  {% for r in shell %}
+  <tr><td>{{ r.role }}</td><td>{{ "on" if r.on else "off" }}</td>
+      <td>{% for p in r.patterns %}<code>{{ p.pattern }}</code>{% if p.network %} <span class="muted">(network)</span>{% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none: every command is refused</span>{% endfor %}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
