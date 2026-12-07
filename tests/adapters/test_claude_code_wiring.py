@@ -70,7 +70,7 @@ def test_the_access_flag_round_trips_and_old_configs_default_to_off():
 def test_the_model_is_refused_without_access(tmp_path):
     container = make_container(tmp_path, plugins=_loaded())
     cfg = ModelConfig(provider="claude-code", model="m", claude_code_access=False)
-    with pytest.raises(ProviderNotAllowed, match="not enabled"):
+    with pytest.raises(ProviderNotAllowed, match="Settings.*pokepod model set --enable-claude-code"):
         container.model(cfg, env={})
 
 
@@ -214,7 +214,8 @@ def test_cli_run_claude_refuses_when_access_is_off(tmp_path, capsys, installed):
                      "--prompt-file", str(_prompt(tmp_path)), "--system-prompt-file", str(_prompt(tmp_path)),
                      "--run-dir", str(tmp_path / "r"), "--gateway-cmd", "python -m gateway"])
     assert code == 2
-    assert "not enabled" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Claude Code access is not turned on" in err and "Settings" in err and "pokepod model set --enable-claude-code" in err
 
 
 def test_cli_run_claude_refuses_when_the_plugin_is_not_enabled(tmp_path, capsys):

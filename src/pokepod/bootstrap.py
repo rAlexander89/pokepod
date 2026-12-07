@@ -84,7 +84,7 @@ from pokepod.application.ports.setup import AppEnvironment, BotAccounts, Machine
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
-from pokepod.domain.execution.model import ProviderNotAllowed
+from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 from pokepod.application.tracker.handlers import on_ticket_moved
 from pokepod.application.tracker.intake import Intake
 from pokepod.application.tracker.outbox import OutboxService
@@ -94,7 +94,6 @@ from pokepod.application.tracker.triggers import TriggerPipeline
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 GATEWAY_COMMAND = [sys.executable, "-m", "pokepod.entrypoints.gateway"]
 CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the model of this name
-CLAUDE_CODE_NOT_ENABLED = "Claude Code runs are not enabled on this machine; set claude_code_access in the model config"
 JIRA = "jira"  # the plugin that provides the Jira item source
 JIRA_NOT_ENABLED = ("Jira is not installed or not enabled; enable the rAlexander89/jira plugin in the config "
                     "to sync with Jira")
@@ -518,6 +517,12 @@ class Container:
 
     def save_config(self, cfg: workspace_config.Config) -> None:
         workspace_config.save(cfg, self.config_path)
+
+    def set_claude_code_access(self, enabled: bool) -> None:
+        """Turn Claude Code access on or off in the config. The next run reads it, so no restart is needed."""
+        c = self.config()
+        c.set_claude_code_access(enabled)
+        self.save_config(c)
 
     def settings(self) -> Settings:
         c = self.config()

@@ -25,7 +25,7 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
 from pokepod.domain.delivery.routing import route
 from pokepod.domain.execution.agent_run import AgentRunRequest
-from pokepod.domain.execution.model import Message, ModelRequest, ProviderNotAllowed
+from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
 from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
 
@@ -332,6 +332,13 @@ def cmd_init(args) -> int:
         print(f"error: could not save {path}: {e}", file=sys.stderr)
         return 2
 
+    if getattr(args, "enable_claude_code", False):  # an explicit yes given on the command line
+        c_ = container.config()
+        c_.set_claude_code_access(True)
+        container.save_config(c_)
+        print("Claude Code access is on.")
+    else:
+        _offer_claude_code_access(container, interactive=interactive)
     print("\nNext: in your Claude session, run the Jira sync (see docs/sync-format.md),")
     print("then `pokepod sync payload.json` and `pokepod doctor`.")
     if interactive:
@@ -497,9 +504,9 @@ def cmd_model_set(args) -> int:
     c = container.config()
     updates = {k: v for k, v in {"provider": args.provider, "model": args.model,
                                  "base_url": args.base_url, "api_key_env": args.api_key_env}.items() if v}
-    if args.claude_code_access is not None:
-        updates["claude_code_access"] = args.claude_code_access
     c.model = dataclasses.replace(c.model, **updates)
+    if args.claude_code_access is not None:
+        c.set_claude_code_access(args.claude_code_access)  # the same call the Settings page makes
     container.save_config(c)
     print(f"model set: provider={c.model.provider} model={c.model.model}")
     return 0
@@ -643,11 +650,29 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def _offer_claude_code_access(container, *, interactive: bool) -> None:
+    """Ask once whether to turn Claude Code access on. The default is no: it is never turned on without a yes, and a
+    person who is not at a terminal is only told how."""
+    if container.config().model.claude_code_access:
+        return
+    print(f"\nClaude Code access is off, so agents cannot run yet. {CLAUDE_CODE_ACCESS_ALLOWS}")
+    if interactive and _ask("Turn it on now? (y/n)", "n").lower() in ("y", "yes"):
+        c = container.config()
+        c.set_claude_code_access(True)
+        container.save_config(c)
+        print("Claude Code access is on.")
+        return
+    print("Turn it on later in Settings (the Claude Code access box), or run `pokepod model set --enable-claude-code`.")
+
+
 def cmd_doctor(args) -> int:
     container = _container(args)
     checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
+    if any(ch.name == "claude code access" for ch in failed):
+        _offer_claude_code_access(container, interactive=sys.stdin.isatty())
+        failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
     if failed:
         print(f"\n{len(failed)} check(s) failed.", file=sys.stderr)
         return 1
@@ -719,6 +744,8 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     up.set_defaults(func=cmd_upgrade)
     ini = sub.add_parser("init", help="set up this machine: connect the MCP, then pick the repos you work on")
     ini.add_argument("--mcp-connected", action="store_true", help="say the Atlassian MCP is already connected")
+    ini.add_argument("--enable-claude-code", action="store_true",
+                     help="turn on Claude Code access (without this, init asks, and the answer is no unless you say yes)")
     ini.add_argument("--root", action="append", default=[], metavar="FOLDER",
                      help="folder to look in for git repos (repeat for more)")
     ini.add_argument("--pick", default=None, metavar="N,N,...", help="numbers of the repos to link")

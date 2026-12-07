@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -15,6 +16,9 @@ class SettingsViewModel(ViewModel):
     boxes: list = field(default_factory=list)
     message: str = ""
     failed: bool = False
+    claude_access: bool = False  # Claude Code access, which a person turns on here or with `pokepod model set`
+    claude_allows: str = ""
+    claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
 
     @classmethod
     def load(cls, container, message: str = "", failed: bool = False) -> "SettingsViewModel":
@@ -34,4 +38,11 @@ class SettingsViewModel(ViewModel):
                                       "value": "yes" if f.kind == "checkbox" and f.readonly
                                       else "" if f.kind == "password" else values.get(f.name, "")}
                                      for f in box.fields]})
-        return cls(boxes=boxes, message=message, failed=failed)
+        access = container.config().model.claude_code_access
+        try:
+            checks = container.machine_checks.run_checks(claude_code_access=access)
+        except Exception:  # the page must load even when `claude` cannot be asked
+            checks = []
+        problems = [f"{c.name}: {c.detail}" for c in checks if c.failed and c.name in ("claude cli", "claude login")]
+        return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
+                   claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems)

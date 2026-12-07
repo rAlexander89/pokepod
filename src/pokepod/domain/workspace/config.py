@@ -7,7 +7,7 @@ never written here.
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
@@ -140,6 +140,11 @@ class Config:
         before = len(self.repos)
         self.repos = [r for r in self.repos if r.name != name.strip()]
         return len(self.repos) != before
+
+    def set_claude_code_access(self, enabled: bool) -> None:
+        """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
+        the CLI and the Settings page both come through here."""
+        self.model = replace(self.model, claude_code_access=bool(enabled))
 
     # --- boards ------------------------------------------------------------
 
