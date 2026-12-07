@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import time
+
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -67,11 +70,61 @@ def brief(detail: dict, role: str | None = None) -> str:
         lines += ["", REVIEW_NOTE]
     if t.get("acceptance"):
         lines += ["", "Acceptance criteria:", t["acceptance"]]
-    # An agent reviews afresh: its own earlier verdicts are left out so it does not simply repeat them.
-    comments = [c for c in detail.get("comments", []) if c.get("body") and (role is None or role == "triage" or c.get("author") != role)]
-    if comments:
-        lines += ["", "Comments:"] + [f"- {c['author']}: {c['body']}" for c in comments[-10:]]
+    # A reviewing agent reads afresh: its own earlier verdicts are left out so it does not simply repeat them. A planning
+    # agent keeps its own: a re-plan has to see what it said before.
+    comments = [c for c in detail.get("comments", []) if c.get("body")
+                and (role is None or role in PLANNING_ROLES or role == "triage" or c.get("author") != role)]
+    lines += _comments_section(comments)
+    named = attachments_named(t.get("description") or "", *[c["body"] for c in comments])
+    if named:
+        lines += ["", "Attachments this ticket names (you cannot open them; say so in your comment if the plan depends on one): "
+                  + ", ".join(named)]
     return "\n".join(lines)
+
+
+PLANNING_ROLES = ("product", "staff")
+MAX_COMMENTS = 20          # a longer thread than this, or more text than MAX_COMMENT_CHARS, is trimmed in the middle
+MAX_COMMENT_CHARS = 40_000
+KEEP_OLDEST, KEEP_NEWEST = 3, 10  # the start of a thread holds the original context, the end holds where it got to
+SOURCES = {"jira": "Jira", "agent": "agent", "user": "user"}
+
+
+def _comments_section(comments: list[dict]) -> list[str]:
+    """The whole thread, oldest first, each with who wrote it, where it came from and when. A thread too long to fit keeps
+    its oldest and newest comments, whole, and says how many were left out between them."""
+    if not comments:
+        return []
+    too_long = len(comments) > MAX_COMMENTS or sum(len(c["body"]) for c in comments) > MAX_COMMENT_CHARS
+    shown, left_out = comments, 0
+    if too_long and len(comments) > KEEP_OLDEST + KEEP_NEWEST:
+        shown, left_out = comments[:KEEP_OLDEST] + comments[-KEEP_NEWEST:], len(comments) - KEEP_OLDEST - KEEP_NEWEST
+
+    def line(c: dict) -> str:
+        when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(c["created_at"])) + " UTC" if c.get("created_at") else "undated"
+        return f"- {c['author']} ({SOURCES.get(c.get('origin'), c.get('origin') or 'unknown')}, {when}): {c['body']}"
+
+    out = ["", f"Comments, oldest first ({len(comments)} in all):"] + [line(c) for c in shown[:KEEP_OLDEST if left_out else None]]
+    if left_out:
+        out.append(f"[{left_out} comment{'s' if left_out != 1 else ''} in between left out so this fits. "
+                   f"The {KEEP_OLDEST} oldest and the {KEEP_NEWEST} newest are here in full.]")
+        out += [line(c) for c in shown[KEEP_OLDEST:]]
+    return out
+
+
+_ATTACHMENT = re.compile(r"!([^!\s|]+\.[A-Za-z0-9]{2,5})(?:\|[^!]*)?!|\[\^([^\]]+)\]|/secure/attachment/\d+/([^\s)\]\"'<>]+)"
+                         r"|\battached (?:file |document |transcript |screenshot |image |log )?\"?([\w.\-]+\.[A-Za-z0-9]{2,5})\"?")
+
+
+def attachments_named(*texts: str) -> list[str]:
+    """The attachment names a ticket's text mentions: Jira's !image.png! and [^file.pdf] forms, attachment links, and "attached
+    notes.txt". In the order first seen, once each."""
+    found: list[str] = []
+    for text in texts:
+        for m in _ATTACHMENT.finditer(text or ""):
+            name = next(g for g in m.groups() if g)
+            if name not in found:
+                found.append(name)
+    return found
 
 
 MAX_TRIAGE_MOVES = 3  # how many times triage may send one ticket back before it leaves it for a person

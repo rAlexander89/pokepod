@@ -153,6 +153,37 @@ def _product_and_staff_know_review_rounds(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
 
 
+COMMENTS_FIRST_MARKER = "Read every comment on the ticket before anything else"
+COMMENTS_FIRST = (
+    "## Start with the comments\n\n"
+    "Read every comment on the ticket before anything else. Collect starting points: file, package, class and function "
+    "names, repo paths, PR and commit links, error messages, environment names, who owns the area, and what has been tried "
+    "or ruled out. Start your investigation there instead of a blind search. List the hints you used at the top of your "
+    "comment, with who said each. Check each hint against the code: a hint can be stale or wrong. If a comment contradicts "
+    "the description, say so.\n\n"
+    "If the description or a comment names an attachment, or links to a page you cannot open, say so in your comment (for "
+    'example "could not read the attached transcript") instead of skipping it. A plan that rests on something you could '
+    "not read is incomplete, and the person needs to know.\n\n")
+
+
+def _planners_read_comments_first(conn: sqlite3.Connection) -> None:
+    """A new version of product and staff that starts with the comments, for any whose prompt does not have that yet. Every
+    other column is carried over, so a person's edits and skills survive. A new database has it in the seed already."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role in ('product', 'staff') "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        if COMMENTS_FIRST_MARKER in prompt:
+            continue
+        head, newline, rest = prompt.partition("\n")  # the title line stays first
+        new = (head + "\n\n" + COMMENTS_FIRST + rest.lstrip("\n")) if newline and head.startswith("#") else COMMENTS_FIRST + prompt
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -161,4 +192,5 @@ STEPS = (
     (5, "each version lists the skills its agent may use", _add_skills),
     (6, "the PR agent joins the standard agents", _add_pr_agent),
     (7, "product and staff know what to do with a ticket that came back from PR review", _product_and_staff_know_review_rounds),
+    (8, "product and staff read the ticket's comments first", _planners_read_comments_first),
 )

@@ -208,3 +208,66 @@ def test_running_the_migration_twice_adds_nothing(db):
     step(db)
     step(db)
     assert db.execute(f"select count(*) from {TABLE}").fetchone() == before
+
+
+# --- planners read the comments first ------------------------------------------------------------------------------------
+
+COMMENTS_FIRST = "Read every comment on the ticket before anything else"
+
+
+def test_the_product_and_staff_seeds_start_with_the_comments_and_the_other_agents_do_not(db):
+    repo = AgentRepository(db)
+    for agent in ("product", "staff"):
+        text = repo.current(agent).system_prompt
+        assert COMMENTS_FIRST in text and "could not read the attached transcript" in text
+        assert text.index("## Start with the comments") < text.index("## When a human is needed")        # the first thing they do
+        assert text.startswith("# ") and text.splitlines()[0].endswith("system prompt")
+        assert repo.current(agent).version == 1                                                          # no migration work on a new database
+    assert COMMENTS_FIRST not in repo.current("dev").system_prompt
+
+
+def test_the_prompts_folder_fallbacks_have_it_too():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[5] / "prompts"
+    for name in ("product", "staff"):
+        assert COMMENTS_FIRST in (root / f"{name}.md").read_text()
+
+
+def test_an_older_database_gets_the_comments_first_step_as_a_new_version_keeping_edits_and_skills(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:7]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    repo = AgentRepository(conn)
+    for agent in ("product", "staff"):
+        repo.update(agent, system_prompt=repo.current(agent).system_prompt.replace("## Start with the comments", "## Something else")
+                    .replace(COMMENTS_FIRST, "Do not read the comments") + "\n\nA line the person added.",
+                    personality="blunt", model="m1", tool_grants=("get_ticket",), bot_email="p@bots.test", skills=("pr-review",))
+    before = {a: repo.current(a) for a in ("product", "staff", "dev")}
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    for agent in ("product", "staff"):
+        now = repo.current(agent)
+        assert now.version == before[agent].version + 1 and COMMENTS_FIRST in now.system_prompt
+        assert now.system_prompt.splitlines()[0] == before[agent].system_prompt.splitlines()[0]           # the title stays first
+        assert "A line the person added." in now.system_prompt                                            # their edit survived
+        assert (now.personality, now.model, now.tool_grants, now.bot_email, now.skills, now.task_template) == \
+               (before[agent].personality, before[agent].model, before[agent].tool_grants, before[agent].bot_email,
+                before[agent].skills, before[agent].task_template)
+        assert repo.history(agent)[1].system_prompt == before[agent].system_prompt
+    assert repo.current("dev").version == before["dev"].version
+    conn.close()
+
+
+def test_running_the_comments_first_step_twice_adds_nothing(db):
+    from pokepod_agents.schema import _planners_read_comments_first as step
+    before = db.execute(f"select count(*) from {TABLE}").fetchone()
+    step(db)
+    step(db)
+    assert db.execute(f"select count(*) from {TABLE}").fetchone() == before
+
+
+def test_the_planning_prompt_leads_an_agent_to_say_what_it_could_not_read_which_is_what_the_ticket_page_flags(db):
+    from pokepod.application.delivery.plan import limitations
+    text = AgentRepository(db).current("staff").system_prompt
+    assert "could not read the attached transcript" in text and limitations("I could not read the attached transcript.")

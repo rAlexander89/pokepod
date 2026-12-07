@@ -45,6 +45,12 @@ The rules behind it:
   their next run. Every new round of refinement needs a new approval. Set `agents.plan_approval` to `false` in
   `workflow.json` to let staff send plans straight to dev. Plan review has the same Jira status as refinement, so Jira
   never sees it.
+- **Planners read the comments first.** Product and staff are told, as the first thing they do, to read every comment on the
+  ticket for starting points (files, packages, links, what was tried, who owns the area), to list the hints they used
+  and who gave each, to check them against the code, and to say plainly when an attachment or link could not be opened.
+  Their brief carries the whole comment thread, oldest first, each with author, source (Jira, agent or user) and date; a
+  thread too long to fit keeps the oldest 3 and newest 10 whole and says how many were left out. A planner sees its own
+  earlier comments, so a re-plan builds on them. Attachments the ticket names are listed for it.
 - **Planning comes first, whatever Jira says.** Most tickets reach pokepod already marked Ready for Dev. That is the team
   being ready, not a plan made here, so a ticket that no dev run has touched and whose plan nobody here approved goes to
   refinement first: product, then staff, then plan review, then dev. If product and staff already looked (comments or
