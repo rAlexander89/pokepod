@@ -1,6 +1,7 @@
 API_VERSION 0.1
 const API_VERSION = '0.1'
 protocol AgentDefinitions
+  def skills(self, agent_id: 'str') -> 'tuple[str, ...]'
   def system_prompt(self, agent_id: 'str') -> 'str'
   def tool_grants(self, agent_id: 'str') -> 'tuple[str, ...]'
 class AgentRunRequest
@@ -14,6 +15,7 @@ class AgentRunRequest
   field run_dir: str | None = None
   field timeout_seconds: float = 3600.0
   field env: Mapping[str, str]
+  field skills: tuple[str, ...] = ()
   field external_tools: tuple[str, ...] = ()
 class AgentRunResult
   field status: str
@@ -119,6 +121,10 @@ class SettingField
   field placeholder: str = ''
   field help: str = ''
   field readonly: bool = False
+class Skill
+  field name: str
+  field description: str
+  field source: str
 protocol SourceControl
   def change_status(self, change: 'Change') -> 'ChangeStatus'
   def merge(self, change: 'Change') -> 'bool'
@@ -178,4 +184,6 @@ protocol Workspace
   def prepare(self, ref: 'ItemRef') -> 'Path'
   def push(self, ref: 'ItemRef') -> 'PushResult'
   def release(self, ref: 'ItemRef') -> 'None'
+def find_skills(workdir: 'str | os.PathLike | None' = None, config_dir: 'str | os.PathLike | None' = None) -> 'list[Skill]'
 def satisfies(version: 'str', spec: 'str') -> 'bool'
+def user_skills_dir(config_dir: 'str | os.PathLike | None' = None) -> 'Path'

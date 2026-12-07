@@ -45,6 +45,7 @@ class AgentRunRequest:
     run_dir: Path
     role: str
     tools: tuple[str, ...] = ()  # the gateway tools the agent is granted; empty means the runner's own profile
+    skills: tuple[str, ...] = ()  # the Claude Code skills the agent may use; empty means none
     gateway_env: dict[str, str] = field(default_factory=dict)
     access: bool = False
     timeout: float = 3600.0

@@ -81,11 +81,12 @@ class AgentRunService:
                      "Decide this run on what you check now; the outcome above is what happened last time.")
         now = int(self._clock())
         tools = tuple(self._prompts.tool_grants(role) or ())
+        skills = tuple(self._prompts.skills(role))
         result = self._runner.run(AgentRunRequest(
             worktree=worktree, prompt=task,
             system_prompt=self.system_prompt(role, bot_email, cred_path), model=model,
             run_dir=self._runs_dir / "runs" / key / f"{role}-{now}", role=role, access=access, timeout=timeout,
-            tools=tools,
+            tools=tools, skills=skills,
             gateway_env=agent_run.gateway_env(
                 role=role, key=key, db_path=self._queries.database_path(), worktree=worktree, test_cmd=test_cmd,
                 app_cmd=app_cmd, app_url=app_url, bot_email=bot_email, credentials_path=cred_path,

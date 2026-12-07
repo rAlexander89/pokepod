@@ -94,3 +94,44 @@ def test_the_seed_folder_has_every_standard_prompt():
     import json
     for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
         assert (SEEDS / seed["file"]).exists(), seed["file"]
+
+
+# --- skills ------------------------------------------------------------------------------------------------
+
+def test_existing_agents_get_the_skills_column_with_none_listed(tmp_path):
+    """A database made before skills existed (steps 1 to 4) gets step 5 and every agent lists no skills."""
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:4]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    repo = AgentRepository(conn)
+    assert repo.current("pr_review").skills == () and repo.current("dev").skills == ()
+    conn.close()
+
+
+def test_a_save_with_skills_is_a_new_version_and_the_old_version_keeps_its_list(db):
+    repo = AgentRepository(db, clock())
+    v2 = repo.update("pr_review", skills=("pr-review", "team-style"))
+    assert v2.version == 2 and v2.skills == ("pr-review", "team-style")
+    assert [d.skills for d in repo.history("pr_review")] == [("pr-review", "team-style"), ()]
+    assert repo.update("pr_review", name="PR review").skills == ("pr-review", "team-style")  # carried over
+
+
+def test_a_new_agent_can_list_skills_and_duplicates_collapse(db):
+    repo = AgentRepository(db, clock())
+    a = repo.create("critic", name="Critic", role="pr_review", system_prompt="s", task_template="t",
+                    skills=("a", " a ", "b", ""))
+    assert a.skills == ("a", "b")
+
+
+@pytest.mark.parametrize("bad", ["two words", "line\nbreak", "-lead", "a;b", ""])
+def test_a_skill_name_that_could_alter_the_prompt_is_refused(db, bad):
+    repo = AgentRepository(db, clock())
+    if not bad.strip():
+        assert repo.update("dev", skills=(bad,)).skills == ()  # blank entries are just dropped
+        return
+    with pytest.raises(AgentError, match="not a skill name"):
+        repo.update("dev", skills=(bad,))
+    assert repo.current("dev").version == 1

@@ -11,6 +11,7 @@ from .errors import ContractError
 from .host import Host, Plugin
 from .hooks import GuardDecision, ModelInterceptor, TransitionGuard, TransitionProposal
 from .manifest import Manifest, ToolSpec
+from .skills import Skill, find_skills, user_skills_dir
 from .versions import satisfies
 from .ports import (
     AgentDefinitions, AgentRunner, ItemSource, ModelRunner, SourceControl, SprintManager, ToolLifecycle, TrackerClient, Workspace,
@@ -38,6 +39,7 @@ __all__ = [
     "EVENT_RUN_FINISHED",
     "Event", "GuardDecision", "Health", "Item", "ItemRef", "ItemSource",
     "Manifest", "Message", "ModelInterceptor", "ModelRequest", "ModelResponse", "ModelRunner",
-    "PushResult", "RunRecord", "SettingField", "SourceControl", "SprintManager", "ToolGrant", "ToolLifecycle", "ToolSpec", "TrackerClient",
+    "PushResult", "RunRecord", "SettingField", "Skill", "SourceControl", "SprintManager", "ToolGrant", "ToolLifecycle", "ToolSpec", "TrackerClient",
     "TransitionGuard", "TransitionProposal", "Usage", "Workspace", "WorkflowRef",
+    "find_skills", "user_skills_dir",
 ]

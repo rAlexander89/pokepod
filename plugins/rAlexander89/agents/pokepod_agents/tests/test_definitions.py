@@ -72,3 +72,14 @@ def test_the_grants_are_the_current_versions(host):
 def test_an_unknown_agent_has_no_grants_and_says_so(host):
     with pytest.raises(api.ContractError, match="no agent called"):
         _Definitions(host).tool_grants("nobody")
+
+
+def test_the_runs_read_the_current_versions_skills(host):
+    defs = _Definitions(host)
+    assert defs.skills("pr_review") == ()
+    conn = host.store()
+    AgentRepository(conn).update("pr_review", skills=("pr-review",))
+    conn.close()
+    assert defs.skills("pr_review") == ("pr-review",)
+    with pytest.raises(api.ContractError):
+        defs.skills("nobody")

@@ -17,3 +17,6 @@ class FilePromptLibrary:
 
     def tool_grants(self, role: str) -> tuple[str, ...] | None:
         return None  # the prompts folder carries no grants; the runner's profile decides
+
+    def skills(self, role: str) -> tuple[str, ...]:
+        return ()  # the prompts folder names no skills

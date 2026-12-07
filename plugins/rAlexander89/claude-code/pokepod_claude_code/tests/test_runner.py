@@ -200,3 +200,75 @@ def test_no_granted_tools_keeps_the_profile(tmp_path):
     argv = seen["argv"]
     allowed = argv[argv.index("--allowedTools") + 1: argv.index("--add-dir")]
     assert "mcp__gateway__start_app" in allowed and "mcp__gateway__bot_login" in allowed
+
+
+# --- skills: only an agent that lists one gets the Skill tool ---------------------------------------------------
+
+def _skill_home(tmp_path, *names):
+    home = tmp_path / "home"
+    for n in names:
+        (home / ".claude" / "skills" / n).mkdir(parents=True, exist_ok=True)
+        (home / ".claude" / "skills" / n / "SKILL.md").write_text(f"---\nname: {n}\ndescription: d\n---\n")
+    return home
+
+
+def _argv_of(tmp_path, monkeypatch, **kw):
+    seen = []
+    runner = ClaudeCodeRunner(gateway_command=GATEWAY, claude_bin=BIN, runner=lambda argv, cwd, t: seen.append(argv) or _proc(),
+                              notify=kw.pop("notify", None))
+    runner.run(_request(tmp_path, **kw))
+    return seen[0]
+
+
+def _after(argv, flag):
+    rest = argv[argv.index(flag) + 1:]
+    return rest[:next((i for i, a in enumerate(rest) if a.startswith("--")), len(rest))]
+
+
+def test_an_agent_with_no_skills_gets_the_same_command_as_before(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path, "pr-review")))
+    argv = _argv_of(tmp_path, monkeypatch)
+    assert "Skill" not in _after(argv, "--tools") and "Skill" not in _after(argv, "--allowedTools")
+    assert argv[argv.index("--append-system-prompt") + 1] == "dev rules"
+
+
+def test_an_agent_with_a_skill_gets_the_skill_tool_and_its_prompt_names_the_skill(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path, "pr-review", "other")))
+    argv = _argv_of(tmp_path, monkeypatch, agent="pr_review", skills=("pr-review",))
+    assert _after(argv, "--tools")[-1] == "Skill" and _after(argv, "--allowedTools")[-1] == "Skill"
+    prompt = argv[argv.index("--append-system-prompt") + 1]
+    assert prompt.startswith("dev rules") and "these skills with the Skill tool: pr-review." in prompt
+    assert "other" not in prompt
+
+
+def test_a_skill_that_is_not_on_this_machine_is_left_out_and_the_person_is_told(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path, "pr-review")))
+    notices = []
+    argv = _argv_of(tmp_path, monkeypatch, agent="pr_review", skills=("pr-review", "gone"),
+                    notify=lambda kind, message, action="": notices.append((kind, message)))
+    prompt = argv[argv.index("--append-system-prompt") + 1]
+    assert "pr-review" in prompt and "gone" not in prompt
+    assert len(notices) == 1 and notices[0][0] == "warning" and "gone" in notices[0][1] and "pr_review" in notices[0][1]
+
+
+def test_when_every_skill_is_missing_the_run_starts_with_no_skill_tool(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path)))
+    notices = []
+    argv = _argv_of(tmp_path, monkeypatch, skills=("gone",), notify=lambda *a, **k: notices.append(a))
+    assert "Skill" not in _after(argv, "--tools") and "Skill" not in argv[argv.index("--append-system-prompt") + 1]
+    assert len(notices) == 1
+
+
+def test_a_skill_in_the_repos_own_folder_is_found(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path)))
+    wt = _worktree(tmp_path)
+    (wt / ".claude" / "skills" / "team-review").mkdir(parents=True)
+    (wt / ".claude" / "skills" / "team-review" / "SKILL.md").write_text("---\nname: team-review\ndescription: d\n---\n")
+    argv = _argv_of(tmp_path, monkeypatch, skills=("team-review",))
+    assert _after(argv, "--allowedTools")[-1] == "Skill"
+
+
+def test_the_same_skill_listed_twice_is_named_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(_skill_home(tmp_path, "pr-review")))
+    argv = _argv_of(tmp_path, monkeypatch, skills=("pr-review", "pr-review"))
+    assert argv[argv.index("--append-system-prompt") + 1].count("pr-review") == 1
