@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 from pathlib import Path
@@ -19,6 +20,9 @@ from pokepod.domain.execution import agent_run
 from pokepod.domain.execution.agent_run import AgentResult, AgentRunRequest
 from pokepod.domain.execution.run_history import AgentRunRecord
 from pokepod.domain.execution.usage import UsageRecord
+
+
+_WORKTREES = threading.Lock()
 
 
 class AgentRunService:
@@ -40,7 +44,8 @@ class AgentRunService:
 
     def run(self, role: str, key: str, *, access: bool, model: str, test_cmd: str = "", app_cmd: str = "",
             app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
-            runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600) -> AgentResult:
+            runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
+            app_port: int = 0) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -53,7 +58,8 @@ class AgentRunService:
             if parent and self._workspace.branch_head(parent) is None:
                 parent = None
         try:
-            worktree = self._workspace.ensure_worktree(key, parent)
+            with _WORKTREES:  # git takes its own locks on the repo: two runs creating worktrees at once can collide
+                worktree = self._workspace.ensure_worktree(key, parent)
             if parent:
                 self._commands.record_note(key, "harness", "stack", parent)
         except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
@@ -94,7 +100,7 @@ class AgentRunService:
                 app_cmd=app_cmd, app_url=app_url, bot_email=bot_email, credentials_path=cred_path,
                 regression_url="", on_dev=False, runner_secret=runner_secret, tools=tools,
                 commands=tuple(commands), command_timeout=command_timeout,
-                command_home=str(self._runs_dir / "home" / key))))
+                command_home=str(self._runs_dir / "home" / key), app_port=app_port)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
         u = result.usage

@@ -231,6 +231,7 @@ pokepod agents tick [--apply]            # run the role for each ticket that nee
 pokepod agents publish ABC-1 --confirm   # dispatch: push pp-ABC-1 and open the pull request
 pokepod move ABC-1 pr_open --actor user --reason "why"
 pokepod flag ABC-1 needs-human --actor user --clear   # only you clear a flag
+pokepod config set agents.max_concurrent_runs 3   # how many agent runs at once (see Running agents in parallel)
 pokepod usage                            # token use per agent
 pokepod kill                             # stop all agent dispatch
 pokepod --help                           # everything else
@@ -289,6 +290,39 @@ and which plugins are on. Credentials are never written to it.
 - **Model:** agents run through Claude Code under your own login. An Anthropic API key, if you use one, is read from
   the variable the config names and never stored.
 - **Where things live:** worktrees and run output go under `~/pokepod-runs`, outside your repos.
+
+## Running agents in parallel
+
+By default one agent runs at a time. You can let several run at once, in **Settings, Concurrency**, or with
+`pokepod config set`. The values are saved in `workflow.json` and the next pass uses them, with no restart.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `agents.max_concurrent_runs` | agent runs in flight across all tickets | 1 |
+| `agents.max_concurrent.<role>` | the most runs of one role (for example `dev`, `qa`); never above the total, a higher number is lowered to the total and you are told | 1 for `dev`, `perf_review` and `performance`; the total for the other roles |
+| `agents.parallel_safe_repos` | repos whose tests and app are safe to run side by side | none |
+| `agents.app_base_port` | `0`: each app gets any free port. Otherwise the app command's `{port}` is this port plus the run's slot number (0, 1, 2, ...) | 0 |
+
+```bash
+pokepod config set agents.max_concurrent_runs 3
+pokepod config set agents.max_concurrent.dev 2
+pokepod config set agents.parallel_safe_repos app      # comma separated
+pokepod config set agents.app_base_port 4100
+```
+
+Things to know before you raise a limit:
+
+- Runs share your machine: ports an app binds, a test database the tests share, the CPU, and your token budget.
+  **Every run in flight spends tokens at the same time**, so a limit above 1 multiplies token use.
+- Each run still has its own worktree and board session. A run that fails does not stop the others; each records its
+  own outcome.
+- Tickets on the same stack, and tickets that depend on one another, never run together, whatever the limits say.
+- While a repo is not in `parallel_safe_repos` and a test command, app command or allowed agent command is set, only one run at a time may
+  run the tests or start the app (the dev, perf_review, qa and performance roles), whatever the total says. Turn the
+  switch on only when your tests use no fixed port or shared database.
+- A pass starts up to the limits at once, and waits for them all; tickets that did not fit wait for the next pass with a
+  message that names the limit. A run you start by hand while others are going is refused with "N of M runs in flight"
+  when the limit is reached. Jira syncs, publishing and other whole-board actions run alone.
 
 ## Forking
 
