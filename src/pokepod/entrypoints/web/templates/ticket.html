@@ -35,6 +35,14 @@
   .chip.prod { background:var(--accent); color:var(--accent-fg); }
   .chip.done { background:var(--ok-bg); color:var(--ok); font-weight:600; }
   .chip.wip { background:var(--warn-bg); color:var(--warn); }
+  .chip.world-pokepod { background:var(--lav, #e9e4fb); } .chip.world-external { background:var(--sand, #f3ead9); }
+  .mapline { font-size:12px; margin-top:6px; }
+  .statusline { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:10px 14px; margin:0 0 10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); font-size:14px; }
+  .statusline.running { border-color:var(--ok); background:var(--ok-bg); } .statusline.you { border-color:var(--warn); background:var(--warn-bg); }
+  .statusline .sl-text { font-weight:600; } .statusline .sl-run { margin:0 0 0 auto; display:flex; align-items:center; gap:8px; } .statusline .sl-why { font-size:12px; }
+  .step.next { box-shadow:0 0 0 1px var(--accent); color:var(--fg); }
+  .src { font-size:11px; padding:1px 7px; border-radius:99px; background:var(--chip); color:var(--muted); }
+  .src.Jira, .src.GitHub { background:var(--sand, #f3ead9); } .src.Pokepod { background:var(--lav, #e9e4fb); }
   .callout { border:1px solid var(--bad); background:var(--bad-bg); border-radius:10px; padding:12px 14px; margin-top:12px; }
   .callout b { color:var(--bad); }
   .ok-callout { border-color:var(--ok); background:var(--ok-bg); } .ok-callout b { color:var(--ok); }
@@ -48,17 +56,20 @@
 </style>
 
 {% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel)">{{ notice }}</div>{% endif %}
-<div id="ticket-live" data-key="{{ ticket.key }}"></div>
+<div id="ticket-live" data-key="{{ ticket.key }}">{% include "_ticket_live.html" %}</div>
 <section class="thero">
 <div class="head">
   <div>
     <div class="muted crumb"><a href="/agents">Board</a> <span aria-hidden="true">/</span> {{ ticket.key }}</div>
     <h1>{{ ticket.summary }}</h1>
     <div class="row" style="gap:6px">
-      <span class="chip">Jira: {{ ticket.jira_status }}</span>
+      {% for c in chips %}{% if c.href %}<a class="chip world-{{ c.world }}" href="{{ c.href }}" target="_blank" rel="noopener">{{ c.text }}</a>
+      {% else %}<span class="chip world-{{ c.world }}">{{ c.text }}</span>{% endif %}{% endfor %}
       <span class="chip">{{ ticket.issue_type or 'issue' }}</span>
-      <span class="chip {{ marker[1] }}">{{ marker[0] }}</span>
     </div>
+    <div class="muted mapline">Pokepod stage: {{ mapping.stage }}
+      {% if mapping.expected %}&rarr; Jira status when sent: {{ mapping.expected }}{% else %}&rarr; no Jira status for this stage: nothing is sent{% endif %}
+      {% if mapping.differs %}<span class="chip warn">Jira says {{ mapping.jira }}: they differ</span>{% endif %}</div>
   </div>
   <div class="row">
     {% if ticket.flag_list %}
@@ -126,10 +137,18 @@
 
 <div class="cols">
   <div>
-    <h2>Internal pull request</h2>
+    <h2>Internal pull request <span class="src Pokepod">Pokepod</span></h2>
+    <p class="muted" style="margin:0 0 6px;font-size:12px">The branch on this machine that Pokepod's own agents review. Nothing here is on GitHub.</p>
     <div hx-get="/board/ticket/{{ ticket.key }}/pr-card" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>
     </div>
+    {% if org_pr %}
+    <h2>Organization pull request <span class="src GitHub">GitHub</span></h2>
+    <p class="muted" style="margin:0 0 6px;font-size:12px">The real pull request on the org's repo, with its checks, review state and merge readiness.</p>
+    <div hx-get="/board/ticket/{{ ticket.key }}/org-pr" hx-trigger="load" hx-swap="innerHTML">
+      <div class="muted">Loading…</div>
+    </div>
+    {% endif %}
 
     <h2>Agent runs</h2>
     <div class="panel">
@@ -160,8 +179,10 @@
       {% for c in comments %}
       {% if loop.index == 7 %}<details><summary>{{ comments|length - 6 }} earlier comment{{ '' if comments|length - 6 == 1 else 's' }}</summary>{% endif %}
       <div class="item">
-        <b>{{ c.author }}</b> <span class="meta">{{ c.origin }}</span>
+        <b>{{ c.author }}</b> <span class="src {{ c.source }}">{{ c.source }}</span> <span class="meta">{{ c.origin }}</span>
+        {% if c.limits %}<span class="chip warn" title="{{ c.limits|join(' / ') }}">could not check something</span>{% endif %}
         <details><summary>{{ c.preview }}</summary><pre>{{ c.body }}</pre></details>
+        {% if c.limits %}<div class="meta" style="color:var(--warn)">{{ c.limits[0] }}</div>{% endif %}
       </div>
       {% if loop.last and loop.index > 6 %}</details>{% endif %}
       {% else %}<div class="muted">None.</div>{% endfor %}
@@ -200,6 +221,10 @@
 
     <div id="ticket-history">
     <h2>History</h2>
+    <div class="row" style="gap:8px;margin:0 0 6px;font-size:12px">
+      <a href="/board/ticket/{{ ticket.key }}"{% if not history_filter %} style="font-weight:700"{% endif %}>All</a>
+      {% for name, n in history_sources %}<a href="/board/ticket/{{ ticket.key }}?history={{ name|lower }}"{% if history_filter == name|lower %} style="font-weight:700"{% endif %}>{{ name }} ({{ n }})</a>{% endfor %}
+    </div>
     <div class="panel">
       {% macro what(e) -%}
         {%- set v = (e.to_value or e.detail or '') -%}
@@ -215,10 +240,10 @@
       {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen'} %}
       {% for e in events[:8] %}
       <div class="item">
-        <div><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span></div>
+        <div><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="src {{ e.source }}">{{ e.source }}</span> <span class="meta">{{ e.actor }} · {{ e.when }}</span></div>
         <div class="{{ '' if e.kind in ('stage', 'flag') else 'meta' }}">{{ what(e) }}</div>
       </div>
-      {% else %}<div class="muted">No history.</div>{% endfor %}
+      {% else %}<div class="muted">{{ history_note or 'No history.' }}{% if noise_count %} ({{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden.){% endif %}</div>{% endfor %}
       {% if events|length > 8 %}<details><summary>{{ events|length - 8 }} older events</summary>
         {% for e in events[8:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
       </details>{% endif %}

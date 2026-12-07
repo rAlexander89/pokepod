@@ -1,8 +1,3 @@
-{% if running %}<div class="callout ok-callout"><b>Running now</b> {{ running }}. The result shows here and under Activity when it finishes.</div>{% endif %}
-{% if other %}<div class="muted" style="margin:8px 0">Another action is running: {{ other }}.</div>{% endif %}
-{% if idle %}<div class="callout warn-callout"><b>Not moving</b> {{ idle.why }}
-{% if idle.can_run %}<form method="post" action="/agents/run/{{ ticket.key }}" style="margin-top:8px"><button {% if running or other %}disabled{% endif %}>Run again</button></form>{% endif %}
-</div>{% endif %}
 <div class="strip" role="list" aria-label="Pipeline progress">
-  {% for s in flow %}<span class="step {{ s.state }}" role="listitem" title="{{ {'done':'Done','current':'Happening now','failed':'Failed here','skipped':'Skipped'}.get(s.state, 'Not started') }}">{{ s.label }}</span>{% endfor %}
+  {% for s in flow %}<span class="step {{ s.state }}" role="listitem" title="{{ {'done':'Done','current':'Happening now','failed':'Failed here','skipped':'Skipped','next':'Next'}.get(s.state, 'Not started') }}">{{ s.label }}{% if s.state == 'next' %} <span class="muted">next</span>{% endif %}</span>{% endfor %}
 </div>

@@ -82,7 +82,8 @@ class BacklogViewModel(ViewModel):
                 t = dict(r)
                 parts = (t.get("assignee_name") or "").split()
                 t["initials"] = "".join(p[0] for p in parts[:2]).upper()
-                t["stage_label"] = stage_view.STAGE_INFO.get(t["stage"], ("To do", ""))[0] if t["stage"] else "To do"
+                t["stage_label"] = stage_view.stage_chip(t["stage"]) if t["stage"] else "Pokepod: To do"
+                t["world"] = stage_view.world_of(t["stage"])
                 t["updated_text"] = when(t.get("jira_updated"), "%b %d")
                 rows.append(t)
             rows.sort(key=lambda t: t.get("jira_updated") or 0, reverse=True)
@@ -127,13 +128,21 @@ class SprintViewModel(ViewModel):
     @classmethod
     def load(cls, container, sprint_id: str) -> "SprintViewModel | None":
         from pokepod.domain.execution.usage import summarize, total
+        from pokepod.entrypoints.web import activity
+        from pokepod.entrypoints.web.viewmodels.status import now_cell, role_of_running
+        settings = container.settings()
+        running = activity.snapshot()["running"]
         with container.session() as s:
             row = next((r for r in s.queries.sprint_rows() if r["id"] == sprint_id), None)
-        if row is None:
-            return None
+            if row is None:
+                return None
+            pipeline = s.pipeline(settings)
+            for t in row["tickets"]:  # what each ticket is doing now: the role running, who is next, or whether it is you
+                t["now"] = now_cell(stage=t["stage"], flags=t["flags"], running_role=role_of_running(running, t["key"]),
+                                    next_role=pipeline.next_role(t["key"]), access=settings.claude_code_access)
         runs = [r for r in container.usage_log().run_usage() if r.sprint == sprint_id]
         spent = {t.name: t for t in summarize([r for r in runs if r.key], lambda r: r.key)}
-        tickets = [{**t, "stage_label": (t["stage"] or "unmapped").replace("_", " ").capitalize(),
+        tickets = [{**t, "stage_label": stage_view.stage_chip(t["stage"]), "world": stage_view.world_of(t["stage"]),
                     "tokens": spent.get(t["key"])} for t in row["tickets"]]
         info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
                 "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}

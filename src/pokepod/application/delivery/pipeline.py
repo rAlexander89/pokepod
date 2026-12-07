@@ -160,6 +160,20 @@ class PipelineService:
             return False
         return not self._commands.changed_since(key, last.started_at, last.role)
 
+    def next_role(self, key: str) -> str | None:
+        """The agent role a pass would run on this ticket next, or None when no agent will (the stage has none, or nothing
+        is waiting for it). The status line and the Run button name this role."""
+        row = self._queries.pipeline_row(key)
+        if row is None or row["stage"] is None:
+            return None
+        stage = row["stage"]
+        if stage in REFINEMENT_STAGES:
+            return self.refinement_role(key)
+        if stage in PR_AGENT_STAGES:
+            return str(PR_AGENT_ROLE) if self._pr_work(key, stage) else None
+        role = STAGE_ROLE.get(stage)
+        return str(role) if role else None
+
     # --- why a ticket is not moving ---------------------------------------------------------
 
     def idle_reason(self, key: str) -> dict | None:

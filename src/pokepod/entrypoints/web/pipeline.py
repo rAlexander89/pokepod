@@ -11,15 +11,36 @@ STAGE_INFO: dict[str, tuple[str, str]] = {
     "plan_review": ("Plan review", "You"),
     "ready_for_dev": ("Ready for dev", "Dev"),
     "in_dev": ("In development", "Dev"),
-    "pr_open": ("PR open", "PR review"),
-    "pr_in_review": ("PR in review", "PR review"),
+    "pr_open": ("Internal review (new)", "PR review"),      # Pokepod's own PR review agent reading the local pp-<KEY> branch
+    "pr_in_review": ("Internal review", "PR review"),
     "ready_for_qa": ("Ready for QA", "QA"),
     "ready_for_perf_review": ("Performance review", "Performance review"),
     "qa_approved": ("QA approved", "pp-dev check"),
     "ready_to_dispatch": ("Ready to dispatch", "You"),
-    "dispatched": ("PR dispatched", "The org"),
+    "dispatched": ("With the org (GitHub review)", "The org"),
     "done": ("Done", "Merged by the org"),
 }
+
+
+# Two worlds, named and coloured the same on the Board, the Sprints and Backlog rows, and the ticket page. Pokepod is
+# what happens on this machine; Jira and GitHub are what the team and the org see.
+WORLDS = {"pokepod": ("Pokepod (internal)", "lav", "pod"),
+          "external": ("Jira and GitHub (external)", "sand", "cloud")}
+EXTERNAL_STAGES = ("dispatched", "done")  # the org owns these: its reviewers review, and its merge ends them
+
+
+def world_of(stage: str | None) -> str:
+    return "external" if stage in EXTERNAL_STAGES else "pokepod"
+
+
+def world_tone(stage: str | None) -> str:
+    return WORLDS[world_of(stage)][1]
+
+
+def stage_chip(stage: str | None) -> str:
+    """A stage's name with whose it is: "Pokepod: Dev", or "GitHub: With the org (GitHub review)". Never just "Stage"."""
+    label = STAGE_INFO.get(stage or "", (str(stage or "unmapped").replace("_", " ").capitalize(), ""))[0]
+    return f"{'GitHub' if world_of(stage) == 'external' else 'Pokepod'}: {label}"
 
 
 def ordered_stages() -> list[dict]:
@@ -74,18 +95,16 @@ def flow_states(stage: str | None, *, last_run_failed: bool, flagged: bool = Fal
         else:
             state = "todo"
         out.append({"key": key, "label": label, "state": state})
+    # Mark what comes next, so a ticket that is waiting between steps does not look the same all the way along: the step
+    # after the one it is at, or the first step when it has not reached any (a ticket waiting for dev).
+    if stage != "done" and stage is not None:
+        at = [i for i, s in enumerate(out) if s["state"] in ("current", "failed")]
+        nxt = at[-1] + 1 if at else next((i for i, s in enumerate(out) if s["state"] == "todo"), None)
+        if nxt is not None and nxt < len(out) and out[nxt]["state"] == "todo":
+            out[nxt]["state"] = "next"
     return out
 
 
 IN_PROGRESS_STAGES = {"backlog", "in_refinement", "plan_review", "ready_for_dev", "in_dev",
                       "pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved"}
 DEVELOPMENT_STAGES = {"ready_to_dispatch", "dispatched"}
-
-
-def stage_marker(stage: str | None) -> tuple[str, str]:
-    """The single status marker for a ticket: (label, css class)."""
-    if stage == "done":
-        return "Done", "done"
-    if stage in DEVELOPMENT_STAGES:
-        return "Stage: Dispatch", "dev"
-    return "Stage: In Progress", "wip"

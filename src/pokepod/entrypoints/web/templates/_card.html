@@ -1,5 +1,5 @@
 <article class="card clickable" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}'">
-  <span class="tag {{ t.tone }}">{{ t.stage_label }}</span>
+  <span class="tag {{ t.tone }}" title="{{ t.stage_chip }}">{{ t.stage_chip }}</span>
   <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
   <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
