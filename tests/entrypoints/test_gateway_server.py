@@ -372,3 +372,32 @@ def test_the_gateway_refuses_a_rewrite_from_any_other_role(db, tmp_path):
     assert res["isError"] is False
     from tests.builders import git
     assert git(["log", "-1", "--format=%s"], repo) == "ABC-1: a better message"
+
+
+# --- read-only git history ------------------------------------------------------------------------------------------------
+
+HISTORY_TOOLS = ("git_log", "git_blame", "git_show", "git_branch_commits")
+HISTORY_ROLES = {"staff", "dev", "performance", "qa", "pr_review", "perf_review", "pr_agent", "triage"}
+
+
+def test_the_history_tools_are_granted_to_the_listed_roles_and_not_to_product():
+    from pokepod_claude_code.runner import PROFILES
+    for role, spec in PROFILES.items():
+        names = set(spec["allowed_tools"])
+        for tool in HISTORY_TOOLS:
+            assert (f"mcp__gateway__{tool}" in names) == (role in HISTORY_ROLES), (role, tool)
+    assert "product" in PROFILES and set(HISTORY_ROLES) <= set(PROFILES)
+
+
+def test_the_gateway_serves_history_from_the_worktree(db, tmp_path):
+    repo = stray_repo(tmp_path, "ABC-1: a change")
+    g = gw(db, role="staff", worktree=repo)
+    log = json.loads(call(g, "git_log", {"n": 5})["content"][0]["text"])
+    assert "ABC-1: a change" in log["text"]
+    assert "ABC-1: a change" in json.loads(call(g, "git_branch_commits")["content"][0]["text"])["text"]
+    blame = json.loads(call(g, "git_blame", {"path": "a.txt"})["content"][0]["text"])
+    assert "a change" in blame["text"]
+    shown = json.loads(call(g, "git_show", {"commit": "HEAD"})["content"][0]["text"])
+    assert "+2" in shown["text"]
+    bad = call(g, "git_show", {"commit": "--output=/tmp/x"})
+    assert bad["isError"] is True and "start with" in bad["content"][0]["text"]
