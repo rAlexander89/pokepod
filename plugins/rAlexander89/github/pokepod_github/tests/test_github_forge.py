@@ -213,3 +213,88 @@ def test_nobody_to_ask_or_a_refusal_is_false():
     assert GitHub(runner=Gh(reviews=[])).rerequest_review(PR) is False
     assert GitHub(runner=Gh(fail=["/requested_reviewers"])).rerequest_review(PR) is False
     assert GitHub(runner=Gh()).rerequest_review("https://example.test/x") is False
+
+
+# --- the repo's merge requirements ------------------------------------------------------------------------------------
+
+from pokepod_github import reviews as rv  # noqa: E402
+
+
+def crit(state="BLOCKED", decision="REVIEW_REQUIRED", rollup=(), rules=None, approvals=0, changes=(), draft=False):
+    return rv.merge_criteria({"mergeStateStatus": state, "reviewDecision": decision, "statusCheckRollup": list(rollup),
+                              "isDraft": draft}, rules or {}, approvals, list(changes))
+
+
+def test_clean_means_the_repos_rules_are_met_whatever_they_are():
+    for state in ("CLEAN", "HAS_HOOKS", "UNSTABLE"):
+        assert crit(state)["ready"] is True and crit(state)["blockers"] == []
+    assert crit("CLEAN", draft=True)["ready"] is False and "draft" in crit("CLEAN", draft=True)["blockers"][0]
+
+
+def test_blockers_are_said_in_words():
+    assert crit("DIRTY")["blockers"] == ["it has merge conflicts with main"]
+    assert crit("BEHIND")["blockers"] == ["it is behind main"]
+    assert "not finished" in crit("UNKNOWN")["blockers"][0]
+    assert crit("BLOCKED", "CHANGES_REQUESTED", changes=["sam", "lee"])["blockers"] == ["changes requested by sam, lee"]
+    needs = crit("BLOCKED", "REVIEW_REQUIRED", rules={"approvals": 2}, approvals=1)["blockers"]
+    assert needs == ["it needs 1 more approval"]
+    assert crit("BLOCKED", "REVIEW_REQUIRED", rules={"approvals": 3}, approvals=0)["blockers"] == ["it needs 3 more approvals"]
+
+
+def test_failing_and_running_checks_are_named_and_a_failure_becomes_work():
+    rollup = [{"name": "build", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://ci/1"},
+              {"name": "lint", "status": "IN_PROGRESS", "conclusion": ""},
+              {"context": "legacy/ci", "state": "SUCCESS"}]
+    c = crit("BLOCKED", "APPROVED", rollup=rollup)
+    assert c["blockers"] == ["the check build failed", "the check lint is still running"]
+    [item] = rv.check_items(c["checks"], "abcdef1234567890")
+    assert item["key"] == "check:build:abcdef12" and item["kind"] == "check" and "https://ci/1" in item["body"]
+    assert rv.check_items(crit("CLEAN", rollup=rollup)["checks"], "abc") != []  # the caller decides: it adds them only when not ready
+
+
+def test_a_blocked_pull_request_with_no_other_reason_says_the_rules_are_not_met():
+    assert "merge rules are not met" in crit("BLOCKED", "APPROVED")["blockers"][0]
+
+
+def test_the_repos_rules_are_read_from_rulesets_and_branch_protection():
+    rules = [{"type": "pull_request", "parameters": {"required_approving_review_count": 2, "required_review_thread_resolution": True}},
+             {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "build"}]}}]
+    protection = {"required_pull_request_reviews": {"required_approving_review_count": 1},
+                  "required_status_checks": {"contexts": ["build", "test"]}}
+    assert rv.policy(rules, protection) == {"approvals": 2, "checks": ["build", "test"], "threads": True}
+    assert rv.policy([], {}) == {"approvals": 0, "checks": [], "threads": False}
+    assert rv.policy({"message": "Not Found"}, {"message": "Forbidden"}) == {"approvals": 0, "checks": [], "threads": False}
+
+
+class Merge(Gh):
+    VIEW = {"state": "OPEN", "reviewDecision": "REVIEW_REQUIRED", "mergeStateStatus": "BLOCKED", "isDraft": False,
+            "baseRefName": "main", "headRefOid": "abcdef1234567890",
+            "statusCheckRollup": [{"name": "build", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://ci/1"}]}
+
+    def __call__(self, argv, cwd):
+        if argv[:3] == ["gh", "pr", "view"]:
+            self.calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(self.VIEW), stderr="")
+        if argv[:2] == ["gh", "api"] and "/rules/branches/main" in argv[2]:
+            self.calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stderr="", stdout=json.dumps(
+                [{"type": "pull_request", "parameters": {"required_approving_review_count": 2}}]))
+        if argv[:2] == ["gh", "api"] and "/protection" in argv[2]:
+            self.calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="HTTP 403: admin rights needed")
+        return super().__call__(argv, cwd)
+
+
+def test_feedback_carries_the_merge_verdict_the_repos_rules_and_a_failing_check_as_an_item():
+    fb = GitHub(runner=Merge()).pr_feedback(PR)
+    assert fb["ok"] and fb["base"] == "main" and fb["ready"] is False and fb["merge_state"] == "BLOCKED"
+    assert fb["policy"] == {"approvals": 2, "checks": [], "threads": False}   # protection was refused: the rulesets answered
+    assert "the check build failed" in fb["blockers"] and "it needs 1 more approval" not in fb["blockers"]
+    assert fb["items"][-1]["key"] == "check:build:abcdef12"
+
+
+def test_a_pull_request_that_is_ready_adds_no_check_items_and_says_so():
+    class Ready(Merge):
+        VIEW = {**Merge.VIEW, "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED"}
+    fb = GitHub(runner=Ready()).pr_feedback(PR)
+    assert fb["ready"] is True and fb["blockers"] == [] and all(i["kind"] != "check" for i in fb["items"])

@@ -10,4 +10,16 @@
 {% if pr %}<div class="item">Pull request on the org's repo: <a href="{{ pr }}" target="_blank">{{ pr }}</a>
 {% if stage == 'done' %}<b class="ok">merged</b>{% endif %}</div>
 {% if review %}<div class="item">Review: {{ review }}</div>{% endif %}
+
 {% endif %}</div>{% endif %}
+{% if drafts %}<div class="item"><b>Replies waiting for you</b>
+  <span class="muted">The PR agent drafted these for the reviewers. Read, edit if you like, then post or discard. Nothing is sent until you post.</span>
+  {% for d in drafts %}
+  <form method="post" action="/board/ticket/{{ key }}/pr-reply" class="reply" data-confirm-title="Post this reply?" data-confirm="This posts the reply to {{ d.to or 'the reviewer' }} on the pull request, under your name." data-confirm-label="Post reply">
+    <div class="muted">Answering {{ d.about }}</div>
+    <input type="hidden" name="item" value="{{ d.item }}">
+    <textarea name="body" rows="4">{{ d.body }}</textarea>
+    <div class="row"><button class="primary" name="action" value="post">Post reply</button>
+      <button name="action" value="discard" formnovalidate onclick="this.form.dataset.confirmed='1'">Discard</button></div>
+  </form>
+  {% endfor %}</div>{% endif %}

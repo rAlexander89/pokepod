@@ -55,6 +55,14 @@ class HarnessCycle:
                 self._log.log(f"{key}: new review comments on its pull request")
             for problem in self._reviews.problems:
                 self._log.log(f"could not read review feedback: {problem}")
+        if self._settings.pr_replies != "auto":
+            return  # pushes to an open pull request wait for the person's Update PR / Update branch button
+        for key in self._publish.refreshable():  # behind main or conflicting: merge main in and push it
+            try:
+                self._publish.keep_current(key, confirm=True)
+                self._log.log(f"{key}: brought its open pull request up to date with main")
+            except PublishBlocked as e:
+                self._log.log(f"{key}: not updated: {e}")
         for key in self._publish.awaiting_update():  # another round passed the internal pipeline: push it to the open PR
             try:
                 self._publish.open_pull_request(key, confirm=True)

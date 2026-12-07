@@ -372,7 +372,8 @@ class Session:
 
     def review_desk(self) -> ReviewDesk:
         """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
-        return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url)
+        return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url,
+                          auto_reply=lambda: self._c.settings().pr_replies == "auto")
 
     @property
     def pull_requests(self) -> PullRequests:
@@ -521,6 +522,7 @@ class Container:
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
+            pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
 
     # --- what is not tied to one board connection ----------------------------------------------------

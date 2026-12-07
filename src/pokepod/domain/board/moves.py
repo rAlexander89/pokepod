@@ -44,6 +44,7 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.DISPATCHED),  # the person dispatched it
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.IN_DEV),  # main moved on and the branch no longer applies
     (Actor.HARNESS, Stage.DISPATCHED, Stage.DONE),  # the org merged the pull request
+    (Actor.HARNESS, Stage.DISPATCHED, Stage.IN_DEV),  # main moved on and the open pull request now conflicts with it
     (Role.PR_AGENT, Stage.DISPATCHED, Stage.IN_REFINEMENT),  # a reviewer asked for a change worth making
 })
 

@@ -9,13 +9,14 @@ import json
 import re
 import subprocess
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from .checks import pairs_state as checks_state
-from .reviews import decode_pages, feedback, pr_parts, reviewers_to_ask
+from .reviews import check_items, decode_pages, feedback, merge_criteria, policy, pr_parts, reviewers_to_ask
 
 Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
@@ -73,6 +74,13 @@ class GitHub:
             raise RuntimeError((proc.stderr or f"gh api {path} failed").strip()[-300:])
         return decode_pages(proc.stdout) if paginate else json.loads(proc.stdout or "{}")
 
+    def _try(self, path: str, empty):
+        """A read that may be refused (branch protection needs admin rights): what it said, or `empty`."""
+        try:
+            return self._api(path)
+        except (RuntimeError, ValueError):
+            return empty
+
     def pr_feedback(self, url: str) -> dict:
         """The pull request's review state and the reviewers' words, with the signed-in user's own and bots' left out."""
         parts = pr_parts(url)
@@ -81,13 +89,25 @@ class GitHub:
         owner, repo, number = parts
         base = f"repos/{owner}/{repo}"
         try:
-            view = self.runner(["gh", "pr", "view", url, "--json", "state,reviewDecision"], Path("."))
+            view = self.runner(["gh", "pr", "view", url, "--json", "state,reviewDecision,mergeStateStatus,isDraft,"
+                                "baseRefName,headRefOid,statusCheckRollup"], Path("."))
             if view.returncode != 0:
                 raise RuntimeError((view.stderr or "gh pr view failed").strip()[-300:])
-            return feedback(json.loads(view.stdout or "{}"), str(self._api("user").get("login", "")),
-                            self._api(f"{base}/pulls/{number}/reviews", paginate=True),
-                            self._api(f"{base}/pulls/{number}/comments", paginate=True),
-                            self._api(f"{base}/issues/{number}/comments", paginate=True))
+            data = json.loads(view.stdout or "{}")
+            out = feedback(data, str(self._api("user").get("login", "")),
+                           self._api(f"{base}/pulls/{number}/reviews", paginate=True),
+                           self._api(f"{base}/pulls/{number}/comments", paginate=True),
+                           self._api(f"{base}/issues/{number}/comments", paginate=True))
+            branch, head = str(data.get("baseRefName") or ""), str(data.get("headRefOid") or "")
+            quoted = urllib.parse.quote(branch, safe="")
+            rules = policy(self._try(f"{base}/rules/branches/{quoted}", []) if branch else [],
+                           self._try(f"{base}/branches/{quoted}/protection", {}) if branch else {})
+            crit = merge_criteria(data, rules, out["approvals"], out["changes_requested"])
+            out.update(base=branch, head=head, policy=rules, ready=crit["ready"], blockers=crit["blockers"],
+                       merge_state=crit["merge_state"])
+            if not crit["ready"]:  # a failing check is work for the pod, like a reviewer's comment
+                out["items"] = out["items"] + check_items(crit["checks"], head)
+            return out
         except (RuntimeError, ValueError) as e:
             return {"ok": False, "error": str(e)}
 

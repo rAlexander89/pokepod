@@ -123,3 +123,23 @@ def test_the_workflow_text_names_the_pr_agent_at_its_stages():
     from pokepod.application.delivery import workflow
     assert workflow.runners("dispatched") == ("pr_agent",) and workflow.runners("ready_to_dispatch") == ("pr_agent",)
     assert "pr_agent" in workflow.DUTIES and "pr_agent" in workflow.text()
+
+
+def test_there_is_no_limit_on_review_rounds(world):
+    """Twenty rounds of reviewers commenting, the pod reworking and the PR agent answering: the next comment still gets
+    an answer, and the refinement a ticket returns to still starts with a clean count."""
+    from pokepod.domain.execution import run_history
+    state, commands, runs, service, clock = world
+    state.add_ticket("K-1", "dispatched")
+    commands.record_note("K-1", "harness", "pr", "https://github.com/acme/app/pull/7")
+    for n in range(20):
+        clock.now = 1000 * (n + 1)
+        runs.record(AgentRunRecord("K-1", "in_refinement", "product", clock.now + 1, 0, False, "o"))
+        runs.record(AgentRunRecord("K-1", "in_refinement", "staff", clock.now + 2, 0, False, "o"))
+        runs.record(AgentRunRecord("K-1", "in_dev", "dev", clock.now + 3, 0, False, "o"))
+        runs.record(AgentRunRecord("K-1", "dispatched", "pr_agent", clock.now + 4, 0, False, "o"))
+        clock.now += 10
+        commands.record_note("K-1", "harness", review.ITEMS, review.encode([{**ITEM, "key": f"inline:{n}"}]))
+        commands.add_comment("K-1", "harness", "1 new review comment(s) on the pull request")
+        assert plan(service) == [("K-1", "dispatched", "pr_agent", None)], n
+    assert run_history.product_rounds(service._work_runs("K-1")) == 0  # the latest stay in refinement has had no round yet

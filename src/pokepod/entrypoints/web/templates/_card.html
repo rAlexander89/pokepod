@@ -33,6 +33,11 @@
       <button class="primary" {% if state.running %}disabled{% endif %}>Retarget to main</button>
     </form>
     {% endif %}
+    {% if t.can_refresh %}
+    <form method="post" action="/agents/refresh/{{ t.key }}" class="row" data-confirm-title="Update {{ t.key }}'s branch?" data-confirm="Main moved on. This merges the latest main into pp-{{ t.key }} and pushes it to the open pull request." data-confirm-label="Update branch">
+      <button class="primary" {% if state.running %}disabled{% endif %}>Update branch</button>
+    </form>
+    {% endif %}
     {% if t.can_publish %}
     <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="{% if t.pr_url %}Update{% else %}Dispatch{% endif %} {{ t.key }}?" data-confirm="{% if t.pr_url %}This pushes the new commits on pp-{{ t.key }} to the pull request that is already open, and asks its reviewers to look again.{% else %}This pushes pp-{{ t.key }} and opens a pull request under your name: {{ t.summary }}.{% endif %} Pocket Pod does not merge it." data-confirm-label="{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}">
       <button class="primary" {% if state.running %}disabled{% endif %}>{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}</button>

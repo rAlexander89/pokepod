@@ -155,3 +155,45 @@ def test_the_sprints_page_only_lists_what_was_read_from_jira(client):
         assert gone not in page
     assert client.post("/agents/release", data={}, follow_redirects=False).status_code in (404, 405)
     assert client.get("/board/sprints/trail").status_code == 404
+
+
+# --- the PR agent's drafted replies: the place where a person is in the loop --------------------------------------------
+
+def _drafted(tmp_path):
+    from pokepod.bootstrap import Container
+    from pokepod.domain.delivery import review
+    db = migrated(tmp_path)
+    with board_over(db) as b:
+        sync(b.conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
+    from tests.builders import set_stage
+    with board_over(db) as b:
+        set_stage(b.conn, "ABC-1", "dispatched")
+    with Container(db, tmp_path / "workflow.json").session() as s:
+        s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
+        s.tickets.record_note("ABC-1", "pr_agent", review.REPLIES, review.with_draft(None, {
+            "item": "comment:21", "to": "lee", "about": "lee: what about mobile?", "body": "@lee Covered by the breakpoint test."}))
+    cfg = tmp_path / "workflow.json"
+    cfgmod.save(cfgmod.Config(), cfg)
+    return TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t")), db
+
+
+def test_the_pr_card_shows_each_drafted_reply_with_post_and_discard(tmp_path):
+    c, db = _drafted(tmp_path)
+    page = c.get("/board/ticket/ABC-1/pr-card").text
+    assert "Replies waiting for you" in page and "Nothing is sent until you post" in page
+    assert "Answering lee: what about mobile?" in page and "@lee Covered by the breakpoint test." in page
+    assert 'value="post"' in page and 'value="discard"' in page and 'data-confirm-label="Post reply"' in page
+
+
+def test_discarding_a_draft_removes_it_and_posts_nothing(tmp_path):
+    c, db = _drafted(tmp_path)
+    r = c.post("/board/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "discard"}, follow_redirects=False)
+    assert r.status_code == 303 and "Reply%20discarded" in r.headers["location"]
+    assert "Replies waiting for you" not in c.get("/board/ticket/ABC-1/pr-card").text
+
+
+def test_posting_needs_the_confirm_and_a_forge_that_accepts_it(tmp_path):
+    c, db = _drafted(tmp_path)
+    r = c.post("/board/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "post", "body": "x"}, follow_redirects=False)
+    assert "needs%20the%20confirm" in r.headers["location"]
+    assert "Replies waiting for you" in c.get("/board/ticket/ABC-1/pr-card").text  # still there: nothing was sent

@@ -76,6 +76,16 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.publish(key, confirm)
         return redirect("/agents")
 
+    @app.post("/agents/refresh/{key}")
+    def refresh_ticket(key: str, confirm: str = Form("")):
+        commands.refresh(key, confirm)
+        return redirect("/agents")
+
+    @app.post("/board/ticket/{key}/pr-reply")
+    def pr_reply(key: str, item: str = Form(...), body: str = Form(""), action: str = Form("post"), confirm: str = Form("")):
+        notice = commands.reply_to_reviewer(key, item, body, action, confirm)
+        return RedirectResponse(commands.ticket_url(key, notice), status_code=303)
+
     @app.post("/agents/retarget/{key}")
     def retarget_ticket(key: str, confirm: str = Form("")):
         commands.retarget(key, confirm)

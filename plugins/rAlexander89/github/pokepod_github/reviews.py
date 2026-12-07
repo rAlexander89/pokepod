@@ -43,6 +43,84 @@ def _item(kind: str, entry: dict, at: str, **extra) -> dict:
             "body": str(entry.get("body") or "").strip()[:MAX_BODY], "at": at or "", **extra}
 
 
+READY_STATES = ("CLEAN", "HAS_HOOKS", "UNSTABLE")  # GitHub's own verdict that every merge rule is met (UNSTABLE: only checks
+                                                   # the rules do not require are failing)
+FAILED = ("FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR")
+RUNNING = ("PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "EXPECTED", "REQUESTED")
+
+
+def policy(rules: list, protection: dict) -> dict:
+    """What the repo requires before a pull request into its base branch can merge, as far as it can be read: rulesets
+    (`/rules/branches/<base>`, readable with read access) and classic branch protection (admins only; ignored when it
+    cannot be read). It describes the rules; whether they are met is GitHub's `mergeStateStatus`."""
+    approvals, checks, threads = 0, [], False
+    for rule in rules if isinstance(rules, list) else []:
+        p = rule.get("parameters") or {}
+        if rule.get("type") == "pull_request":
+            approvals = max(approvals, int(p.get("required_approving_review_count") or 0))
+            threads = threads or bool(p.get("required_review_thread_resolution"))
+        elif rule.get("type") == "required_status_checks":
+            checks += [c.get("context") for c in p.get("required_status_checks") or [] if c.get("context")]
+    prot = protection if isinstance(protection, dict) else {}
+    approvals = max(approvals, int((prot.get("required_pull_request_reviews") or {}).get("required_approving_review_count") or 0))
+    checks += list((prot.get("required_status_checks") or {}).get("contexts") or [])
+    threads = threads or bool((prot.get("required_conversation_resolution") or {}).get("enabled"))
+    return {"approvals": approvals, "checks": sorted(set(checks)), "threads": threads}
+
+
+def _checks(rollup: list) -> list[dict]:
+    out = []
+    for c in rollup or []:
+        name = c.get("name") or c.get("context") or ""
+        result = str(c.get("conclusion") or c.get("state") or "").upper()
+        status = str(c.get("status") or "").upper()
+        out.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or "",
+                    "failed": result in FAILED, "running": (status in RUNNING and not result) or result in RUNNING})
+    return [c for c in out if c["name"]]
+
+
+def merge_criteria(view: dict, rules: dict, approvals: int, changes_requested: list) -> dict:
+    """Whether the pull request meets the repo's merge requirements, and if not, what is missing, in words. The verdict is
+    GitHub's own `mergeStateStatus`: it is computed against the repo's branch protection and rulesets, so the org's
+    policy decides, not a number kept here. `rules` is `policy(...)`, used only to say what is missing."""
+    state = str(view.get("mergeStateStatus") or "").upper()
+    draft = bool(view.get("isDraft")) or state == "DRAFT"
+    checks = _checks(view.get("statusCheckRollup"))
+    failed, running = [c["name"] for c in checks if c["failed"]], [c["name"] for c in checks if c["running"]]
+    if state in READY_STATES and not draft:
+        return {"ready": True, "blockers": [], "merge_state": state, "checks": checks}
+    blockers: list[str] = []
+    if draft:
+        blockers.append("it is still a draft")
+    if state == "DIRTY":
+        blockers.append("it has merge conflicts with main")
+    if state == "BEHIND":
+        blockers.append("it is behind main")
+    if state in ("", "UNKNOWN"):
+        blockers.append("GitHub has not finished working out whether it can merge")
+    if state == "BLOCKED":
+        if changes_requested:
+            blockers.append("changes requested by " + ", ".join(changes_requested))
+        elif view.get("reviewDecision") in ("REVIEW_REQUIRED", "") and rules.get("approvals"):
+            short = max(0, int(rules["approvals"]) - int(approvals))
+            blockers.append(f"it needs {short} more approval{'s' if short != 1 else ''}" if short else "it needs a review it does not have yet")
+        elif view.get("reviewDecision") == "REVIEW_REQUIRED":
+            blockers.append("it needs an approving review")
+        blockers += [f"the check {n} failed" for n in failed] + [f"the check {n} is still running" for n in running]
+        if rules.get("threads"):
+            blockers.append("review conversations may need resolving")
+        if not blockers:
+            blockers.append("the repo's merge rules are not met (for example a required reviewer or a conversation to resolve)")
+    return {"ready": False, "blockers": blockers, "merge_state": state, "checks": checks}
+
+
+def check_items(checks: list[dict], head: str) -> list[dict]:
+    """A failed check as something to act on, one per check and commit, so a new push that still fails is new work."""
+    return [{"key": f"check:{c['name']}:{head[:8]}", "kind": "check", "id": c["name"], "author": "CI", "at": "~",
+             "body": f"The check '{c['name']}' failed on {head[:8]}. Details: {c['url'] or 'see the pull request'}"}
+            for c in checks if c["failed"]]
+
+
 def reviewers_to_ask(reviews: list, author: str) -> list[str]:
     """The people to ask for another look: everyone who reviewed, once, except the pull request's author and bots."""
     out: list[str] = []

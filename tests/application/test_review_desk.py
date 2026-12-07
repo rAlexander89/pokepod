@@ -39,6 +39,14 @@ def desk():
     commands = TicketCommands(lambda: MemoryBoardUnitOfWork(state), lambda: 9.0, build_event_bus())
     commands.record_note("K-1", "harness", "pr", URL)
     forge = Forge()
+    return ReviewDesk(commands=commands, queries=MemoryBoardQueries(state), forge_for_url=lambda url: forge,
+                      auto_reply=lambda: True), commands, forge, state
+
+
+@pytest.fixture
+def asking(desk):
+    """The same pull request, but replies wait for the person (the default)."""
+    d, commands, forge, state = desk
     return ReviewDesk(commands=commands, queries=MemoryBoardQueries(state), forge_for_url=lambda url: forge), commands, forge, state
 
 
@@ -177,7 +185,12 @@ def test_a_cycle_reads_the_reviews_and_pushes_the_next_round_to_the_open_pull_re
 
     class Publish:
         def mark_merged(self): return []
+        def refreshable(self): return ["K-3"]
         def awaiting_update(self): return ["K-1", "K-2"]
+
+        def keep_current(self, key, *, confirm):
+            assert confirm is True
+            pushed.append(f"refresh {key}")
 
         def open_pull_request(self, key, *, confirm):
             assert confirm is True
@@ -187,9 +200,11 @@ def test_a_cycle_reads_the_reviews_and_pushes_the_next_round_to_the_open_pull_re
 
     cycle = object.__new__(HarnessCycle)
     cycle._publish, cycle._reviews = Publish(), d
+    cycle._settings = type("S", (), {"pr_replies": "auto"})()
     cycle._log = type("Log", (), {"log": staticmethod(logged.append)})()
     cycle.observe()
-    assert pushed == ["K-1"]
+    assert pushed == ["refresh K-3", "K-1"]
+    assert "K-3: brought its open pull request up to date with main" in logged
     assert "K-1: new review comments on its pull request" in logged
     assert "K-1: pushed the changes to its open pull request" in logged
     assert "K-2: not pushed: could not push pp-K-2: denied" in logged
@@ -203,10 +218,113 @@ def test_a_pull_request_that_cannot_be_read_is_logged_not_silent(desk):
 
     class Publish:
         def mark_merged(self): return []
+        def refreshable(self): return []
         def awaiting_update(self): return []
 
     cycle = object.__new__(HarnessCycle)
     cycle._publish, cycle._reviews = Publish(), d
+    cycle._settings = type("S", (), {"pr_replies": "auto"})()
     cycle._log = type("Log", (), {"log": staticmethod(logged.append)})()
     cycle.observe()
     assert logged == ["could not read review feedback: K-1: HTTP 502"]
+
+
+# --- replies wait for the person (the default) -------------------------------------------------------------------
+
+def test_by_default_a_reply_is_drafted_and_nothing_is_posted(asking):
+    d, commands, forge, state = asking
+    d.observe()
+    out = d.reply("K-1", "comment:21", "Mobile is covered by the breakpoint test.")
+    assert out["drafted"] == "comment:21" and forge.replies == []
+    [draft] = d.drafts("K-1")
+    assert draft["item"] == "comment:21" and draft["to"] == "lee" and draft["body"].startswith("@lee Mobile is covered")
+    assert draft["about"] == "lee: what about mobile?"
+    assert [i["key"] for i in d.feedback("K-1")["items"]] == ["inline:11"]  # answered as far as the agent goes: it is not asked again
+
+
+def test_the_person_posts_a_draft_as_written_or_edited_and_it_leaves_the_queue(asking):
+    d, commands, forge, state = asking
+    d.observe()
+    d.reply("K-1", "comment:21", "Covered.")
+    d.reply("K-1", "inline:11", "Renamed.")
+    d.post_reply("K-1", "comment:21")
+    d.post_reply("K-1", "inline:11", body="Renamed it to fetch_titles.")
+    assert [(i, b.split("\n")[0]) for _, i, b in forge.replies] == [("comment:21", "@lee Covered."),
+                                                                  ("inline:11", "Renamed it to fetch_titles.")]
+    assert d.drafts("K-1") == []
+    posted = [e.detail for e in events(state, "comment") if e.actor == "user"]
+    assert len(posted) == 2 and "Posted a reply" in posted[0]
+
+
+def test_a_draft_that_cannot_be_posted_stays_a_draft(asking):
+    d, commands, forge, state = asking
+    d.observe()
+    d.reply("K-1", "inline:11", "Renamed.")
+    forge.reply_ok = False
+    with pytest.raises(BoardError, match="could not be posted"):
+        d.post_reply("K-1", "inline:11")
+    assert [x["item"] for x in d.drafts("K-1")] == ["inline:11"]
+    with pytest.raises(BoardError, match="no drafted reply"):
+        d.post_reply("K-1", "inline:404")
+
+
+def test_a_discarded_draft_is_gone_and_nothing_is_posted(asking):
+    d, commands, forge, state = asking
+    d.observe()
+    d.reply("K-1", "inline:11", "Renamed.")
+    d.discard_reply("K-1", "inline:11")
+    assert d.drafts("K-1") == [] and forge.replies == []
+
+
+def test_a_reply_to_a_failing_check_is_refused_and_it_is_acted_on_instead(desk):
+    d, commands, forge, state = desk
+    forge.feedback["items"] = [{"key": "check:build:abc12345", "kind": "check", "id": "build", "author": "CI", "at": "~",
+                                "body": "The check 'build' failed on abc12345. Details: https://ci/1"}]
+    d.observe()
+    with pytest.raises(BoardError, match="cannot be answered"):
+        d.reply("K-1", "check:build:abc12345", "ok")
+    d.request_rework("K-1", "fix the build", ["check:build:abc12345"])
+    assert commands.get("K-1").stage == "in_refinement"
+
+
+# --- the repo's merge requirements ------------------------------------------------------------------------------
+
+def test_the_ticket_says_once_when_the_pull_request_meets_the_repos_merge_requirements(desk):
+    d, commands, forge, state = desk
+    forge.feedback = {**forge.feedback, "items": [], "ready": False, "blockers": ["it needs 1 more approval"]}
+    d.observe()
+    assert commands.last_note("K-1", review.READY) is None or commands.last_note("K-1", review.READY) == "no"
+    forge.feedback = {**forge.feedback, "ready": True, "blockers": []}
+    d.observe()
+    d.observe()
+    ready = [e for e in events(state, "comment") if "meets the repo's merge requirements" in e.detail]
+    assert len(ready) == 1 and commands.last_note("K-1", review.READY) == "yes"
+    forge.feedback = {**forge.feedback, "ready": False, "blockers": ["the check build failed"]}
+    d.observe()
+    assert commands.last_note("K-1", review.READY) == "no"
+    assert "ready" in review.state(commands.last_note("K-1", review.STATE))
+
+
+def test_a_pull_request_that_does_not_point_at_main_is_not_followed(desk):
+    d, commands, forge, state = desk
+    forge.feedback = {**forge.feedback, "base": "pp-K-0"}
+    assert d.observe() == [] and commands.last_note("K-1", review.ITEMS) is None
+    forge.feedback = {**forge.feedback, "base": "main"}
+    assert d.observe() == ["K-1"]
+
+
+def test_when_replies_wait_for_the_person_the_cycle_pushes_nothing_by_itself(desk):
+    from pokepod.application.harness.cycle import HarnessCycle
+    d, commands, forge, state = desk
+
+    class Publish:
+        def mark_merged(self): return []
+        def refreshable(self): raise AssertionError("must not look for branches to push")
+        def awaiting_update(self): raise AssertionError("must not push")
+
+    cycle = object.__new__(HarnessCycle)
+    cycle._publish, cycle._reviews = Publish(), d
+    cycle._settings = type("S", (), {"pr_replies": "ask"})()
+    cycle._log = type("Log", (), {"log": staticmethod(lambda m: None)})()
+    cycle.observe()   # it still reads the reviews, so the person sees what is waiting
+    assert commands.last_note("K-1", review.ITEMS)

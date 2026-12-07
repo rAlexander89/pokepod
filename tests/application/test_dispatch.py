@@ -39,8 +39,11 @@ def board_parts():
 
 
 class Workspace:
-    def __init__(self, remote="git@h:o/r.git", push=(True, ""), conflicts=()):
+    def __init__(self, remote="git@h:o/r.git", push=(True, ""), conflicts=(), merged=True):
         self.remote, self.push, self.pushed, self.conflicts = remote, push, [], list(conflicts)
+        self.merged = merged
+
+    def update_from_main(self, key): return self.merged or bool(self.conflicts), self.conflicts
 
     def bring_up_to_date(self, key): return self.conflicts
 
@@ -259,3 +262,55 @@ def test_a_draft_for_another_commit_is_not_used(board_parts):
     commands.record_note("K-1", "pr_agent", review.DRAFT, review.draft_note("old" * 13, "stale title", "stale"))
     svc.open_pull_request("K-1", confirm=True)
     assert forge.opened[0][2] == "K-1: add search" and "Passed internal review and QA." in forge.bodies[0]
+
+
+# --- an open pull request that is behind main or conflicts with it ---------------------------------------------------
+
+def behind(board_parts, merge_state="BEHIND", **kw):
+    from pokepod.domain.delivery import review
+    state, commands = board_parts
+    forge = Forge()
+    state.tickets["K-1"].stage = "dispatched"
+    commands.record_note("K-1", "harness", "pr", "https://h/p/1")
+    commands.record_note("K-1", "harness", review.STATE, review.encode({"state": "OPEN", "merge_state": merge_state}))
+    ws = Workspace(**kw)
+    return forge, ws, publisher(state, commands, forge, ws), state, commands
+
+
+@pytest.mark.parametrize("merge_state", ["BEHIND", "DIRTY"])
+def test_a_pull_request_behind_main_gets_main_merged_in_and_pushed(board_parts, merge_state):
+    forge, ws, svc, state, commands = behind(board_parts, merge_state)
+    assert svc.refreshable() == ["K-1"]
+    svc.keep_current("K-1", confirm=True)
+    assert ws.pushed == ["K-1"] and "Merged the latest main" in forge.comments[0][1]
+    assert commands.last_note("K-1", "refreshed") == "h" * 40 and state.tickets["K-1"].stage == "dispatched"
+
+
+def test_a_pull_request_that_is_not_behind_is_left_alone(board_parts):
+    forge, ws, svc, state, commands = behind(board_parts, "CLEAN")
+    assert svc.refreshable() == []
+    with pytest.raises(PublishBlocked, match="nothing to update"):
+        svc.keep_current("K-1", confirm=True)
+
+
+def test_a_conflict_with_main_sends_the_ticket_back_to_dev_and_pushes_nothing(board_parts):
+    forge, ws, svc, state, commands = behind(board_parts, "DIRTY", conflicts=["a.py"])
+    with pytest.raises(PublishBlocked, match="sent back to dev"):
+        svc.keep_current("K-1", confirm=True)
+    assert ws.pushed == [] and state.tickets["K-1"].stage == "in_dev" and "a.py" in state.comments[-1]["body"]
+
+
+def test_when_main_was_already_merged_nothing_new_is_pushed(board_parts):
+    forge, ws, svc, state, commands = behind(board_parts, merged=False)
+    svc.keep_current("K-1", confirm=True)
+    assert ws.pushed == [] and forge.comments == []
+
+
+def test_updating_the_branch_needs_a_confirm_a_push_that_works_and_no_flag(board_parts):
+    forge, ws, svc, state, commands = behind(board_parts, push=(False, "denied"))
+    with pytest.raises(PublishBlocked, match="explicit confirm"):
+        svc.keep_current("K-1", confirm=False)
+    with pytest.raises(PublishBlocked, match="could not push pp-K-1: denied"):
+        svc.keep_current("K-1", confirm=True)
+    state.tickets["K-1"].flags = ["needs-human"]
+    assert svc.refreshable() == []

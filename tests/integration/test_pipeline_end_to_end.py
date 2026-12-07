@@ -208,6 +208,25 @@ def test_a_conflict_is_left_for_dev_to_resolve_and_commit(tmp_path):
     assert workspace.bring_up_to_date("ABC-9") == [] and workspace.stray_commits("ABC-9") == (True, [])
 
 
+def test_main_is_merged_into_a_branch_that_is_only_behind_it(tmp_path):
+    seed, local = hosted_clone(tmp_path)
+    workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
+    wt = commit_on_ticket(workspace, "mine.txt", "mine\n")
+    push_to_main(seed, "other.txt", "theirs\n")
+    assert workspace.bring_up_to_date("ABC-9") == []  # it applies cleanly, so this alone changes nothing
+    assert workspace.update_from_main("ABC-9") == (True, [])
+    assert (wt / "other.txt").read_text() == "theirs\n" and (wt / "mine.txt").exists()
+    assert workspace.update_from_main("ABC-9") == (False, [])  # nothing more to merge
+
+
+def test_a_conflict_while_updating_from_main_is_left_for_dev(tmp_path):
+    seed, local = hosted_clone(tmp_path)
+    workspace = GitWorkspace(local, worktrees=tmp_path / "wt")
+    wt = commit_on_ticket(workspace, "a.txt", "mine\n")
+    push_to_main(seed, "a.txt", "theirs\n")
+    assert workspace.update_from_main("ABC-9") == (True, ["a.txt"]) and "<<<<<<<" in (wt / "a.txt").read_text()
+
+
 # --- passes ---------------------------------------------------------------------------
 
 def test_tick_dry_run_lists_ready_work_and_runs_nothing(world):

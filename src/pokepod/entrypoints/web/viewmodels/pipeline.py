@@ -47,7 +47,10 @@ def review_text(commands, key: str) -> str:
         return ""
     line = review.status_line(review.state(commands.last_note(key, review.STATE)))
     waiting = len(review.pending(commands.last_note(key, review.ITEMS), commands.last_note(key, review.HANDLED)))
-    return "; ".join(p for p in (line, f"{waiting} comment{'s' if waiting != 1 else ''} waiting for an answer" if waiting else "") if p)
+    drafted = len(review.drafts(commands.last_note(key, review.REPLIES)))
+    return "; ".join(p for p in (
+        line, f"{waiting} comment{'s' if waiting != 1 else ''} waiting for an answer" if waiting else "",
+        f"{drafted} repl{'ies' if drafted != 1 else 'y'} waiting for you" if drafted else "") if p)
 
 
 def stack_text(publisher, key: str) -> str:
@@ -74,6 +77,7 @@ class CardViewModel(ViewModel):
     pr_url: str = ""  # the pull request dispatched to the repo, once there is one
     stack: str = ""  # "Stacked on K-1" or "Targets main", for a ticket built on another one's branch
     can_retarget: bool = False  # the pull request underneath was merged: this one can now be aimed at main
+    can_refresh: bool = False  # the open pull request is behind main or conflicts with it
     review: str = ""  # the open pull request's review state in words, and how many reviewer comments wait for an answer
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
@@ -176,6 +180,7 @@ class PipelineBoardViewModel(ViewModel):
                     pr_url=s.tickets.last_note(r["key"], "pr") or "",
                     stack=stack_text(publisher, r["key"]), can_retarget=publisher.needs_retarget(r["key"]),
                     review=review_text(s.tickets, r["key"]) if r["stage"] != "done" else "",
+                    can_refresh=publisher.needs_refresh(r["key"]),
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
@@ -341,6 +346,34 @@ class PipelineCommands:
 
         if not activity.start(f"retarget {key}", work):
             self.log("another action is already running")
+
+    def refresh(self, key: str, confirm: str) -> None:
+        if confirm != "yes":
+            return self.log(f"{key}: updating the branch needs the confirm box ticked")
+        settings = self.c.settings()
+
+        def work():
+            with self.c.session() as s:
+                s.publish(settings).keep_current(key, confirm=True)
+            self.log(f"{key}: the pull request is up to date with main")
+
+        if not activity.start(f"update {key} from main", work):
+            self.log("another action is already running")
+
+    def reply_to_reviewer(self, key: str, item: str, body: str, action: str, confirm: str) -> str:
+        """Post a reply the PR agent drafted, as the person read or edited it, or throw it away. Returns what to tell them."""
+        try:
+            with self.c.session() as s:
+                desk = s.review_desk()
+                if action == "discard":
+                    desk.discard_reply(key, item)
+                    return "Reply discarded."
+                if confirm != "yes":
+                    return "Posting a reply needs the confirm."
+                desk.post_reply(key, item, body)
+                return "Reply posted to the pull request."
+        except BoardError as e:
+            return str(e)
 
     def publish(self, key: str, confirm: str) -> None:
         if confirm != "yes":

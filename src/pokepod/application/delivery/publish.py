@@ -127,6 +127,44 @@ class PublishService:
         self._commands.move_stage(key, "dispatched", HARNESS, f"pull request updated: {url}")
         return url
 
+    def needs_refresh(self, key: str) -> bool:
+        """The open pull request is behind main or conflicts with it, as GitHub last said."""
+        ticket = self._commands.get(key)
+        return bool(ticket is not None and ticket.stage == "dispatched" and not ticket.flags
+                    and self._commands.last_note(key, "pr")
+                    and review.state(self._commands.last_note(key, review.STATE)).get("merge_state") in ("BEHIND", "DIRTY"))
+
+    def refreshable(self) -> list[str]:
+        return [row["key"] for row in self._queries.keys_in_stages(("dispatched",)) if self.needs_refresh(row["key"])]
+
+    def keep_current(self, key: str, *, confirm: bool) -> str:
+        """Bring an open pull request up to date with main: merge main into the branch and push it. With conflicts nothing
+        is pushed: the ticket goes back to dev with the files to resolve, and the loop continues from there."""
+        if not confirm:
+            raise PublishBlocked("updating the branch needs an explicit confirm")
+        if not self.needs_refresh(key):
+            raise PublishBlocked(f"{key} has nothing to update")
+        url = self._commands.last_note(key, "pr")
+        try:
+            changed, conflicts = self._workspace.update_from_main(key)
+        except RuntimeError as e:
+            raise PublishBlocked(str(e))
+        if conflicts:
+            why = (f"main moved and now conflicts with the open pull request. Main is merged into the worktree with conflict "
+                   f"markers in: {', '.join(conflicts)}. Resolve them, run the tests, and commit.")
+            self._commands.move_stage(key, "in_dev", HARNESS, why)
+            self._commands.add_comment(key, HARNESS, why)
+            raise PublishBlocked(f"{key} conflicts with main: sent back to dev, nothing was pushed")
+        if not changed:
+            return url  # already merged and pushed; GitHub has not caught up yet
+        pushed, error = self._workspace.push_branch(key)
+        if not pushed:
+            raise PublishBlocked(f"could not push {branch_for(key)}: {error}")
+        self._target.forge.comment_pr(url, f"Merged the latest main into this branch.\n\n{ATTRIBUTION}")
+        self._commands.record_note(key, HARNESS, "refreshed", self._workspace.branch_head(key) or "")
+        self._commands.add_comment(key, HARNESS, f"merged the latest main into {branch_for(key)} and pushed it to {url}")
+        return url
+
     def awaiting_update(self) -> list[str]:
         """Tickets that finished another round and have an open pull request to push to. Not flagged ones."""
         out = []
