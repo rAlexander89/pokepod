@@ -33,7 +33,10 @@ class LinksPanelViewModel(ViewModel):
 
     @classmethod
     def add_board(cls, container, provider: str, ref: str, label: str) -> "LinksPanelViewModel":
-        return cls._change(container, lambda c: c.add_board(provider, ref, label.strip()))
+        def link(c):
+            vetted, name = container.vet_board(ref, label)
+            c.add_board(provider, vetted, name)
+        return cls._change(container, link)
 
     @classmethod
     def remove_board(cls, container, provider: str, ref: str) -> "LinksPanelViewModel":

@@ -53,6 +53,12 @@ def test_add_board(client):
     assert "jira · 12" in r.text and "(Platform)" in r.text
 
 
+def test_add_board_by_its_address_and_the_page_says_what_linking_does(client):
+    r = client.post("/links/board", data={"provider": "jira", "ref": "https://t.atlassian.net/jira/software/projects/A/boards/12"})
+    assert "jira · 12" in r.text and "Sync reads only the sprints on the boards linked here" in r.text
+    assert "numeric board id" in client.post("/links/board", data={"provider": "jira", "ref": "nope"}).text
+
+
 def test_check_reports_each_link(client, tmp_path):
     client.post("/links/repo", data={"name": "api", "repo_path": str(tmp_path / "not-a-repo")})
     client.post("/links/board", data={"provider": "jira", "ref": "12"})

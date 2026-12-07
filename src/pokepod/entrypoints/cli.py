@@ -57,11 +57,13 @@ def cmd_link_repo(args) -> int:
 def cmd_link_board(args) -> int:
     container = _container(args)
     c = container.config()
-    if c.add_board(args.provider, args.ref, args.label or ""):
+    ref, label = container.vet_board(args.ref, args.label or "")
+    if c.add_board(args.provider, ref, label):
         container.save_config(c)
-        print(f"linked {args.provider} board {args.ref}")
+        print(f"linked {args.provider} board {ref}" + (f" ({label})" if label else "")
+              + ". Sync now reads only the sprints on linked boards.")
     else:
-        print(f"{args.provider} board {args.ref} already linked")
+        print(f"{args.provider} board {ref} already linked")
     return 0
 
 
@@ -83,7 +85,7 @@ def cmd_unlink(args) -> int:
 def cmd_list(args) -> int:
     c = _container(args).config()
     if not c.repos and not c.boards:
-        print("nothing linked yet")
+        print("nothing linked yet. With no board linked, sync reads every open sprint you are in.")
         return 0
     for r in c.repos:
         print(f"repo   {r.name:<12} {r.path}")

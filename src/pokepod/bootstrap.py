@@ -21,7 +21,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
-from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION
+from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
 from pokepod.domain.shared.roles import Actor
@@ -380,7 +380,7 @@ class Session:
     def jira(self, s: Settings) -> JiraService:
         return JiraService(tracker=self.tracker(s), items=self.jira_items(s), queries=self.queries,
                            commands=self.tickets, outbox=self.outbox, log=self._c.log, clock=self._c.clock,
-                           sprints=self.sprint_manager(), board_sync=self.sync)
+                           sprints=self.sprint_manager(), board_sync=self.sync, boards=self._c.linked_jira_boards)
 
     def sprint_manager(self):
         """The SprintManager the Jira plugin provides (reads, creates and closes sprints through Jira's REST API), or None
@@ -473,6 +473,28 @@ class Container:
 
     def config(self) -> workspace_config.Config:
         return workspace_config.load(self.config_path)
+
+    def linked_jira_boards(self) -> list[str]:
+        """The ids of the Jira boards the user linked. The sync reads sprints from these boards only; with none linked it
+        reads every open sprint the user is in."""
+        return [b.ref for b in self.config().boards if b.provider == "jira"]
+
+    def vet_board(self, ref: str, label: str = "") -> tuple[str, str]:
+        """(id, label) for a board the user is linking. Accepts the board's address as well as its id. When Jira is
+        connected the board is read, so one the account cannot see is refused (ConfigError) and its name is kept as the
+        label; when it is not connected the board is linked as given and checked later."""
+        ref = board_id(ref)
+        name = ""
+        try:
+            client = self.plugins.registry.provider("TrackerClient", JIRA)()
+        except RegistrationError:
+            client = None
+        if client is not None and callable(getattr(client, "board", None)) and client.configured():
+            try:
+                name = client.board(ref).get("name", "")
+            except api.ContractError as e:
+                raise ConfigError(f"Jira board {ref} could not be read, so it was not linked: {e.message}") from e
+        return ref, (label.strip() or name)
 
     def save_config(self, cfg: workspace_config.Config) -> None:
         workspace_config.save(cfg, self.config_path)

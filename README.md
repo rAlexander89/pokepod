@@ -32,6 +32,11 @@ The rules behind it:
 
 - **Only your tickets.** Every Jira read asks for `assignee = currentUser()`. A teammate's ticket never reaches your
   machine. The "Only my tickets" box in Settings shows this and is fixed.
+- **Linked boards scope the sync.** With Jira boards linked (`pokepod link board jira <id or board address>`, or
+  Repos and boards in the app), pokepod reads only the sprints on those boards, and leaves out tickets whose open
+  sprints are all on other boards. With none linked it reads every open sprint you are in. A board is checked and named
+  when you link it, once Jira is connected in Settings. The Sprint field is found by name, because its id differs
+  between Jira sites.
 - **One branch per ticket,** `pp-<KEY>`, made from a freshly fetched `main`.
 - **`pp-dev`** is a local branch that is never pushed. It is rebuilt from `main` on every check, and each finished
   ticket is merged on top of the ones that already passed. If two tickets collide, or your tests fail on the

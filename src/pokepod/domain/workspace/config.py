@@ -32,6 +32,20 @@ class RepoLink:
     host: str = ""  # the GitLab host, e.g. "git.example.com"; unused for GitHub
 
 
+BOARD_URL_RE = re.compile(r"/boards/(\d+)(?:[/?#]|$)")
+
+
+def board_id(ref: str) -> str:
+    """A Jira board's numeric id, from the id itself or from a board's address, such as
+    https://team.atlassian.net/jira/software/projects/ABC/boards/12."""
+    ref = ref.strip()
+    found = BOARD_URL_RE.search(ref) if "/" in ref else None
+    ref = found.group(1) if found else ref
+    if not ref.isdigit():
+        raise ConfigError(f"jira board ref must be a numeric board id or a board's address, got {ref!r}")
+    return ref
+
+
 @dataclass(frozen=True)
 class BoardLink:
     provider: str  # "jira"
@@ -132,9 +146,7 @@ class Config:
         """Returns False if the same board was already linked."""
         if provider not in BOARD_PROVIDERS:
             raise ConfigError(f"board provider must be one of {BOARD_PROVIDERS}, got {provider!r}")
-        ref = ref.strip()
-        if not ref.isdigit():
-            raise ConfigError(f"jira board ref must be a numeric board id, got {ref!r}")
+        ref = board_id(ref)
         if any(b.provider == provider and b.ref == ref for b in self.boards):
             return False
         self.boards.append(BoardLink(provider, ref, label))
