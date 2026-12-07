@@ -11,7 +11,7 @@ import json
 import os
 import time
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -23,6 +23,7 @@ from pokepod.entrypoints.web.rendering import redirect, render, render_to_string
 from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
+from pokepod.entrypoints.web.viewmodels.diff import DiffViewModel
 from pokepod.entrypoints.web.viewmodels.pr_card import PrCardViewModel
 from pokepod.entrypoints.web.viewmodels.ticket import TicketFlowViewModel
 
@@ -130,8 +131,15 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         vm = OrgPrViewModel.load(container, key)
         return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
 
-    @app.get("/board/ticket/{key}/diff", response_class=PlainTextResponse)
-    def diff(key: str):
+    @app.get("/board/ticket/{key}/diff", response_class=HTMLResponse)
+    def diff(request: Request, key: str, format: str = "", view: str = "unified", show: list[int] = Query(default=[])):
+        """The readable page; `?format=text` is the raw diff the agents and scripts read."""
+        if format == "text":
+            return PlainTextResponse(PrCardViewModel.diff(container, key))
+        return render(request, DiffViewModel.load(container, key, view, show))
+
+    @app.get("/board/ticket/{key}/diff.patch", response_class=PlainTextResponse)
+    def diff_patch(key: str):
         return PlainTextResponse(PrCardViewModel.diff(container, key))
 
     # --- the live stream --------------------------------------------------------------------

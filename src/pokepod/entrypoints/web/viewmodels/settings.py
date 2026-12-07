@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.execution import command_policy
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
@@ -21,6 +22,9 @@ class SettingsViewModel(ViewModel):
     claude_allows: str = ""
     claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
     concurrency: dict = field(default_factory=dict)  # the Concurrency box: total, a row per role, the repo switches
+    command_roles: list = field(default_factory=list)  # run_command per role: [{role, on, text, entries}]
+    command_presets: list = field(default_factory=list)  # ready-made entries this repo's files suggest
+    command_howto: str = ""
 
     @classmethod
     def load(cls, container, message: str = "", failed: bool = False) -> "SettingsViewModel":
@@ -46,8 +50,11 @@ class SettingsViewModel(ViewModel):
         except Exception:  # the page must load even when `claude` cannot be asked
             checks = []
         problems = [f"{c.name}: {c.detail}" for c in checks if c.failed and c.name in ("claude cli", "claude login")]
+        roles = [{"role": role, "on": bool(entries), "entries": entries, "text": command_policy.entries_to_text(entries)}
+                 for role, entries in container.command_grants().items()]
         return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
-                   claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems,
+                   claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
+                   command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container))
 
 

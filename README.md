@@ -127,11 +127,26 @@ The rules behind it:
 - **Long comments never get cut off.** Comments in History, Comments (and the backlog page) show a short preview that
   skips `agent: ...` style lines and ends in "..." with Show more / Show less, which opens the whole comment. Ticket keys
   in the Activity log, the running-job tile, toasts and Notifications are links to the ticket.
+- **A readable diff.** "View the diff" opens a page in the app's layout: added lines green and removed lines red with `+` and `-` in the gutter, old and new line numbers, a sticky summary (`5 files changed, +12 -39`) with a link and a small bar for each file, collapsible per-file sections, the changed words highlighted inside paired lines, and the function text git prints as a separator between hunks. Unified or side by side (`?view=split`; your choice is remembered in the browser). Past 5,000 changed lines a file waits behind "Show this file". The raw output is still at `/board/ticket/<KEY>/diff?format=text` and `/board/ticket/<KEY>/diff.patch`, which is what scripts read. The internal and the organization pull request panels both link to it. No syntax highlighting yet.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
   lives in your repo's `.claude/skills`). Only an agent that lists a skill gets the `Skill` tool, and its prompt names
   them. A skill that is not on the machine when the run starts is left out, and you get a notice. A skill's contents are
   your own files and are sent to Claude when the agent uses it.
+- **A scoped shell, off by default.** No agent has `Bash`. Dev, performance and QA can be given one gateway tool,
+  `run_command`, that runs only the commands you list for that role: Settings, "Agent commands (run_command)", one command a
+  line (`pnpm lint`, `dotnet build *`, `make *`; a final `*` means any arguments; `[network]` in front of a command that
+  needs the network, such as a dependency restore). Presets are offered from the files in your repo (`package.json`,
+  `*.csproj`, `Makefile`, `pyproject.toml`). The Agents page shows which roles have it on. The command is parsed into
+  arguments, never matched as text, and runs with no shell, in the ticket's worktree, with a built-from-nothing environment
+  (no tokens, no `GH_TOKEN`, no `SSH_AUTH_SOCK`, no cloud credentials, its own `HOME`), a time limit that kills the whole
+  process group, an output cap, and on macOS an operating-system sandbox (network off unless the entry says otherwise, no
+  reading `~/.ssh`, `~/.aws`, `~/.config/gh`, the board or the config, no writing outside the worktree). Never allowed,
+  whatever you list: `git push`, `remote`, `config`, `fetch`, `pull`, `worktree`, `filter-branch`, deleting branches, switching
+  to any branch but the ticket's own; `curl`, `wget`, `ssh`, `scp`, `nc`; `sudo`, `chown`, `chmod -R`; `env`, `printenv`,
+  shells and wrappers; paths outside the worktree (`..` or a symlink); `;`, `|`, `&`, redirection and `$(...)`. Every call
+  and refusal is a note on the ticket. Read `docs/threat-model-run-command.md` before you allow a command: an allowed program
+  still runs the files the agent wrote (a `Makefile`, a `package.json` script).
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
@@ -302,7 +317,7 @@ Things to know before you raise a limit:
 - Each run still has its own worktree and board session. A run that fails does not stop the others; each records its
   own outcome.
 - Tickets on the same stack, and tickets that depend on one another, never run together, whatever the limits say.
-- While a repo is not in `parallel_safe_repos` and a test command or app command is set, only one run at a time may
+- While a repo is not in `parallel_safe_repos` and a test command, app command or allowed agent command is set, only one run at a time may
   run the tests or start the app (the dev, perf_review, qa and performance roles), whatever the total says. Turn the
   switch on only when your tests use no fixed port or shared database.
 - A pass starts up to the limits at once, and waits for them all; tickets that did not fit wait for the next pass with a

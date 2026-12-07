@@ -56,6 +56,7 @@ from pokepod.adapters.runner.usage_logs import backfill
 from pokepod.adapters.runner.prompts import FilePromptLibrary
 from pokepod.adapters.runner.run_lock import FileRunLock
 from pokepod import plugin_api as api
+from pokepod.adapters.runner.shell import repo_file_names
 from pokepod.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from pokepod.adapters.tracker import integrations, jira_session
 from pokepod.adapters.system import claude_cli
@@ -87,6 +88,7 @@ from pokepod.domain.shared.concurrency import Limits
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
+from pokepod.domain.execution import command_policy
 from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 from pokepod.application.tracker.handlers import on_ticket_moved
 from pokepod.application.tracker.intake import Intake
@@ -457,7 +459,8 @@ def _limits(c) -> Limits:
     """How many runs may be in flight, from the config. A hand-edited number that cannot work is made usable here too."""
     total, per_role, _ = concurrency.vet(c.agents.max_concurrent_runs, c.agents.max_concurrent)
     marked = bool(c.repos) and all(r.name in set(c.agents.parallel_safe_repos) for r in c.repos)
-    nothing_shared = not (c.agents.test_cmd or c.agents.app_cmd)  # no test command, no app to start: nothing to collide on
+    # no test command, no app to start and no allowed commands (run_command can run tests too): nothing to collide on
+    nothing_shared = not (c.agents.test_cmd or c.agents.app_cmd or c.agents.commands)
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
@@ -504,6 +507,7 @@ class Container:
         from pokepod.adapters.persistence.sqlite.notifications import NotificationLog
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
+        self.plugins.registry.command_reader = self.command_grants
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
@@ -555,6 +559,45 @@ class Container:
         messages = c.set_concurrency(total, per_role, safe_repos, base_port)
         self.save_config(c)
         return messages
+    # --- run_command: which commands a person allowed each role ------------------------------------------------------
+
+    def command_grants(self) -> dict:
+        """For each role that can have run_command: its allowed entries, [{pattern, network}]. Empty means off."""
+        commands = self.config().agents.commands
+        return {role: [dict(e) for e in commands.get(role, ())] for role in command_policy.ELIGIBLE_ROLES}
+
+    def set_agent_commands(self, role: str, text: str) -> None:
+        """Replace one role's allowed commands with the lines of `text`. Refuses (ConfigError) a role that may never have a
+        shell and a line the policy would never run; nothing is saved then. The next run reads it."""
+        self._set_commands(role, command_policy.entries_from_text(text))
+
+    def _set_commands(self, role: str, entries: list[dict]) -> None:
+        clean = []
+        for e in entries:
+            try:
+                pattern = command_policy.validate_pattern(str(e.get("pattern", "")))
+            except ValueError as err:
+                raise ConfigError(f"{e.get('pattern')!r} was not added: {err}") from None
+            clean.append({"pattern": pattern, "network": e.get("network") is True})
+        c = self.config()
+        c.set_commands(role, clean)
+        self.save_config(c)
+
+    def command_presets(self) -> list[dict]:
+        """Ready-made entries for the first linked repo, from the files at its root."""
+        repos = self.config().repos
+        return command_policy.presets_for(repo_file_names(repos[0].path)) if repos else []
+
+    def add_command_preset(self, role: str, preset_id: str) -> int:
+        """Add a preset's entries to a role's, keeping the ones it has. Returns how many were new."""
+        preset = next((p for p in self.command_presets() if p["id"] == preset_id), None)
+        if preset is None:
+            raise ConfigError(f"no preset {preset_id!r} fits this repo")
+        have = list(self.config().agents.commands.get(role, ()))
+        known = {e["pattern"] for e in have}
+        new = [r for r in preset["rules"] if r["pattern"] not in known]
+        self._set_commands(role, have + new)
+        return len(new)
 
     def settings(self) -> Settings:
         c = self.config()
@@ -566,7 +609,8 @@ class Container:
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
-            limits=_limits(c), app_base_port=c.agents.app_base_port)
+            limits=_limits(c), app_base_port=c.agents.app_base_port,
+            commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1))
 
     # --- what is not tied to one board connection ----------------------------------------------------
 
@@ -618,8 +662,8 @@ class Container:
         record_call(self.usage_log(), agent, response, ticket=ticket, provider=provider)
 
     @staticmethod
-    def run_toolbox(*, worktree, key: str, test_cmd: str = "") -> WorktreeToolbox:
-        return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd)
+    def run_toolbox(*, worktree, key: str, test_cmd: str = "", home=None, protected: tuple[str, ...] = ()) -> WorktreeToolbox:
+        return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd, home=home, protected=protected)
 
     @staticmethod
     def app_session(**settings) -> LocalAppSession:

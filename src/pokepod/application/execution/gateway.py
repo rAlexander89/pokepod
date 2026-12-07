@@ -10,14 +10,16 @@ from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.execution import AppSession, Toolbox
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.execution import agent_run, gateway_rules
+from pokepod.domain.execution import agent_run, command_policy, gateway_rules
 
 
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
-                 toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None):
+                 toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None,
+                 grant: command_policy.Grant | None = None):
         self._plan_approval = plan_approval  # a person approves the plan before dev: staff's finish waits in plan_review
         self._notify = notify or (lambda message, stage: None)  # tells the person something needs them
+        self._grant = grant or command_policy.Grant()  # what run_command may run; empty means it refuses everything
         self._desk_factory = desk  # builds the review desk when the PR agent first needs it
         self.role = role
         self.key = key
@@ -168,6 +170,24 @@ class RunTools:
 
     def commit(self, message: str) -> dict:
         return {"commit": self._toolbox.commit(message)}
+
+    MAX_NOTE_COMMAND = 300
+
+    def run_command(self, command: str) -> dict:
+        """Run one command (or `a && b`) in the worktree, only if the policy allows it. The policy is a pure function of the
+        argv; the run is scrubbed and time-limited by the toolbox. Every call and every denial is a note on the ticket."""
+        shown = " ".join(str(command).split())[:self.MAX_NOTE_COMMAND]
+        try:
+            plan = command_policy.plan(str(command), role=str(self.role), key=self.key, rules=self._grant.rules,
+                                       worktree=self._toolbox.worktree_path(), realpath=self._toolbox.realpath,
+                                       protected=self._grant.protected)
+        except command_policy.Denied as e:
+            self._commands.record_note(self.key, self.role, "command", f"denied: {e} | {shown}")
+            raise PermissionError(f"denied: {e}") from None
+        result = self._toolbox.run_steps(plan.steps, self._grant.timeout)
+        how = "timed out" if result["timed_out"] else f"exit {result['exit_code']}"
+        self._commands.record_note(self.key, self.role, "command", f"{how} in {result['duration_s']}s | {shown}")
+        return result
 
     def _rewrite(self, kind: str, do) -> dict:
         """Change the tip or the whole branch of this ticket's own local branch. The dev agent only, and never once a pull

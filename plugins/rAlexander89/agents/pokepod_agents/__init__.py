@@ -31,17 +31,24 @@ class Plugin:
             conn = host.store()
             return AgentRepository(conn), conn
 
+        def grants():
+            """What each role may run with run_command, read from the host. A host without it shows nothing."""
+            try:
+                return host.run_command_grants()
+            except Exception:
+                return None
+
         def list_screen(request: Request) -> str:
             r, conn = repo()
             try:
-                return pages.list_page(r)
+                return pages.list_page(r, grants())
             finally:
                 conn.close()
 
         def edit_screen(agent_id: str) -> HTMLResponse:
             r, conn = repo()
             try:
-                html = pages.edit_page(r, agent_id)
+                html = pages.edit_page(r, agent_id, grants=grants())
             finally:
                 conn.close()
             if html is None:

@@ -114,6 +114,13 @@ def test_with_a_test_command_and_the_switch_off_two_dev_runs_do_not_start_togeth
     assert plan["ABC-1"] is None and "not marked safe to run in parallel" in plan["ABC-2"]
 
 
+def test_allowed_agent_commands_count_as_something_to_collide_on(tmp_path, repo, conn):
+    world = build(tmp_path, repo, conn, Meeting(parties=1), test_cmd="", max_concurrent_runs=3,
+                  max_concurrent={"dev": 2}, commands={"dev": [{"pattern": "make test", "network": False}]})
+    plan = {a["key"]: a["skipped"] for a in world.passes().plan(dry_run=True)}
+    assert plan["ABC-1"] is None and "not marked safe to run in parallel" in plan["ABC-2"]
+
+
 def test_the_switch_on_lets_them_overlap(tmp_path, repo, conn):
     meeting = Meeting(parties=2)
     world = build(tmp_path, repo, conn, meeting, test_cmd="make test", max_concurrent_runs=3,

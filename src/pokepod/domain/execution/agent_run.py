@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from pokepod.domain.execution.command_policy import rules_to_json
 from pokepod.domain.execution.usage import TokenUsage
 
 STAGE_NOTES = {
@@ -175,7 +176,8 @@ def compose_system_prompt(base: str, bot_email: str = "", credentials_path: str 
 
 def gateway_env(*, role: str, key: str, db_path: str, worktree: Path, test_cmd: str, app_cmd: str, app_url: str,
                 bot_email: str, credentials_path: str, regression_url: str, on_dev: bool,
-                runner_secret: str = "", tools: tuple[str, ...] = (), app_port: int = 0) -> dict[str, str]:
+                runner_secret: str = "", tools: tuple[str, ...] = (), commands: tuple = (), command_timeout: float = 0,
+                command_home: str = "", app_port: int = 0) -> dict[str, str]:
     """The scope the gateway gets from the environment: who the agent is, and what it may reach.
 
     The runner secret goes to the dev deploy's hostname only. Prod is never configured here. The granted tools go
@@ -190,6 +192,10 @@ def gateway_env(*, role: str, key: str, db_path: str, worktree: Path, test_cmd: 
         env["POKEPOD_APP_PORT"] = str(app_port)  # this run's slot on the base port: its app is started on it
     if tools:
         env["POKEPOD_TOOLS"] = ",".join(tools)
+    if commands:  # the patterns a person allowed this role for run_command; without them the gateway refuses every command
+        env["POKEPOD_COMMANDS"] = rules_to_json(commands)
+        env["POKEPOD_COMMAND_TIMEOUT"] = str(command_timeout or 600)
+        env["POKEPOD_COMMAND_HOME"] = command_home
     if runner_secret and regression_url:
         env["POKEPOD_RUNNER_SECRET"] = runner_secret
         env["POKEPOD_RUNNER_SECRET_HOST"] = urlsplit(regression_url).hostname or ""
