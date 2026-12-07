@@ -25,6 +25,12 @@
   </div>
 </div>
 
+{% if waiting_with_agents_off %}
+<div class="panel" role="status" style="border-color:var(--bad,#c0392b);margin:0 0 14px">
+  <b>Agents are off.</b> {{ waiting_with_agents_off }} ticket{{ '' if waiting_with_agents_off == 1 else 's' }} waiting for an agent will not start until
+  Claude Code access is turned on. <a href="/settings#claude-code-access">Turn it on in Settings</a>, or run <code>pokepod model set --enable-claude-code</code>.
+</div>
+{% endif %}
 <section class="hero">
   {% if sprint %}
   <div class="row"><h2>{{ sprint.name }}</h2><span class="state">{{ 'Active' if sprint.state == 'active' else sprint.state|capitalize }}</span></div>

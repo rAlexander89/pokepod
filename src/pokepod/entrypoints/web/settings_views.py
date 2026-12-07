@@ -17,6 +17,14 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     def settings_page(request: Request, msg: str = "", failed: int = 0):
         return render(request, SettingsViewModel.load(container, msg[:300], bool(failed)))
 
+    @app.post("/settings/claude-code")
+    async def save_claude_code_access(request: Request):
+        form = await request.form()
+        on = form.get("enabled") == "yes"
+        container.set_claude_code_access(on)  # the same call `pokepod model set` makes
+        msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
+        return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
+
     @app.post("/settings/save")
     async def save_settings(request: Request):
         form = await request.form()

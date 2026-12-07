@@ -80,6 +80,7 @@ class CardViewModel(ViewModel):
     stack: str = ""  # "Stacked on K-1" or "Targets main", for a ticket built on another one's branch
     can_retarget: bool = False  # the pull request underneath was merged: this one can now be aimed at main
     can_refresh: bool = False  # the open pull request is behind main or conflicts with it
+    agents_off: bool = False  # an agent would pick this ticket up, but Claude Code access is off
     review: str = ""  # the open pull request's review state in words, and how many reviewer comments wait for an answer
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
@@ -149,6 +150,7 @@ class PipelineBoardViewModel(ViewModel):
     template = "_board.html"
     columns: list = field(default_factory=list)
     lanes: list = field(default_factory=list)  # (id, label, tone, its stages' columns)
+    waiting_with_agents_off: int = 0  # tickets an agent would pick up if Claude Code access were on: one banner covers them
     queued: int = 0
     paused: bool = False
     paused_text: str = ""
@@ -184,12 +186,15 @@ class PipelineBoardViewModel(ViewModel):
                     stack=stack_text(publisher, r["key"]), can_retarget=publisher.needs_retarget(r["key"]),
                     review=review_text(s.tickets, r["key"]) if r["stage"] != "done" else "",
                     can_refresh=publisher.needs_refresh(r["key"]),
+                    agents_off=not settings.claude_code_access and not flags and r["sprint_state"] == "active"
+                    and bool(STAGE_ROLE.get(r["stage"])),
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
                                    tickets=by_stage.get(st["name"], [])) for st in stage_view.ordered_stages()]
         lanes = [(lane, label, tone, [c for c in columns if lane_of(c.stage)[0] == lane]) for lane, label, tone, _ in LANES]
         return cls(columns=columns, lanes=lanes, queued=queued, paused=paused,
+                   waiting_with_agents_off=sum(1 for c in columns for t in c.tickets if t.agents_off),
                    paused_text=time.strftime("%H:%M", time.localtime(paused_at)) if paused_at else "", state=state,
                    repos=settings.repos, access=settings.claude_code_access, test_cmd=settings.test_cmd,
                    model=settings.model, runs_dir=str(settings.runs_dir))

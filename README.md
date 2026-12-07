@@ -127,7 +127,9 @@ POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json \
   python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
 ```
 
-Open http://127.0.0.1:8000. In Settings, connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
+Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
+Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
+same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), then connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.

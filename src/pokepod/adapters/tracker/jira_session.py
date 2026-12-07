@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pokepod.adapters.system.claude_cli import CLAUDE_BIN, subscription_env
-from pokepod.domain.execution.model import ProviderNotAllowed
+from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 
 READ_TOOLS = [
     "mcp__atlassian__getAccessibleAtlassianResources",
@@ -97,7 +97,7 @@ def session(prompt: str, *, allowed: list[str], access: bool, workdir: Path, mod
             claude_bin: str | None, runner: Runner | None = None, timeout: float = 900.0) -> Any:
     """Run one Claude Code session with the Atlassian connector and return its JSON answer."""
     if not access:
-        raise ProviderNotAllowed("Claude Code runs are not enabled; set claude_code_access in the model config")
+        raise ProviderNotAllowed(CLAUDE_CODE_NOT_ENABLED)
     if not claude_bin:
         raise ProviderNotAllowed("the claude CLI is not on PATH")
     workdir.mkdir(parents=True, exist_ok=True)

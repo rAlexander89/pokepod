@@ -19,7 +19,7 @@
   </div>
   {% endif %}
   <div class="row between c-foot">
-    <span class="when {% if t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.done %}Merged by the org{% elif t.flag_list %}Needs you{% elif t.can_publish %}{% if t.pr_url %}Ready to update the PR{% else %}Ready to dispatch{% endif %}{% elif t.pr_url %}{% if t.review %}{{ t.review }}{% else %}Waiting for the org{% endif %}{% elif state.running and state.running.startswith(t.key ~ ' ') %}Running now{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
+    <span class="when {% if t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.done %}Merged by the org{% elif t.flag_list %}Needs you{% elif t.can_publish %}{% if t.pr_url %}Ready to update the PR{% else %}Ready to dispatch{% endif %}{% elif t.pr_url %}{% if t.review %}{{ t.review }}{% else %}Waiting for the org{% endif %}{% elif state.running and state.running.startswith(t.key ~ ' ') %}Running now{% elif t.agents_off %}Agents are off: Claude Code access is not enabled{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
     {% if t.initials and not t.done %}<span class="face {{ t.tone }}" title="{{ t.role_name }}">{{ t.initials }}</span>{% endif %}
   </div>
   <div class="row c-actions">
