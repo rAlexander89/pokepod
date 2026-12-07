@@ -1,0 +1,3 @@
+<div class="row between"><b>Agents</b><span class="muted">{{ crew_status }}</span></div>
+<div class="faces">{% for a in crew %}{% if a['keys'] %}<span class="working"><a href="/agents-admin" class="face {{ a.tone }} busy" title="{{ a.name }} (running)">{{ a.initials }}</a><span>{% for k in a['keys'] %}<a href="/board/ticket/{{ k }}">{{ k }}</a>{% endfor %}</span></span>{% else %}<a href="/agents-admin" class="face {{ a.tone }}" title="{{ a.name }}">{{ a.initials }}</a>{% endif %}{% endfor %}</div>
+<p>{{ crew_note }}</p>

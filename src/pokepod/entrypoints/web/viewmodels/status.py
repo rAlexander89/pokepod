@@ -6,16 +6,60 @@ Nothing here reads a database: the caller gathers the facts.
 
 from __future__ import annotations
 
+import re
 import time
+from pathlib import Path
 
-from pokepod.domain.delivery.review import ended
+from pokepod.domain.delivery.plan_gate import PLAN_FIRST
+from pokepod.domain.shared.ticket_key import TicketKey
 
 # The words for who a ticket is waiting on. "you" is a person, "org" is the organization's reviewers.
 KINDS = ("running", "agent", "you", "org", "idle", "done")
 
 
+# A role as a person reads it, in the middle of a sentence: "the <name> agent".
+ROLE_NAMES = {"product": "product", "staff": "staff", "dev": "dev", "pr_review": "PR review",
+              "perf_review": "performance review", "qa": "QA", "performance": "performance", "pr_agent": "PR",
+              "triage": "triage"}
+
+
+def role_name(role) -> str:
+    return ROLE_NAMES.get(str(role), str(role).replace("_", " "))
+
+
+def role_title(role) -> str:
+    """The same at the start of a line: "Dev", "PR review", "PR agent"."""
+    if str(role) == "pr_agent":
+        return "PR agent"
+    name = role_name(role)
+    return name[:1].upper() + name[1:]
+
+
+def humanize(text: str) -> str:
+    """A reason written by the rules, with role ids replaced by names. A setting's name (agents.x.qa) is left alone."""
+    return re.sub(r"(?<![.\w])(pr_review|perf_review|pr_agent|qa)(?![.\w])",
+                  lambda m: "PR agent" if m[1] == "pr_agent" else role_name(m[1]), text)
+
+
 def started_text(epoch: float | int | None) -> str:
     return time.strftime("%H:%M", time.localtime(epoch)) if epoch else ""
+
+
+def since_text(epoch: float | int | None, now: float) -> str:
+    """"started 14:35 (2m ago)", or "" when the start is not known. Whole minutes, so a live page is not redrawn each second."""
+    if not epoch:
+        return ""
+    minutes = max(0, int(now - epoch)) // 60
+    ago = "just now" if not minutes else f"{minutes}m ago" if minutes < 60 else f"{minutes // 60}h {minutes % 60}m ago"
+    return f"started {started_text(epoch)} ({ago})"
+
+
+def duration_text(seconds: int) -> str:
+    if seconds < 60:
+        return f"{seconds} s"
+    if seconds < 3600:
+        return f"{seconds // 60} min {seconds % 60} s"
+    return f"{seconds // 3600} h {seconds % 3600 // 60} min"
 
 
 def role_of_running(label: str | None, key: str) -> str | None:
@@ -26,57 +70,127 @@ def role_of_running(label: str | None, key: str) -> str | None:
     return None
 
 
+def agent_runs_now(jobs: list[dict]) -> list[dict]:
+    """The agent runs among the jobs in flight: [{key, role, started_at}]."""
+    out = []
+    for j in jobs:
+        key, role = j.get("ticket"), j.get("role")
+        if not key:
+            first = j["label"].split()
+            key = first[0] if len(first) == 2 and TicketKey.is_valid(first[0]) else ""
+            role = role_of_running(j["label"], key) if key else ""
+        if key:
+            out.append({"key": key, "role": str(role or ""), "started_at": j.get("started_at")})
+    return out
+
+
+def next_step(role: str | None, *, stage: str | None, flagged: bool = False, paused: bool = False,
+              plan_approval: bool = True) -> str:
+    """What happens after the run now going, in plain words."""
+    if flagged and role != "triage":
+        return "Next: you answer the flag"
+    if paused:
+        return "Next: nothing new starts until you resume work"
+    if role == "staff":
+        who = "you approve the plan" if plan_approval else "dev"
+        return f"Next: {who}, once product and staff agree"
+    if role == "pr_agent":
+        return "Next: the org reviews" if stage == "dispatched" else "Next: you dispatch the pull request"
+    after = {"product": "staff", "dev": "PR review", "pr_review": "performance review", "perf_review": "QA",
+             "qa": "Dispatch", "triage": "whatever triage decides"}.get(role or "", "the ticket's next step")
+    return f"Next: {after}, when this finishes"
+
+
+def last_result(runs: list) -> dict | None:
+    """How the newest run (`runs` is newest first) ended: {ok, text, href}. The record's time is when the run ended; the
+    run's folder is named "<role>-<start time>"."""
+    if not runs:
+        return None
+    run = runs[0]
+    who = f"{role_name(run.role)} agent"
+    if not run.failed:
+        start = Path(run.output_path).parent.name.rsplit("-", 1)[-1]
+        took = f" (took {duration_text(run.started_at - int(start))})" if start.isdigit() and run.started_at >= int(start) else ""
+        return {"ok": True, "text": f"Done: {who}, ok{took}", "href": "#agent-runs"}
+    how = " (timed out)" if run.timed_out else f" (exit {run.exit_code})" if run.exit_code is not None else ""
+    listed = run.timed_out or run.exit_code is not None  # the ticket page lists these under Failures, with their output
+    return {"ok": False, "text": f"Failed: {who}{how}", "href": "#failures" if listed else "#agent-runs"}
+
+
+def _blocked_by(why: str) -> str:
+    """An idle reason that stops a run, said as the reason and what to do about it."""
+    if why == PLAN_FIRST:
+        return "there is no approved plan yet. Run planning first."
+    if why.startswith("Not in an active sprint"):
+        return "the ticket is not in an active sprint. Move it into the sprint first."
+    waiting = re.match(r"Waiting for (.+) to be finished first\.", why)
+    if waiting:
+        return f"{waiting[1]} is not finished. It can run once that is."
+    return humanize(why)
+
+
 def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = "", next_role: str | None,
                 idle: dict | None, running: str | None, started_at: float | None, other_running: str | None = None,
-                paused: bool = False, access: bool = True, pr_url: str = "", review: str = "", pr_ended: str | None = None) -> dict:
-    """{kind, text, role, run: {label, enabled, why_not} | None}. One line, whatever the ticket is waiting for.
+                paused: bool = False, access: bool = True, pr_url: str = "", review: str = "", pr_ended: str | None = None,
+                result: dict | None = None, plan_approval: bool = True, now: float | None = None) -> dict:
+    """{kind, text, role, next, result, run: {label, enabled, why_not, href, link} | None}. One line, whatever the ticket
+    is waiting for.
 
-    `run` is the Run button: labelled with the role that would run, and disabled with the reason whenever a run would not
-    start (one is going now, work is paused, the ticket waits for a person, agents are off, or nothing is waiting)."""
+    `run` is the Run button, labelled with the role that would run. It is None while a run is going and when there is
+    nothing to run. When something stops a run it is disabled, and `why_not` says what and how to fix it."""
     role = next_role
-    label = f"Run {role} agent" if role else "Run"
+    label = f"Run {role_name(role)} agent" if role else "Run"
+    now = time.time() if now is None else now
 
-    def out(kind: str, text: str, enabled: bool = False, why_not: str = "", shown: bool = True) -> dict:
-        return {"kind": kind, "text": text, "role": role if kind in ("agent", "running") else None,
-                "run": {"label": label, "enabled": enabled, "why_not": why_not} if shown else None}
+    mine = bool(running and running.startswith(key + " "))
+    if mine:
+        who = role_of_running(running, key)
+        since = since_text(started_at, now)
+        return {"kind": "running", "role": who, "run": None, "result": None,
+                "text": f"Running now: {role_name(who) + ' agent' if who else 'an action'}{', ' + since if since else ''}",
+                "next": next_step(who, stage=stage, flagged=bool(flags), paused=paused, plan_approval=plan_approval)}
 
-    now = role_of_running(running, key)
-    if running and running.startswith(key + " "):
-        who = f"{now} agent" if now else "an action"
-        since = started_text(started_at)
-        return {"kind": "running", "text": f"Running now: {who}{', started ' + since if since else ''}", "role": now,
-                "run": {"label": label, "enabled": False, "why_not": f"a {now or 'run'} is already running on this ticket"}}
+    def out(kind: str, text: str, enabled: bool = False, why_not: str = "", href: str = "", link: str = "") -> dict:
+        shown = bool(enabled or why_not)
+        return {"kind": kind, "text": text, "role": role if kind == "agent" else None, "next": "",
+                "result": None if stage == "done" else result,
+                "run": {"label": label, "enabled": enabled, "why_not": why_not, "href": href, "link": link} if shown else None}
+
     if stage == "done":
-        return out("done", "Done: the org merged the pull request.", shown=False)
+        return out("done", "Done: the org merged the pull request.")
     if pr_ended == "closed":
-        return out("you", "Waiting for you: the pull request was closed without merging, so work stopped. Reopen it to carry on.",
-                   why_not="the pull request was closed", shown=False)
+        return out("you", "Waiting for you: the pull request was closed without merging, so work stopped. Reopen it to carry on.")
     if flags:
         why = (flag_reason or ", ".join(flags)).strip()
-        return out("you", f"Waiting for you: {why}", why_not="the ticket waits for a person (clear the flag first)")
+        return out("you", f"Waiting for you: {why}", why_not="the ticket is flagged. Answer the flag first.")
     if stage == "plan_review":
-        return out("you", "Waiting for you: approve the plan.", why_not="the plan waits for you to approve it", shown=False)
+        return out("you", "Waiting for you: approve the plan.")
     if stage == "ready_to_dispatch" and not role:
-        return out("you", "Waiting for you: dispatch the pull request." if not pr_url else "Waiting for you: update the pull request.",
-                   why_not="the ticket waits for you to dispatch it")
+        return out("you", "Waiting for you: dispatch the pull request." if not pr_url else "Waiting for you: update the pull request.")
     if paused:
-        return out("idle", "Nothing is running: work is paused. It resumes when you press Resume work.", why_not="work is paused")
-    if other_running and role:
-        return out("agent", f"Waiting for the {role} agent: another action is running first ({other_running}).", why_not=f"another action is running: {other_running}")
+        return out("idle", "Nothing is running: work is paused.",
+                   why_not="work is paused. Press Resume work on the Board." if role else "", href="/agents", link="Open the Board")
     if role and not access:
-        return out("agent", f"Waiting for the {role} agent, but agents are off: turn on Claude Code access in Settings.",
-                   why_not="Claude Code access is off")
+        return out("agent", f"Waiting for the {role_name(role)} agent, but agents are off.",
+                   why_not="Claude Code access is off. Turn it on in Settings.", href="/settings#claude-code-access",
+                   link="Open Settings")
+    if other_running and role:
+        busy = role_of_running(other_running, other_running.split()[0])
+        what = f"the {role_name(busy)} agent on {other_running.split()[0]}" if busy in ROLE_NAMES else other_running
+        return out("agent", f"Waiting for the {role_name(role)} agent: {what} is running first.",
+                   why_not=f"{what} is running. It can start when that finishes.")
     if role and not idle:
         verb = "to answer the reviewers" if stage == "dispatched" else "to write the pull request" if stage == "ready_to_dispatch" else "(next pass)"
-        return out("agent", f"Waiting for the {role} agent {verb}", enabled=True)
+        return out("agent", f"Waiting for the {role_name(role)} agent {verb}", enabled=True)
     if stage == "dispatched" or (pr_url and stage not in ("backlog", "in_refinement")):
         tail = f" {review}." if review else ""
-        return out("org", f"Waiting for the org (pull request open).{tail}", why_not="nothing for an agent to do while the org reviews")
+        return out("org", f"Waiting for the org (pull request open).{tail}")
     if idle:
-        said = idle["why"] if idle["why"].startswith("Waiting for") else f"Nothing to do: {idle['why']}"
-        return out("idle", said, enabled=bool(idle.get("can_run")),
-                   why_not="" if idle.get("can_run") else idle["why"])
-    return out("idle", "Nothing to do: no agent works on this stage.", why_not="no agent works on this stage")
+        why = humanize(idle["why"])
+        said = why if why.startswith("Waiting for") else f"Nothing to do: {why}"
+        can = bool(idle.get("can_run"))
+        return out("idle", said, enabled=can, why_not="" if can or not role else _blocked_by(idle["why"]))
+    return out("idle", "Nothing to do: no agent works on this stage.")
 
 
 def for_ticket(s, settings, key: str) -> dict:
@@ -87,17 +201,17 @@ def for_ticket(s, settings, key: str) -> dict:
     row = s.queries.pipeline_row(key)
     pipeline = s.pipeline(settings)
     snap = activity.snapshot(settings.limits.total)
-    labels = [j["label"] for j in snap["jobs"]]
     running = next((j for j in snap["jobs"] if j["label"].startswith(key + " ")), None)
     mine = running["label"] if running else None
     others = [j["label"] for j in snap["jobs"] if j["label"] != mine]
     return status_line(
         key=key, stage=row["stage"] if row else None, flags=list(row["flags"]) if row else [],
         flag_reason=s.tickets.last_note(key, "flag") or "", next_role=pipeline.next_role(key), idle=pipeline.idle_reason(key),
-        running=mine, started_at=running["started_at"] if running else snap["started_at"],
+        running=mine, started_at=running["started_at"] if running else None,
         other_running=(others[0] if others and snap["full"] and not mine else None),
         paused=s.pause.is_paused(), access=settings.claude_code_access, pr_url=s.tickets.last_note(key, "pr") or "",
-        review=review_text(s.tickets, key), pr_ended=s.tickets.last_note(key, review.ENDED))
+        review=review_text(s.tickets, key), pr_ended=s.tickets.last_note(key, review.ENDED),
+        result=last_result(s.agent_runs.runs_for(key)), plan_approval=settings.plan_approval)
 
 
 # Where an event or comment came from: this machine's pipeline, Jira, or the org's GitHub pull request.

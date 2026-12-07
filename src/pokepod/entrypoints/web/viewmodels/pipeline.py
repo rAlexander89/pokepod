@@ -16,6 +16,7 @@ from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
+from pokepod.entrypoints.web.viewmodels.status import agent_runs_now, role_name, role_title
 
 
 # The board's four lanes, as the stages each one gathers. A stage not listed goes in the last lane.
@@ -84,6 +85,8 @@ class CardViewModel(ViewModel):
     review: str = ""  # the open pull request's review state in words, and how many reviewer comments wait for an answer
     last: dict | None = None
     state: dict = field(default_factory=dict)  # the activity log, so the buttons know when to wait
+    running: str = ""  # the agent working on this ticket now, by name
+    running_initials: str = ""
 
     @property
     def stage_label(self) -> str:
@@ -185,14 +188,18 @@ class PipelineBoardViewModel(ViewModel):
             pipeline = s.pipeline(settings)
             publisher = s.publish(settings)
             paused_at = s.pause.paused_since()
+            live = {r["key"]: r["role"] for r in agent_runs_now(state["jobs"])}
             by_stage: dict[str, list[CardViewModel]] = {}
             for r in sorted(s.queries.pipeline_rows(), key=lambda r: r["key"]):
                 last_code = run_history.last_exit_code(s.agent_runs.runs_for(r["key"]))
                 flags = r["flags"]
                 reason = s.tickets.last_note(r["key"], "flag")
+                working = live.get(r["key"])
                 by_stage.setdefault(r["stage"], []).append(CardViewModel(
+                    running=role_title(working) if working else "",
+                    running_initials=_AGENT[working][1] if working in _AGENT else "",
                     key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
-                    idle=pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
+                    idle=None if working else pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags
                     and not review.ended(s.tickets.last_note(r["key"], review.ENDED)),
@@ -205,7 +212,7 @@ class PipelineBoardViewModel(ViewModel):
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
             queued, paused = s.outbox.pending_count(), s.pause.is_paused()
         columns = [ColumnViewModel(stage=st["name"], label=st["label"], owner=st["owner"], role=st["role"],
-                                   tickets=by_stage.get(st["name"], [])) for st in stage_view.ordered_stages()]
+                                   tickets=sorted(by_stage.get(st["name"], []), key=lambda c: not c.running)) for st in stage_view.ordered_stages()]
         lanes = [(lane, label, tone, [c for c in columns if lane_of(c.stage)[0] == lane]) for lane, label, tone, _ in LANES]
         return cls(columns=columns, lanes=lanes, queued=queued, paused=paused,
                    waiting_with_agents_off=sum(1 for c in columns for t in c.tickets if t.agents_off),
@@ -224,7 +231,7 @@ class PipelineViewModel(PipelineBoardViewModel):
     needs: list = field(default_factory=list)
     spend: list = field(default_factory=list)  # (agent name, initials, tone, tokens as text, share of the largest)
     spend_total: str = ""
-    agents: list = field(default_factory=list)  # (initials, name, tone, running now)
+    now: object = None  # NowViewModel: the Now strip, the header line and the Agents panel
 
     @classmethod
     def load(cls, container) -> "PipelineViewModel":
@@ -252,8 +259,8 @@ class PipelineViewModel(PipelineBoardViewModel):
                        _AGENT.get(g.name, ("", "", "", "blue"))[3], short_count(g.total_input + g.output),
                        round(100 * (g.total_input + g.output) / top) if top else 0) for g in by_agent[:5]]
         page.spend_total = short_count(sum(g.total_input + g.output for g in by_agent))
-        running = (page.state.get("running") or "").split()
-        page.agents = [(initials, name, tone, role in running) for role, initials, name, tone in AGENTS]
+        from pokepod.entrypoints.web.viewmodels.now import NowViewModel
+        page.now = NowViewModel.load(container, page)
         return page
 
 
@@ -272,7 +279,9 @@ class TicketLiveViewModel(ViewModel):
         with container.session() as s:
             status = for_ticket(s, settings, key)
         others = [j["label"] for j in activity.snapshot()["jobs"] if not j["label"].startswith(key + " ")]
-        return cls(ticket={"key": key}, status=status, other=others[0] if others else None)
+        # beside a run of this ticket, or a reason that already names the other job, a second line is noise
+        quiet = status["kind"] == "running" or bool(status["run"] and "is running" in status["run"]["why_not"])
+        return cls(ticket={"key": key}, status=status, other=others[0] if others and not quiet else None)
 
 
 def board_events(prev_cards: dict, prev_cols: dict, cards: dict, cols: dict) -> list[dict]:
@@ -348,9 +357,10 @@ class PipelineCommands:
                                  limit=settings.limits.total)
         if why:
             notice = f"Not started: {why}."
+            self.log(f"{key}: {notice}")
         else:
-            notice = f"Started the {plan.role} agent on {key}. The result appears below and in the Activity log."
-        self.log(f"{key}: {notice}")
+            notice = f"Started the {role_name(plan.role)} agent. Watching it here."
+            self.log(f"{key}: started the {role_name(plan.role)} agent")
         return notice
 
     @staticmethod

@@ -2,6 +2,7 @@
 import pytest
 
 from tests.builders import migrated, backlog_ticket, board_over, make_container, payload, sprint, sync, ticket
+from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.rendering import render_to_string
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web.viewmodels.board import (
@@ -9,6 +10,7 @@ from pokepod.entrypoints.web.viewmodels.board import (
 )
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
 from pokepod.entrypoints.web.viewmodels.pipeline import CardViewModel, ColumnViewModel, PipelineViewModel
+from pokepod.entrypoints.web.viewmodels.now import NowViewModel
 from pokepod.entrypoints.web.viewmodels.runs import RunStatusViewModel
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
@@ -216,3 +218,76 @@ def test_the_running_job_carries_its_ticket_and_role_for_the_tile_to_link():
         assert '<a href="/board/ticket/ZZZ-7">ZZZ-7</a> dev' in html
     finally:
         gate.set()
+
+
+# --- the dashboard's Now ------------------------------------------------------------------------------------------
+
+def _job(key, role, started=1_700_000_000):
+    return {"label": f"{key} {role}", "ticket": key, "role": role, "started_at": started, "kind": "run"}
+
+
+def test_now_lists_each_running_agent_with_its_ticket_and_start_time():
+    vm = NowViewModel.build(jobs=[_job("ABC-1", "dev"), _job("ABC-2", "pr_review")], now=1_700_000_130)
+    assert [(l["who"], l["key"]) for l in vm.lines] == [("Dev", "ABC-1"), ("PR review", "ABC-2")]
+    assert vm.lines[0]["since"].startswith("started ") and vm.lines[0]["since"].endswith("(2m ago)")
+    assert vm.headline == "2 agents working" and vm.crew_status == "2 working" and not vm.note
+    assert {a["name"]: a["keys"] for a in vm.crew if a["keys"]} == {"Dev": ["ABC-1"], "PR review": ["ABC-2"]}
+    html = render_to_string(vm)
+    assert 'href="/board/ticket/ABC-1"' in html and "pr_review" not in html
+    assert 'href="/board/ticket/ABC-2"' in render_to_string(vm, "_crew.html")
+
+
+def test_now_never_says_idle_while_a_pass_or_the_pr_agent_runs():
+    sweep = {"label": "auto pass", "ticket": "", "role": "", "started_at": 1_700_000_000, "kind": "pass"}
+    vm = NowViewModel.build(jobs=[sweep, _job("ABC-1", "pr_agent")], now=1_700_000_000)
+    assert [l["who"] for l in vm.lines] == ["PR agent"] and vm.crew_status == "1 working" and vm.headline == "1 agent working"
+    assert [a["keys"] for a in vm.crew if a["name"] == "PR agent"] == [["ABC-1"]]
+    assert NowViewModel.build(jobs=[sweep], now=1).crew_status == "busy"
+
+
+def test_now_idle_says_what_the_next_pass_picks_up():
+    actions = [{"key": "ABC-9", "role": "dev", "skipped": "dev is busy"}, {"key": "ABC-2", "role": "qa", "skipped": None}]
+    vm = NowViewModel.build(jobs=[], now=1, actions=actions)
+    assert vm.note == "Idle. Next pass picks up:" and vm.upcoming == [{"key": "ABC-2", "role": "QA"}]
+    assert vm.headline == "Auto-run is on" and vm.crew_status == "idle" and vm.crew_note == "Nothing is blocked."
+    assert "Run a pass would pick up" in NowViewModel.build(jobs=[], now=1, actions=actions, auto_run=False).note
+
+
+@pytest.mark.parametrize("kw, note", [
+    (dict(actions=[]), "Idle. Nothing to do: no ticket is waiting for an agent."),
+    (dict(actions=[], needs=2), "Idle. Nothing to do: 2 tickets wait for you."),
+    (dict(actions=[{"key": "ABC-1", "role": "qa", "skipped": "waiting for ABC-2 to be finished"}]),
+     "Idle. Nothing to do: ABC-1: waiting for ABC-2 to be finished"),
+    (dict(access=False), "Idle. Nothing will run: Claude Code access is off. Turn it on in Settings."),
+    (dict(has_repo=False), "Idle. Nothing will run: no repo is linked. Add one under Settings."),
+])
+def test_now_idle_with_nothing_says_why(kw, note):
+    vm = NowViewModel.build(jobs=[], now=1, **kw)
+    assert vm.note == note and vm.upcoming == []
+
+
+def test_now_says_when_work_is_paused_even_while_a_run_finishes():
+    vm = NowViewModel.build(jobs=[], now=1, paused_since=1_700_000_000, actions=[])
+    assert vm.note.startswith("Paused since ") and vm.headline.startswith("Paused since ") and vm.crew_status == "paused"
+    assert vm.crew_note == "Work is paused: nothing new starts."
+    vm = NowViewModel.build(jobs=[_job("ABC-1", "dev")], now=1_700_000_000, paused_since=1_700_000_000)
+    assert vm.headline.endswith("1 agent still working") and vm.note.startswith("Paused since ") and vm.crew_status == "1 working"
+
+
+def test_the_dashboard_marks_the_running_card_and_puts_it_first(seeded, monkeypatch):
+    monkeypatch.setattr(activity, "jobs", lambda: [_job("ABC-2", "dev")])
+    page = PipelineViewModel.load(seeded)
+    card = next(c for col in page.columns for c in col.tickets if c.key == "ABC-2")
+    assert card.running == "Dev" and card.idle is None and page.now.lines[0]["key"] == "ABC-2"
+    html = render_to_string(card)
+    assert "card clickable running" in html and "Running: Dev" in html and "Next:" not in html
+
+
+def test_a_running_card_sorts_to_the_top_of_its_column(seeded, monkeypatch):
+    with board_over(seeded.db_path) as b:
+        b.apply(payload(tickets=[ticket("ABC-1"), ticket("ABC-2", status="Dev in progress"),
+                                 ticket("ABC-3", status="Dev in progress")]))
+    monkeypatch.setattr(activity, "jobs", lambda: [_job("ABC-3", "dev")])
+    page = PipelineViewModel.load(seeded)
+    column = next(col for col in page.columns if any(c.key == "ABC-3" for c in col.tickets))
+    assert column.tickets[0].key == "ABC-3" and len(column.tickets) > 1

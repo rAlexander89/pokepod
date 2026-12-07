@@ -1,0 +1,9 @@
+<ul class="list nowstrip" aria-label="Now">
+  {% for l in lines %}
+  <li>
+    <span class="now-who">{% if l.key %}<i class="face {{ l.tone }} busy" aria-hidden="true">{{ l.initials }}</i><span><b>{{ l.who }}</b> is working on <a href="/board/ticket/{{ l.key }}">{{ l.key }}</a></span>{% else %}<b>{{ l.who }}</b>{% endif %}</span>
+    <span class="muted">{{ l.since }}</span>
+  </li>
+  {% endfor %}
+  {% if note %}<li class="muted"><span>{{ note }}{% for n in upcoming %}{% if not loop.first %},{% endif %} <a href="/board/ticket/{{ n.key }}">{{ n.key }}</a> ({{ n.role }}){% endfor %}{% if more %} and {{ more }} more{% endif %}</span></li>{% endif %}
+</ul>
