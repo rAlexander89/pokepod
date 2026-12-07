@@ -2,6 +2,8 @@
   <div class="row between"><b><a href="{{ url }}" target="_blank" rel="noopener">GitHub PR{% if number %} #{{ number }}{% endif %}</a></b>
     <span class="chip world-external">GitHub: {{ state }}</span></div>
   <div class="item">Checks: {{ checks }}</div>
+  {% if head %}<div class="item"><a href="/board/ticket/{{ key }}/diff" target="_blank">View the diff</a>
+    <span class="muted">of {{ branch }} at commit {{ head[:10] }}, the change this pull request carries (the same view as the internal one)</span></div>{% endif %}
   {% if review %}<div class="item">Review: {{ review }}</div>{% endif %}
   {% if ready is not none %}
   <div class="item">Merge readiness: {% if ready %}<b class="ok">meets the repo's merge requirements</b>

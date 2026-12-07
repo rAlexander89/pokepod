@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from pokepod.domain.delivery import review
+from pokepod.domain.delivery.branches import branch_for
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -23,10 +24,13 @@ class OrgPrViewModel(ViewModel):
     policy: str = ""           # what the repo requires, as far as it could be read
     waiting: int = 0           # reviewer comments the PR agent has not answered
     drafts: int = 0            # replies drafted for you to post
+    branch: str = ""          # the internal branch the pull request was made from
+    head: str = ""            # that branch's commit on this machine; empty when there is none to show a diff of
 
     @classmethod
     def load(cls, container, key: str) -> "OrgPrViewModel | None":
         """None when the ticket has no pull request on the org's repo."""
+        settings = container.settings()
         with container.session() as s:
             url = s.tickets.last_note(key, "pr")
             if not url:
@@ -40,9 +44,10 @@ class OrgPrViewModel(ViewModel):
             rules = [f"{pol['approvals']} approval{'s' if pol['approvals'] != 1 else ''}"] if pol.get("approvals") else []
             rules += [f"checks: {', '.join(pol['checks'])}"] if pol.get("checks") else []
             rules += ["conversations resolved"] if pol.get("threads") else []
+            head = s.workspace(settings).branch_head(key) if settings.repos else None
             number = re.search(r"/pull/(\d+)", url)
             return cls(
-                key=key, url=url, number=number.group(1) if number else "", state=word, checks=gh.get("checks", "") or "none",
+                key=key, branch=branch_for(key), head=head or "", url=url, number=number.group(1) if number else "", state=word, checks=gh.get("checks", "") or "none",
                 review=review.status_line(state), ready=state.get("ready"), blockers=list(state.get("blockers") or []),
                 policy=", ".join(rules),
                 waiting=len(review.pending(s.tickets.last_note(key, review.ITEMS), s.tickets.last_note(key, review.HANDLED))),
