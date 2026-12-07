@@ -38,6 +38,7 @@ MAX_DISPATCHES_PER_STATUS = 10  # loop guard; a ticket bouncing this often needs
 STAGE_OWNERS: dict[Stage, Owner | None] = {
     Stage.BACKLOG: None,
     Stage.IN_REFINEMENT: Owner.PLANNING,
+    Stage.PLAN_REVIEW: None,  # waiting for the person to approve the plan
     Stage.READY_FOR_DEV: Owner.DEV,
     Stage.IN_DEV: Owner.DEV,
     Stage.PR_OPEN: Owner.PR_REVIEW,

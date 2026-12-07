@@ -19,7 +19,7 @@ from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
 # The board's four lanes, as the stages each one gathers. A stage not listed goes in the last lane.
-LANES = (("plan", "Plan", "blue", ("backlog", "in_refinement", "ready_for_dev")),
+LANES = (("plan", "Plan", "blue", ("backlog", "in_refinement", "plan_review", "ready_for_dev")),
          ("build", "Build", "lav", ("in_dev",)),
          ("check", "Check", "sand", ("pr_open", "pr_in_review", "ready_for_perf_review", "ready_for_qa", "qa_approved")),
          ("dispatch", "Dispatch", "sage", ("ready_to_dispatch", "dispatched", "done")))
@@ -105,7 +105,12 @@ class CardViewModel(ViewModel):
 
     @property
     def needs_person(self) -> bool:
-        return bool(self.flag_list) or self.can_publish or bool(self.idle and self.idle.get("can_run"))
+        return bool(self.flag_list) or self.can_publish or self.awaiting_plan or bool(self.idle and self.idle.get("can_run"))
+
+    @property
+    def awaiting_plan(self) -> bool:
+        """The plan is agreed and waits for a person to approve it before dev starts."""
+        return self.stage == "plan_review" and not self.flag_list
 
     @property
     def initials(self) -> str:

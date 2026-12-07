@@ -15,7 +15,9 @@ from pokepod.domain.execution import agent_run, gateway_rules
 
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
-                 toolbox: Toolbox, app: AppSession, desk=None):
+                 toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None):
+        self._plan_approval = plan_approval  # a person approves the plan before dev: staff's finish waits in plan_review
+        self._notify = notify or (lambda message, stage: None)  # tells the person something needs them
         self._desk_factory = desk  # builds the review desk when the PR agent first needs it
         self.role = role
         self.key = key
@@ -47,8 +49,15 @@ class RunTools:
             if used >= agent_run.MAX_TRIAGE_MOVES:
                 raise ValueError(f"triage has already sent this ticket back {used} times (the limit is "
                                  f"{agent_run.MAX_TRIAGE_MOVES}); leave your diagnosis and flag it needs-human")
+        out = {}
+        if str(self.role) == "staff" and stage == "ready_for_dev" and self._plan_approval:
+            # Staff's plan is not final: a person approves it first. An old prompt that says ready_for_dev lands here too.
+            stage, out = "plan_review", {"note": "plan approval is on: the ticket waits in plan_review for a person to "
+                                                 "approve the plan before dev starts"}
         self._commands.move_stage(self.key, stage, self.role, reason)
-        return {"moved_to": stage}
+        if stage == "plan_review":
+            self._notify(f"{self.key}: the plan is ready for you to approve", "plan_review")
+        return {"moved_to": stage, **out}
 
     def link_blocking(self, prerequisite: str, reason: str) -> dict:
         self._commands.add_block(prerequisite, self.key, self.role, reason)

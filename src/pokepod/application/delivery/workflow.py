@@ -14,7 +14,7 @@ from pokepod.domain.shared.stage import WORKFLOW_ORDER, Stage
 # What each actor does. This is the one place the duties are written down.
 DUTIES: dict[str, str] = {
     "product": "shapes the ticket's intent in refinement",
-    "staff": "sets the technical direction in refinement and moves the ticket to Ready for dev when both agree",
+    "staff": "sets the technical direction in refinement and, when both agree, moves the ticket to plan review for a person to approve",
     "dev": "implements the ticket on its own branch and commits",
     "pr_review": "reviews the pull request for technical quality",
     "perf_review": "checks the change for performance problems",

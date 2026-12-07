@@ -8,6 +8,7 @@ from enum import StrEnum
 class Stage(StrEnum):
     BACKLOG = "backlog"
     IN_REFINEMENT = "in_refinement"
+    PLAN_REVIEW = "plan_review"  # product and staff agree on a plan; a person approves it before any code is written
     READY_FOR_DEV = "ready_for_dev"
     IN_DEV = "in_dev"
     PR_OPEN = "pr_open"

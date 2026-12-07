@@ -69,6 +69,7 @@ from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
 from pokepod.application.delivery.pipeline import PipelineService
 from pokepod.application.delivery.publish import PublishService, PublishTarget
+from pokepod.application.delivery.plan import PlanReview
 from pokepod.application.delivery.review import ReviewDesk
 from pokepod.adapters.runner.stop import stop_runs
 from pokepod.application.execution.agent import AgentRunService
@@ -371,6 +372,10 @@ class Session:
                               target=target, pull_requests=self.pull_requests,
                               stop_runs=lambda key: stop_runs(s.runs_dir, key))
 
+    def plan_review(self) -> PlanReview:
+        """Approving or sending back the plan product and staff agreed on."""
+        return PlanReview(commands=self.tickets, queries=self.queries, clock=self._c.clock)
+
     def review_desk(self) -> ReviewDesk:
         """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
         return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url,
@@ -531,6 +536,7 @@ class Container:
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
+            plan_approval=c.agents.plan_approval,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
 

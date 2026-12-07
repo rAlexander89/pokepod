@@ -73,6 +73,7 @@ class AgentsConfig:
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
     auto_run: bool = False  # start the next pass by itself when a ticket is ready (after a flag clears, etc.)
+    plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
 
 

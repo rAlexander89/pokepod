@@ -19,6 +19,7 @@ Each ticket moves through these stages. Agents move it forward; only you move it
 |---|---|---|
 | `backlog` | nobody | Your assigned ticket, read from Jira. |
 | `in_refinement` | product, staff | They clarify the ticket and write acceptance criteria. |
+| `plan_review` | you | Product and staff agree on a plan. **You approve it before any code is written** (or send it back with what to change). |
 | `ready_for_dev` / `in_dev` | dev | One dev at a time works the ticket on its own branch, `pp-<KEY>`, in a git worktree outside your checkout. |
 | `pr_open` / `pr_in_review` | PR review | Reads the branch's diff and approves or sends it back with reasons. |
 | `ready_for_perf_review` | performance review | Reads the diff for performance problems. |
@@ -37,6 +38,13 @@ The rules behind it:
   sprints are all on other boards. With none linked it reads every open sprint you are in. A board is checked and named
   when you link it, once Jira is connected in Settings. The Sprint field is found by name, because its id differs
   between Jira sites.
+- **You approve the plan before dev starts.** When staff finishes refinement the ticket waits in `plan_review` and the
+  Board says "Waiting for you: approve the plan". The ticket page shows the product and staff comments, anything an agent
+  said it could not read or check, and the acceptance criteria. **Approve plan** (with an optional note for dev) sends it to
+  dev; **Request changes** (a reason is required) sends it back to refinement and product and staff read the reason on
+  their next run. Every new round of refinement needs a new approval. Set `agents.plan_approval` to `false` in
+  `workflow.json` to let staff send plans straight to dev. Plan review has the same Jira status as refinement, so Jira
+  never sees it.
 - **One branch per ticket,** `pp-<KEY>`, made from a freshly fetched `main`.
 - **`pp-dev`** is a local branch that is never pushed. It is rebuilt from `main` on every check, and each finished
   ticket is merged on top of the ones that already passed. If two tickets collide, or your tests fail on the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 
@@ -45,6 +47,14 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def send_back(key: str, to: str = Form(...), reason: str = Form(...)):
         TicketViewModel.send_back(container, key, to, reason)
         return redirect(f"/board/ticket/{key}")
+
+    @app.post("/board/ticket/{key}/plan/approve")
+    def approve_plan(key: str, note: str = Form(""), confirm: str = Form("")):
+        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.approve_plan(container, key, note, confirm))}")
+
+    @app.post("/board/ticket/{key}/plan/changes")
+    def plan_changes(key: str, text: str = Form("")):
+        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.request_plan_changes(container, key, text))}")
 
     @app.post("/board/ticket/{key}/answer")
     def answer_flag(key: str, answer: str = Form("")):

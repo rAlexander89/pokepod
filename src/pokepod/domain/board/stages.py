@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from pokepod.domain.shared.stage import Stage
+from pokepod.domain.shared.stage import WORKFLOW_ORDER, Stage
 
 # Order is the order of the workflow. Patterns are matched against the normalized
 # status name (lowercase, punctuation replaced by spaces).
@@ -31,7 +31,13 @@ STAGE_PATTERNS: list[tuple[Stage, str]] = [
     (Stage.DISPATCHED, r"\bdispatched\b"),
     (Stage.DONE, r"^done$|\bdeployed to dev\b"),
 ]
-STAGES = [stage for stage, _ in STAGE_PATTERNS]
+PATTERN_STAGES = [stage for stage, _ in STAGE_PATTERNS]  # the stages a Jira status can be matched to
+
+# A stage that has no Jira status of its own and shares another stage's: plan review is Pokepod's own checkpoint, so as far
+# as the team's Jira board goes the ticket is still in refinement, and a sync never moves it.
+SHARES_STATUS_WITH: dict[Stage, Stage] = {Stage.PLAN_REVIEW: Stage.IN_REFINEMENT}
+
+STAGES = list(WORKFLOW_ORDER)  # every stage, in the order of the workflow
 _COMPILED = [(stage, re.compile(pattern)) for stage, pattern in STAGE_PATTERNS]
 
 
@@ -58,7 +64,7 @@ def map_project(status_names: list[str]) -> tuple[list[StageRow], list[str]]:
     than one stage and were left out.
     """
     problems: list[str] = []
-    candidates: dict[str, list[str]] = {stage: [] for stage in STAGES}
+    candidates: dict[str, list[str]] = {stage: [] for stage in PATTERN_STAGES}
     for name in sorted(set(status_names)):
         matches = stages_for(name)
         if len(matches) > 1:
@@ -67,7 +73,7 @@ def map_project(status_names: list[str]) -> tuple[list[StageRow], list[str]]:
             candidates[matches[0]].append(name)
 
     rows: list[StageRow] = []
-    for stage in STAGES:
+    for stage in PATTERN_STAGES:
         names = candidates[stage]
         if len(names) == 1:
             rows.append(StageRow(stage, names[0], f"matched {names[0]!r} by name"))

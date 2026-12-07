@@ -161,7 +161,15 @@ class Gateway:
             if review.ended(ended):  # the pull request was merged or closed while this run was going: nothing more to do
                 raise PermissionError(f"the pull request for {self.scope.key} was {ended}. Stop: this ticket needs no more work.")
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
-                                 toolbox=self._toolbox, app=self._app, desk=s.review_desk))
+                                 toolbox=self._toolbox, app=self._app, desk=s.review_desk,
+                                 plan_approval=self._container.settings().plan_approval, notify=self._notify))
+
+    def _notify(self, message: str, stage: str) -> None:
+        """Tell the person a ticket needs them (the plan is ready to approve). A notice that cannot be raised changes nothing."""
+        try:
+            self._container.notices().raise_notice("info", "plan review", message, ticket=self.scope.key, stage=stage)
+        except Exception:
+            pass
 
     # --- tools -------------------------------------------------------------------
     def get_diff(self, args: dict) -> dict:
