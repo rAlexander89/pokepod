@@ -18,11 +18,13 @@ from pokepod.domain.board.errors import BoardError
 
 class JiraService:
     def __init__(self, *, tracker: Tracker, items: api.ItemSource, queries: BoardQueries, commands: TicketCommands,
-                 outbox: OutboxService, log: ActivityLog, clock: Callable[[], float], sprints=None, board_sync=None):
+                 outbox: OutboxService, log: ActivityLog, clock: Callable[[], float], sprints=None, board_sync=None,
+                 boards: Callable[[], list[str]] = list):
         self._tracker = tracker
         self._sprints = sprints  # the SprintManager: reads, creates and closes sprints in Jira
         self._board_sync = board_sync  # applies a sync payload to the board: apply(data, clock)
         self._items = items
+        self._boards = boards  # the ids of the linked Jira boards; the sync reads only their sprints
         self._queries = queries
         self._commands = commands
         self._outbox = outbox
@@ -36,11 +38,13 @@ class JiraService:
         the web app and the CLI show it the way they show every other board refusal.
         """
         self.reconcile_sprints()
+        boards = self._boards()
         try:
-            items = self._items.list_items(api.DEFAULT_WORKFLOW_ID, {})
+            items = self._items.list_items(api.DEFAULT_WORKFLOW_ID, {"boards": boards} if boards else {})
         except api.ContractError as e:
             raise BoardError(e.message) from e
-        self._log.log(f"synced {len(items)} ticket(s) from Jira")
+        scope = f" on board {', '.join(boards)}" if boards else ""
+        self._log.log(f"synced {len(items)} ticket(s) from Jira{scope}")
 
     def reconcile_sprints(self) -> None:
         """Record sprints that Jira has started or closed since the last sync. The ticket read only sees open sprints,

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any
+from typing import Any, Sequence
 
 from pokepod import plugin_api as api
 
@@ -17,8 +17,10 @@ from .sprints import JiraSprints, _unix
 
 SYNC_JQL = ("assignee = currentUser() AND (sprint in openSprints() "
             "OR (sprint is EMPTY AND statusCategory != Done)) ORDER BY key ASC")
+DEFAULT_SPRINT_FIELD = "customfield_10020"  # what most sites use; the id differs between Jira sites, so it is looked up
+SPRINT_SCHEMA = "com.pyxis.greenhopper.jira:gh-sprint"  # the type of Jira Software's Sprint field
 FIELDS = ("summary,description,status,issuetype,priority,assignee,labels,project,updated,"
-          "customfield_10020,customfield_10016,issuelinks,comment")
+          "{sprint},customfield_10016,issuelinks,comment")
 KEY = re.compile(r"[A-Z][A-Z0-9]+-\d+")
 
 
@@ -55,14 +57,36 @@ class JiraRest(JiraSprints):
 
     # --- the sync read -------------------------------------------------------------------------------------
 
-    def sync_payload(self) -> dict:
-        issues = self._search(SYNC_JQL)
+    def _sprint_field(self) -> str:
+        """The id of this site's Sprint field. It is a custom field, so its id is not the same on every Jira site. It is
+        found by its type, or else by its name, and the usual id is used when the site has none or cannot be asked."""
+        if not getattr(self, "_sprint_field_id", None):
+            try:
+                fields = self._request("GET", "/rest/api/3/field")
+            except api.ContractError:
+                return DEFAULT_SPRINT_FIELD  # not remembered, so the next sync asks again
+            named = [f for f in fields if isinstance(f, dict) and f.get("name") == "Sprint" and f.get("id")]
+            typed = [f for f in named if (f.get("schema") or {}).get("custom") == SPRINT_SCHEMA]
+            found = (typed or named or [{}])[0].get("id")
+            self._sprint_field_id = found or DEFAULT_SPRINT_FIELD
+        return self._sprint_field_id
+
+    def sync_payload(self, boards: Sequence[str] = ()) -> dict:
+        """The user's tickets. With `boards`, only the sprints on those Jira boards are read, and a ticket whose open
+        sprints are all on other boards is left out. With none, every open sprint the user is in is read."""
+        wanted = {str(b) for b in boards}
+        sprint_field = self._sprint_field()
+        issues = self._search(SYNC_JQL, sprint_field)
         projects: dict[str, dict] = {}
         sprints: dict[str, dict] = {}
         tickets: list[dict] = []
         comments: list[dict] = []
         for issue in issues:
             f = issue.get("fields") or {}
+            open_sprints = [s for s in f.get(sprint_field) or [] if isinstance(s, dict) and s.get("state") != "closed"]
+            in_scope = [s for s in open_sprints if str(s.get("boardId", "")) in wanted] if wanted else open_sprints
+            if open_sprints and not in_scope:
+                continue  # all of its sprints are on boards that are not linked
             proj = f.get("project") or {}
             pkey = proj.get("key") or issue["key"].split("-")[0]
             entry = projects.setdefault(pkey, {"key": pkey, "name": proj.get("name") or pkey, "statuses": {}})
@@ -72,9 +96,7 @@ class JiraRest(JiraSprints):
                     "name": status["name"], "category": _category(status), "source": "observed"})
             sprint_id = None
             chosen = None
-            for s in f.get("customfield_10020") or []:
-                if not isinstance(s, dict) or s.get("state") == "closed":
-                    continue
+            for s in in_scope:
                 sprints[str(s["id"])] = {
                     "id": str(s["id"]), "board_id": str(s.get("boardId", "")), "name": s.get("name", ""),
                     "state": s.get("state", ""), "goal": s.get("goal") or None, "start_date": _unix(s.get("startDate")),
@@ -112,11 +134,11 @@ class JiraRest(JiraSprints):
             raise api.ContractError("Jira's answer does not match the sync shape: " + "; ".join(bad[:5]), retryable=False)
         return payload
 
-    def _search(self, jql: str) -> list[dict]:
+    def _search(self, jql: str, sprint_field: str = DEFAULT_SPRINT_FIELD) -> list[dict]:
         found: list[dict] = []
         token = ""
         while True:
-            query = {"jql": jql, "fields": FIELDS, "maxResults": "100"}
+            query = {"jql": jql, "fields": FIELDS.format(sprint=sprint_field), "maxResults": "100"}
             if token:
                 query["nextPageToken"] = token
             data = self._request("GET", "/rest/api/3/search/jql?" + urllib.parse.urlencode(query))
@@ -137,6 +159,13 @@ class JiraRest(JiraSprints):
                 if s.get("name"):
                     out.setdefault(s["name"], _category(s))
         return out
+
+    def board(self, board_id: str) -> dict:
+        """A Jira board the account can see: {"id", "name"}. Raises ContractError when it cannot be read."""
+        if not str(board_id).isdigit():
+            raise api.ContractError(f"bad board id {board_id!r}", retryable=False)
+        got = self._request("GET", f"/rest/agile/1.0/board/{int(board_id)}")
+        return {"id": str(got.get("id", board_id)), "name": got.get("name") or ""}
 
     # --- reads and writes the outbox needs -----------------------------------------------------------------
 

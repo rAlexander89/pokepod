@@ -63,3 +63,11 @@ def test_plugins_enable_turns_on_installed_plugins_and_refuses_unknown_ones(tmp_
     assert run(tmp_path, "plugins", "enable", "--all") == 0
     cfg = cfgio.load(tmp_path / "workflow.json")
     assert "rAlexander89/jira" in cfg.enabled_plugins() and "rAlexander89/agents" in cfg.enabled_plugins()
+
+
+def test_link_board_takes_an_address_and_says_sync_is_now_scoped(tmp_path, capsys):
+    migrated(tmp_path)
+    assert run(tmp_path, "link", "board", "jira", "https://t.atlassian.net/jira/software/projects/A/boards/12") == 0
+    assert "Sync now reads only the sprints on linked boards" in capsys.readouterr().out
+    assert run(tmp_path, "list") == 0 and "board  jira   12" in capsys.readouterr().out
+    assert run(tmp_path, "link", "board", "jira", "not-a-board") == 2

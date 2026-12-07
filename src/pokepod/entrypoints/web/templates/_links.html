@@ -14,6 +14,8 @@
   {% endfor %}
 </ul>
 <h2>Boards</h2>
+<p class="muted">Sync reads only the sprints on the boards linked here. With none linked, it reads every open sprint you are
+  in, whatever its board. Paste a board's id or its address. When Jira is connected the board is checked and named.</p>
 <ul class="list">
   {% for b in boards %}
   <li>

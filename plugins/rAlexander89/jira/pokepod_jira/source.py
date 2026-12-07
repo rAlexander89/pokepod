@@ -73,12 +73,15 @@ class JiraItemSource:
 
     def list_items(self, workflow_id: str, query: Mapping[str, object]) -> list[api.Item]:
         """Sync the user's Jira tickets onto the board, then list the board's items for the workflow."""
-        if query:
-            raise api.ContractError("filters are not supported by the Jira source yet", retryable=False)
+        unknown = sorted(set(query) - {"boards"})
+        if unknown:
+            raise api.ContractError(f"filters are not supported by the Jira source yet: {', '.join(unknown)}",
+                                    retryable=False)
         if workflow_id != DEFAULT_WORKFLOW:
             return []
+        boards = [str(b) for b in query.get("boards") or ()]  # the Jira boards to read sprints from; none means all
         try:
-            payload = self._sync.carry_workflow_statuses(self._read())
+            payload = self._sync.carry_workflow_statuses(self._read(boards))
         except api.ContractError as e:
             self._notify("error", f"Jira sync: {e.message}", action=SYNC_ACTION)
             raise
@@ -115,11 +118,11 @@ class JiraItemSource:
 
     # --- the read through the agent runner -----------------------------------------------------------
 
-    def _read(self) -> dict:
+    def _read(self, boards: list[str] | None = None) -> dict:
         """Read Jira: over REST when credentials are saved, otherwise one agent run through the connector. Returns the
-        validated sync payload."""
+        validated sync payload. Only the REST read can be limited to boards: the connector does not return sprints."""
         if self._rest is not None and self._rest.configured():
-            return self._rest.sync_payload()
+            return self._rest.sync_payload(boards) if boards else self._rest.sync_payload()
         self._scratch.mkdir(parents=True, exist_ok=True)
         result = self._run_with_retries(lambda: self._runner.run(api.AgentRunRequest(
             agent=AGENT,
