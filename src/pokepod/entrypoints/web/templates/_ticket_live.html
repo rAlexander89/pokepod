@@ -1,6 +1,6 @@
 <div class="statusline {{ status.kind }}" role="status">
   <span class="sl-text">{{ status.text }}</span>
-  {% if status.kind == 'running' %}<a href="/agents#activity">live output</a>{% endif %}
+  {% if status.kind == 'running' %}<a href="#live-output">live output</a>{% endif %}
   {% if status.run %}
   <form method="post" action="/agents/run/{{ ticket.key }}" class="sl-run">
     <button {% if status.run.enabled %}class="primary"{% else %}disabled aria-disabled="true"{% endif %}>{{ status.run.label }}</button>

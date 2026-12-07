@@ -1,7 +1,8 @@
 """One agent run through Claude Code: `claude -p` started in a worktree, connected to the gateway only.
 
 The host creates the worktree and the run directory first. This module builds the command, writes the gateway's
-MCP config, starts the process with a time limit, and saves the streamed output.
+MCP config, starts the process with a time limit, and saves the streamed output
+as it arrives, so the ticket page can follow a run in progress.
 
 The profile is the agent's id (`request.agent`): each profile says which built-in tools and which gateway tools
 the run may use. Shell access is left out, so tests run through a gateway tool that executes them.
@@ -100,9 +101,21 @@ Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
 SHORT_STDERR = 8000  # the tail of stderr kept in the run folder
 
 
-def default_runner(argv: list[str], cwd: Path, timeout: float) -> "subprocess.CompletedProcess[str]":
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
-                          env=subscription_env())
+def default_runner(argv: list[str], cwd: Path, timeout: float,
+                   stdout_path: Path | None = None) -> "subprocess.CompletedProcess[str]":
+    """With `stdout_path`, the process writes its output straight into that file, so it can be read while it runs. The
+    returned stdout is the file's content."""
+    kw: dict = dict(cwd=cwd, text=True, timeout=timeout, check=False, env=subscription_env())
+    if stdout_path is None:
+        return subprocess.run(argv, capture_output=True, **kw)
+    fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        proc = subprocess.run(argv, stdout=out, stderr=subprocess.PIPE, **kw)
+    proc.stdout = stdout_path.read_text(errors="replace")
+    return proc
+
+
+default_runner.streams = True  # an injected runner without this returns stdout, and run() writes the file afterwards
 
 
 def build_argv(
@@ -280,15 +293,20 @@ class ClaudeCodeRunner:
         )
 
         output_path = run_dir / "output.jsonl"
+        streams = getattr(self._runner, "streams", False)
         try:
-            proc = self._runner(argv, worktree, request.timeout_seconds)
+            proc = self._runner(argv, worktree, request.timeout_seconds,
+                                **({"stdout_path": output_path} if streams else {}))
             stdout, stderr, code, timed_out = proc.stdout or "", proc.stderr or "", proc.returncode, False
         except subprocess.TimeoutExpired as e:
             stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
             stderr = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
             code, timed_out = None, True
+            if streams and output_path.exists():
+                stdout = output_path.read_text(errors="replace")
 
-        output_path.write_text(stdout)
+        if not streams:
+            output_path.write_text(stdout)
         (run_dir / "stderr.log").write_text(stderr[-SHORT_STDERR:])
         _check_connectors(stdout, request.external_tools)
         final = _final_event(stdout)

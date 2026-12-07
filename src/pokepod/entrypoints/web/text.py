@@ -25,6 +25,21 @@ def key_parts(text: str | None) -> list[tuple[str, bool]]:
     return parts
 
 
+LOG_ROLES = ("product", "staff", "dev", "pr_review", "perf_review", "qa", "performance", "triage", "pr_agent")
+_ROLE = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(LOG_ROLES) + r")(?![A-Za-z0-9_-])")
+
+
+def log_entry(line: str) -> dict:
+    """One line of the activity log: its time, its words, and the ticket and role it is about, for the chip and the
+    filter. A role is only read from a line that names a ticket, so "dev" in an ordinary sentence is not a chip."""
+    time, sep, text = line.partition("  ")
+    if not sep:
+        time, text = "", line
+    key = TICKET_KEY.search(text)
+    role = _ROLE.search(text) if key else None
+    return {"time": time, "text": text, "ticket": key.group() if key else "", "role": role.group() if role else ""}
+
+
 def preview(body: str | None, limit: int = PREVIEW_LIMIT) -> dict:
     """The collapsed view of a comment: leading `key: value` metadata lines skipped, the rest joined and cut on a word
     boundary with an ellipsis. `more` says the full text has something the preview does not."""

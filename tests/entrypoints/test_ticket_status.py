@@ -167,7 +167,7 @@ def test_the_run_button_is_disabled_with_its_reason_while_a_run_is_active_or_wor
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     monkeypatch.setitem(activity._state, "started_at", 1_700_000_000)
     page = client.get("/board/ticket/ABC-1").text
-    assert "Running now: dev agent, started" in page and "live output" in page and 'href="/agents#activity"' in page
+    assert "Running now: dev agent, started" in page and "live output" in page and 'href="#live-output"' in page and 'id="live-output"' in page
     form = page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
     assert "disabled" in form and "already running on this ticket" in form
     monkeypatch.setitem(activity._state, "running", None)

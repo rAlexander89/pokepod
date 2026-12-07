@@ -342,16 +342,14 @@ class PipelineCommands:
         def work():
             with self.c.session() as s:
                 code = s.run_ticket(settings).execute(plan)
-            self.log(f"{key}: {plan.role} finished (exit {code})")
+            return f"(exit {code})"  # the activity log's "finished" line says it
 
         why = activity.try_start(f"{key} {plan.role}", work, ticket=key, role=plan.role,
                                  limit=settings.limits.total)
         if why:
-            notice = f"Not started: {why}."
-        else:
-            notice = f"Started the {plan.role} agent on {key}. The result appears below and in the Activity log."
-        self.log(f"{key}: {notice}")
-        return notice
+            self.log(f"{key}: Not started: {why}.")
+            return f"Not started: {why}."
+        return f"Started the {plan.role} agent on {key}. Follow it under Live output."  # try_start logged the start
 
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:

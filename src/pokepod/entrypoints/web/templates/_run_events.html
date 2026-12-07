@@ -1,0 +1,23 @@
+{# Events of a run, as list items. All of this text is untrusted: the template escapes it and nothing is marked safe. #}
+{% for e in items %}
+<li class="ev ev-{{ e.kind }}{% if e.error %} ev-error{% endif %}" data-at="{{ e.at }}">
+  {%- if e.kind == 'text' -%}
+    <div class="ev-say">{{ e.text }}</div>
+  {%- elif e.kind == 'thinking' -%}
+    <details><summary>Thinking</summary><div class="ev-say muted">{{ e.text }}</div></details>
+  {%- elif e.kind == 'tool' -%}
+    <span class="ev-name">{{ e.name }}</span> <code>{{ e.summary }}</code>
+  {%- elif e.kind == 'result' -%}
+    <details><summary>{% if e.refused %}<span class="chip bad">refused</span> {% elif e.error %}<span class="chip bad">error</span> {% endif %}<span class="ev-line">{{ e.summary }}</span> <span class="ev-show">Show</span></summary><pre>{{ e.text }}</pre></details>
+  {%- elif e.kind == 'final' -%}
+    <div class="ev-head"><b>{{ 'Ended with an error' if e.error else 'Final result' }}</b>
+      <span class="muted">{% for name, n in e.tokens.items() %}{{ name }} {{ '{:,}'.format(n) }}{% if not loop.last %} · {% endif %}{% endfor %}{% if e.tokens %} tokens{% endif %}{% if e.turns %} · {{ e.turns }} turns{% endif %}{% if e.seconds %} · {{ e.seconds }}s{% endif %}</span></div>
+    <div class="ev-say">{{ e.text }}</div>
+    {% for d in e.denied %}<div><span class="chip bad">refused</span> <code>{{ d }}</code></div>{% endfor %}
+  {%- elif e.kind == 'start' -%}
+    <span class="muted">Session started{% if e.model %} · {{ e.model }}{% endif %}{% if e.tools %} · {{ e.tools }} tools{% endif %}</span>
+  {%- else -%}
+    <code class="muted">{{ e.text }}</code>
+  {%- endif -%}
+</li>
+{% endfor %}

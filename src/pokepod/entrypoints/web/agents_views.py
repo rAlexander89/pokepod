@@ -25,6 +25,7 @@ from pokepod.entrypoints.web.viewmodels.pipeline import (
 )
 from pokepod.entrypoints.web.viewmodels.diff import DiffViewModel
 from pokepod.entrypoints.web.viewmodels.pr_card import PrCardViewModel
+from pokepod.entrypoints.web.viewmodels import run_output
 from pokepod.entrypoints.web.viewmodels.ticket import TicketFlowViewModel
 
 signals = auto_loop.Signals()
@@ -150,7 +151,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
 
         The browser opens it once and never polls. The server checks the board about every
         second and pushes: a card that changed, a card that left, a column header, the activity
-        panel, and (on a ticket page) that ticket's live status.
+        panel, and (on a ticket page) that ticket's live status and that its run output grew.
         """
         def frames():
             prev_cards: dict[str, tuple[str, str]] = {}
@@ -158,6 +159,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_state = None
             prev_live = None
             prev_flow = None
+            prev_output = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -182,6 +184,11 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                         if live != prev_live:
                             msgs.append({"type": "live", "html": live})
                             prev_live = live
+                        output = run_output.changes(container, ticket)
+                        busy = busy or any(state == "running" for _, state, _ in output["runs"])
+                        if output != prev_output:
+                            msgs.append({"type": "output", **output})
+                            prev_output = output
                         if True:  # the flow and the deploy are checked on each change
                             flow_vm = TicketFlowViewModel.load(container, ticket)
                             if flow_vm is not None:

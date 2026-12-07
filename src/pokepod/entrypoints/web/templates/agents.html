@@ -53,8 +53,38 @@
 
 <details class="log">
   <summary>Activity log <span class="muted">{% if state.last %}{{ state.last }}{% endif %}</span></summary>
+  <label class="muted logfilter">Show <select id="logfilter"><option value="">every ticket</option></select></label>
   <div class="panel" id="activity">{% include "_agents_state.html" %}</div>
 </details>
+<style>
+  .loglines { list-style:none; margin:10px 0 0; padding:0; max-height:260px; overflow:auto; font-size:13px; }
+  .loglines li { padding:5px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  .logfilter { display:inline-block; margin:8px 0; font-size:12px; }
+</style>
+<script>
+// Filter the log to one ticket. The live stream replaces the log, so the choice is applied again after each change.
+(function () {
+  var select = document.getElementById('logfilter'), box = document.getElementById('activity');
+  if (!select || !box) return;
+  function apply() {
+    var keys = [], want = select.value;
+    box.querySelectorAll('.loglines li[data-ticket]').forEach(function (li) {
+      var k = li.dataset.ticket; if (k && keys.indexOf(k) < 0) keys.push(k);
+      li.hidden = !!want && k !== want;
+    });
+    if (want && keys.indexOf(want) < 0) keys.push(want);
+    var now = Array.prototype.map.call(select.options, function (o) { return o.value; }).slice(1);
+    if (now.join() !== keys.sort().join()) {
+      select.length = 1;
+      keys.forEach(function (k) { select.add(new Option(k, k)); });
+      select.value = want;
+    }
+  }
+  select.addEventListener('change', apply);
+  new MutationObserver(apply).observe(box, {childList: true, subtree: true});
+  apply();
+})();
+</script>
 <p class="envline">
   {% for r in repos %}<b>{{ r.name }}</b> {{ r.path }}{% else %}<span class="bad">No repo linked. Add one under Settings.</span>{% endfor %}
   · Claude {% if access %}<span class="ok">on</span>{% else %}<span class="bad">off</span>{% endif %}

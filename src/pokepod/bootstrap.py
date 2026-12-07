@@ -52,6 +52,7 @@ from pokepod.adapters import model as models
 from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from pokepod.adapters.contracts.models import PluginModel
 from pokepod.adapters.model.recording import record_call
+from pokepod.adapters.runner.output_files import RunOutputFiles
 from pokepod.adapters.runner.usage_logs import backfill
 from pokepod.adapters.runner.prompts import FilePromptLibrary
 from pokepod.adapters.runner.run_lock import FileRunLock
@@ -79,7 +80,7 @@ from pokepod.application.harness.jira import JiraService
 from pokepod.application.harness.passes import PassService
 from pokepod.application.harness.run_ticket import RunTicketService
 from pokepod.application.ports.delivery import PullRequests
-from pokepod.application.ports.execution import AgentRunner
+from pokepod.application.ports.execution import AgentRunner, RunOutput
 from pokepod.application.ports.forge import Forge
 from pokepod.application.ports.harness import ActivityLog, TaskRunner, Tracker
 from pokepod.application.ports.setup import AppEnvironment, BotAccounts, MachineChecks, RepoFinder
@@ -512,6 +513,9 @@ class Container:
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
+
+    def run_output(self) -> RunOutput:
+        return RunOutputFiles(self.settings().runs_dir)
 
     @staticmethod
     def default_config_path() -> Path:

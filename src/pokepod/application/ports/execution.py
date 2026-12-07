@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 from pokepod.domain.execution.agent_run import AgentRunRequest, RunResult
@@ -25,6 +27,43 @@ class AgentRunner(Protocol):
     """Runs one agent in a ticket's worktree, connected to the gateway with the request's scope."""
 
     def run(self, request: AgentRunRequest) -> RunResult: ...
+
+
+@dataclass(frozen=True)
+class RunFolder:
+    """One run of a ticket as it is on disk. A run in progress has a folder before it has a record."""
+    run_id: str  # the folder's name, "<role>-<start time>"
+    role: str
+    started_at: int
+    changed_at: float  # when the output last grew
+    size: int = 0  # of the output so far
+
+
+@dataclass(frozen=True)
+class OutputPage:
+    """A window of a run's file: (byte offset, line) pairs. A line of None was too long to load."""
+    lines: list
+    start: int  # the offset of the first line: more can be read before it when above 0
+    end: int  # where to read from next
+    more: bool = False  # there is already more after `end`
+
+
+class RunOutput(Protocol):
+    """The files of a ticket's agent runs. Every argument that names a file is checked: None for anything outside."""
+
+    def runs(self, key: str) -> list[RunFolder]:
+        """Newest first."""
+        ...
+
+    def read(self, key: str, run_id: str, *, name: str = "output.jsonl", after: int | None = None,
+             before: int | None = None, finished: bool = False) -> OutputPage | None:
+        """`after` reads forward from an offset; without it, the last lines before `before` (or the end). A last line
+        with no newline is left out unless the run is finished."""
+        ...
+
+    def path(self, key: str, run_id: str, name: str) -> Path | None:
+        """The file itself, for the raw view."""
+        ...
 
 
 class Toolbox(Protocol):

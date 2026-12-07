@@ -1,0 +1,18 @@
+<section class="panel ro" id="live-output" data-key="{{ output.key }}">
+  <div class="ro-in" data-run="{{ output.run.run_id if output.run else '' }}" data-start="{{ output.start }}" data-end="{{ output.end }}"
+       data-live="{{ 1 if output.live else 0 }}" data-pinned="{{ 1 if output.pinned else 0 }}" data-expecting="{{ 1 if output.expecting else 0 }}">
+    <div class="ro-head">{% include "_run_output_head.html" %}</div>
+    {% if output.expecting %}<p class="muted ro-note">An agent is starting on this ticket. Its output appears here.</p>{% endif %}
+    {% if output.run %}
+    <button type="button" class="ro-earlier"{% if not output.start %} hidden{% endif %}>Load earlier</button>
+    <div class="ro-scroll" tabindex="0" role="log" aria-label="Output of the {{ output.run.role }} run">
+      <ol class="ro-list">{% with items = output.items %}{% include "_run_events.html" %}{% endwith %}</ol>
+      {% if not output.items %}<p class="muted ro-empty">{{ 'No output yet.' if output.live else 'This run left no output.' }}</p>{% endif %}
+    </div>
+    <button type="button" class="ro-jump" hidden>Jump to latest</button>
+    <div class="ro-foot">{% include "_run_output_foot.html" %}</div>
+    {% elif not output.expecting %}
+    <p class="muted ro-note">No agent has run on this ticket yet. Its output appears here when one does.</p>
+    {% endif %}
+  </div>
+</section>
