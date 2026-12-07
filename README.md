@@ -45,6 +45,12 @@ The rules behind it:
   their next run. Every new round of refinement needs a new approval. Set `agents.plan_approval` to `false` in
   `workflow.json` to let staff send plans straight to dev. Plan review has the same Jira status as refinement, so Jira
   never sees it.
+- **Planning comes first, whatever Jira says.** Most tickets reach pokepod already marked Ready for Dev. That is the team
+  being ready, not a plan made here, so a ticket that no dev run has touched and whose plan nobody here approved goes to
+  refinement first: product, then staff, then plan review, then dev. If product and staff already looked (comments or
+  runs), it goes straight to plan review without running them again; if only one did, the other runs. A ticket held
+  back says "Waiting for planning" and the ticket page's Plan section has a **Run planning** button. Tickets already
+  in dev or past it are not pulled back. Set `agents.plan_for_ready_tickets` to `false` to let dev take them as before.
 - **One branch per ticket,** `pp-<KEY>`, made from a freshly fetched `main`.
 - **`pp-dev`** is a local branch that is never pushed. It is rebuilt from `main` on every check, and each finished
   ticket is merged on top of the ones that already passed. If two tickets collide, or your tests fail on the

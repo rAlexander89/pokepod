@@ -73,7 +73,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         tail = f" {review}." if review else ""
         return out("org", f"Waiting for the org (pull request open).{tail}", why_not="nothing for an agent to do while the org reviews")
     if idle:
-        return out("idle", f"Nothing to do: {idle['why']}", enabled=bool(idle.get("can_run")),
+        said = idle["why"] if idle["why"].startswith("Waiting for") else f"Nothing to do: {idle['why']}"
+        return out("idle", said, enabled=bool(idle.get("can_run")),
                    why_not="" if idle.get("can_run") else idle["why"])
     return out("idle", "Nothing to do: no agent works on this stage.", why_not="no agent works on this stage")
 

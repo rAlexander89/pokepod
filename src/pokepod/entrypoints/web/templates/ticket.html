@@ -105,7 +105,26 @@
   </form>
 </section>
 {% endif %}
-{% if approved and ticket.stage != 'plan_review' %}<p class="muted">Plan approved by {{ approved.by }}.</p>{% endif %}
+{% if plan_view %}
+<section class="panel" id="plan-so-far" style="margin:0 0 14px">
+  <b>Plan</b>
+  {% if approved and ticket.stage != 'plan_review' %}<span class="chip ok">approved by {{ approved.by }}</span>{% endif %}
+  {% if plan_missing %}
+  <p style="margin:8px 0">No plan yet. Product and staff have not run on this ticket.</p>
+  <form method="post" action="/board/ticket/{{ ticket.key }}/plan/run"><button class="primary">Run planning</button></form>
+  {% else %}
+  {% if plan_view.limitations %}
+  <div class="callout" style="margin-top:10px"><b>The plan is incomplete.</b> An agent reported something it could not check:
+    <ul style="margin:6px 0 0 18px">{% for role, text in plan_view.limitations %}<li><span class="chip">{{ role }}</span> {{ text }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {% for c in plan_view.comments %}
+  <div style="margin-top:12px"><b>{{ c.role|capitalize }}</b>
+    <div style="white-space:pre-wrap;margin-top:4px">{{ c.body }}</div></div>
+  {% endfor %}
+  {% if plan_view.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan_view.acceptance }}</div></div>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
 
 {% if ticket.flag_list %}
 <div class="callout">

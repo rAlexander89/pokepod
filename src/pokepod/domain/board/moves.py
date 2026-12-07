@@ -19,6 +19,8 @@ FLAGS = tuple(Flag)
 # prompts. The user may move anything. This list is not complete: add a row when a
 # prompt gains a new allowed move. Anything not listed is refused.
 ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
+    (Actor.HARNESS, Stage.READY_FOR_DEV, Stage.IN_REFINEMENT),  # a ticket Jira marked ready has no plan: plan it first
+    (Actor.HARNESS, Stage.READY_FOR_DEV, Stage.PLAN_REVIEW),  # product and staff already looked: a person approves the plan
     (Role.STAFF, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # product and staff agree: a person approves the plan
     (Role.STAFF, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # only when plan approval is switched off (see RunTools)
     (Actor.HARNESS, Stage.BACKLOG, Stage.IN_REFINEMENT),

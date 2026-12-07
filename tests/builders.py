@@ -86,6 +86,7 @@ def make_container(tmp_path: Path, *, repo: Path | None = None, overrides: Overr
         cfg.add_repo("app", str(repo), remote=remote, forge=forge)
     cfg.agents.runs_dir = str(tmp_path / "runs")
     cfg.agents.test_cmd = test_cmd
+    cfg.agents.plan_for_ready_tickets = False  # most tests are about what happens after planning: see test_plan_first.py
     cfg.agents.regression_url = regression_url
     cfg.agents.app_url = app_url
     for name, value in agents.items():

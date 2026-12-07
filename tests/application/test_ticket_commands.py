@@ -212,7 +212,8 @@ class FakeWorkspace:
 def pipeline(state, commands):
     state.sprint_state.update({"K-1": "active", "K-2": "active"})
     svc = PipelineService(commands=commands, queries=MemoryBoardQueries(state), pause=MemoryPauseState(),
-                          runs=MemoryAgentRuns(), workspace=FakeWorkspace({"K-1": "a" * 40, "K-2": "b" * 40}))
+                          runs=MemoryAgentRuns(), workspace=FakeWorkspace({"K-1": "a" * 40, "K-2": "b" * 40}),
+                          plan_for_ready_tickets=False)  # these tests are about the pass, not about planning first
     return svc
 
 

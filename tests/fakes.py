@@ -302,6 +302,14 @@ class MemoryBoardQueries:
         return {"key": t.key, "summary": t.summary, "stage": t.stage, "flags": list(t.flags),
                 "sort_order": t.sort_order, "sprint_state": self._s.sprint_state.get(t.key)}
 
+    def ticket_detail(self, key):
+        t = self._s.tickets.get(key)
+        if t is None:
+            return None
+        return {"ticket": {"key": key, "acceptance": ""}, "events": [],
+                "comments": [{"author": c["author"], "body": c["body"], "origin": c["origin"], "created_at": c["at"]}
+                             for c in self._s.comments if c["key"] == key]}
+
     def pipeline_rows(self):
         return [self._row(t) for t in self._live() if t.stage is not None]
 

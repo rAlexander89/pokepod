@@ -321,7 +321,8 @@ class Session:
 
     def pipeline(self, s: Settings) -> PipelineService:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
-                               runs=self.agent_runs, workspace=self._workspace(s))
+                               runs=self.agent_runs, workspace=self._workspace(s),
+                               plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval)
 
     def forge_for_url(self, url: str) -> Forge:
         """A pull request link names its own forge."""
@@ -536,7 +537,7 @@ class Container:
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
-            plan_approval=c.agents.plan_approval,
+            plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file)
 
