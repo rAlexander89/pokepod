@@ -48,12 +48,12 @@ class Plugin:
         def status() -> str:
             s = store.settings()
             if not s["watch"]:
-                return "Off. Turn it on in Settings."
+                return f"Off. Turn it on in Settings. {reviewer.watching()}"
             checked = (datetime.fromtimestamp(reviewer.last_check).strftime("%H:%M") if reviewer.last_check else "not yet")
             running = " Reviewing now." if reviewer.busy() else ""
             paused = " Work is paused." if host.paused() else ""
             return (f"Checks every {s['minutes']} minutes from {s['start_hour']}:00 to {s['end_hour']}:00 while the app "
-                    f"is running. Last check: {checked}.{running}{paused}")
+                    f"is running. Last check: {checked}.{running}{paused} {reviewer.watching()}")
 
         def save(values) -> str:
             start = _number(values, "start_hour", "Start hour", 0, 23)

@@ -1,6 +1,7 @@
 """The reviewer against a stand-in GitHub and model: what it picks up, when, and that only a person posts."""
 
 import json
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -230,3 +231,26 @@ def test_the_reviews_tab_counts_the_drafts_waiting_for_you(tmp_path):
     assert f"{badge}>1<" in client.get("/settings").text
     w.reviewer.discard(w.drafts()[0]["id"])
     assert badge_counts(app) == {"/pr-reviews": 0}
+
+
+def test_a_repo_linked_in_the_app_is_found_by_its_origin(tmp_path):
+    from tests.builders import git
+    plugin = Plugin(GitHub())
+    report = load([(IDENTITY, plugin)], enabled=[IDENTITY])
+    repo = make_repo(tmp_path / "repo")
+    container = make_container(tmp_path, repo=repo, remote="", forge="", plugins=report)  # as the Links page saves it
+    assert plugin.reviewer.repos() == []
+    assert "Not watching app" in plugin.reviewer.watching()
+    git(["remote", "add", "origin", "git@github.com:acme/api.git"], repo)
+    assert plugin.reviewer.repos() == ["acme/api"] and plugin.reviewer.watching() == "Watching acme/api."
+    for half in ({"remote": "acme/api", "forge": ""}, {"remote": "https://github.com/acme/api.git", "forge": "github"}):
+        config = container.config()
+        config.repos = [replace(config.repos[0], **half)]
+        container.save_config(config)
+        assert plugin.reviewer.repos() == ["acme/api"], half
+    config = container.config()
+    config.repos = [replace(config.repos[0], remote="", forge="")]
+    container.save_config(config)
+    git(["remote", "set-url", "origin", "https://gitlab.com/acme/api.git"], repo)
+    assert plugin.reviewer.repos() == []
+    assert container.config().repos[0].remote == ""  # read for the plugin, never written into the config

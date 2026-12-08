@@ -8,6 +8,7 @@ ports; nothing below this module constructs an adapter.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -63,6 +64,7 @@ from pokepod.adapters.runner.prompts import FilePromptLibrary
 from pokepod.adapters.runner.run_lock import FileRunLock
 from pokepod import plugin_api as api
 from pokepod.adapters.runner.shell import repo_file_names
+from pokepod.adapters.workspace.onboarding import github_remote
 from pokepod.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from pokepod.adapters.tracker import integrations, jira_session
 from pokepod.adapters.system import claude_cli
@@ -517,6 +519,17 @@ class Session:
             predictions=self.predictions(s), send_telemetry=lambda: self._c.send_telemetry_in_background(s))
 
 
+def _repo_for_plugins(r) -> dict:
+    """A linked repo as a plugin sees it. If the person can push to it and open a pull request, a plugin can work with it:
+    where the link does not say it is GitHub and as owner/name (the Links page and `pokepod link repo` save neither), both
+    are read from the repo's own origin. A choice the person made, such as local only, stands."""
+    remote, forge = r.remote, r.forge
+    recorded = forge == "github" and re.fullmatch(r"[\w.-]+/[\w.-]+", remote)
+    if forge in ("", "github") and not recorded and (found := github_remote(r.path)):
+        remote, forge = found, "github"
+    return {"name": r.name, "remote": remote, "forge": forge}
+
+
 def _root_text(repo: str) -> Callable[[str], str]:
     """Reads a file at the repo's root, for finding its test command: "" when it cannot, and never more than 200 KB."""
     def read(name: str) -> str:
@@ -595,8 +608,7 @@ class Container:
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
-        self.plugins.registry.repo_reader = lambda: [
-            {"name": r.name, "remote": r.remote, "forge": r.forge} for r in self.config().repos]
+        self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
         self.plugins.registry.pause_reader = self._work_paused
         self.plugins.registry.completer = self._plugin_completion
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
