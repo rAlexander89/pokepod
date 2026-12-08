@@ -39,7 +39,7 @@
 <table>
   <tr><th>Ticket</th><th>Kind</th><th>Planned on</th><th>Dev model</th><th>Predicted</th><th>Used</th><th>Difference</th><th>Sent back</th><th>Outcome</th></tr>
   {% for p in predictions %}
-  <tr><td><a href="/board/ticket/{{ p.key }}#prediction">{{ p.key }}</a>{% if p.version > 1 %} v{{ p.version }}{% endif %}</td>
+  <tr><td><a href="/sprints/ticket/{{ p.key }}#prediction">{{ p.key }}</a>{% if p.version > 1 %} v{{ p.version }}{% endif %}</td>
     <td>{{ p.nature }} · {{ p.area }}</td><td>{{ p.planned_by }}</td><td>{{ p.ended_model or p.model }}</td><td>{{ p.predicted_total }}</td>
     <td>{{ p.actual_total if p.done else '' }}</td><td>{{ p.difference }}{% if p.percent %} ({{ p.percent }}){% endif %}</td>
     <td>{{ p.sent_back if p.done else '' }}</td><td>{{ p.outcome }}</td></tr>

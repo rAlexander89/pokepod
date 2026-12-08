@@ -184,7 +184,7 @@
 <body>
   {% set path = request.url.path if request is defined else '' %}
   {% if path.startswith('/board/backlog') %}{% set sec = 'backlog' %}
-  {% elif path.startswith('/board/sprints') %}{% set sec = 'sprints' %}
+  {% elif path.startswith('/board/sprints') or path.startswith('/sprints/') %}{% set sec = 'sprints' %}
   {% elif path.startswith('/board/outbox') or path.startswith('/runs') or path.startswith('/notifications') or path.startswith('/usage') %}{% set sec = 'activity' %}
   {% elif path.startswith('/settings') or path.startswith('/links') %}{% set sec = 'settings' %}
   {% else %}{% set sec = 'board' %}{% endif %}
@@ -194,7 +194,7 @@
     <aside class="side">
       <a class="brand" href="/agents"><b>pokepod</b><span>Pocket Pod</span></a>
       <nav class="nav" aria-label="Main">
-        <a href="/agents" class="{% if sec == 'board' and path.startswith('/agents') and not path.startswith('/agents-admin') or path.startswith('/board/ticket') %}on{% endif %}">{{ icon('board') }}Board</a>
+        <a href="/agents" class="{% if sec == 'board' and path.startswith('/agents') and not path.startswith('/agents-admin') %}on{% endif %}">{{ icon('board') }}Board</a>
         <a href="/board/backlog" class="{% if sec == 'backlog' %}on{% endif %}">{{ icon('backlog') }}Backlog</a>
         <a href="/board/sprints" class="{% if sec == 'sprints' %}on{% endif %}">{{ icon('sprints') }}Sprints</a>
         <a href="/usage" class="{% if path.startswith('/usage') %}on{% endif %}">{{ icon('tokens') }}Tokens</a>
@@ -293,7 +293,7 @@
       pill.textContent = '';
       if (s.dataset.ticket) {  // the tile is a link to the ticket the job is for, in this tab
         var a = document.createElement('a');
-        a.href = '/board/ticket/' + encodeURIComponent(s.dataset.ticket);
+        a.href = '/sprints/ticket/' + encodeURIComponent(s.dataset.ticket);
         a.textContent = text;
         pill.appendChild(a);
       } else pill.textContent = text;
@@ -409,9 +409,9 @@
 <style>.submit-hint { font-size:12px; color:var(--muted, #777); margin-left:8px; }</style>
 <div id="toast-stack" aria-live="polite">
   <div id="job" class="toast job" role="status" hidden></div>
-  {% for n in toast_notices or [] %}
+  {% for n in toast_notices or [] if not (n.ticket and n.kind != 'info' and path == '/sprints/ticket/' ~ n.ticket) %}
   <div class="toast {{ n.kind }}">
-    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}#needs-you">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
+    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/sprints/ticket/{{ n.ticket }}#needs-you">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
     <div class="t-msg">{{ linked(n.message|role_words, '#needs-you') }}</div>
     <div class="t-actions">
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}

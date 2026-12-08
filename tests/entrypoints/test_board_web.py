@@ -67,7 +67,7 @@ def test_backlog_page_lists_only_unsprinted_tickets(setup):
 
 def test_ticket_page_shows_comments_and_history(setup):
     client, _ = setup
-    r = client.get("/board/ticket/ABC-1")
+    r = client.get("/sprints/ticket/ABC-1")
     assert r.status_code == 200
     assert "Work ABC-1" in r.text and "Keep the old endpoint." in r.text
     assert "sync update" in r.text  # sync events are hidden behind a count, not dropped
@@ -75,13 +75,13 @@ def test_ticket_page_shows_comments_and_history(setup):
 
 def test_unknown_ticket_is_404(setup):
     client, _ = setup
-    assert client.get("/board/ticket/NOPE-1").status_code == 404
+    assert client.get("/sprints/ticket/NOPE-1").status_code == 404
 
 
 def test_user_clears_a_flag_from_the_ticket_page(setup):
     client, db = setup
-    r = client.post("/board/ticket/ABC-1/flag/clear", data={"flag": "needs-human"})
-    assert r.status_code == 303 and r.headers["location"] == "/board/ticket/ABC-1"
+    r = client.post("/sprints/ticket/ABC-1/flag/clear", data={"flag": "needs-human"})
+    assert r.status_code == 303 and r.headers["location"] == "/sprints/ticket/ABC-1"
     with board_over(db) as b:
         assert json.loads(b.queries.ticket_detail("ABC-1")["ticket"]["flags"]) == []
 
@@ -121,7 +121,7 @@ def test_answer_records_the_human_reply_and_clears_the_flag(setup):
     client, db = setup
     with board_over(db) as b:
         b.tickets.set_flag("ABC-1", "needs-human", "dev", "which endpoint?")
-    r = client.post("/board/ticket/ABC-1/answer", data={"answer": "Use /login, redirect is handled there."},
+    r = client.post("/sprints/ticket/ABC-1/answer", data={"answer": "Use /login, redirect is handled there."},
                     follow_redirects=False)
     assert r.status_code == 303
     c = board_over(db).conn
@@ -135,7 +135,7 @@ def test_send_back_moves_the_ticket_and_leaves_the_reason_for_the_agent(setup):
     with board_over(db) as b:
         b.tickets.move_stage("ABC-1", "in_dev", "user", "start")
         b.tickets.move_stage("ABC-1", "pr_open", "dev", "opened")
-    r = client.post("/board/ticket/ABC-1/send-back", data={"to": "in_dev", "reason": "the redirect is lost"},
+    r = client.post("/sprints/ticket/ABC-1/send-back", data={"to": "in_dev", "reason": "the redirect is lost"},
                     follow_redirects=False)
     assert r.status_code == 303
     c = board_over(db).conn

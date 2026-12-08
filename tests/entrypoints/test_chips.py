@@ -116,7 +116,7 @@ def test_no_page_shows_a_raw_role_id(tmp_path, monkeypatch):
         s.tickets.set_flag("ABC-1", "needs-human", "pr_review", "pr_review failed three times")
     for name, value in (("running", "ABC-1 perf_review"), ("last", "ABC-1 pr_review: done"), ("log", ["started: ABC-1 pr_agent"])):
         monkeypatch.setitem(activity._state, name, value)
-    for url in ("/agents", "/board/ticket/ABC-1", "/board/item/ABC-1", "/board/backlog", "/board/sprints/101", "/usage",
+    for url in ("/agents", "/sprints/ticket/ABC-1", "/board/item/ABC-1", "/board/backlog", "/board/sprints/101", "/usage",
                 "/usage/ABC-1", "/usage/sprint/101", "/settings", "/notifications", "/board/outbox", "/agents-admin"):
         page = client.get(url)
         assert page.status_code == 200, url

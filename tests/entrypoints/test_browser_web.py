@@ -176,27 +176,27 @@ def test_the_ticket_page_shows_the_viewer_the_tables_and_serves_only_the_checks_
     w = world(tmp_path)
     told = checked(w, broken_api=True)
     client = client_of(w)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     shown = section(page, "browser-check")
     for words in ("Browser check", told["id"], "Before (main, ", "After (pp-ABC-1, ", "Side by side", "Slider", "Difference",
                   "Browser console", "Network", "App server log", "new console error", "failed request", "Download", "% changed"):
         assert words in shown, words
     assert SECRET not in page
-    base = "/board/ticket/ABC-1/browser/qa-100"
+    base = "/sprints/ticket/ABC-1/browser/qa-100"
     image = client.get(f"{base}/file/after-t0-page-desktop.png")
     assert image.status_code == 200 and image.headers["content-type"] == "image/png"
     assert image.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"{base}/file/report.json").headers["content-type"].startswith("text/plain")
     assert client.get(f"{base}/bundle.zip").content[:2] == b"PK"
-    for bad in (f"{base}/file/..%2Fgateway.json", f"{base}/file/gateway.json", "/board/ticket/ABC-1/browser/..%2F..%2F/file/report.json",
-                "/board/ticket/ABC-1/browser/qa-999/bundle.zip"):
+    for bad in (f"{base}/file/..%2Fgateway.json", f"{base}/file/gateway.json", "/sprints/ticket/ABC-1/browser/..%2F..%2F/file/report.json",
+                "/sprints/ticket/ABC-1/browser/qa-999/bundle.zip"):
         assert client.get(bad).status_code == 404, bad
 
 
 def test_the_page_says_no_visual_change_and_shows_no_images(tmp_path):
     w = world(tmp_path)
     checked(w, browser_app.CLEAN | {"extra": "<!-- back end only -->"})
-    shown = section(client_of(w).get("/board/ticket/ABC-1").text, "browser-check")
+    shown = section(client_of(w).get("/sprints/ticket/ABC-1").text, "browser-check")
     assert "No visual change: desktop, mobile." in shown and "bc-frame\"><img" not in shown
 
 
@@ -204,15 +204,15 @@ def test_the_plan_lists_qas_pages_and_a_person_can_edit_or_remove_them(tmp_path)
     w = world(tmp_path)
     checked(w, browser_app.CLEAN)
     client = client_of(w)
-    shown = section(client.get("/board/ticket/ABC-1").text, "pokerun")
+    shown = section(client.get("/sprints/ticket/ABC-1").text, "pokerun")
     assert "browser check: /" in shown and "the pages QA checked" in shown and "starts your app twice" in shown
     data = {"commands": "true", "has_browser": "1"}
-    r = client.post("/board/ticket/ABC-1/pokerun/edit", data={**data, "browser": "/ | evaluate fetch()"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/edit", data={**data, "browser": "/ | evaluate fetch()"})
     assert "not saved, the browser check" in r.text
-    r = client.post("/board/ticket/ABC-1/pokerun/edit", data={**data, "browser": "/ | click #open"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/edit", data={**data, "browser": "/ | click #open"})
     shown = section(r.text, "pokerun")
     assert "browser check: / | click #open" in shown and "pages set by you" in shown
-    r = client.post("/board/ticket/ABC-1/pokerun/edit", data={**data, "browser": ""})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/edit", data={**data, "browser": ""})
     assert "browser check:" not in section(r.text, "pokerun")
 
 
@@ -235,6 +235,6 @@ def test_an_approved_browser_check_runs_in_the_pokerun_and_new_errors_fail_it(tm
     runs = result(w)["runs"]
     assert [r["command"] for r in runs] == ["true", "browser check"] and (runs[1]["exit_code"] == 0) is passes
     assert w.stage() == ("ready_to_dispatch" if passes else "qa_approved")
-    shown = section(client_of(w).get("/board/ticket/ABC-1").text, "browser-check")
+    shown = section(client_of(w).get("/sprints/ticket/ABC-1").text, "browser-check")
     assert "PokeRun ·" in shown and "PokeRun checkout" in shown
     assert not list((settings.runs_dir / "browser-base").iterdir())

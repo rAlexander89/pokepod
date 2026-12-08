@@ -89,5 +89,5 @@
   <div class="ev">{{ e.when }} · {{ e.actor|role_name }} · {{ e.kind }}{% if e.detail %} · {{ e.detail|role_words }}{% endif %}</div>
   {% else %}<div class="hint">No activity yet.</div>{% endfor %}
 </div>
-{% if stage %}<p><a href="/board/ticket/{{ ticket.key }}" style="color:var(--accent-ink)">Open this ticket in the pipeline →</a></p>{% endif %}
+{% if stage %}<p><a href="/sprints/ticket/{{ ticket.key }}" style="color:var(--accent-ink)">Open this ticket in the pipeline →</a></p>{% endif %}
 {% endblock %}

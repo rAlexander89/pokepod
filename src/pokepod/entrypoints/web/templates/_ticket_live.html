@@ -20,7 +20,7 @@
   </form>
   {% endif %}
   {% if status.adopt %}
-  <form method="post" action="/board/ticket/{{ ticket.key }}/adopt" style="margin:0" data-confirm-title="Adopt {{ ticket.key }}?" data-confirm="The loop may then start agents on it by itself, on Pokepod's own branch pp-{{ ticket.key }}, as your automation settings say. That spends tokens." data-confirm-label="Adopt">
+  <form method="post" action="/sprints/ticket/{{ ticket.key }}/adopt" style="margin:0" data-confirm-title="Adopt {{ ticket.key }}?" data-confirm="The loop may then start agents on it by itself, on Pokepod's own branch pp-{{ ticket.key }}, as your automation settings say. That spends tokens." data-confirm-label="Adopt">
     <button>Adopt</button>
   </form>
   {% endif %}

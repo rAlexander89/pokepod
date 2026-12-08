@@ -151,6 +151,7 @@ class TicketViewModel(ViewModel):
     org_pr: bool = False  # a pull request exists on the org's repo
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
+    sprint: dict | None = None  # {id, name} of the sprint the ticket is in, for the trail back; None in the backlog
 
     @classmethod
     def load(cls, container, key: str, notice: str = "", history: str = "", run: str = "",
@@ -160,6 +161,8 @@ class TicketViewModel(ViewModel):
             detail = s.queries.ticket_detail(key)
             if detail is None:
                 return None
+            sprint = next(({"id": x["id"], "name": x["name"]} for x in s.queries.sprint_rows()
+                           if any(r["key"] == key for r in x["tickets"])), None)
             runs = [dict(dataclasses.asdict(r), when=when(r.started_at, "%b %d %H:%M"))
                     for r in s.agent_runs.runs_for(key)]
             events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
@@ -223,6 +226,7 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
+                sprint=sprint,
                 problems=run_problems(key, container.notices().open_notices(), runs,
                                       next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else ""),
                 outbox_items=s.outbox.for_ticket(key), runs=runs,

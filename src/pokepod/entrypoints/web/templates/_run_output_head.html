@@ -5,19 +5,19 @@
 </div>
 {% if output.run %}
 <div class="ro-tools">
-  <form method="get" action="/board/ticket/{{ output.key }}#live-output">
+  <form method="get" action="/sprints/ticket/{{ output.key }}#live-output">
     <select name="run" aria-label="Which run to show">
       {% for r in output.runs %}<option value="{{ r.run_id }}"{% if r.run_id == output.run.run_id %} selected{% endif %}>{{ r.label }}</option>{% endfor %}
     </select>
     <noscript><button>Show</button></noscript>
   </form>
   {% if output.run.browser %}<span class="ro-file"><span class="muted">Browser check</span>
-    <a href="/board/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/file/report.json" target="_blank" rel="noopener">Report</a>
-    <a href="/board/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/bundle.zip">Download</a></span>{% endif %}
+    <a href="/sprints/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/file/report.json" target="_blank" rel="noopener">Report</a>
+    <a href="/sprints/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/bundle.zip">Download</a></span>{% endif %}
   {% for name in ('output.jsonl', 'stderr.log') %}
   <span class="ro-file"><span class="muted">{{ name }}</span>
-    <a href="/board/ticket/{{ output.key }}/output/{{ output.run.run_id }}/raw/{{ name }}" target="_blank" rel="noopener">Open raw</a>
-    <button type="button" data-copy="/board/ticket/{{ output.key }}/output/{{ output.run.run_id }}/raw/{{ name }}?tail=1">Copy</button></span>
+    <a href="/sprints/ticket/{{ output.key }}/output/{{ output.run.run_id }}/raw/{{ name }}" target="_blank" rel="noopener">Open raw</a>
+    <button type="button" data-copy="/sprints/ticket/{{ output.key }}/output/{{ output.run.run_id }}/raw/{{ name }}?tail=1">Copy</button></span>
   {% endfor %}
 </div>
 {% endif %}

@@ -202,7 +202,7 @@ def nothing_running(monkeypatch):
 
 def test_the_ticket_page_has_one_status_line_and_a_run_button_named_for_the_role(tmp_path):
     client, db, cfg = build(tmp_path)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert page.count('class="statusline') == 1 and "Waiting for the Dev agent (next pass)" in page
     assert 'action="/agents/run/ABC-1"' in page and ">Run Dev agent</button>" in page
     assert "Run Dev agent</button>" in page and "disabled" not in page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
@@ -212,20 +212,20 @@ def test_while_a_run_is_going_the_page_has_no_run_button_and_says_what_is_next(t
     client, db, cfg = build(tmp_path)
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     monkeypatch.setitem(activity._state, "started_at", 1_700_000_000)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Running now: Dev agent, started" in page and "live output" in page and 'href="#live-output"' in page and 'id="live-output"' in page
     assert "Next: PR review, when this finishes" in page and 'class="sl-spin"' in page
     assert 'action="/agents/run/ABC-1"' not in page and "Cannot run" not in page
     monkeypatch.setitem(activity._state, "running", None)
     client.post("/agents/pause", follow_redirects=False)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     form = page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
     assert "disabled" in form and "Cannot run: work is paused" in page
 
 
 def test_the_started_banner_shows_only_while_the_run_does_and_goes_by_itself(tmp_path, monkeypatch):
     client, db, cfg = build(tmp_path)
-    url = "/board/ticket/ABC-1?notice=Started the dev agent. Watching it here."
+    url = "/sprints/ticket/ABC-1?notice=Started the dev agent. Watching it here."
     assert "Watching it here" not in client.get(url).text            # nothing is running any more
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     page = client.get(url).text
@@ -237,28 +237,28 @@ def test_the_ticket_page_shows_how_the_last_run_ended(tmp_path):
     with Container(db, cfg).session() as s:
         s.agent_runs.record(AgentRunRecord("ABC-1", "ready_for_dev", "dev", 1_700_000_040, 1, False,
                                            "/r/dev-1700000000/output.jsonl"))
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Failed: Dev agent (exit 1)" in page and '<a href="#live-output">output</a>' in page and 'id="live-output"' in page
 
 
 def test_the_run_button_posts_to_the_one_run_handler_the_agents_page_uses(tmp_path):
     client, db, cfg = build(tmp_path)
     r = client.post("/agents/run/ABC-1", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/board/ticket/ABC-1?notice=")
+    assert r.status_code == 303 and r.headers["location"].startswith("/sprints/ticket/ABC-1?notice=")
 
 
 def test_a_flagged_ticket_says_it_waits_for_you_and_offers_the_answer_instead_of_a_disabled_run(tmp_path):
     client, db, cfg = build(tmp_path)
     with Container(db, cfg).session() as s:
         s.tickets.set_flag("ABC-1", "needs-human", "dev", "scope unclear")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Waiting for you: this ticket is flagged." in page and "Cannot run" not in page
     assert page.index('id="needs-you"') < page.index("scope unclear") < page.index("Send answer and clear flag")
 
 
 def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):
     client, db, cfg = build(tmp_path, stage="pr_in_review", jira_status="In review")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Jira: In review" in page and "Pokepod: Internal review" in page
     assert ">Stage" not in page and "Stage: In Progress" not in page and "Stage: Dispatch" not in page
     assert 'class="chip" data-owner="jira"' in page and 'class="chip" data-owner="pokepod"' in page
@@ -267,12 +267,12 @@ def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):
 
 def test_the_mapping_between_the_pokepod_stage_and_the_jira_status_is_shown_and_flags_a_disagreement(tmp_path):
     client, db, cfg = build(tmp_path, stage="in_dev", jira_status="Ready for dev")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Pokepod stage: In development" in page and "Jira status when sent: Dev in progress" in page
     assert "Jira says Ready for dev: they differ" in page
     (tmp_path / "b").mkdir()
     ok, db2, cfg2 = build(tmp_path / "b", stage="in_dev", jira_status="Dev in progress")
-    assert "they differ" not in ok.get("/board/ticket/ABC-1").text
+    assert "they differ" not in ok.get("/sprints/ticket/ABC-1").text
 
 
 @pytest.mark.parametrize("stage, says", [
@@ -292,7 +292,7 @@ def test_an_internal_branch_that_does_not_exist_is_explained_by_where_the_ticket
 
 def test_the_history_is_never_blank_and_says_how_the_ticket_got_here(tmp_path):
     client, db, cfg = build(tmp_path, stage="pr_in_review", jira_status="In review")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "No history." not in page and ("Set by sync" in page or "Moved " in page)
 
 
@@ -302,14 +302,14 @@ def test_each_event_and_comment_has_a_source_and_the_history_can_be_filtered(tmp
         s.tickets.move_stage("ABC-1", "in_dev", "dev", "dev pickup")
         s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
         s.tickets.add_comment("ABC-1", "dev", "Started the work.")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert 'data-owner="pokepod"' in page and 'data-owner="github"' in page
     assert "All</a>" in page and "Pokepod (" in page and "GitHub (1)" in page
-    only = client.get("/board/ticket/ABC-1?history=github").text
+    only = client.get("/sprints/ticket/ABC-1?history=github").text
     history = only.split('id="ticket-history"')[1]
     assert "https://github.com/acme/app/pull/7" in history and "dev pickup" not in history
-    assert "No jira events." in client.get("/board/ticket/ABC-1?history=jira").text.split('id="ticket-history"')[1]
-    assert client.get("/board/ticket/ABC-1?history=nonsense").status_code == 200       # an unknown filter shows everything
+    assert "No jira events." in client.get("/sprints/ticket/ABC-1?history=jira").text.split('id="ticket-history"')[1]
+    assert client.get("/sprints/ticket/ABC-1?history=nonsense").status_code == 200       # an unknown filter shows everything
 
 
 def test_a_comment_that_reports_a_limitation_is_marked(tmp_path):
@@ -317,23 +317,23 @@ def test_a_comment_that_reports_a_limitation_is_marked(tmp_path):
     with Container(db, cfg).session() as s:
         s.tickets.add_comment("ABC-1", "staff", "Staff check. I could not open the transcript attachment, so it is not checked.")
         s.tickets.add_comment("ABC-1", "product", "Everything was checked.")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert page.count("could not check something") == 1 and "could not open the transcript attachment" in page
 
 
 def test_the_organization_pull_request_has_its_own_panel_apart_from_the_internal_one(tmp_path):
     client, db, cfg = build(tmp_path, stage="dispatched", jira_status="In review")
-    assert "Organization pull request" not in client.get("/board/ticket/ABC-1").text and client.get("/board/ticket/ABC-1/org-pr").status_code == 404
+    assert "Organization pull request" not in client.get("/sprints/ticket/ABC-1").text and client.get("/sprints/ticket/ABC-1/org-pr").status_code == 404
     from pokepod.domain.delivery import review
     with Container(db, cfg).session() as s:
         s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
         s.tickets.record_note("ABC-1", "harness", review.STATE, review.encode({
             "state": "OPEN", "decision": "CHANGES_REQUESTED", "approvals": 1, "ready": False,
             "blockers": ["changes requested by sam"], "policy": {"approvals": 2, "checks": ["build"], "threads": True}}))
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Internal pull request" in page and "Organization pull request" in page and "GitHub PR #7: " in page
     assert 'href="https://github.com/acme/app/pull/7"' in page
-    org = client.get("/board/ticket/ABC-1/org-pr").text
+    org = client.get("/sprints/ticket/ABC-1/org-pr").text
     assert "GitHub PR #7" in org and "not yet" in org and "changes requested by sam" in org
     assert "2 approvals" in org and "checks: build" in org and "conversations resolved" in org and "never merges" in org
 
@@ -362,16 +362,16 @@ def test_the_board_card_and_column_name_the_world(tmp_path):
 
 def test_a_ready_ticket_with_no_plan_says_why_dev_has_not_started_and_offers_to_run_planning(tmp_path):
     client, db, cfg = build(tmp_path, plan_first=True)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Waiting for planning: product and staff have not run yet" in page and "Nothing to do: Waiting" not in page
     assert "No plan yet. Product and staff have not run on this ticket." in page
-    assert 'action="/board/ticket/ABC-1/plan/run"' in page and ">Run planning</button>" in page
+    assert 'action="/sprints/ticket/ABC-1/plan/run"' in page and ">Run planning</button>" in page
 
 
 def test_run_planning_sends_the_ticket_to_refinement_and_starts_the_next_agent(tmp_path):
     client, db, cfg = build(tmp_path, plan_first=True)
-    r = client.post("/board/ticket/ABC-1/plan/run", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/board/ticket/ABC-1?notice=")
+    r = client.post("/sprints/ticket/ABC-1/plan/run", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/sprints/ticket/ABC-1?notice=")
     with board_over(db) as b:
         assert b.conn.execute("select stage from ticket").fetchone()[0] == "in_refinement"
 
@@ -382,7 +382,7 @@ def test_the_plan_section_shows_both_findings_in_full_and_what_could_not_be_chec
     with Container(db, cfg).session() as s:
         s.tickets.add_comment("ABC-1", "product", "Product: search by title and key.\nSecond line of the plan.")
         s.tickets.add_comment("ABC-1", "staff", long_text)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     section = page.split('id="plan-so-far"')[1].split("</section>")[0]
     assert "Second line of the plan." in section and long_text in section             # in full, not one collapsed line
     assert "The plan is incomplete." in section and "could not open the transcript attachment" in section
@@ -391,7 +391,7 @@ def test_the_plan_section_shows_both_findings_in_full_and_what_could_not_be_chec
 
 def test_a_ticket_past_dev_with_no_planning_shows_no_plan_section_at_all(tmp_path):
     client, db, cfg = build(tmp_path, stage="pr_in_review")
-    assert "plan-so-far" not in client.get("/board/ticket/ABC-1").text
+    assert "plan-so-far" not in client.get("/sprints/ticket/ABC-1").text
 
 
 def test_the_agent_runs_panel_lists_planning_runs_too(tmp_path):
@@ -399,5 +399,5 @@ def test_the_agent_runs_panel_lists_planning_runs_too(tmp_path):
     with Container(db, cfg).session() as s:
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "product", 10, 0, False, "/o"))
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "staff", 20, 0, False, "/o"))
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "<b>Product</b> <span class=\"muted\">on In refinement</span>" in page and "<b>Staff</b>" in page
