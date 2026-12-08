@@ -23,11 +23,12 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any
 
-from pokepod.application.execution.gateway import RunTools
+from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, RunTools
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
@@ -123,6 +124,23 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "required": ["path", "selector"],
                      "properties": {"path": {"type": "string"}, "selector": {"type": "string"},
                                     "viewport": {"type": "string", "enum": ["desktop", "tablet", "mobile", "narrow"]}}}},
+    {"name": "browser_check", "description": "Dev and QA only: see what your branch changes in the browser. Starts the "
+     "base (main, or the last approved commit) and then this worktree with the project's app command, renders the same "
+     "targets headless against both, and returns before, after and diff images with the changed percentage, plus console "
+     "errors, uncaught exceptions, failed requests and server log errors, each marked new, fixed or unchanged. Take the "
+     "targets from the acceptance criteria and the routes the diff changes. A target is a path, or {path, steps}, with "
+     "steps goto{path}, click{selector}, fill{selector,value}, press{key,selector?}, wait_for{selector}, screenshot{name?}. "
+     "It starts and stops the app itself and changes nothing in the repository. QA must run it for a front-end change "
+     "before approving.",
+     "inputSchema": {"type": "object", "required": ["targets"], "properties": {
+         "targets": {"type": "array", "maxItems": 8, "items": {"anyOf": [
+             {"type": "string"},
+             {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}, "steps": {
+                 "type": "array", "maxItems": 15, "items": {"type": "object", "required": ["action"], "properties": {
+                     "action": {"type": "string", "enum": ["goto", "click", "fill", "press", "wait_for", "screenshot"]},
+                     "path": {"type": "string"}, "selector": {"type": "string"}, "value": {"type": "string"},
+                     "key": {"type": "string"}, "name": {"type": "string"}}}}}}]}},
+         "viewports": {"type": "array", "items": {"type": "string", "enum": ["desktop", "tablet", "mobile", "narrow"]}}}}},
     {"name": "stop_app", "description": "Stop the app started by start_app.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bot_login", "description": "Log in to the local app as this run's bot account. The password is read here and never returned.",
@@ -179,6 +197,15 @@ class Scope:
             self.command_timeout = float(command_policy.DEFAULT_TIMEOUT)
         self.command_home = Path(env["POKEPOD_COMMAND_HOME"]) if env.get("POKEPOD_COMMAND_HOME") else None
         self.config = env.get("POKEPOD_CONFIG", "workflow.json")
+        try:
+            browser = json.loads(env.get("POKEPOD_BROWSER") or "{}")
+        except ValueError:
+            browser = {}
+        self.browser = BrowserScope(
+            run_dir=env.get("POKEPOD_RUN_DIR", ""), base_root=str(browser.get("base_root", "")),
+            app_configured=bool(self.app_cmd) and (self.tools is None or "browser_check" in self.tools),
+            globs=tuple(browser.get("globs") or ()),
+            threshold=browser.get("threshold"), large=browser.get("large"))
         if not self.role or not self.key:
             raise ValueError("POKEPOD_ROLE and POKEPOD_KEY are required")
 
@@ -207,7 +234,7 @@ class Gateway:
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
                                  toolbox=self._toolbox, app=self._app, desk=s.review_desk,
                                  plan_approval=self._container.settings().plan_approval, notify=self._notify,
-                                 grant=self._grant))
+                                 grant=self._grant, browser=self.scope.browser))
 
     def _notify(self, message: str, stage: str) -> None:
         """Tell the person a ticket needs them (the plan is ready to approve). A notice that cannot be raised changes nothing."""
@@ -309,6 +336,9 @@ class Gateway:
     def stop_app(self, _args: dict) -> dict:
         return self._run(lambda t: t.stop_app())
 
+    def browser_check(self, args: dict) -> dict:
+        return self._run(lambda t: t.browser_check(args.get("targets"), args.get("viewports")))
+
     def bot_login(self, _args: dict) -> dict:
         return self._run(lambda t: t.bot_login())
 
@@ -321,10 +351,11 @@ class Gateway:
 
     # --- protocol ----------------------------------------------------------------
     def offered(self) -> list[dict[str, Any]]:
-        """The tools this run may use: all of them, or only the granted ones."""
+        """The tools this run may use: all of them, or only the granted ones. The browser check is for dev and QA."""
+        mine = [t for t in TOOLS if t["name"] != "browser_check" or self.scope.role in BROWSER_ROLES]
         if self.scope.tools is None:
-            return TOOLS
-        return [t for t in TOOLS if t["name"] in self.scope.tools]
+            return mine
+        return [t for t in mine if t["name"] in self.scope.tools]
 
     def call(self, name: str, args: dict) -> dict:
         handler = {t["name"]: getattr(self, t["name"]) for t in TOOLS}.get(name)
@@ -356,6 +387,10 @@ class Gateway:
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
 
+def _stop(signum, _frame) -> None:
+    raise SystemExit(128 + signum)  # unwind, so apps and the base worktree of a running check are cleaned up
+
+
 def serve(stdin=sys.stdin, stdout=sys.stdout, scope: Scope | None = None) -> None:
     gw = Gateway(scope or Scope())
     try:
@@ -372,4 +407,5 @@ def serve(stdin=sys.stdin, stdout=sys.stdout, scope: Scope | None = None) -> Non
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, _stop)
     serve()

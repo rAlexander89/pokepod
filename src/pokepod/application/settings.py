@@ -41,6 +41,9 @@ class Settings:
     app_base_port: int = 0  # 0: any free port; else the app command's {port} is this plus the run's slot number
     commands: dict = field(default_factory=dict)  # role -> the Rules a person allowed run_command; see commands_for
     command_timeout: int = DEFAULT_TIMEOUT
+    frontend_globs: tuple[str, ...] = ()  # the repo's own front-end paths: a change to one asks for a browser check
+    browser_threshold: float = 0.01  # percent of a page that must differ before a browser check calls it changed
+    browser_large_change: float = 10.0  # percent at which QA has to explain the change
 
     @property
     def auto_run(self) -> bool:

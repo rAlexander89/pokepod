@@ -13,15 +13,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.env import local_app
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, with_key
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
+from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
 
 
 def _has_conflict_markers(path: Path) -> bool:
@@ -90,6 +92,34 @@ class WorktreeToolbox:
     def squash_branch(self, message: str) -> tuple[str, str]:
         return self._rewriter().squash(message)
 
+    def _rev(self, *args: str) -> str:
+        proc = subprocess.run(["git", *args], cwd=self.worktree_path(), capture_output=True, text=True, check=False)
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+
+    def _main(self) -> str:
+        return "origin/main" if self._rev("rev-parse", "--verify", "--quiet", "origin/main") else "main"
+
+    def changed_files(self) -> list[str]:
+        """The files the branch's commits change compared with main. What an app or a test run leaves behind is not one."""
+        return self._rev("diff", "--name-only", f"{self._main()}...HEAD").splitlines()
+
+    def uncommitted(self) -> bool:
+        return bool(self._rev("status", "--porcelain"))
+
+    def compare_base(self, approved: str = "") -> tuple[str, str]:
+        """(name, commit) a browser check compares with: the commit QA last approved, when the branch has moved on from
+        it, else where the branch left main."""
+        head = self.head()
+        if approved and approved != head and subprocess.run(
+                ["git", "merge-base", "--is-ancestor", approved, head], cwd=self.worktree_path(), capture_output=True,
+                check=False).returncode == 0:
+            return "last approved", approved
+        main = self._main()
+        commit = self._rev("merge-base", main, "HEAD")
+        if not commit:
+            raise RuntimeError(f"could not find where this branch left {main}")
+        return "main", commit
+
     def diff(self, path: str = "") -> tuple[str, str]:
         if self._worktree is None:
             raise ValueError("no worktree for this run")
@@ -121,15 +151,6 @@ class WorktreeToolbox:
             raise RuntimeError(proc.stderr.strip() or "git commit failed")
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True,
                               check=True).stdout.strip()
-
-
-# Viewports for screenshot_page: name -> (width, height, phone-like). Outside the worktree, so no commit picks them up.
-VIEWPORTS: dict[str, tuple[int, int, bool]] = {
-    "desktop": (1280, 800, False),
-    "tablet": (768, 1024, False),
-    "mobile": (375, 812, True),
-    "narrow": (320, 640, True),
-}
 
 
 def _same_host(url: str, base: str) -> bool:
@@ -180,6 +201,59 @@ class LocalAppSession:
         self._port: int | None = None
         self._external: str | None = None
         self._bot_jar = None
+        self._log_path = ""
+
+    @property
+    def app_pid(self) -> int | None:
+        return self._app.pid if self._app is not None else None
+
+    @property
+    def log_path(self) -> str:
+        """Where the app started last writes its output."""
+        return self._log_path
+
+    def cookies(self, url: str) -> list[dict]:
+        """The bot's session for the app at `url`, for the browser. A bot that signs in at this very address signs in
+        again first, because the app was just started."""
+        if self._bot_jar is not None and self._s.bot_email and self._s.bot_app.rstrip("/") == url.rstrip("/"):
+            try:
+                self.bot_login()
+            except Exception:
+                pass  # the pages then render signed out, on both sides alike
+        return [{"name": c.name, "value": c.value, "url": url} for c in (self._bot_jar or [])]
+
+    def browser_check(self, *, key: str, targets: list[dict], viewports: list[str], base: tuple[str, str],
+                      head: tuple[str, str], out_dir: str = "", base_root: str = "", threshold: float | None = None,
+                      large: float | None = None) -> dict:
+        """Render the targets on the base and on this worktree, each started with the project's app command, and compare.
+        Any app this session started is stopped first. See adapters.browser.check."""
+        s = self._s
+        if not s.app_cmd or s.worktree is None:
+            raise ValueError("a browser check needs the project's app command (agents.app_cmd), to start the base and "
+                             "the branch")
+        self.stop_app()
+        out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="pokepod-browser-"))
+        try:
+            secrets = (self._password(),)
+        except (ValueError, OSError):
+            secrets = ()
+
+        def make_app(checkout: Path) -> "LocalAppSession":
+            session = LocalAppSession(replace(s, worktree=checkout))
+            session._bot_jar = self._bot_jar
+            return session
+
+        fixed = bool(s.app_url) and "{port}" not in s.app_cmd
+        host = browser_check_run.app_host(s.app_url) if fixed else ""
+        runner = browser_check_run.BrowserCheck(
+            worktree=s.worktree, key=key, base_root=Path(base_root) if base_root else out.parent / "browser-base",
+            make_app=make_app, any_port=fixed, secrets=(*secrets, s.runner_secret),
+            launch=lambda: browser_check_run.launch_chromium(host))
+        report = runner.run(
+            targets=targets, viewports=viewports, base=base, head=head, out_dir=out,
+            threshold=browser_check_run.DEFAULT_THRESHOLD if threshold is None else threshold,
+            large=browser_check_run.DEFAULT_LARGE if large is None else large)
+        return {**report, "dir": str(out)}
 
     def _headers(self, url: str) -> dict[str, str]:
         return runner_headers(url, self._s.role, self._s.runner_secret, self._s.runner_secret_host)

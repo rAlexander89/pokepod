@@ -53,6 +53,7 @@ from pokepod.adapters import model as models
 from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from pokepod.adapters.contracts.models import PluginModel
 from pokepod.adapters.model.recording import record_call
+from pokepod.adapters.browser.pokerun import PokeRunBrowser
 from pokepod.adapters.runner.output_files import RunOutputFiles
 from pokepod.adapters.runner.usage_logs import backfill
 from pokepod.adapters.runner.prompts import FilePromptLibrary
@@ -378,7 +379,15 @@ class Session:
         protected = (str(self._c.db_path), str(self._c.config_path))
         return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
                                   tests=ShellTestRunner(s.runs_dir, protected), notices=self._c._notice_log,
-                                  approval=s.pokerun_approval, clock=self._c.clock)
+                                  approval=s.pokerun_approval, clock=self._c.clock, browser=self._pokerun_browser(s))
+
+    def _pokerun_browser(self, s: Settings) -> PokeRunBrowser | None:
+        if not s.app_cmd:
+            return None
+        # a port no agent run's slot uses (slots are 0 to the total less one)
+        port = s.app_base_port + s.limits.total if s.app_base_port else 0
+        return PokeRunBrowser(runs_dir=s.runs_dir, app_cmd=s.app_cmd, app_url=s.app_url, app_port=port,
+                              threshold=s.browser_threshold, large=s.browser_large_change, clock=self._c.clock)
 
     def publish(self, s: Settings) -> PublishService:
         link = s.link()
@@ -632,7 +641,9 @@ class Container:
             pokerun_approval=c.agents.pokerun_approval is True,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
-            commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1))
+            commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1),
+            frontend_globs=tuple(str(g) for g in c.agents.frontend_globs),
+            browser_threshold=float(c.agents.browser_threshold), browser_large_change=float(c.agents.browser_large_change))
 
     # --- what is not tied to one board connection ----------------------------------------------------
 

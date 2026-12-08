@@ -81,6 +81,7 @@ class PassService:
                 role, key, auto=auto, access=s.claude_code_access, model=s.model, test_cmd=s.test_cmd, app_cmd=s.app_cmd,
                 app_url=s.app_url, bot_domain=s.bot_domain, bot_credentials=s.bot_credentials,
                 runner_secret=self._runner_secret, commands=s.commands_for(role), command_timeout=s.command_timeout,
+                browser={"globs": list(s.frontend_globs), "threshold": s.browser_threshold, "large": s.browser_large_change},
                 app_port=getattr(s, "app_base_port", 0) + slot if getattr(s, "app_base_port", 0) else 0)
         except Exception as e:
             self._error(key, role, f"the {role} run could not start: {e}")

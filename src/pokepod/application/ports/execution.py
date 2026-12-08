@@ -65,6 +65,16 @@ class RunOutput(Protocol):
         """The file itself, for the raw view."""
         ...
 
+    def browser_file(self, key: str, run_id: str, name: str) -> Path | None:
+        """One file of the run's browser check: its report, a screenshot or a log excerpt."""
+        ...
+
+    def browser_report(self, key: str, run_id: str) -> dict | None: ...
+
+    def browser_bundle(self, key: str, run_id: str) -> bytes | None:
+        """The browser check's files as a zip."""
+        ...
+
 
 class Toolbox(Protocol):
     """What an agent run may do to its own worktree."""
@@ -75,6 +85,17 @@ class Toolbox(Protocol):
 
     def stray_commits(self) -> tuple[bool, list[str]]:
         """(ok, stray): ok when every commit the branch adds to the remote main carries the ticket key."""
+        ...
+
+    def changed_files(self) -> list[str]:
+        """The files the branch's commits change compared with main."""
+        ...
+
+    def uncommitted(self) -> bool: ...
+
+    def compare_base(self, approved: str = "") -> tuple[str, str]:
+        """(name, commit) a browser check compares the worktree with: `approved` when the branch has moved on from it,
+        else where it left main."""
         ...
 
     def diff(self, path: str = "") -> tuple[str, str]:
@@ -145,6 +166,12 @@ class AppSession(Protocol):
     def measure_scroll(self, path: str, selector: str, viewport: str = "desktop") -> dict: ...
 
     def stop_app(self) -> dict: ...
+
+    def browser_check(self, *, key: str, targets: list[dict], viewports: list[str], base: tuple[str, str],
+                      head: tuple[str, str], out_dir: str = "", base_root: str = "", threshold: float | None = None,
+                      large: float | None = None) -> dict:
+        """Render the targets on the base and on the worktree and compare them; the report, with its folder as `dir`."""
+        ...
 
     def bot_login(self) -> dict: ...
 

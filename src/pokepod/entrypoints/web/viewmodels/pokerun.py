@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pokepod.domain.delivery import pokerun
 from pokepod.domain.execution.command_policy import entries_to_text
+from pokepod.domain.shared import browser as browser_rules
 from pokepod.entrypoints.web.viewmodels.status import duration_text
 
 WONT = ("Nothing is pushed, and your main and your own checkout are not touched.",
@@ -15,6 +16,9 @@ AFTER_QA = ("qa_approved", "ready_to_dispatch", "dispatched", "done")
 
 
 def _how(check: dict) -> str:
+    if check["kind"] == "browser":
+        who = "the pages QA checked" if check["source"] == pokerun.FROM_QA else "pages set by you"
+        return f"before and after on desktop, tablet, mobile and narrow: {who}"
     if check["source"] == pokerun.CONFIGURED:
         return "your configured test command"
     return "added by you, " + ("may use the network" if check["network"] else "no network")
@@ -22,6 +26,8 @@ def _how(check: dict) -> str:
 
 def _ran(run: dict) -> dict:
     ok = run["exit_code"] == 0
+    if run.get("skipped"):
+        return {"text": "skipped", "state": "warn", "output": (run["output"] or "").strip()}
     outcome = "passed" if ok else "timed out" if run["timed_out"] else f"failed, exit {run['exit_code']}"
     seconds = run["duration_s"]
     took = duration_text(int(seconds)) if seconds >= 1 else "under 1 s"
@@ -36,7 +42,9 @@ def _rows(plan: dict, result: dict | None) -> list[dict]:
         ran = _ran(runs[i]) if i < len(runs) else None
         if ran is None and result:
             ran = {"text": "not run", "state": "neutral", "output": ""}
-        rows.append({"command": check["command"], "how": _how(check), "limit": duration_text(check["timeout"]), "ran": ran})
+        command = (check["command"] if check["kind"] == "command" else
+                   "browser check: " + ", ".join(browser_rules.target_line(t) for t in check["targets"]))
+        rows.append({"command": command, "how": _how(check), "limit": duration_text(check["timeout"]), "ran": ran})
     return rows
 
 
@@ -64,8 +72,11 @@ def pokerun_card(s, settings, key: str, stage: str | None) -> dict | None:
     layered = [{"key": x["key"], "commit": x["commit"][:8], "included": True} for x in plan["layered"]]
     if approval:
         layered += [{"key": k, "commit": "", "included": False} for k in plan["left_out"]]
+    commands, seen = pokerun.commands_of(plan), pokerun.browser_of(plan)
     return {
-        "explain": pokerun.EXPLAIN, "criteria": pokerun.CRITERIA, "needs": pokerun.NEEDS, "wont": list(WONT),
+        "explain": pokerun.EXPLAIN, "criteria": pokerun.criteria(plan), "needs": pokerun.needs(plan), "wont": list(WONT),
+        "browser": "\n".join(browser_rules.target_line(t) for t in seen["targets"]) if seen else "",
+        "can_browse": bool(settings.app_cmd),
         "head": plan["head"][:8], "base": plan["base"]["commit"][:8], "base_name": plan["base"]["ref"],
         "layered": layered, "edited": plan["edited"], "rows": _rows(plan, result if same else None),
         "state": state, "waits": state in ("needed", "stale") and not flagged,
@@ -73,8 +84,8 @@ def pokerun_card(s, settings, key: str, stage: str | None) -> dict | None:
         "can_edit": approval, "flagged": flagged, "automatic": waiting and not settings.pokerun_approval,
         "seen": pokerun.fingerprint(plan),
         "text": entries_to_text([{"pattern": c["command"], "network": c["network"] and c["source"] == pokerun.YOURS}
-                                 for c in plan["checks"]]),
-        "timeout": plan["checks"][0]["timeout"] if plan["checks"] else pokerun.TIMEOUT,
+                                 for c in commands]),
+        "timeout": commands[0]["timeout"] if commands else pokerun.TIMEOUT,
         "result": None if not result else {
             "ok": result["ok"], "message": "" if result["runs"] else result["message"],  # a collision: no command ran
             "skipped": result["skipped"], "head": result["plan"]["head"][:8],
