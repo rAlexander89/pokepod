@@ -55,12 +55,13 @@ class Health
   field status: str
   field message: str = ''
 protocol Host
+  def can_complete(self) -> 'bool'
   def command(self, name: 'str', add_parser: 'Callable[[Any], None]', run: 'Callable[[Any], int]') -> 'None'
   def complete(self, agent: 'str', request: "'ModelRequest'") -> "'ModelResponse'"
   def cycle_step(self, step: 'Callable[[], None]', priority: 'int' = 0) -> 'None'
   def migrations(self, namespace: 'str', steps: 'Sequence[tuple[int, str, Callable[[Any], None]]]') -> 'None'
   def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
-  def notify(self, kind: 'str', message: 'str', action: 'str' = '') -> 'None'
+  def notify(self, kind: 'str', message: 'str', action: 'str' = '', href: 'str' = '', link_text: 'str' = '') -> 'None'
   def paused(self) -> 'bool'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
   def repos(self) -> 'Sequence[Mapping[str, str]]'

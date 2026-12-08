@@ -114,6 +114,9 @@ class Reviewer:
             if not self.repos():
                 self.problem = "No linked repo is on GitHub with a known organization/name."
                 return
+            if not self._host.can_complete():
+                self.problem = "Nothing is drafted: Claude Code access is off (turn it on in Settings), or work is paused."
+                return
             me = self._github.me()
             queue = []
             for repo in self.repos():
@@ -184,7 +187,8 @@ class Reviewer:
             review = rules.parse_review(answer.text, files)
             note = f"Too large to review, not looked at: {', '.join(left_out)}" if left_out else ""
             self._store.update(draft_id, int(self._clock()), status="pending", note=note, files=files, **review)
-            self._host.notify("info", f"A review of {repo}#{pr['number']} is ready for you.")
+            self._host.notify("info", f"A review of {repo}#{pr['number']} is ready for you.",
+                              href=f"/pr-reviews/{draft_id}", link_text="Open review")
         except Exception as e:
             self._store.update(draft_id, int(self._clock()), status="failed", note=str(e)[:300], attempts=attempts + 1)
 

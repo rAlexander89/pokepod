@@ -636,6 +636,7 @@ class Container:
         self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
         self.plugins.registry.pause_reader = self._work_paused
         self.plugins.registry.completer = self._plugin_completion
+        self.plugins.registry.model_ready = lambda: self.config().model.claude_code_access and not self._work_paused()
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()

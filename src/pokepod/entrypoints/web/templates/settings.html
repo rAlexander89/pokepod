@@ -175,7 +175,7 @@
   {% endfor %}
 </div>
 {% for box in boxes %}
-<div class="panel" style="margin:0 0 14px;max-width:760px">
+<div class="panel" id="{{ box.title|lower|replace(' ', '-') }}" style="margin:0 0 14px;max-width:760px;scroll-margin-top:12px">
   <div class="row between"><b>{{ box.title }}</b><span class="muted" style="font-size:12px">{{ box.plugin }}</span></div>
   {% if box.status %}<div class="muted" style="margin-top:2px">{{ box.status }}</div>{% endif %}
   {% if box.help %}<p class="muted" style="margin:8px 0 0">{{ box.help }}</p>{% endif %}
@@ -204,6 +204,20 @@
 {% else %}
 <p class="muted">No plugin has added any settings.</p>
 {% endfor %}
+<script>
+  // a ticked box does nothing until it is saved: say so next to Save while the form differs from what is stored
+  document.querySelectorAll('form[action^="/settings"], form[action="/telemetry"]').forEach(function (form) {
+    var save = [].slice.call(form.querySelectorAll('button')).find(function (b) { return /^Save/.test(b.textContent.trim()); });
+    if (!save) return;
+    var read = function () { return new URLSearchParams(new FormData(form)).toString(); };
+    var stored = read();
+    var hint = document.createElement('span');
+    hint.className = 'warn unsaved'; hint.style.cssText = 'margin-left:10px;font-size:12px'; hint.hidden = true;
+    hint.textContent = 'Unsaved: press Save to apply.';
+    save.insertAdjacentElement('afterend', hint);
+    ['input', 'change'].forEach(function (kind) { form.addEventListener(kind, function () { hint.hidden = read() === stored; }); });
+  });
+</script>
 <style>
   .panel input:not([type=checkbox]):not([type=radio]):not([type=hidden]) { font:inherit; font-size:13px; padding:7px 10px; border-radius:7px;
         border:1px solid var(--line); background:var(--bg); color:var(--fg); }

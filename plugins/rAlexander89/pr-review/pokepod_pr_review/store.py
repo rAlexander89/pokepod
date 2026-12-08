@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 DRAFTS = "ralexander89_pr_review__draft"
 SETTINGS = "ralexander89_pr_review__setting"
-DEFAULTS = {"watch": "", "start_hour": "7", "end_hour": "18", "minutes": "7", "model": "claude-sonnet-5-5"}
+DEFAULTS = {"watch": "on", "start_hour": "7", "end_hour": "18", "minutes": "7", "model": "claude-sonnet-5-5"}
 COLUMNS = ("id", "repo", "number", "url", "title", "author", "head", "reason", "status", "verdict", "summary",
            "findings", "files", "note", "attempts", "created_at", "updated_at", "posted_url")
 _JSON = ("findings", "files")

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
+from pokepod.application.ports.notifications import local_path
+
 
 class RegistrationError(Exception):
     """A plugin registered something that clashes with what is already there."""
@@ -83,6 +85,7 @@ class Registry:
     repo_reader: Callable[[], list] = lambda: []  # the linked repos; set by the composition root
     pause_reader: Callable[[], bool] = lambda: True  # set by the composition root; until then nothing starts
     completer: Callable[[str, Any], Any] | None = None  # set by the composition root: one completion, no tools
+    model_ready: Callable[[], bool] = lambda: False  # set by the composition root: would a completion be answered
     screens: list[Screen] = field(default_factory=list)
     settings_boxes: list[SettingsBox] = field(default_factory=list)
     store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
@@ -154,6 +157,9 @@ class PluginHost:
     def paused(self) -> bool:
         return self._registry.pause_reader()
 
+    def can_complete(self) -> bool:
+        return self._registry.completer is not None and self._registry.model_ready()
+
     def complete(self, agent: str, request: Any) -> Any:
         if self._registry.completer is None:
             raise RegistrationError(f"{self._plugin}: no model is available to plugins here")
@@ -165,10 +171,13 @@ class PluginHost:
     def run_command_grants(self) -> dict:
         return {role: [dict(e) for e in entries] for role, entries in self._registry.command_reader().items()}
 
-    def notify(self, kind: str, message: str, action: str = "") -> None:
+    def notify(self, kind: str, message: str, action: str = "", href: str = "", link_text: str = "") -> None:
         if kind not in ("error", "warning", "info", "success"):
             raise RegistrationError(f"{self._plugin}: a notice is error, warning, info, or success, not {kind!r}")
-        self._registry.notifier(kind, self._plugin, message, action)
+        if href and not local_path(href):
+            raise RegistrationError(f"{self._plugin}: a notice links to a page of this app, starting with /, not {href!r}")
+        extra = {"href": href, "link_text": link_text} if href else {}
+        self._registry.notifier(kind, self._plugin, message, action, **extra)
 
     def screen(self, path: str, handler: Callable[..., Any], tab: str,
                badge: Callable[[], int] | None = None) -> None:

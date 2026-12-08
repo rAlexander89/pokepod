@@ -104,8 +104,9 @@ def test_which_pull_requests_want_a_review():
     assert why(pull(1, draft=True), asked=[1]) == "" and why(pull(1, author="me")) == ""
 
 
-def test_off_until_turned_on_then_every_seven_minutes_between_seven_and_six(tmp_path):
+def test_every_seven_minutes_between_seven_and_six_and_not_at_all_when_turned_off(tmp_path):
     w = World(tmp_path)
+    w.watch(watch="")
     w.tick()
     assert w.github.looked == 0
     w.watch()
@@ -254,3 +255,58 @@ def test_a_repo_linked_in_the_app_is_found_by_its_origin(tmp_path):
     git(["remote", "set-url", "origin", "https://gitlab.com/acme/api.git"], repo)
     assert plugin.reviewer.repos() == []
     assert container.config().repos[0].remote == ""  # read for the plugin, never written into the config
+
+
+def test_on_by_default_and_a_saved_off_stays_off(tmp_path):
+    w = World(tmp_path)
+    assert w.reviewer._store.settings()["watch"] == "on"
+    w.tick()  # nothing was ever saved: it looks
+    assert w.github.looked == 1 and [d["status"] for d in w.drafts()] == ["pending"]
+    w.watch(watch="")
+    w.reviewer.last_check = 0
+    w.tick()
+    assert w.github.looked == 1 and w.reviewer._store.settings()["watch"] == ""
+
+
+def test_without_claude_code_access_it_waits_instead_of_failing_drafts(tmp_path):
+    w = World(tmp_path)
+    w.registry.model_ready = lambda: False
+    w.tick()
+    assert w.drafts() == [] and w.asks == [] and w.github.looked == 0
+    assert "Claude Code access is off" in w.reviewer.problem
+
+
+def test_the_screens_say_what_is_on_and_never_send_you_to_where_you_are(tmp_path):
+    from pokepod.entrypoints.web.app import create_app
+    w = World(tmp_path)
+    client = TestClient(create_app(w.container.config_path, w.container.db_path, plugins=load([(IDENTITY, w.plugin)], enabled=[IDENTITY])),
+                        base_url="http://127.0.0.1")
+    page = client.get("/pr-reviews").text
+    assert "Each draft spends your tokens" in page and "Off:" not in page
+    client.post("/pr-reviews/cost-seen")
+    assert "Each draft spends your tokens" not in client.get("/pr-reviews").text
+    settings = client.get("/settings").text
+    assert 'id="pull-request-reviews"' in settings and "On: checks every 7 minutes from 7:00 to 18:00." in settings
+    assert "Turn it on in Settings" not in settings and "Unsaved: press Save to apply." in settings
+    w.reviewer._store.save_settings({"watch": ""})
+    off = client.get("/pr-reviews").text
+    assert "Off: Pokepod is not looking" in off and "href='/settings#pull-request-reviews'" in off
+    assert "checks%20once" in client.post("/pr-reviews/check", follow_redirects=False).headers["location"]
+
+
+def test_the_ready_alert_opens_that_review_and_is_then_read(tmp_path):
+    from pokepod.entrypoints.web.app import create_app
+    w = World(tmp_path)
+    client = TestClient(create_app(w.container.config_path, w.container.db_path, plugins=load([(IDENTITY, w.plugin)], enabled=[IDENTITY])),
+                        base_url="http://127.0.0.1")
+    w.registry.notifier = w.container.notices().raise_notice
+    w.tick()
+    draft, = w.drafts()
+    notice, = [n for n in w.container.notices().open_notices() if n["kind"] == "info"]
+    assert (notice["href"], notice["link_text"]) == (f"/pr-reviews/{draft['id']}", "Open review")
+    for page in (client.get("/settings").text, client.get("/notifications").text):
+        assert f'href="/notices/{notice["id"]}/open">Open review</a>' in page
+        assert f'href="/notices/{notice["id"]}/open">A review of acme/api#1 is ready for you.</a>' in page
+    r = client.get(f"/notices/{notice['id']}/open", follow_redirects=False)
+    assert r.headers["location"] == f"/pr-reviews/{draft['id']}"
+    assert w.container.notices().open_notices() == []

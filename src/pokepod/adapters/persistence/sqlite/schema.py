@@ -288,6 +288,14 @@ def _step_12(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _step_13(conn: sqlite3.Connection) -> None:
+    """A notice can say where it leads: a page of this app, and the words on the button."""
+    cols = [r[1] for r in conn.execute("pragma table_info(notification)")]
+    for name in ("href", "link_text"):
+        if name not in cols:
+            conn.execute(f"alter table notification add column {name} text not null default ''")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -301,6 +309,7 @@ CORE = Namespace("core", (
     Step(10, "move hotfix_review to in_refinement", _step_10),
     Step(11, "merged, regression, performance and deployed tickets are done", _step_11),
     Step(12, "token_prediction table", _step_12),
+    Step(13, "a notice can carry a link", _step_13),
 ))
 
 

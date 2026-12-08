@@ -45,10 +45,16 @@ class Plugin:
         store = Store(host.store)
         reviewer = self.reviewer = Reviewer(host=host, store=store, github=self._github)
 
+        def box_status() -> str:  # inside Settings: the plain state, with no "go to Settings"
+            s = store.settings()
+            state = (f"On: checks every {s['minutes']} minutes from {s['start_hour']}:00 to {s['end_hour']}:00."
+                     if s["watch"] else "Off.")
+            return f"{state} {reviewer.watching()}"
+
         def status() -> str:
             s = store.settings()
             if not s["watch"]:
-                return f"Off. Turn it on in Settings. {reviewer.watching()}"
+                return f"Off: Pokepod is not looking for pull requests. {reviewer.watching()}"
             checked = (datetime.fromtimestamp(reviewer.last_check).strftime("%H:%M") if reviewer.last_check else "not yet")
             running = " Reviewing now." if reviewer.busy() else ""
             paused = " Work is paused." if host.paused() else ""
@@ -71,8 +77,10 @@ class Plugin:
             return RedirectResponse(f"{path}?msg={quote(message)}" if message else path, status_code=303)
 
         def list_screen(request: Request) -> str:
+            s = store.settings()
             return pages.list_page(store.newest(), status=status(), problem=reviewer.problem,
-                                   message=request.query_params.get("msg", ""))
+                                   message=request.query_params.get("msg", ""), off=not s["watch"],
+                                   tell_cost=bool(s["watch"]) and not s.get("cost_seen"))
 
         def draft_screen(draft_id: int, msg: str = "") -> HTMLResponse:
             draft = store.get(draft_id)
@@ -83,8 +91,13 @@ class Plugin:
         def check_now():
             if host.paused():
                 return back("/pr-reviews", "Work is paused.")
+            once = "" if store.settings()["watch"] else "Reviews are off, so this checks once. "
             started = reviewer.start(by_hand=True)
-            return back("/pr-reviews", "Checking. Reload in a minute." if started else "A check is already running.")
+            return back("/pr-reviews", f"{once}Checking. Reload in a minute." if started else "A check is already running.")
+
+        def cost_seen():
+            store.save_settings({"cost_seen": "yes"})
+            return back("/pr-reviews")
 
         async def decide(draft_id: int, request: Request):
             form = await request.form()
@@ -108,6 +121,7 @@ class Plugin:
         host.migrations(IDENTITY, STEPS)
         host.screen("/pr-reviews", list_screen, tab="Reviews", badge=lambda: len(store.with_status("pending")))
         host.route("/pr-reviews/check", check_now, methods=("POST",))
+        host.route("/pr-reviews/cost-seen", cost_seen, methods=("POST",))
         host.route("/pr-reviews/{draft_id}", draft_screen, methods=("GET",))
         host.route("/pr-reviews/{draft_id}", decide, methods=("POST",))
         host.settings_box(
@@ -118,7 +132,7 @@ class Plugin:
              api.SettingField("end_hour", "To (hour, 1 to 24)", "number"),
              api.SettingField("minutes", "Minutes between checks", "number"),
              api.SettingField("model", "Model", "text")],
-            save=save, values=store.settings, status=status,
+            save=save, values=store.settings, status=box_status,
             help="Drafts wait on the Reviews tab. Nothing is posted until you post it.")
         host.cycle_step(reviewer.tick)
 

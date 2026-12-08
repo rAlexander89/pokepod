@@ -112,6 +112,17 @@ def create_app(
                                      action=notice["action"])
         return redirect(request.headers.get("referer") or "/runs")
 
+    @app.get("/notices/{notice_id}/open")
+    def open_notice(notice_id: int):
+        from pokepod.entrypoints.web.notice_links import READ_ON_OPEN, destination
+        notices = container.notices()
+        notice = next((n for n in notices.open_notices() if n["id"] == notice_id), None)
+        if notice is None:
+            return redirect("/notifications")
+        if notice["kind"] in READ_ON_OPEN:
+            notices.acknowledge(notice_id)
+        return redirect(destination(notice) or "/notifications")
+
     @app.post("/notices/{notice_id}/dismiss")
     def dismiss_notice(notice_id: int, request: Request):
         container.notices().acknowledge(notice_id)
