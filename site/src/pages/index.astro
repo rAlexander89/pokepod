@@ -19,13 +19,13 @@ pokepod init --root ~/code`;
 
 // who holds the ticket at each step: "you" steps are the two the whole page is about
 const path = [
-  { who: "agents", title: "Plan", text: "Two agents read the ticket and agree on a plan." },
+  { who: "agents", title: "Plan", text: "Two agents read the ticket and agree on an approach." },
   { who: "you", title: "Call one: approve the plan", text: "No code until you say yes." },
   { who: "agents", title: "Build", text: "Dev codes on a pp- branch. Your checkout stays untouched." },
-  { who: "agents", title: "Review", text: "Code review, performance review and QA, until it passes." },
+  { who: "agents", title: "Review", text: "Agents check the code, its speed and its behavior until all pass." },
   { who: "agents", title: "Catch clashes early", text: "Finished tickets are combined locally and your tests run on the result." },
   { who: "you", title: "Call two: dispatch the PR", text: "Only now does your code reach your team." },
-  { who: "team", title: "Your team merges", text: "Pokepod never merges or deploys." },
+  { who: "team", title: "Review and release", text: "Done the usual way. Pokepod never merges or deploys." },
 ];
 ---
 <Base title="Pocket Pod: approve the plan and let the agents rip"
@@ -33,8 +33,8 @@ const path = [
   <section class="hero">
     <div class="wrap">
       <h1>Approve the plan and let the agents rip!</h1>
-      <p class="lead">Pokepod is a technical pod on your machine. They work your tickets in your space, not your
-        team's. You approve the plan and the PR, and answer their questions.</p>
+      <p class="lead">Pokepod is a technical pod that works your tickets in its own space on your machine. You approve
+        the plan and the PR, and answer questions along the way.</p>
       <div class="actions">
         <a class="button" href="#install">Install it</a>
         <a class="button quiet" href={repo}>Get it on GitHub</a>
@@ -50,8 +50,8 @@ const path = [
 
   <section class="wrap" id="fit">
     <h2>Use it without changing how your team works</h2>
-    <p class="sub">Pokepod lives between Jira's <b>Ready for dev</b> and <b>In review</b>. Nobody else installs anything,
-      learns anything, or approves anything new. It helps you do just your work.</p>
+    <p class="sub">Pokepod lives between Jira's <b>Ready for dev</b> and <b>In review</b>. Nobody else has to install,
+      learn or approve anything new. It helps you do just your work.</p>
     <ol class="lane" aria-label="Your team's Jira workflow, with the part pokepod does">
       <li class="status">To do</li>
       <li class="status edge">Ready for dev</li>
@@ -63,15 +63,15 @@ const path = [
 
   <section class="wrap" id="pod">
     <h2>Inside the pod</h2>
-    <p>Pocket Pod, pokepod for short, has its own Jira-style board and its own pull request review.</p>
+    <p>Pocket Pod, pokepod for short, comes with a Jira-style board and pull request review of its own.</p>
     <div class="flow">
       <div class="outside"><b>Your team's board</b><span>Your assigned tickets, nothing else</span></div>
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
       <div class="pod">
-        <b>Your pod, on your machine</b>
+        <b>Your pod</b>
         <div class="systems">
           <div>
-            <h3>Its own board</h3>
+            <h3>Board</h3>
             <ul>
               <li>Tickets are copied in, comments and all</li>
               <li>Agents plan, discuss and move them</li>
@@ -79,7 +79,7 @@ const path = [
             </ul>
           </div>
           <div>
-            <h3>Its own pull request review</h3>
+            <h3>Pull request review</h3>
             <ul>
               <li>Bots read every diff</li>
               <li>They approve it or send it back</li>
@@ -92,8 +92,8 @@ const path = [
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
       <div class="outside"><b>Your team's repository</b><span>One pull request, when you dispatch it</span></div>
     </div>
-    <p class="honest">A pod, not a vault: this is separation by branch and folder, not a container. Agents and tests run
-      as you, and what the agents read is sent to Claude.</p>
+    <p class="honest">Branches and folders keep the work apart, but this is no container: everything runs under your
+      account, and what the agents read goes to Claude.</p>
   </section>
 
   <section class="wrap" id="path">
@@ -111,7 +111,7 @@ const path = [
 
   <section class="wrap" id="telemetry">
     <h2>Make the agents better. Keep your code.</h2>
-    <p>Optional, and off until you say yes: each finished ticket sends us the kind of work, the models and the tokens.</p>
+    <p>Off until you say yes. Then each finished ticket sends us the kind of work, the models and the tokens.</p>
     <div class="compare">
       <div class="mine">
         <h3>Stays with you</h3>
@@ -144,7 +144,7 @@ const path = [
 
   <section class="wrap star">
     <h2>Like where this is going? Star it.</h2>
-    <p>Stars help other developers find Pocket Pod.</p>
+    <p>It helps other developers find Pocket Pod.</p>
     <div class="actions">
       <a class="button" href={repo}>Star on GitHub</a>
     </div>
