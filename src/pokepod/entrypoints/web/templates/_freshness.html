@@ -1,0 +1,5 @@
+{% if freshness %}{% set f = freshness() %}
+<p class="muted freshness" style="font-size:12px;margin:0 0 10px">
+  <span{% if f.jira_stale %} class="warn" style="font-weight:600"{% endif %}>{% if f.jira %}Jira synced {{ f.jira }}{% if f.jira_stale %}: its statuses may be out of date. <a href="/agents">Sync from Jira</a>{% endif %}{% else %}Jira not synced yet{% endif %}</span>
+  · {% if f.github_error %}<span class="warn" title="{{ f.github_error }}">GitHub check failed: {{ f.github_error[:90] }}</span>{% elif f.github %}GitHub checked {{ f.github }}{% else %}GitHub not checked yet{% endif %}</p>
+{% endif %}

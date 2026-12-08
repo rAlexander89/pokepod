@@ -184,6 +184,7 @@ def create_app(
     from pokepod.entrypoints.web.board_views import mount_board
 
     app.state.notices = container.notices()  # every page shows the open count from this port
+    app.state.freshness = container.freshness
     app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings

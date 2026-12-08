@@ -18,6 +18,7 @@
   <div class="tile"><i class="sand">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
 </div>
 <h2>Tickets</h2>
+{% include "_freshness.html" %}
 <div class="table-scroll">
 <table class="sprint-tickets">
   <tr><th>Ticket</th><th>Summary</th><th>Pokepod</th><th>Jira</th><th>Now</th><th>Runs</th><th class="tok">Tokens in</th><th class="tok">Tokens out</th></tr>

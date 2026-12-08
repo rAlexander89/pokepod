@@ -50,6 +50,15 @@ class GitHub:
             "merge_sha": (data.get("mergeCommit") or {}).get("oid", ""),
         }
 
+    def recent_prs(self, repo: str) -> list[dict]:
+        """The repo's pull requests changed most recently, in one request."""
+        proc = self.runner(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "200", "--search", "sort:updated-desc",
+                            "--json", "url,state,mergedAt,headRefName,baseRefName,title"], Path("."))
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "gh failed").strip()[-200:])
+        return [{"url": p["url"], "state": p["state"], "merged": bool(p.get("mergedAt")), "branch": p.get("headRefName", ""),
+                 "base": p.get("baseRefName", ""), "title": p.get("title", "")} for p in json.loads(proc.stdout or "[]")]
+
     def open_pr(self, repo: str, branch: str, title: str, body: str, base: str = "main") -> str:
         proc = self.runner(["gh", "pr", "create", "--repo", repo, "--base", base, "--head", branch,
                             "--title", title, "--body", body], Path("."))

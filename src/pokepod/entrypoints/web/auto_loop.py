@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 
 from pokepod.bootstrap import Container
@@ -47,4 +48,28 @@ def start(container: Container, signals: Signals, interval: float = 15.0) -> thr
 
     thread = threading.Thread(target=loop, daemon=True)
     thread.start()
+    threading.Thread(target=watch_merges, args=(container, signals), name="merges", daemon=True).start()
     return thread
+
+
+def watch_merges(container: Container, signals: Signals, wait=time.sleep, rounds: int = 0, log=activity.log) -> None:
+    """Read pull requests for merges on a timer of its own: not held up by agent runs, pause or automation settings.
+    After a failure (rate limit, signed out) it waits longer each time, up to half an hour. `rounds` 0 means for ever."""
+    failures = done = 0
+    wait(10)  # let the app finish starting
+    while not rounds or done < rounds:
+        try:
+            found = container.check_merges()
+            failures = 0
+            for key, outcome in found:
+                log({"merged": f"{key}: its pull request was merged: done",
+                     "closed": f"{key}: its pull request was closed without merging: flagged for you",
+                     "surprise": f"{key}: merged outside Pokepod: flagged for you",
+                     "reopened": f"{key}: its pull request was reopened"}[outcome])
+            if found:
+                signals.changed.set()
+        except Exception as e:
+            failures += 1
+            log(f"could not check for merges: {e}")
+        done += 1
+        wait(min(1800, max(1, container.config().agents.github_check_minutes) * 60 * 2 ** min(failures, 4)))

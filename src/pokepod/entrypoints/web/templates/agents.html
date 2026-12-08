@@ -27,6 +27,7 @@
   Claude Code access is turned on. <a href="/settings#claude-code-access">Turn it on in Settings</a>, or run <code>pokepod model set --enable-claude-code</code>.
 </div>
 {% endif %}
+{% include "_freshness.html" %}
 <section class="hero">
   {% if sprint %}
   <div class="row"><h2>{{ sprint.name }}</h2><span class="state">{{ 'Active' if sprint.state == 'active' else sprint.state|capitalize }}</span></div>

@@ -7,6 +7,7 @@ It never creates a remote.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from typing import Callable
 
@@ -16,12 +17,15 @@ from pokepod.application.ports.delivery import PullRequests, Workspace
 from pokepod.application.ports.forge import Forge
 from pokepod.domain.board.errors import BoardError
 from pokepod.application.delivery import integration
-from pokepod.domain.delivery import review
+from pokepod.domain.delivery import hand_opened, review
 from pokepod.domain.delivery.roles import REQUIRED_APPROVALS
 from pokepod.domain.delivery.branches import branch_for
 
 HARNESS = "harness"
 ATTRIBUTION = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+
+
+_SETTLING = threading.RLock()
 
 
 class PublishBlocked(BoardError):
@@ -257,6 +261,10 @@ class PublishService:
         - reopened after a close: the ticket says so; a person clears the flag and it carries on.
 
         Returns [(key, "merged" | "closed" | "reopened")]. Read-only on the forge."""
+        with _SETTLING:
+            return self._settle()
+
+    def _settle(self) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
         for key, stage in sorted(self._queries.stage_by_key().items()):
             url = self._commands.last_note(key, "pr")
@@ -276,6 +284,37 @@ class PublishService:
                 continue
             if outcome == was or (outcome == "reopened" and was == "open"):
                 continue  # already dealt with
+            self._end(key, stage, url, outcome)
+            out.append((key, outcome))
+        return out
+
+    def discover(self) -> list[tuple[str, str]]:
+        """Settle tickets whose pull requests a person opened, which `settle` never sees: one list request for the repo.
+        Returns [(key, "merged" | "closed" | "surprise")]. Raises RuntimeError when the forge cannot be read."""
+        with _SETTLING:
+            return self._discover()
+
+    def _discover(self) -> list[tuple[str, str]]:
+        listing = getattr(self._target.forge, "recent_prs", None)
+        if listing is None or not self._target.hosted or not self._target.project:
+            return []
+        waiting = {key: stage for key, stage in self._queries.stage_by_key().items()
+                   if stage not in ("done", "backlog") and not self._commands.last_note(key, "pr")}
+        if not waiting:
+            return []
+        prs, main, out = listing(self._target.project), self._workspace.base_branch(), []
+        for key, stage in sorted(waiting.items()):
+            outcome, url = hand_opened.verdict(key, prs, main)
+            if not outcome or self._commands.last_note(key, review.ENDED) in ("merged", "closed"):
+                continue
+            if outcome == "merged" and stage not in hand_opened.SETTLES:
+                self._commands.record_note(key, HARNESS, review.ENDED, "merged")
+                self._stop_runs(key)
+                self._commands.set_flag(key, "needs-human", HARNESS,
+                                        f"merged outside Pokepod while the ticket was in {stage.replace('_', ' ')}: {url}")
+                out.append((key, "surprise"))
+                continue
+            self._commands.record_note(key, HARNESS, "pr", url)
             self._end(key, stage, url, outcome)
             out.append((key, outcome))
         return out
