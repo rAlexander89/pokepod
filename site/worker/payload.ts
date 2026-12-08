@@ -11,6 +11,8 @@ const KINDS = ["new_input", "output", "cache_write", "cache_read"];
 // published model names only; the pattern lets a newer one through without a server change
 const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
 const MAX_TOKENS = 1e10;
+// Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
+export const DAILY_CAP = 5000;
 
 export type Tokens = Record<string, string | number>;
 export interface Payload {

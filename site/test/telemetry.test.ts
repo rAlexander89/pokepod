@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import app, { DAILY_CAP } from "../worker/index.ts";
+import * as entry from "../worker/index.ts";
+import { DAILY_CAP } from "../worker/payload.ts";
 
+const app = entry.default;
 const sample = JSON.parse(readFileSync(new URL("../src/data/sample.json", import.meta.url), "utf8"));
 
 function database(accepted = 0) {
@@ -75,4 +77,8 @@ test("the SQL never changes with what is sent", async () => {
   await send(first, sample.payload);
   await send(second, sample.example.payload);
   assert.deepEqual(first.statements, second.statements);
+});
+
+test("the entry file exports only the app: the Workers runtime refuses to start otherwise", () => {
+  assert.deepEqual(Object.keys(entry), ["default"]);
 });

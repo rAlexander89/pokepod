@@ -2,15 +2,12 @@
 // back over the web.
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { isPayload } from "./payload.ts";
+import { DAILY_CAP, isPayload } from "./payload.ts";
 
 interface Env {
   DB: D1Database;
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
-
-// Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
-export const DAILY_CAP = 5000;
 
 const app = new Hono<{ Bindings: Env }>();
 
