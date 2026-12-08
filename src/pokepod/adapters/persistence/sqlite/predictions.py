@@ -58,8 +58,28 @@ class SqlitePredictions:
         return row[0] if row else ""
 
     def set_instance_id(self, value: str) -> None:
-        self._conn.execute("insert into meta (key, value) values ('telemetry_instance', ?) "
-                           "on conflict(key) do update set value = excluded.value", (value,))
+        self._set_meta("telemetry_instance", value)
+
+    def _set_meta(self, key: str, value: str) -> None:
+        self._conn.execute("insert into meta (key, value) values (?, ?) on conflict(key) do update set value = excluded.value",
+                           (key, value))
+        self._conn.commit()
+
+    def retired_ids(self) -> list[str]:
+        """Ids the server has still to be told to end."""
+        row = self._conn.execute("select value from meta where key = 'telemetry_retired'").fetchone()
+        return json.loads(row[0]) if row and row[0] else []
+
+    def forget_retired(self, value: str) -> None:
+        self._set_meta("telemetry_retired", json.dumps([v for v in self.retired_ids() if v != value]))
+
+    def retire_instance(self) -> None:
+        """Sharing was turned off: stop using the id, drop its tokens, and remember to tell the server."""
+        held = self.instance_id()
+        if held:
+            self._set_meta("telemetry_retired", json.dumps([*self.retired_ids(), held]))
+            self.set_instance_id("")
+        self._conn.execute("update token_prediction set telemetry_token = '' where telemetry_token != ''")
         self._conn.commit()
 
     def open_row(self, key: str) -> dict | None:

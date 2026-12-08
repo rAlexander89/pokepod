@@ -47,6 +47,11 @@ def register(endpoint: str, timeout: float = 5.0) -> str:
     return _given(endpoint.rstrip("/") + "/instance", "instance", {}, timeout)
 
 
+def deactivate(endpoint: str, instance: str, timeout: float = 5.0) -> None:
+    """Tell the server this id is not to work again."""
+    _post(endpoint.rstrip("/") + "/instance/off", {}, {"X-Pokepod-Instance": instance}, timeout)
+
+
 def fetch_token(endpoint: str, instance: str, timeout: float = 5.0) -> str:
     """A token the server will take one record with, from this copy."""
     return _given(endpoint.rstrip("/") + "/token", "token", {"X-Pokepod-Instance": instance}, timeout)

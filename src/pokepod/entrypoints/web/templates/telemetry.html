@@ -11,7 +11,7 @@
   redone; the models that built it; and the tokens predicted and really used.</p>
   <p class="muted" style="margin:0">Never sent:</p>
   <ul style="margin:6px 0 0 18px">{% for item in kept_back %}<li>{{ item }}</li>{% endfor %}</ul>
-  <p class="muted" style="margin:8px 0 0">The server gives this copy a random ID the first time you share, used only to hand out one-time tokens that keep strangers from flooding it. It holds nothing about you and is not stored with any record.</p>
+  <p class="muted" style="margin:8px 0 0">When you turn sharing on, the server gives this copy a random ID, used only to hand out one-time tokens that keep strangers from flooding it. It holds nothing about you and is not stored with any record. Turn sharing off and the ID is deactivated; turn it on again and you get a new one.</p>
   <p class="muted" style="margin:8px 0 0">As with any web request, the server sees the address it came from.
   {% if not has_endpoint %}<b>No server address is set, so nothing is sent.</b>{% else %}It goes to {{ endpoint }}.{% endif %}</p>
 </div>

@@ -168,6 +168,18 @@ test("only so many ids and tokens are handed out in a day, and within the rate l
   assert.equal((await post(limited, "/v1/telemetry/instance", json, "{}")).status, 429);
 });
 
+test("turning sharing off ends that id and its tokens, and says nothing about which ids exist", async () => {
+  const db = database();
+  const mine = await holder(db);
+  const other = await holder(db);
+  const off = (instance: string) => post(db, "/v1/telemetry/instance/off", { ...json, "x-pokepod-instance": instance }, "{}");
+  assert.equal((await off(mine.instance)).status, 204);
+  assert.equal((await off("made-up")).status, 204);
+  assert.equal((await send(db, sample.payload, "application/json", mine)).status, 400);
+  assert.equal((await ask(db, mine.instance)).status, 400);
+  assert.equal((await send(db, sample.payload, "application/json", other)).status, 204);
+});
+
 test("the entry file exports only the app: the Workers runtime refuses to start otherwise", () => {
   assert.deepEqual(Object.keys(entry), ["default"]);
 });

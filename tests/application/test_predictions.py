@@ -53,11 +53,13 @@ class Agents:
 class World:
     def __init__(self, tmp_path, **config):
         self.agents, self.sent, self.started, self.tokens, self.instances = Agents(), [], [], [], []
+        self.ended = []
         ticking = itertools.count(1000)
         self.container = make_container(
             tmp_path, repo=make_repo(tmp_path / "repo"), clock=lambda: float(next(ticking)),
             overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body, token, instance: self.sent.append((url, body)),
-                                telemetry_token=self.token, telemetry_register=self.register),
+                                telemetry_token=self.token, telemetry_register=self.register,
+                                telemetry_deactivate=lambda url, instance: self.ended.append(instance)),
             **config)
         self.agents.container = self.container
         with self.container.session() as s:
@@ -324,6 +326,9 @@ def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
         def instance_id(self):
             return "i" * 20
 
+        def retired_ids(self):
+            return []
+
         def update(self, row_id, **fields):
             if "telemetry_sent_at" in fields:
                 marked[row_id] = fields["telemetry_sent_at"]
@@ -334,7 +339,7 @@ def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
             raise rules.TelemetryRejected("400")
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9,
-                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20)
+                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20, deactivate=lambda endpoint, instance: None)
     assert sent == 1 and marked == {1: -1, 2: 9}
 
 
@@ -398,13 +403,17 @@ def test_a_record_that_cannot_be_built_does_not_hold_up_the_next_one(tmp_path):
         def instance_id(self):
             return "i" * 20
 
+        def retired_ids(self):
+            return []
+
         def update(self, row_id, **fields):
             if "telemetry_sent_at" in fields:
                 marked[row_id] = fields["telemetry_sent_at"]
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example",
                         post=lambda url, body, token, instance: None, now=lambda: 9,
-                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20)
+                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20,
+                        deactivate=lambda endpoint, instance: None)
     assert sent == 1 and marked == {2: 9}
 
 
@@ -494,3 +503,37 @@ def test_an_id_the_server_forgot_is_replaced_once_a_pass(tmp_path):
     known.add(f"instance-{2:020d}")
     send(w)  # the stored id is refused, so one new one, which works
     assert len(w.instances) == 2 and w.rows()[0]["telemetry_token"] == "t" * 20
+
+
+def test_the_id_is_asked_for_as_soon_as_sharing_is_on_even_with_nothing_to_send(tmp_path):
+    w = World(tmp_path)
+    assert w.do(lambda s: s.prediction_store.instance_id()) == ""  # off until the person says yes
+    send(w)
+    assert w.instances == []
+    w.container.set_telemetry_consent(True)
+    send(w)
+    assert len(w.instances) == 1 and w.tokens == []
+
+
+def test_turning_sharing_off_ends_the_id_and_a_new_yes_gets_a_new_one(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    send(w)
+    first = w.instances[0]
+    w.container.set_telemetry_consent(False)
+    assert w.rows()[0]["telemetry_token"] == "" and w.do(lambda s: s.prediction_store.instance_id()) == ""
+
+    def offline(url, instance):
+        raise OSError("no network")
+
+    w.container.overrides = replace(w.container.overrides, telemetry_deactivate=offline)
+    send(w)  # kept until the server can be told
+    assert w.do(lambda s: s.prediction_store.retired_ids()) == [first]
+    w.container.overrides = replace(w.container.overrides, telemetry_deactivate=lambda url, instance: w.ended.append(instance))
+    send(w)
+    send(w)
+    assert w.ended == [first] and len(w.instances) == 1  # told once; nothing new while it is off
+    w.container.set_telemetry_consent(True)
+    send(w)
+    assert len(w.instances) == 2 and w.instances[1] != first

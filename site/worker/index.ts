@@ -44,12 +44,20 @@ app.post("/v1/telemetry/instance", guard, async (c) => {
   return c.json({ instance });
 });
 
+// sharing was turned off: the id stops working, with any tokens it holds. The answer is the same for an unknown id.
+app.post("/v1/telemetry/instance/off", guard, async (c) => {
+  const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
+  await c.env.DB.prepare("update instance set off_day = date('now') where hash = ? and off_day is null").bind(instance).run();
+  await c.env.DB.prepare("delete from telemetry_token where instance = ?").bind(instance).run();
+  return c.body(null, 204);
+});
+
 // a token for one record, asked for when a prediction is made
 app.post("/v1/telemetry/token", guard, async (c) => {
   const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
   const mine = await c.env.DB.prepare(
     "update instance set issued = case when day = date('now') then issued + 1 else 1 end, day = date('now') "
-    + "where hash = ? and blocked = 0 returning issued",
+    + "where hash = ? and blocked = 0 and off_day is null returning issued",
   ).bind(instance).first<{ issued: number }>();
   if (!mine) return c.json({ error: "unknown instance" }, 400);
   if (mine.issued > TOKENS_PER_INSTANCE) return c.json({ error: "try again tomorrow" }, 429);
@@ -73,7 +81,7 @@ app.post(
     const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
     const paired = await c.env.DB.prepare(
       "select 1 as ok from telemetry_token t join instance i on i.hash = t.instance "
-      + "where t.hash = ? and t.instance = ? and i.blocked = 0",
+      + "where t.hash = ? and t.instance = ? and i.blocked = 0 and i.off_day is null",
     ).bind(hash, instance).first();
     if (!paired) {
       return c.json({ error: "no token" }, 400);

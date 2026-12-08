@@ -4,9 +4,9 @@ Nothing is sent unless the person said yes and a server address is set. Only tic
 sent, so agreeing does not hand over what happened before. A send that fails is tried again later; one the server refuses is
 dropped, so it cannot hold up the ones behind it.
 
-The server takes a record only with a token it handed out to this copy. The first time there is something to share, the
-copy gets a random id; a token is asked for with it as soon as there is a prediction, and again at send time if that did not
-work. Every failure here is silent: nothing a person does waits on any of it.
+The server takes a record only with a token it handed out to this copy. Once the person says yes, the copy gets a random id
+at the first chance it can reach the server; a token is asked for with it as soon as there is a prediction, and again at send
+time if that did not work. Turning sharing off ends the id; saying yes again gets a new one. Every failure here is silent: nothing a person does waits on any of it.
 """
 
 from __future__ import annotations
@@ -19,9 +19,18 @@ PER_PASS = 20
 
 
 def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post: Callable[[str, dict, str, str], None],
-                 now: Callable[[], float], get_token: Callable[[str, str], str], register: Callable[[str], str]) -> int:
-    if consent != "yes" or not endpoint:
-        return 0  # nothing is asked of the server either
+                 now: Callable[[], float], get_token: Callable[[str, str], str], register: Callable[[str], str],
+                 deactivate: Callable[[str, str], None]) -> int:
+    if not endpoint:
+        return 0
+    for old in store.retired_ids():  # the one thing sent after a no: to end the id the person turned off
+        try:
+            deactivate(endpoint, old)
+        except Exception:
+            break  # no connection: told on a later pass
+        store.forget_retired(old)
+    if consent != "yes":
+        return 0  # nothing else is asked of the server
     unreachable = registered = False
 
     def instance(again: bool = False) -> str:
@@ -51,6 +60,10 @@ def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post:
         store.update(row["id"], telemetry_token=token)
         return token
 
+    try:
+        instance()  # as soon as there is a yes and a connection, not only once there is something to send
+    except Exception:
+        return 0
     for row in store.open_rows():
         if not row["telemetry_token"]:
             token_for(row)

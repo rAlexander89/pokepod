@@ -6,7 +6,8 @@ create table instance (
     created_day text not null,
     day         text not null,              -- the last day it asked for a token
     issued      integer not null default 0, -- tokens it was given that day
-    blocked     integer not null default 0  -- set by hand to shut a noisy one out
+    blocked     integer not null default 0, -- set by hand to shut a noisy one out
+    off_day     text                        -- the day its person turned sharing off: it never works again
 );
 
 create table telemetry_token (
