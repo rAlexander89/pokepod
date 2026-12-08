@@ -2,6 +2,20 @@
 
 > **Older design.** "Deploying to dev" and merging no longer belong to pokepod. See `pocket-pod-plan.md`.
 
+## PokeRun (current)
+A test run in the Pokepod sandbox. Your ticket is merged with the other approved tickets on a local branch that is never
+pushed, and the tests run there. This part is current; the rest of the document is the older design.
+
+```
+qa_approved -> plan written on the ticket -> [pokerun_review: you approve, edit or send back] -> run -> ready_to_dispatch
+                                             (only with agents.pokerun_approval)                  \-> flagged for you
+```
+
+- `pokerun_review` is a wait, not a stored stage: the ticket stays `qa_approved`.
+- Stored names are unchanged: stage `qa_approved`, history note `ppdev` (the commit that passed), git branch `pp-dev`.
+  New notes: `pokerun_plan`, `pokerun_approved`, `pokerun_result`.
+- A plan's checks are a list of `{kind, ...}` entries; today every kind is `command`.
+
 ## Bot slots
 At most four bots run at once:
 - 1 dev bot. Works one ticket at a time.

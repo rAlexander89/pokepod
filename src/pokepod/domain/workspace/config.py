@@ -80,6 +80,7 @@ class AgentsConfig:
     automation: dict = field(default_factory=dict)
     plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket Jira marks Ready for Dev is planned here first; False lets dev take it
+    pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs; False runs it as soon as it may
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
     max_concurrent_runs: int = 1  # agent runs in flight across all tickets
     max_concurrent: dict = field(default_factory=dict)  # per role, e.g. {"qa": 2}; never above max_concurrent_runs
@@ -160,6 +161,9 @@ class Config:
         """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
+
+    def set_pokerun_approval(self, enabled: bool) -> None:
+        self.agents = replace(self.agents, pokerun_approval=bool(enabled))
 
     def set_automation(self, preset: str, steps: list | tuple = ()) -> automation.Automation:
         """Choose which steps the loop starts by itself. Refuses (ConfigError) to make plan approval or dispatch

@@ -464,7 +464,7 @@ def test_code_performance_review_approval_moves_the_ticket_to_qa(world):
 # --- publishing a pull request -----------------------------------------------------------
 
 def test_github_refuses_before_the_pipeline_passes(world):
-    with pytest.raises(PublishBlocked, match="must pass QA and the pp-dev check first"):
+    with pytest.raises(PublishBlocked, match="must pass QA and its PokeRun first"):
         world.publish().open_pull_request("ABC-1", confirm=True)
 
 

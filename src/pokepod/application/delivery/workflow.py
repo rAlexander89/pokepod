@@ -20,7 +20,7 @@ DUTIES: dict[str, str] = {
     "perf_review": "checks the change for performance problems",
     "qa": "tests the change in the running app, approves it, or sends it back to dev",
     "performance": "optimizes performance when a performance check is requested",
-    "harness": "moves tickets between the automatic stages, tries finished tickets together in pp-dev, and opens the pull request when the person dispatches it",
+    "harness": "moves tickets between the automatic stages, tries finished tickets together in a PokeRun, and opens the pull request when the person dispatches it",
     "pr_agent": "drafts the pull request's description, then answers its reviewers: replies with reasons to changes it will "
                 "not make, and sends feedback worth acting on back to refinement",
     "triage": "diagnoses a stuck ticket, writes a note, and sends it back to an earlier stage",

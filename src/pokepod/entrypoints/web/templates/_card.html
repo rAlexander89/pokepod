@@ -20,7 +20,7 @@
   </div>
   {% endif %}
   <div class="row between c-foot">
-    <span class="when {% if t.running %}{% elif t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.running %}Running: {{ t.running }}{% elif t.done %}Merged by the org{% elif t.flag_list %}Needs you{% elif t.awaiting_plan %}Waiting for you: approve the plan{% elif t.can_publish %}{% if t.pr_url %}Ready to update the PR{% else %}Ready to dispatch{% endif %}{% elif t.pr_url %}{% if t.review %}{{ t.review }}{% else %}Waiting for the org{% endif %}{% elif t.agents_off %}Agents are off: Claude Code access is not enabled{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
+    <span class="when {% if t.running %}{% elif t.done %}ok{% elif t.needs_person %}bad{% endif %}">{% if t.running %}Running: {{ t.running }}{% elif t.done %}Merged by the org{% elif t.flag_list %}Needs you{% elif t.awaiting_plan %}Waiting for you: approve the plan{% elif t.awaiting_pokerun %}Waiting for you: approve the PokeRun{% elif t.can_publish %}{% if t.pr_url %}Ready to update the PR{% else %}Ready to dispatch{% endif %}{% elif t.pr_url %}{% if t.review %}{{ t.review }}{% else %}Waiting for the org{% endif %}{% elif t.agents_off %}Agents are off: Claude Code access is not enabled{% elif t.role_name %}Next: {{ t.role_name }}{% else %}Waiting{% endif %}</span>
     {% if t.running_initials %}<span class="face {{ t.tone }} busy" title="{{ t.running }}">{{ t.running_initials }}</span>{% elif t.initials and not t.done %}<span class="face {{ t.tone }}" title="{{ t.role_name }}">{{ t.initials }}</span>{% endif %}
   </div>
   <div class="row c-actions">
@@ -36,6 +36,9 @@
     {% endif %}
     {% if t.awaiting_plan %}
     <a class="btn primary" href="/board/ticket/{{ t.key }}#plan">Review the plan</a>
+    {% endif %}
+    {% if t.awaiting_pokerun %}
+    <a class="btn primary" href="/board/ticket/{{ t.key }}#pokerun">Review the PokeRun plan</a>
     {% endif %}
     {% if t.can_refresh %}
     <form method="post" action="/agents/refresh/{{ t.key }}" class="row" data-confirm-title="Update {{ t.key }}'s branch?" data-confirm="Main moved on. This merges the latest main into pp-{{ t.key }} and pushes it to the open pull request." data-confirm-label="Update branch">

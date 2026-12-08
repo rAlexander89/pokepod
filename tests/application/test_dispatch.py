@@ -72,7 +72,7 @@ def test_a_pull_request_needs_qa_a_confirm_a_remote_and_a_push(board_parts):
     state, commands = board_parts
     forge = Forge()
     state.tickets["K-1"].stage = "in_dev"
-    with pytest.raises(PublishBlocked, match="must pass QA and the pp-dev check first"):
+    with pytest.raises(PublishBlocked, match="must pass QA and its PokeRun first"):
         publisher(state, commands, forge).open_pull_request("K-1", confirm=True)
     state.tickets["K-1"].stage = "ready_to_dispatch"
     with pytest.raises(PublishBlocked, match="explicit confirm"):
@@ -112,7 +112,7 @@ def test_a_commit_that_has_not_passed_in_pp_dev_is_not_dispatched(board_parts):
     state.tickets["K-1"].stage = "ready_to_dispatch"
     svc = publisher(state, commands, forge, workspace)
     commands.record_note("K-1", "harness", "ppdev", "ok:" + "0" * 40)  # an older commit passed
-    with pytest.raises(PublishBlocked, match="has not passed in pp-dev"):
+    with pytest.raises(PublishBlocked, match="has not passed its PokeRun"):
         svc.open_pull_request("K-1", confirm=True)
     assert workspace.pushed == [] and forge.opened == []
 
@@ -228,7 +228,7 @@ def test_a_follow_up_needs_the_commit_to_have_passed_in_pp_dev_and_a_confirm(boa
     with pytest.raises(PublishBlocked, match="explicit confirm"):
         svc.open_pull_request("K-1", confirm=False)
     commands.record_note("K-1", "harness", "ppdev", "ok:" + "0" * 40)
-    with pytest.raises(PublishBlocked, match="has not passed in pp-dev"):
+    with pytest.raises(PublishBlocked, match="has not passed its PokeRun"):
         svc.open_pull_request("K-1", confirm=True)
     assert ws.pushed == []
 

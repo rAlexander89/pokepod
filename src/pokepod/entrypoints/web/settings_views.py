@@ -27,6 +27,15 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/pokerun")
+    async def save_pokerun_approval(request: Request):
+        form = await request.form()
+        on = form.get("approval") == "yes"
+        container.set_pokerun_approval(on)
+        msg = ("Saved. No PokeRun runs until you approve its plan." if on else
+               "Saved. A PokeRun runs the configured test command without asking.")
+        return RedirectResponse(f"/settings?msg={quote(msg)}#pokerun", status_code=303)
+
     @app.post("/settings/automation")
     async def save_automation(request: Request):
         form = await request.form()

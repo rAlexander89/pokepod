@@ -7,7 +7,9 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
+from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
@@ -16,13 +18,15 @@ from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.viewmodels.board import when
+from pokepod.entrypoints.web.viewmodels.pipeline import PipelineCommands
+from pokepod.entrypoints.web.viewmodels.pokerun import pokerun_card
 from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel
 from pokepod.entrypoints.web.viewmodels.status import running_on
 
 SEND_BACK_STAGES = ("in_dev", "pr_open", "ready_for_qa")
 
 
-def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[dict]:
+def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str, waits: bool = False) -> list[dict]:
     """The status chips of a ticket page, each naming its owner: Jira's status, Pokepod's stage, and the org's pull
     request. Each is {owner, text, state, title, href}."""
     import re
@@ -30,7 +34,7 @@ def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[d
     running = running_on(activity.snapshot(), key)
     chips = [{"owner": "jira", "text": jira, "state": stage_view.jira_state(jira), "title": f"Jira: {jira}", "href": ""},
              {"owner": stage_view.owner_of(stage), "text": stage_view.stage_short(stage), "title": stage_view.stage_chip(stage),
-              "state": stage_view.stage_state(stage, running=running, flagged=bool(t.get("flag_list"))), "href": ""}]
+              "state": stage_view.stage_state(stage, running=running, flagged=bool(t.get("flag_list")) or waits), "href": ""}]
     if pr_url:
         number = re.search(r"/pull/(\d+)", pr_url)
         state = review.state(s.tickets.last_note(key, review.STATE))
@@ -40,6 +44,21 @@ def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[d
         chips.append({"owner": "github", "text": f"{pr}: {word}", "state": stage_view.pr_state(word, state.get("decision")),
                       "title": f"GitHub {pr}: {word}", "href": pr_url})
     return chips
+
+
+POKERUN_KINDS = (pokerun_rules.PLAN_NOTE, pokerun_rules.APPROVED_NOTE, pokerun_rules.RESULT_NOTE, integration.NOTE)
+
+
+def pokerun_words(event: dict) -> str:
+    """A PokeRun note in the history, in words: the note itself is the plan or result as data."""
+    kind = event["kind"]
+    if kind == pokerun_rules.PLAN_NOTE:
+        return "Plan changed by you" if event["actor"] == "user" else "Plan written"
+    if kind == pokerun_rules.APPROVED_NOTE:
+        return "Plan approved"
+    if kind == integration.NOTE:
+        return f"Passed at {(event['detail'] or '')[3:11]}"
+    return "Run passed" if '"ok": true' in (event["detail"] or "") else "Run failed"
 
 
 def full_comment(event: dict, comments: list[dict]) -> str:
@@ -72,6 +91,7 @@ class TicketViewModel(ViewModel):
     plan_missing: bool = False  # before dev, and neither product nor staff has said anything: "No plan yet"
     plan: dict | None = None  # the plan to approve, while the ticket is in plan review
     approved: dict | None = None  # the last approval of a plan: who, when
+    pokerun: dict | None = None  # the PokeRun plan and its result, from QA approved onwards
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
     other: str | None = None
     chips: list = field(default_factory=list)  # [{text, world, href?}]: each says whose status it is
@@ -99,7 +119,9 @@ class TicketViewModel(ViewModel):
             for e in events:
                 if e["kind"] == "auto_start":
                     who = (e["detail"] or "").rsplit("-", 1)[0]
-                    e["detail"] = ("pp-dev check" if e["detail"] == "pp-dev" else f"{stage_view.agent_name(who)} run") + " started automatically"
+                    e["detail"] = ("PokeRun" if e["detail"] == "pp-dev" else f"{stage_view.agent_name(who)} run") + " started automatically"
+                elif e["kind"] in POKERUN_KINDS:
+                    e["detail"] = pokerun_words(e)
             noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
                      or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
@@ -128,6 +150,7 @@ class TicketViewModel(ViewModel):
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
             status = status_for_ticket(s, settings, key)
+            tried = pokerun_card(s, settings, key, stage)
             started = notice.startswith("Started the ")
             if started and status["kind"] != "running":
                 notice = ""  # the run is over: the status line says how it went
@@ -150,7 +173,8 @@ class TicketViewModel(ViewModel):
                 notice_transient=started and bool(notice), stages=stage_view.progress(stage), title=key, failures=failures,
                 plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
-                chips=ticket_chips(t, stage, pr_url, s, key), org_pr=bool(pr_url),
+                chips=ticket_chips(t, stage, pr_url, s, key, waits=bool(tried and tried["waits"])), org_pr=bool(pr_url),
+                pokerun=tried,
                 mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
                          "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},
                 history_filter=history.lower(), history_sources=[(n, c) for n, c in counts.items()], history_note=fallback,
@@ -193,6 +217,38 @@ class TicketViewModel(ViewModel):
             return "Sent back to refinement. Product and staff read your note on their next run."
         except BoardError as e:
             return str(e)
+
+    @staticmethod
+    def approve_pokerun(container, key: str, seen: str, confirm: str) -> str:
+        """Record the approval of the plan the person read, and start the run."""
+        settings = container.settings()
+        try:
+            with container.session() as s:
+                s.integration(settings).approve(key, settings.test_cmd, seen=seen, confirm=confirm == "yes")
+        except (BoardError, RuntimeError) as e:
+            return str(e)
+        started = PipelineCommands(container).pokerun(key)
+        return started if started.startswith("Started") else f"PokeRun plan approved. {started}"
+
+    @staticmethod
+    def edit_pokerun(container, key: str, commands: str, left_out: list, timeout: str) -> str:
+        settings = container.settings()
+        try:
+            with container.session() as s:
+                s.integration(settings).edit(key, settings.test_cmd, text=commands, left_out=left_out, timeout=timeout)
+        except (BoardError, RuntimeError) as e:
+            return str(e)
+        return "PokeRun plan saved. It runs once you approve it."
+
+    @staticmethod
+    def send_back_pokerun(container, key: str, reason: str) -> str:
+        settings = container.settings()
+        try:
+            with container.session() as s:
+                s.integration(settings).send_back(key, reason)
+        except (BoardError, RuntimeError) as e:
+            return str(e)
+        return "Sent back to QA. QA reads your reason on its next run."
 
     @staticmethod
     def answer(container, key: str, answer: str) -> None:

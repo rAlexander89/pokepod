@@ -375,8 +375,10 @@ class Session:
                                 passes=self.passes(s))
 
     def integration(self, s: Settings) -> IntegrationService:
+        protected = (str(self._c.db_path), str(self._c.config_path))
         return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
-                                  tests=ShellTestRunner(s.runs_dir), notices=self._c._notice_log)
+                                  tests=ShellTestRunner(s.runs_dir, protected), notices=self._c._notice_log,
+                                  approval=s.pokerun_approval, clock=self._c.clock)
 
     def publish(self, s: Settings) -> PublishService:
         link = s.link()
@@ -557,6 +559,12 @@ class Container:
         c.set_claude_code_access(enabled)
         self.save_config(c)
 
+    def set_pokerun_approval(self, enabled: bool) -> None:
+        """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
+        c = self.config()
+        c.set_pokerun_approval(enabled)
+        self.save_config(c)
+
     def set_automation(self, preset: str, steps: list | tuple = ()):
         """Save which steps the loop starts by itself. The next cycle reads it, so no restart is needed."""
         c = self.config()
@@ -621,6 +629,7 @@ class Container:
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
+            pokerun_approval=c.agents.pokerun_approval is True,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
             commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1))
@@ -762,10 +771,10 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_pass(automation=s.automation)
 
-        def try_in_pp_dev(key: str) -> None:
+        def pokerun(key: str) -> None:
             with self.session() as session:
                 passed = session.integration(s).try_ticket(key, s.test_cmd)
-            self.log.log(f"{key}: {'passed' if passed else 'needs you after being tried'} in pp-dev")
+            self.log.log(f"{key}: PokeRun {'passed' if passed else 'did not pass: see the ticket'}")
 
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, try_in_pp_dev=try_in_pp_dev)
+                              auto_pass=auto_pass, pokerun=pokerun)

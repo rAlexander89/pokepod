@@ -129,6 +129,8 @@ history.replaceState(null, '', location.pathname);
 </section>
 {% endif %}
 
+{% if pokerun %}{% include "_pokerun.html" %}{% endif %}
+
 {% if ticket.flag_list %}
 <div class="callout">
   <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}
@@ -259,7 +261,7 @@ history.replaceState(null, '', location.pathname);
         {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
         {%- else -%}{{ v|role_words }}{%- endif -%}
       {%- endmacro %}
-      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen','auto_start':'Automation','research_started':'Research','adopted':'Adopted'} %}
+      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen','auto_start':'Automation','research_started':'Research','adopted':'Adopted','pokerun_plan':'PokeRun','pokerun_approved':'PokeRun','pokerun_result':'PokeRun','ppdev':'PokeRun'} %}
       {% for e in events[:8] %}
       <div class="item">
         <div><b>{{ kinds.get(e.kind, e.kind) }}</b> {{ chip(e.source, e.source|lower, compact=true) }} <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span></div>

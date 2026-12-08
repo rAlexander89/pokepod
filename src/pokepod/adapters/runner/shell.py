@@ -123,45 +123,52 @@ class ScopedShell:
             argv = self._argv(step, home)
         except FileNotFoundError as e:
             return {"output": f"{e}\n", "exit_code": 127, "timed_out": False, "capped": False}
-        proc = subprocess.Popen(argv, cwd=self._wt, env=scrubbed_env(home=home, path=self._path), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-        buf, total, capped = bytearray(), [0], threading.Event()
+        return run_bounded(argv, cwd=self._wt, env=scrubbed_env(home=home, path=self._path), timeout=timeout,
+                           tail=self._tail, max_bytes=self._max_bytes)
 
-        def kill() -> None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)  # the whole group: the command and everything it started
-            except (ProcessLookupError, PermissionError):
-                pass
 
-        def read() -> None:
-            while chunk := proc.stdout.read(65536):
-                total[0] += len(chunk)
-                buf.extend(chunk)
-                keep = self._tail * 4  # a character is at most 4 bytes
-                if len(buf) > 2 * keep:
-                    del buf[:-keep]
-                if total[0] > self._max_bytes:
-                    capped.set()
-                    kill()
-                    return
+def run_bounded(argv: list[str], *, cwd: Path, env: dict | None, timeout: float, tail: int, max_bytes: int) -> dict:
+    """Run one program in its own process group, with a time limit and an output cap that kill the whole group.
+    `env` None keeps the caller's environment. Returns {output, exit_code, timed_out, capped}."""
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+    buf, total, capped = bytearray(), [0], threading.Event()
 
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        timed_out = False
+    def kill() -> None:
         try:
-            code = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            kill()
-            code = proc.wait()
-        kill()  # anything it left running in the background goes too
-        reader.join(5)
-        text = buf.decode(errors="replace")
-        if timed_out:
-            text += f"\n[killed: still running after {timeout:g}s]\n"
-        if capped.is_set():
-            text += f"\n[killed: more than {self._max_bytes // (1024 * 1024)} MiB of output]\n"
-        return {"output": text, "exit_code": None if timed_out else code, "timed_out": timed_out, "capped": capped.is_set()}
+            os.killpg(proc.pid, signal.SIGKILL)  # the whole group: the command and everything it started
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def read() -> None:
+        while chunk := proc.stdout.read(65536):
+            total[0] += len(chunk)
+            buf.extend(chunk)
+            keep = tail * 4  # a character is at most 4 bytes
+            if len(buf) > 2 * keep:
+                del buf[:-keep]
+            if total[0] > max_bytes:
+                capped.set()
+                kill()
+                return
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    timed_out = False
+    try:
+        code = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill()
+        code = proc.wait()
+    kill()  # anything it left running in the background goes too
+    reader.join(5)
+    text = buf.decode(errors="replace")
+    if timed_out:
+        text += f"\n[killed: still running after {timeout:g}s]\n"
+    if capped.is_set():
+        text += f"\n[killed: more than {max_bytes // (1024 * 1024)} MiB of output]\n"
+    return {"output": text, "exit_code": None if timed_out else code, "timed_out": timed_out, "capped": capped.is_set()}
 
 
 def repo_file_names(path: str) -> list[str]:

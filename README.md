@@ -6,7 +6,7 @@ You decide when a pull request goes to your organization.
 
 ```
 org Jira (your tickets) -> your internal board -> refinement -> dev -> bot review and QA
-  -> tried together on pp-dev -> you press "Dispatch PR" -> the org reviews and merges
+  -> PokeRun (tried together) -> you press "Dispatch PR" -> the org reviews and merges
 ```
 
 Pocket Pod never merges and never deploys. Nothing reaches your organization's repo until you dispatch it.
@@ -24,7 +24,7 @@ Each ticket moves through these stages. Agents move it forward; only you move it
 | `pr_open` / `pr_in_review` | PR review | Reads the branch's diff and approves or sends it back with reasons. |
 | `ready_for_perf_review` | performance review | Reads the diff for performance problems. |
 | `ready_for_qa` | QA | Runs the app and the tests, checks the acceptance criteria, writes regression tests. |
-| `qa_approved` | the harness | Tries the ticket together with the others that passed, on `pp-dev`, and runs your tests there. |
+| `qa_approved` | the harness (and you, if you turn approval on) | **PokeRun**: a test run in the Pokepod sandbox (see below). |
 | `ready_to_dispatch` | PR agent, then you | It passed everything. The PR agent writes the pull request's title and description. You press **Dispatch PR**. |
 | `dispatched` | PR agent, the org | The pull request is open on your org's repo. The PR agent answers its reviewers (see below). |
 | `done` | the org | The org merged it. Pocket Pod notices and closes the ticket. |
@@ -68,10 +68,25 @@ The rules behind it:
   back says "Waiting for planning" and the ticket page's Plan section has a **Run planning** button. Tickets already
   in dev or past it are not pulled back. Set `agents.plan_for_ready_tickets` to `false` to let dev take them as before.
 - **One branch per ticket,** `pp-<KEY>`, made from a freshly fetched `main`.
-- **`pp-dev`** is a local branch that is never pushed. It is rebuilt from `main` on every check, and each finished
-  ticket is merged on top of the ones that already passed. If two tickets collide, or your tests fail on the
-  combination, the ticket is flagged for you and the notice names both tickets.
-- **Three approvals at the current commit** (PR review, performance review, QA) before a ticket is tried on `pp-dev`.
+- **PokeRun** is a test run in the Pokepod sandbox. Your ticket is merged with the other approved tickets on a local
+  branch that is never pushed, and the tests run there. The branch is rebuilt from `main` for every run (its git name is
+  still `pp-dev`). If two tickets collide, or a command fails on the combination, the ticket is flagged for you and the
+  notice names the command and the tickets.
+- **Every PokeRun has a plan,** shown on the ticket from QA approved on: `main`'s commit and the passed tickets merged in
+  (with their commits), the commands, their time limit (an hour unless you change it), what counts as a pass, and that no
+  app or data is set up. After a run, each command shows its exit code, duration and the end of its output.
+- **Approving the plan is optional,** and off by default (**Settings, PokeRun**, or `agents.pokerun_approval`).
+  - Off: the run starts by itself where automation allows it, or from **Run PokeRun**. It runs `agents.test_cmd` and
+    nothing else. No click, but you see what ran only afterwards.
+  - On: nothing runs until you press **Approve and run**. **Edit plan** changes the commands, adds some, or leaves a
+    ticket out; **Send back to QA** needs a reason. If the ticket's commit, the passed tickets, `main` or the commands
+    change after you approve, the approval is not used and the card says what changed. A run uses up its approval.
+    You trade one click per ticket for control over what runs on your machine.
+  - Only you add commands: no agent writes any part of a plan. `agents.test_cmd` runs in a shell as your user, as it
+    always has. A command you add or change runs without a shell, under the rules of `run_command` (no pushes, no pipes
+    or redirects, nothing outside the checkout) and, on macOS, its sandbox: no network unless you put `[network]` in
+    front of it.
+- **Three approvals at the current commit** (PR review, performance review, QA) before a ticket gets its PokeRun.
   A new commit makes earlier approvals stale.
 - **Fetch only when it matters.** Your org's `main` is fetched when a ticket's branch is created, when you dispatch,
   and when an open pull request is behind main or conflicts with it.
@@ -87,7 +102,7 @@ The rules behind it:
   a reviewer wrote, the PR agent decides:
   - **Worth acting on:** it writes the feedback on the internal ticket ("Review feedback to address: ..."), and sends
     the ticket back to `in_refinement`. Product and staff plan only those changes, dev builds them, and the ticket runs
-    the usual review, QA and pp-dev again. A failing required check is handled the same way.
+    the usual review, QA and PokeRun again. A failing required check is handled the same way.
   - **Not worth acting on:** it replies to the reviewer with its reason, politely and specifically.
   When the ticket is back at `ready_to_dispatch`, pokepod pushes the new commits to the **same** pull request (never a
   second one), comments on it, and asks the people who reviewed to look again. If main moves and the pull request falls
@@ -158,7 +173,7 @@ The rules behind it:
 
 - A Mac (what it is built and tested on). Linux should work. Windows is not supported yet: some of the code uses Unix-only calls, so try WSL.
 - Python 3.11 or newer
-- git 2.38 or newer (the `pp-dev` check uses `git merge-tree --write-tree`)
+- git 2.38 or newer (updating a branch from main uses `git merge-tree --write-tree`)
 - [Claude Code](https://claude.com/claude-code), signed in. The agents run through it.
 - The Atlassian MCP connected in your Claude session, to read your tickets
 - Optional: the `gh` CLI signed in (to open GitHub pull requests), or a GitLab token
@@ -302,12 +317,13 @@ start on its own. Every automatic run spends your tokens.
 
 - **Manual** (the default): nothing starts by itself.
 - **Autopilot between my decisions**: you start research, approve the plan and press Dispatch. Dev, the PR and performance
-  reviews, QA, the pp-dev check, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
+  reviews, QA, the PokeRun, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
   start research, product and staff take their turns until the plan is ready. Triage stays manual, so a flag stays yours.
 - **Custom**: tick each step.
 
 **Plan approval** and **Dispatch** are always yours; no setting makes them automatic. (`agents.plan_approval: false`, if you
-set it yourself, still sends a finished plan straight to dev.)
+set it yourself, still sends a finished plan straight to dev.) With `agents.pokerun_approval` on, **you approve the PokeRun
+plan** is a third step that is yours; it is off by default, so autopilot runs the PokeRun without a click.
 
 The loop only works on tickets in the active sprint that Pokepod planned or built (the PR agent also follows a pull request
 Pokepod opened after its sprint ends). A ticket that reached development or review some other way, such as with a pull

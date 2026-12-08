@@ -74,6 +74,21 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def plan_changes(key: str, text: str = Form("")):
         return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.request_plan_changes(container, key, text))}")
 
+    @app.post("/board/ticket/{key}/pokerun/approve")
+    def approve_pokerun(key: str, seen: str = Form(""), confirm: str = Form("")):
+        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.approve_pokerun(container, key, seen, confirm))}")
+
+    @app.post("/board/ticket/{key}/pokerun/edit")
+    def edit_pokerun(key: str, commands: str = Form(""), timeout: str = Form(""), layer: list[str] = Form([]),
+                     offered: list[str] = Form([])):
+        left_out = [k for k in offered if k not in layer]
+        notice = TicketViewModel.edit_pokerun(container, key, commands, left_out, timeout)
+        return redirect(f"/board/ticket/{key}?notice={quote(notice[:600])}#pokerun")
+
+    @app.post("/board/ticket/{key}/pokerun/send-back")
+    def send_back_pokerun(key: str, reason: str = Form("")):
+        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.send_back_pokerun(container, key, reason))}")
+
     @app.post("/board/ticket/{key}/answer")
     def answer_flag(key: str, answer: str = Form("")):
         TicketViewModel.answer(container, key, answer)

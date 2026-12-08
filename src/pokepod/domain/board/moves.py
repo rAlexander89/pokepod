@@ -43,7 +43,7 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Actor.HARNESS, Stage.READY_FOR_PERF_REVIEW, Stage.READY_FOR_QA),
     (Role.PERF_REVIEW, Stage.READY_FOR_PERF_REVIEW, Stage.READY_FOR_QA),
     (Role.PERF_REVIEW, Stage.READY_FOR_PERF_REVIEW, Stage.IN_DEV),
-    (Actor.HARNESS, Stage.QA_APPROVED, Stage.READY_TO_DISPATCH),  # it passed in pp-dev
+    (Actor.HARNESS, Stage.QA_APPROVED, Stage.READY_TO_DISPATCH),  # it passed its PokeRun
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.DISPATCHED),  # the person dispatched it
     (Actor.HARNESS, Stage.READY_TO_DISPATCH, Stage.IN_DEV),  # main moved on and the branch no longer applies
     (Actor.HARNESS, Stage.DISPATCHED, Stage.DONE),  # the org merged the pull request

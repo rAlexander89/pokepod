@@ -62,6 +62,20 @@
   })();
 </script>
 {% endif %}
+{% if pokerun_explain is defined and pokerun_explain %}
+<div class="panel" id="pokerun" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>PokeRun</b><span class="muted" style="font-size:12px">core</span></div>
+  <div style="margin-top:2px">{{ 'You approve each plan before it runs.' if pokerun_approval else 'Runs without asking, with your configured test command.' }}</div>
+  <p class="muted" style="margin:8px 0 0">{{ pokerun_explain }} The plan is shown on the ticket either way.</p>
+  <form method="post" action="/settings/pokerun" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 4px">
+      <input type="checkbox" name="approval" value="yes" {% if pokerun_approval %}checked{% endif %}>Approve each PokeRun plan before it runs</label>
+    <p class="muted" style="font-size:12px;margin:0 0 10px 24px">On: you can read, edit and send back the plan, and each ticket waits for your click.
+      Off: nothing waits, and the plan cannot be edited.</p>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
 {% if concurrency is defined and concurrency %}
 <div class="panel" id="concurrency" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Concurrency</b><span class="muted" style="font-size:12px">core</span></div>
