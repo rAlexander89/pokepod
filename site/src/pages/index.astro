@@ -3,6 +3,7 @@ import { Image } from "astro:assets";
 import board from "../assets/board.png";
 import InstallCode from "../components/InstallCode.astro";
 import pipeline from "../assets/pipeline.png";
+import review from "../assets/review.png";
 import sprint from "../assets/sprint.png";
 import sample from "../data/sample.json";
 import Base from "../layouts/Base.astro";
@@ -29,9 +30,9 @@ const path = [
   description="A technical pod on your machine that takes your tickets from Ready for dev to In review. Open source.">
   <section class="hero">
     <div class="wrap">
-      <div class="top">
-        <div>
+      <div class="intro">
       <h1>Approve the plan and let the agents rip!</h1>
+        <div>
       <p class="lead">Pokepod is a technical pod that works your tickets in its own space on your machine. You approve
         the plan and the PR, and answer questions along the way.</p>
       <div class="actions">
@@ -118,6 +119,29 @@ const path = [
     </figure>
   </section>
 
+  <section class="wrap" id="reviews">
+    <h2>Keep your team's pull requests moving</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">A pull request waiting on you holds up your whole team. Turn on <b>Reviews</b> and Pokepod has a draft
+          ready before you get to it.</p>
+        <ul>
+          <li><b>PR Review bot</b> polls between a time you set (default 7AM to 6PM).</li>
+          <li><b>It drafts the review.</b> Each comment sits on the line of the diff it is about.</li>
+          <li><b>You decide.</b> Edit or drop any comment, then approve, request changes, or comment without blocking.</li>
+          <li><b>Nothing is posted without you.</b> It reaches GitHub when you press <b>Post review</b>.</li>
+        </ul>
+        <p class="honest">The reviewer reads the diff, title and description, which are sent to Claude. It does not see the
+          rest of the code or run it.</p>
+      </div>
+      <figure>
+        <a href={review.src}><Image src={review} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="A drafted review: two comments placed on lines of a diff, then the choice to approve, request changes or comment, and a Post review button." /></a>
+        <figcaption>A made-up pull request.</figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section class="wrap" id="path">
     <h2>From ticket to pull request</h2>
     <ol class="path">
@@ -132,7 +156,7 @@ const path = [
   </section>
 
   <section class="wrap" id="telemetry">
-    <h2>Make the agents better. Keep your code.</h2>
+    <h2>Make the agents better. Keep your code private.</h2>
     <p>You get a record of every ticket Pocket Pod plans: the kind of work, the models and the tokens. You also have the
       option to share it with us, which is off until you say yes.</p>
     <p><b>Why share it?</b> It shows us which models do best on each kind of work and where our token predictions miss,
@@ -184,11 +208,21 @@ const path = [
     background-image: radial-gradient(55% 55% at 0% 100%, #e6e2c8, transparent 70%),
       radial-gradient(70% 70% at 100% 85%, #a593b4, transparent 70%);
   }
-  h1 { font-size: clamp(2.4rem, 5vw, 3.7rem); letter-spacing: -.04em; line-height: 1.04; max-width: 17ch; margin-bottom: 22px; }
-  .top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 450px); gap: 40px; align-items: center; margin-bottom: 44px; }
+  h1 { font-size: clamp(2.1rem, 4.6vw, 3.7rem); letter-spacing: -.04em; line-height: 1.04; max-width: 17ch; margin-bottom: 22px; }
+  .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 450px); gap: 40px; align-items: start; margin-bottom: 44px; }
+  /* the headline takes its own row, so the paragraph and "Install it" start on the same line */
+  .intro h1 { grid-column: 1 / -1; margin-bottom: 0; }
+  .intro { row-gap: 22px; }
+  .intro p.lead { margin-top: 0; }
+  .intro { --lead: clamp(1.05rem, 1.8vw, 1.28rem); }
+  /* side by side, the box's top meets the top of the paragraph's letters, and "Install it" sits above it */
+  @media (min-width: 700px) {
+    .quick { position: relative; margin-top: calc(var(--lead) * .42); }
+    .quick h2 { position: absolute; bottom: 100%; left: 0; }
+  }
   .quick h2 { font-size: 1.2rem; margin-bottom: 12px; }
   .quick p { font-size: .88rem; margin: 12px 0 0; }
-  .lead { font-size: clamp(1.05rem, 1.8vw, 1.28rem); max-width: 58ch; }
+  .lead { font-size: var(--lead); line-height: 1.6; max-width: 58ch; }
   .stacked { text-align: center; line-height: 1.35; padding-inline: 28px; }
   .stacked small { display: block; font-size: .8rem; font-weight: 500; color: #d9d5ec; margin-top: 2px; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 14px; }
@@ -211,7 +245,9 @@ const path = [
   .path li.team { background: var(--sage); border-color: var(--sage); }
   .path li.team p, .path li.team .who { color: var(--sage-ink); }
 
-  #pod, #board, #path, #telemetry { margin-top: 112px; }
+  #pod, #board, #reviews, #path, #telemetry { margin-top: 112px; }
+  .reviews { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; margin-top: 28px; }
+  .reviews ul { list-style: none; margin: 24px 0; padding: 0; display: grid; gap: 16px; }
   .shots figure { margin: 28px 0 36px; }
 
   /* your team's statuses are plain; the one filled block is the stretch pokepod works */
@@ -263,12 +299,17 @@ const path = [
   .star .actions { justify-content: center; margin-bottom: 0; }
 
   .install { margin-top: 104px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; }
+  /* side by side down to a small window; only a phone or a narrow one stacks them */
   @media (max-width: 960px) {
-    .top { grid-template-columns: minmax(0, 1fr); }
+    .intro { grid-template-columns: minmax(0, .84fr) minmax(0, 1fr); column-gap: 24px; }
+    .intro { --lead: 1rem; }
+  }
+  @media (max-width: 699px) {
+    .intro { grid-template-columns: minmax(0, 1fr); }
   }
 
   @media (max-width: 860px) {
-    .path li, .compare, .install, .systems, .lane { grid-template-columns: minmax(0, 1fr); }
+    .path li, .compare, .install, .systems, .lane, .reviews { grid-template-columns: minmax(0, 1fr); }
     .facts { gap: 12px; }
   }
 </style>
