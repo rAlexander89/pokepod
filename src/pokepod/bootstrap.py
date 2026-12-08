@@ -949,6 +949,11 @@ class Container:
     def check_repo(link):
         return integrations.check_repo(link)
 
+    def check_board(self, link, reader):
+        """The one board check: `pokepod check` and the Links page both ask here."""
+        return integrations.check_board_link(link, reader,
+                                             lambda: integrations.atlassian_connection(self.claude_bin()))
+
     def trigger_pipeline(self, fetch_changelog: Callable[[str], dict],
                          search_keys: Callable[[], list[str]]) -> TriggerPipeline:
         """Jira webhook and poll triggers, routed to the supervisor. It has its own stores in the database file."""

@@ -105,7 +105,7 @@ def cmd_check(args) -> int:
         failures += not res.ok
         print(f"{'ok  ' if res.ok else 'FAIL'} repo  {r.name}: {res.detail}")
     for b in c.boards:
-        res = jira.check_board(b)
+        res = container.check_board(b, jira)
         failures += not res.ok
         print(f"{'ok  ' if res.ok else 'FAIL'} board {b.provider} {b.ref}: {res.detail}")
     if not c.repos and not c.boards:
