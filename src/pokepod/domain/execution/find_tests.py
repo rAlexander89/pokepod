@@ -1,4 +1,4 @@
-"""Which command runs a repo's tests, read from the files at its root. Pure.
+"""How to set up, test and start a repo, read from the files at its root. Pure.
 
 It only ever answers with a command from the fixed list here: nothing written in the repo becomes part of the command.
 A command a person typed in Settings always wins; this is for when they typed none.
@@ -11,6 +11,7 @@ import re
 from typing import Callable, Iterable
 
 UNSET = ("", "make test")  # nobody chose: empty, or the value every new config starts with
+OFF = "none"  # typed in Settings: do not install, or do not start an app
 
 _NO_TEST_YET = "no test specified"  # what `npm init` puts in package.json until someone writes a real script
 
@@ -59,3 +60,47 @@ def _python(have: set, read: Callable[[str], str]) -> bool:
                                                                "requirements-dev.txt")):
         return True
     return "tests" in have and bool(have & {"pyproject.toml", "setup.py", "requirements.txt"})
+
+
+# only what a lock file pins: an install never picks up a version nobody locked
+_LOCKED = (("pnpm-lock.yaml", "pnpm install --frozen-lockfile"), ("yarn.lock", "yarn install --frozen-lockfile"),
+           ("bun.lockb", "bun install --frozen-lockfile"), ("bun.lock", "bun install --frozen-lockfile"),
+           ("package-lock.json", "npm ci"), ("npm-shrinkwrap.json", "npm ci"))
+
+
+def install(names: Iterable[str]) -> str:
+    """The command that fetches the repo's dependencies into a fresh checkout, or "" when its tools do that themselves
+    (Go, Rust, Gradle, Maven, uv) or it cannot be told (plain pip)."""
+    have = set(names)
+    if "package.json" in have:
+        return next((command for lock, command in _LOCKED if lock in have), "npm install --no-package-lock")
+    for marker, command in (("poetry.lock", "poetry install"), ("Gemfile.lock", "bundle install"), ("mix.exs", "mix deps.get")):
+        if marker in have:
+            return command
+    return ""
+
+
+def app(names: Iterable[str], read: Callable[[str], str]) -> str:
+    """The command that starts the repo's app on {port}, or "". The port is also given as the PORT variable."""
+    have = set(names)
+    if "package.json" in have:
+        try:
+            scripts = json.loads(read("package.json"))["scripts"]
+            name = next(n for n in ("dev", "start") if isinstance(scripts.get(n), str) and scripts[n].strip())
+        except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+            return ""
+        manager = next((m for lock, m in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lockb", "bun"),
+                                          ("bun.lock", "bun")) if lock in have), "npm")
+        words = set(re.split(r"[\s&|;]+", scripts[name]))
+        flags = ""
+        if words & {"vite", "astro", "nuxt", "nuxi", "ng"}:  # these listen on "localhost" only unless told an address
+            flags = "--port {port} --host 127.0.0.1"
+        elif "next" in words:
+            flags = "--port {port}"
+        if flags and manager == "npm":
+            flags = "-- " + flags
+        return " ".join(x for x in (manager, "run", name, flags) if x)
+    if "manage.py" in have:
+        runner = "uv run " if "uv.lock" in have else "poetry run " if "poetry.lock" in have else ""
+        return f"{runner}python3 manage.py runserver 127.0.0.1:{{port}}"
+    return ""

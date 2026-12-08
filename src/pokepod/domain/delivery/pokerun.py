@@ -37,8 +37,10 @@ CONFIGURED = "configured"  # the configured test command, run as your own user, 
 YOURS = "you"  # a command a person added or changed in the plan: it goes through the command policy and the sandbox
 
 
-def command_check(command: str, *, test_cmd: str, network: bool = False, timeout: int = TIMEOUT) -> dict:
-    configured = bool(test_cmd.strip()) and command.strip() == test_cmd.strip()
+def command_check(command: str, *, test_cmd: str, network: bool = False, timeout: int = TIMEOUT,
+                  install_cmd: str = "") -> dict:
+    # the test command and the install before it are the project's own setup: both run the same way
+    configured = bool(command.strip()) and command.strip() in (test_cmd.strip(), install_cmd.strip())
     return {"kind": "command", "command": command.strip(), "timeout": int(timeout),
             "network": True if configured else bool(network), "source": CONFIGURED if configured else YOURS}
 
@@ -48,8 +50,9 @@ def browser_check(targets: list, *, source: str = YOURS) -> dict:
     return {"kind": "browser", "targets": browser.targets(targets), "timeout": BROWSER_TIMEOUT, "source": source}
 
 
-def default_checks(test_cmd: str, browser_targets: list | None = None) -> list[dict]:
-    checks = [command_check(test_cmd, test_cmd=test_cmd)] if test_cmd.strip() else []
+def default_checks(test_cmd: str, browser_targets: list | None = None, install_cmd: str = "") -> list[dict]:
+    commands = [install_cmd, test_cmd] if test_cmd.strip() else []  # the checkout is fresh: install, then test
+    checks = [command_check(c, test_cmd=test_cmd, install_cmd=install_cmd) for c in commands if c.strip()]
     return checks + ([browser_check(browser_targets, source=FROM_QA)] if browser_targets else [])
 
 
@@ -70,15 +73,15 @@ def needs(plan: dict) -> str:
 
 
 def build(*, head: str, base: dict, passed: list[tuple[str, str]], test_cmd: str, edit: dict | None = None,
-          browser_targets: list | None = None, can_browse: bool = False) -> dict:
+          browser_targets: list | None = None, can_browse: bool = False, install_cmd: str = "") -> dict:
     """The plan for one ticket. `passed` is (key, commit) of the tickets that already passed, in merge order. `edit` is
     what a person changed: {"checks": [...], "left_out": [keys]}. `browser_targets` are the pages QA checked in a browser;
     `can_browse` says the project has an app to start for a browser check."""
     left_out = sorted(set((edit or {}).get("left_out") or ()))
-    default = default_checks(test_cmd, browser_targets if can_browse else None)
+    default = default_checks(test_cmd, browser_targets if can_browse else None, install_cmd)
     checks = default
     if edit:  # who may run a command how is decided again from today's config, never taken from what was stored
-        checks = [command_check(c["command"], test_cmd=test_cmd, network=c.get("network") is True,
+        checks = [command_check(c["command"], test_cmd=test_cmd, install_cmd=install_cmd, network=c.get("network") is True,
                                 timeout=c.get("timeout") or TIMEOUT)
                   for c in edit.get("checks") or () if c.get("kind", "command") == "command"]
         checks += [browser_check(c["targets"], source=FROM_QA if c.get("source") == FROM_QA else YOURS)

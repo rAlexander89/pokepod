@@ -65,7 +65,9 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     @app.post("/settings/project")
     async def save_project_commands(request: Request):
         form = await request.form()
-        container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")))
+        install = form.get("install_cmd")  # a form without the field leaves it as it is
+        container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")),
+                                       None if install is None else str(install))
         return RedirectResponse(f"/settings?msg={quote('Saved. The next run uses these commands.')}#project", status_code=303)
 
     @app.post("/settings/pokerun")

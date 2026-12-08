@@ -71,6 +71,7 @@ class ModelConfig:
 class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
+    install_cmd: str = ""  # fetches dependencies into a fresh checkout. Empty: found in the repo. "none": never
     model: str = "claude-sonnet-5-5"  # Claude model for agent runs
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
@@ -176,9 +177,10 @@ class Config:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
 
-    def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None) -> None:
+    def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
+                             install_cmd: str | None = None) -> None:
         """How to test and start the repo being worked on. None leaves a value as it is; an empty text clears it."""
-        given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url}
+        given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url, "install_cmd": install_cmd}
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:

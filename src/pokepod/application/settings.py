@@ -25,6 +25,7 @@ class Settings:
     repos: tuple[RepoSettings, ...] = ()
     runs_dir: Path = Path("pokepod-runs")
     test_cmd: str = ""
+    install_cmd: str = ""  # for the PokeRun's checkout; "" when there is nothing to install
     app_cmd: str = ""
     app_url: str = ""
     regression_url: str = ""

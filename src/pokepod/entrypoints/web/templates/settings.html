@@ -65,13 +65,17 @@
 {% if project is defined and project %}
 <div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
-  <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds the test command itself; the rest is optional. These run on this machine as you.</p>
+  <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds these in your repo; type only to change one. They run on this machine as you.</p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="{{ project.runs or 'npm test, pytest, make test' }}">
     <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.test_cmd %}Agents run your command. Clear it to have Pokepod find one in your repo.{% elif project.found %}Agents run <code>{{ project.found }}</code>, found in your repo. Type here only to use something else.{% else %}No test command found in your repo yet.{% if project.runs %} Agents will try <code>{{ project.runs }}</code>.{% endif %} Type the one you use.{% endif %}</p>
-    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app (optional, for browser checks; {port} is replaced)</label>
-    <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="npm run dev -- --port {port}">
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="install_cmd">Install dependencies</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="install_cmd" name="install_cmd" value="{{ project.install_cmd }}" placeholder="{{ project.install_found or 'nothing to install' }}">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.install_cmd == 'none' %}Nothing is installed.{% elif project.install_cmd %}Your command runs before tests and the app, in each fresh copy.{% elif project.install_found %}<code>{{ project.install_found }}</code> runs before tests and the app, in each fresh copy. Type <code>none</code> to stop it.{% else %}Nothing found to install. Type a command if your tests need one.{% endif %}</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app ({port} is replaced)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="{{ project.app_found or 'npm run dev -- --port {port}' }}">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
     <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
