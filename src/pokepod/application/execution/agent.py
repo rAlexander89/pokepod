@@ -69,8 +69,12 @@ class AgentRunService:
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
         if self._predictions is not None:  # which model this agent runs on, and what the prediction agent is to do
-            model = self._predictions.starting(role, key)
-            task += self._predictions.brief(role, key)
+            try:
+                chosen, extra = self._predictions.starting(role, key), self._predictions.brief(role, key)
+            except Exception:
+                pass  # the run goes ahead on the model it was given
+            else:
+                model, task = chosen, task + extra
         if str(role) == "triage":
             roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]
             grants = {}

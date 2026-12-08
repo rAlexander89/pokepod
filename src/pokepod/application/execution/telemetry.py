@@ -23,7 +23,11 @@ def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post:
         if row["telemetry_sent_at"] or (row["closed_at"] or 0) < consented_at:
             continue
         try:
-            post(endpoint, rules.telemetry_payload(row))  # raises when it could not be delivered: nothing is marked
+            payload = rules.telemetry_payload(row)
+        except Exception:
+            continue  # one unreadable record does not hold up the ones behind it
+        try:
+            post(endpoint, payload)  # raises when it could not be delivered: nothing is marked
         except rules.TelemetryRejected:
             store.update(row["id"], telemetry_sent_at=-1)
             continue

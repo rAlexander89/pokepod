@@ -11,6 +11,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
@@ -511,7 +512,7 @@ class Session:
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
             integration=self.integration(s), publish=self.publish(s), tasks=tasks,
             work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk(),
-            predictions=self.predictions(s), send_telemetry=lambda: self.send_telemetry(s))
+            predictions=self.predictions(s), send_telemetry=lambda: self._c.send_telemetry_in_background(s))
 
 
 def _limits(c) -> Limits:
@@ -570,6 +571,7 @@ class Container:
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
+        self._telemetry_thread: threading.Thread | None = None
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
 
     def run_output(self) -> RunOutput:
@@ -784,6 +786,22 @@ class Container:
         except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
             return NoAgentRunner(e.message)
         return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+
+    def send_telemetry_in_background(self, s: Settings) -> None:
+        """Send on a thread of its own, one at a time, so a slow or dead server never holds up the loop. Failures are
+        silent: what was not delivered is still marked unsent, and goes on a later pass."""
+        if self._telemetry_thread is not None and self._telemetry_thread.is_alive():
+            return
+
+        def send() -> None:
+            try:
+                with self.session() as session:
+                    session.send_telemetry(s)
+            except Exception:
+                pass
+
+        self._telemetry_thread = threading.Thread(target=send, name="telemetry", daemon=True)
+        self._telemetry_thread.start()
 
     def runs(self) -> SqliteRunRegistry:
         return SqliteRunRegistry(self.db_path)

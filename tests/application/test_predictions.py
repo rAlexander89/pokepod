@@ -1,6 +1,7 @@
 """Token predictions over real SQLite and git: predicted after the plan, applied on approval, graded on merge."""
 import itertools
 import json
+import threading
 from dataclasses import replace
 
 import pytest
@@ -318,3 +319,65 @@ def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9)
     assert sent == 1 and marked == {1: -1, 2: 9}
+
+
+class Busy:
+    def busy(self):
+        return True
+
+    def start(self, label, work):
+        return False
+
+
+def one_pass(w):
+    return w.do(lambda s: s.cycle(w.container.settings(), Busy()).run_once(jira_changed=False))
+
+
+def test_a_server_that_hangs_or_fails_neither_holds_the_loop_nor_says_anything(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    w.merge()
+    release, tried, said = threading.Event(), [], []
+
+    def post(url, body):
+        tried.append(url)
+        release.wait(30)
+        raise OSError("no route to host")
+
+    w.container.overrides = replace(w.container.overrides, telemetry_post=post)
+    w.container.log = type("Log", (), {"log": lambda self, message: said.append(message)})()
+    one_pass(w)
+    one_pass(w)  # the first send is still waiting: no second one is started
+    assert not release.is_set()  # both passes returned while the server had not answered
+    release.set()
+    w.container._telemetry_thread.join(10)
+    assert len(tried) == 1 and not [m for m in said if "telemetry" in m]
+    assert w.rows()[0]["telemetry_sent_at"] is None  # kept, to go later
+
+
+def test_broken_prediction_bookkeeping_never_stops_a_run_or_a_pass(tmp_path):
+    w = World(tmp_path)
+    w.do(lambda s: s.conn.execute("drop table token_prediction"))
+    w.plan()
+    one_pass(w)
+    assert [r for r, _ in w.agents.ran] == ["product", "staff"]
+    assert w.do(lambda s: s.tickets.get("ABC-1").stage) == "plan_review"
+
+
+def test_a_record_that_cannot_be_built_does_not_hold_up_the_next_one(tmp_path):
+    from pokepod.application.execution.telemetry import send_pending
+    rows = [{"id": 1, "closed_at": 5, "telemetry_sent_at": None, "version": "not a number"},
+            {"id": 2, "closed_at": 5, "telemetry_sent_at": None}]
+    marked = {}
+
+    class Store:
+        def with_outcome(self, *outcomes):
+            return rows
+
+        def update(self, row_id, **fields):
+            marked[row_id] = fields["telemetry_sent_at"]
+
+    sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example",
+                        post=lambda url, body: None, now=lambda: 9)
+    assert sent == 1 and marked == {2: 9}

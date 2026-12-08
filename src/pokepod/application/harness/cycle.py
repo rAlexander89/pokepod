@@ -78,9 +78,20 @@ class HarnessCycle:
                 self._log.log(f"{key}: not pushed: {e}")
 
     def _grade(self) -> None:
-        """Grade the predictions of tickets that ended, have the prediction agent say why, and send what may be sent."""
+        """Grade the predictions of tickets that ended, have the prediction agent say why, and send what may be sent.
+        This is bookkeeping: whatever goes wrong in it, the pass carries on."""
         if self._predictions is None:
             return
+        try:
+            self._grade_ended()
+        except Exception as e:
+            self._log.log(f"token predictions were not graded: {e}")
+        try:
+            self._send_telemetry()
+        except Exception:
+            pass  # sharing is a favour to us: a failure says nothing, and the record stays here for next time
+
+    def _grade_ended(self) -> None:
         for key, outcome in self._predictions.finalize():
             self._log.log(f"{key}: token prediction graded ({outcome})")
         waiting = self._predictions.awaiting_explanation()
@@ -88,10 +99,6 @@ class HarnessCycle:
             key = waiting[0]
             if self._tasks.start(f"token prediction for {key}", lambda k=key: self._work.explain(k)):
                 self._predictions.note_explaining(key)  # once: a failed explanation is not retried every pass
-        try:
-            self._send_telemetry()
-        except Exception as e:
-            self._log.log(f"telemetry was not sent: {e}")
 
     def run_once(self, *, jira_changed: bool) -> bool:
         """One wake-up. Returns True if a Jira change is still waiting to be read (the sync could not start)."""

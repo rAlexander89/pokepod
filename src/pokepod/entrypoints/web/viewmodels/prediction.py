@@ -38,7 +38,15 @@ def row_view(row: dict) -> dict:
 
 
 def ticket_card(session, settings, key: str, stage: str) -> dict | None:
-    """The ticket page's prediction: the latest one, and while the plan waits, the models the person may choose."""
+    """The ticket page's prediction: the latest one, and while the plan waits, the models the person may choose. A
+    record that cannot be read leaves the card off; the rest of the page still shows."""
+    try:
+        return _ticket_card(session, settings, key, stage)
+    except Exception:
+        return None
+
+
+def _ticket_card(session, settings, key: str, stage: str) -> dict | None:
     predictions = session.predictions(settings)
     row = predictions.current(key)
     waiting = stage == "plan_review"
