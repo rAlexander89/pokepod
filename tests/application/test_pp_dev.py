@@ -1,4 +1,4 @@
-"""pp-dev against real git: tickets that apply together pass, and a collision names both tickets."""
+"""The PokeRun against real git: tickets that apply together pass, and a collision names both tickets."""
 
 import subprocess
 
@@ -79,7 +79,7 @@ def test_a_collision_flags_the_later_ticket_and_names_both(pod):
     ticket("K-2", "shared.txt", "theirs\n")
     assert service.try_ticket("K-1", "true")
     assert not service.try_ticket("K-2", "true")
-    assert notices.raised == [("K-2", "K-2 collides with K-1 in shared.txt.")]
+    assert notices.raised == [("K-2", "PokeRun failed: K-2 collides with K-1 in shared.txt.")]
     assert state.tickets["K-2"].flags == ["needs-human"] and service.pending() == []
 
 

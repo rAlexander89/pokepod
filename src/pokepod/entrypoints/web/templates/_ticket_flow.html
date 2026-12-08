@@ -1,3 +1,3 @@
 <div class="strip" role="list" aria-label="Pipeline progress">
-  {% for s in flow %}<span class="step {{ s.state }}" role="listitem" title="{{ {'done':'Done','current':'Happening now','failed':'Failed here','skipped':'Skipped','next':'Next'}.get(s.state, 'Not started') }}">{{ s.label }}{% if s.state == 'next' %} <span class="muted">next</span>{% endif %}</span>{% endfor %}
+  {% for s in flow %}<span class="step {{ s.state }}" role="listitem" title="{{ {'done':'Done','current':'Happening now','failed':'Failed here','skipped':'Skipped','next':'Next'}.get(s.state, 'Not started') }}{% if s.title %}. {{ s.title }}{% endif %}">{{ s.label }}{% if s.state == 'next' %} <span class="muted">next</span>{% endif %}</span>{% endfor %}
 </div>

@@ -33,6 +33,7 @@ class Settings:
     automation: Automation = Automation()  # which steps the loop starts by itself; nothing, unless a person chose
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
+    pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""

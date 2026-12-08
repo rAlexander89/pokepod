@@ -9,8 +9,8 @@ from typing import Protocol
 
 @dataclass(frozen=True)
 class Integration:
-    """What happened when a ticket was merged into pp-dev."""
-    included: tuple[str, ...] = ()  # the other tickets pp-dev holds
+    """What happened when a ticket was merged for a PokeRun."""
+    included: tuple[str, ...] = ()  # the other tickets merged in
     files: tuple[str, ...] = ()  # conflicted files; empty when the ticket merged
     collides_with: tuple[str, ...] = ()  # which of those tickets changed them; empty means main did
 
@@ -34,8 +34,14 @@ class Workspace(Protocol):
         """Merge the latest main into the branch: (changed, conflicted files)."""
         ...
 
-    def build_pp_dev(self, key: str, others: list[str]) -> "Integration":
-        """Rebuild pp-dev from main, merge the other tickets' branches, then this one."""
+    def build_pp_dev(self, key: str, others: list[str], at: dict[str, str] | None = None,
+                     base: str = "") -> "Integration":
+        """Rebuild the PokeRun branch from main (or `base`), merge the other tickets, then this one. `at` names the exact
+        commit to merge for a ticket; without it, its branch."""
+        ...
+
+    def base_commit(self) -> tuple[str, str]:
+        """(ref, commit) of the main a PokeRun starts from."""
         ...
 
     def diff_range(self, key: str) -> str:
@@ -69,15 +75,16 @@ class Workspace(Protocol):
         ...
 
 
-class TestResult(Protocol):
-    ok: bool
-    output: str
-
-
 class TestRunner(Protocol):
-    """Runs the project's tests in a ticket's worktree."""
+    """Runs a PokeRun plan's commands in the PokeRun checkout."""
 
-    def run(self, key: str, command: str) -> TestResult: ...
+    def refusal(self, command: str, network: bool) -> str:
+        """Why a person's command may not be in a plan, or "" when it may."""
+        ...
+
+    def run(self, check: dict) -> dict:
+        """Run one command check: {exit_code, timed_out, duration_s, output}. exit_code is None when it timed out."""
+        ...
 
 
 class PullRequests(Protocol):

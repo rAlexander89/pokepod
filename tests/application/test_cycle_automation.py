@@ -118,7 +118,7 @@ def test_autopilot_runs_an_approved_plan_to_ready_to_dispatch_with_no_click_and_
     w.approved_plan()
     w.cycle(12)
     assert w.stage() == "ready_to_dispatch"
-    assert w.roles()[:4] == ["dev", "pr_review", "perf_review", "qa"] and "try ABC-1 in pp-dev" in w.tasks.started
+    assert w.roles()[:4] == ["dev", "pr_review", "perf_review", "qa"] and "PokeRun for ABC-1" in w.tasks.started
     assert set(w.roles()[4:]) <= {"pr_agent"}  # it drafts the pull request, and nothing else
     assert w.forge.calls == [] and w.notes("pr") == [] and w.notes("pushed") == []
     marked = w.notes("auto_start")
@@ -165,7 +165,7 @@ def test_a_ticket_with_a_pull_request_opened_outside_is_never_started_until_adop
     w = World(tmp_path, **config)
     w.at(stage)  # Jira says it is in progress or in review; nothing here ever worked on it
     w.cycle(3)
-    assert w.agents.ran == [] and not any("pp-dev" in x for x in w.tasks.started) and w.stage() == stage
+    assert w.agents.ran == [] and not any("PokeRun" in x for x in w.tasks.started) and w.stage() == stage
     if stage == "pr_open":
         w.do(lambda s: s.tickets.record_note("ABC-1", "user", "adopted", "yes"))
         w.cycle()

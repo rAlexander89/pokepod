@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import re
 import subprocess
-from dataclasses import dataclass
+import time
 from pathlib import Path
 from typing import Callable
 
+from pokepod.adapters.runner.shell import MAX_OUTPUT_BYTES, TAIL_CHARS, ScopedShell, realpath, run_bounded
 from pokepod.application.ports.delivery import Integration
+from pokepod.domain.delivery import pokerun
 from pokepod.domain.delivery.branches import OLD_PREFIX, PP_DEV, PREFIX, branch_for
+from pokepod.domain.execution import command_policy
 
 Runner = Callable[[list[str], Path], "subprocess.CompletedProcess[str]"]
 
@@ -107,13 +110,21 @@ class GitWorkspace:
             raise RuntimeError(f"could not merge main into {branch_for(key)}: {(merge.stderr or merge.stdout).strip()[-200:]}")
         return run_git(["git", "rev-parse", "HEAD"], worktree).stdout.strip() != before, []
 
-    def build_pp_dev(self, key: str, others: list[str]) -> Integration:
-        """Rebuild pp-dev in its own worktree: main as last fetched, the other tickets, then this one.
+    def base_commit(self) -> tuple[str, str]:
+        ref = self._main_ref()
+        return ref, self._git("rev-parse", ref)
+
+    def build_pp_dev(self, key: str, others: list[str], at: dict[str, str] | None = None,
+                     base: str = "") -> Integration:
+        """Rebuild pp-dev in its own worktree: main as last fetched (or `base`), the other tickets, then this one.
 
         The person's own checkout is never touched, and nothing here fetches or pushes.
         """
-        base = "origin/main" if run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"],
-                                        self._repo).returncode == 0 else "main"
+        base = base or self._main_ref()
+
+        def ref(ticket: str) -> str:
+            return (at or {}).get(ticket) or branch_for(ticket)
+
         if self._worktrees is None:
             raise RuntimeError("this workspace has no runs directory, so it has no worktrees")
         path = self._worktrees.resolve() / PP_DEV
@@ -122,14 +133,14 @@ class GitWorkspace:
             self._git("worktree", "add", "--no-track", "-B", PP_DEV, str(path), base)
         # reset --hard below discards work, so it only ever runs on pokepod's own pp-dev checkout
         if self._git("rev-parse", "--abbrev-ref", "HEAD", cwd=path) != PP_DEV:
-            raise RuntimeError(f"{path} is not on {PP_DEV}; it is left alone")
+            raise RuntimeError(f"{path} is not on the PokeRun branch; it is left alone")
         run_git(["git", "merge", "--abort"], path)
         self._git("reset", "-q", "--hard", base, cwd=path)
         self._git("clean", "-q", "-fd", cwd=path)
 
         def merge(ticket: str) -> list[str]:
             """Merge a ticket's branch; the conflicted files, with pp-dev left as it was, when it does not apply."""
-            done = run_git(["git", "merge", "--no-ff", branch_for(ticket), "-m", f"{PP_DEV}: {ticket}"], path)
+            done = run_git(["git", "merge", "--no-ff", ref(ticket), "-m", f"{PP_DEV}: {ticket}"], path)
             if done.returncode == 0:
                 return []
             files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], path).stdout.split()
@@ -143,7 +154,7 @@ class GitWorkspace:
         if not files:
             return Integration(included=tuple(included))
         theirs = [o for o in included
-                  if set(files) & set(self._git("diff", "--name-only", f"{base}...{branch_for(o)}").split("\n"))]
+                  if set(files) & set(self._git("diff", "--name-only", f"{base}...{ref(o)}").split("\n"))]
         return Integration(included=tuple(included), files=tuple(files), collides_with=tuple(theirs))
 
     def _main_ref(self) -> str:
@@ -206,21 +217,43 @@ class GitWorkspace:
         return (not stray), stray
 
 
-@dataclass
-class TestOutcome:
-    ok: bool
-    output: str = ""
-
-
 class ShellTestRunner:
-    """Runs the test command in the ticket's worktree."""
+    """Runs a PokeRun plan's commands in the PokeRun checkout.
+
+    The configured test command runs as it always has: in a shell, as the user, with their environment. A command a person
+    added or changed in a plan goes through `run_command`'s rules (no shell, no push, no paths outside the checkout) and
+    its sandbox. Both have a time limit that kills the whole process group.
+    """
 
     __test__ = False  # not a pytest class
 
-    def __init__(self, runs_dir: Path):
-        self._worktrees = Path(runs_dir) / "worktrees"
+    def __init__(self, runs_dir: Path, protected: tuple[str, ...] = ()):
+        self._checkout = Path(runs_dir) / "worktrees" / PP_DEV
+        self._protected = protected
 
-    def run(self, key: str, command: str) -> TestOutcome:
-        proc = subprocess.run(command, shell=True, cwd=self._worktrees / key, capture_output=True, text=True,
-                              check=False)
-        return TestOutcome(proc.returncode == 0, proc.stdout + proc.stderr)
+    def _steps(self, command: str, network: bool):
+        return command_policy.person_plan(command, network=network, worktree=str(self._checkout), realpath=realpath,
+                                          protected=self._protected).steps
+
+    def refusal(self, command: str, network: bool) -> str:
+        try:
+            self._steps(command, network)
+        except command_policy.Denied as e:
+            return str(e)
+        return ""
+
+    def run(self, check: dict) -> dict:
+        command, timeout = check["command"], check["timeout"]
+        if check["source"] == pokerun.CONFIGURED:
+            started = time.monotonic()
+            ran = run_bounded(["/bin/sh", "-c", command], cwd=self._checkout, env=None, timeout=timeout,
+                              tail=TAIL_CHARS, max_bytes=16 * MAX_OUTPUT_BYTES)
+            return {"exit_code": ran["exit_code"], "timed_out": ran["timed_out"], "output": ran["output"][-TAIL_CHARS:],
+                    "duration_s": round(time.monotonic() - started, 2)}
+        try:
+            steps = self._steps(command, check["network"])
+        except command_policy.Denied as e:
+            return {"exit_code": 126, "timed_out": False, "duration_s": 0.0, "output": f"refused: {e}"}
+        ran = ScopedShell(self._checkout, protected=self._protected).run(steps, timeout)
+        return {"exit_code": ran["exit_code"], "timed_out": ran["timed_out"], "duration_s": ran["duration_s"],
+                "output": ran["output_tail"]}

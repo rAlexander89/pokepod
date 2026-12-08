@@ -134,10 +134,10 @@ def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
     assert client.get("/board/ticket/NOPE-1/pr-card").status_code == 404
 
 
-def test_the_pr_card_template_shows_the_pp_dev_result_and_the_org_pull_request():
+def test_the_pr_card_template_shows_the_pokerun_result_and_the_org_pull_request():
     from pokepod.entrypoints.web.rendering import templates
     ctx = dict(empty="", key="K-1", branch="pp-K-1", head="a" * 40, pr="https://h/p/1", summary="2 files changed",
-               approved="qa", last_run="ok", pp_dev="passed <b>x</b>", stage="dispatched")
+               approved="qa", last_run="ok", pokerun="passed <b>x</b>", stage="dispatched")
     html = templates.get_template("_pr_card.html").render(**ctx)
     assert "passed &lt;b&gt;x&lt;/b&gt;" in html and 'href="https://h/p/1"' in html and "pp-K-1" in html
     assert "merged" not in html

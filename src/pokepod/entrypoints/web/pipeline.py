@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from pokepod.domain.board import stages as mapping
+from pokepod.domain.delivery.pokerun import EXPLAIN
 from pokepod.domain.delivery.roles import STAGE_ROLE
 
 STAGE_INFO: dict[str, tuple[str, str]] = {
@@ -17,7 +18,7 @@ STAGE_INFO: dict[str, tuple[str, str]] = {
     "pr_in_review": ("Internal review", "PR review"),
     "ready_for_qa": ("Ready for QA", "QA"),
     "ready_for_perf_review": ("Performance review", "Performance review"),
-    "qa_approved": ("QA approved", "pp-dev check"),
+    "qa_approved": ("QA approved", "PokeRun"),
     "ready_to_dispatch": ("Ready to dispatch", "You"),
     "dispatched": ("With the org (GitHub review)", "The org"),
     "done": ("Done", "Merged by the org"),
@@ -139,7 +140,7 @@ FLOW = [
     ("pr_review", "Internal PR review", ("pr_open", "pr_in_review")),
     ("perf_code", "Performance review (code)", ("ready_for_perf_review",)),
     ("qa", "QA", ("ready_for_qa",)),
-    ("ppdev", "Tried in pp-dev", ("qa_approved",)),
+    ("ppdev", "PokeRun", ("qa_approved",)),
     ("dispatch", "Dispatch PR", ("ready_to_dispatch",)),
     ("org", "Merged by the org", ("dispatched",)),
 ]
@@ -164,7 +165,7 @@ def flow_states(stage: str | None, *, last_run_failed: bool, flagged: bool = Fal
             state = "done"
         else:
             state = "todo"
-        out.append({"key": key, "label": label, "state": state})
+        out.append({"key": key, "label": label, "state": state, "title": EXPLAIN if key == "ppdev" else ""})
     # Mark what comes next, so a ticket that is waiting between steps does not look the same all the way along: the step
     # after the one it is at, or the first step when it has not reached any (a ticket waiting for dev).
     if stage != "done" and stage is not None:

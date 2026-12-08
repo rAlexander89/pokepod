@@ -70,7 +70,7 @@ def agent_runs_now(jobs: list[dict]) -> list[dict]:
 
 
 def next_step(role: str | None, *, stage: str | None, flagged: bool = False, paused: bool = False,
-              plan_approval: bool = True) -> str:
+              plan_approval: bool = True, pokerun_approval: bool = False) -> str:
     """What happens after the run now going, in plain words."""
     if flagged and role != "triage":
         return "Next: you answer the flag"
@@ -81,9 +81,11 @@ def next_step(role: str | None, *, stage: str | None, flagged: bool = False, pau
         return f"Next: {who}, once product and staff agree"
     if role == "pr_agent":
         return "Next: the org reviews" if stage == "dispatched" else "Next: you dispatch the pull request"
+    if role == "qa":
+        return f"Next: {'you approve the PokeRun plan' if pokerun_approval else 'PokeRun'}, when this finishes"
     follows = {"product": "staff", "dev": "pr_review", "pr_review": "perf_review", "perf_review": "qa"}.get(role or "")
     after = (role_name(follows) if follows else
-             {"qa": "Dispatch", "triage": "whatever triage decides"}.get(role or "", "the ticket's next step"))
+             {"triage": "whatever triage decides"}.get(role or "", "the ticket's next step"))
     return f"Next: {after}, when this finishes"
 
 
@@ -124,7 +126,7 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
                 idle: dict | None, running: str | None, started_at: float | None, other_running: str | None = None,
                 paused: bool = False, access: bool = True, pr_url: str = "", review: str = "", pr_ended: str | None = None,
                 result: dict | None = None, plan_approval: bool = True, now: float | None = None,
-                autopilot: bool = False, held: str = "") -> dict:
+                autopilot: bool = False, held: str = "", pokerun_approval: bool = False) -> dict:
     """{kind, text, role, next, result, run: {label, enabled, why_not, href, link} | None}. One line, whatever the ticket
     is waiting for.
 
@@ -144,7 +146,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         since = since_text(started_at, now)
         return {"kind": "running", "role": who, "run": None, "result": None, "autopilot": autopilot, "adopt": False,
                 "text": f"Running now: {agent_name(who) if who else 'an action'}{', ' + since if since else ''}",
-                "next": next_step(who, stage=stage, flagged=bool(flags), paused=paused, plan_approval=plan_approval)}
+                "next": next_step(who, stage=stage, flagged=bool(flags), paused=paused, plan_approval=plan_approval,
+                                  pokerun_approval=pokerun_approval)}
 
     def out(kind: str, text: str, enabled: bool = False, why_not: str = "", href: str = "", link: str = "") -> dict:
         shown = bool(enabled or why_not)
@@ -162,6 +165,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         return out("you", f"Waiting for you: {why}", why_not="the ticket is flagged. Answer the flag first.")
     if stage == "plan_review":
         return out("you", "Waiting for you: approve the plan.")
+    if (idle or {}).get("wait") == "approval":
+        return out("you", idle["why"])
     if stage == "ready_to_dispatch" and not role:
         return out("you", "Waiting for you: dispatch the pull request." if not pr_url else "Waiting for you: update the pull request.")
     if paused:
@@ -174,11 +179,11 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     wait = (idle or {}).get("wait")
     if wait:
         step = idle.get("step")
-        label = {"research": "Start research", "replanning": "Start re-planning", "pp_dev": "Run pp-dev check"}.get(step, label)
+        label = {"research": "Start research", "replanning": "Start re-planning", "pp_dev": "Run PokeRun"}.get(step, label)
         line = out("you" if wait == "manual" else "idle", idle["why"], enabled=not other_running,
                    why_not=f"{role_words(other_running)} is running. It can start when that finishes." if other_running else "")
         if step == "pp_dev":
-            line["run"]["action"] = f"/agents/pp-dev/{key}"
+            line["run"]["action"] = f"/agents/pokerun/{key}"
         line["adopt"] = wait == "outside"
         return line
     if other_running and role:
@@ -205,7 +210,7 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
 def for_ticket(s, settings, key: str) -> dict:
     """The status line of one ticket, from a board session: its stage, flags, what is running now, who works next."""
     from pokepod.entrypoints.web import activity
-    from pokepod.entrypoints.web.viewmodels.pipeline import review_text
+    from pokepod.entrypoints.web.viewmodels.pipeline import pokerun_review, review_text
     from pokepod.domain.delivery import review
     row = s.queries.pipeline_row(key)
     pipeline = s.pipeline(settings)
@@ -214,15 +219,28 @@ def for_ticket(s, settings, key: str) -> dict:
     mine = running["label"] if running else None
     others = [j["label"] for j in snap["jobs"] if j["label"] != mine]
     automation = settings.automation
+    tried = next((j for j in snap["jobs"] if j["label"] == f"PokeRun for {key}"), None)
+    if tried:
+        since = since_text(tried.get("started_at"), time.time())
+        return {"kind": "running", "role": None, "run": None, "result": None, "autopilot": automation.on, "adopt": False,
+                "text": f"Running now: PokeRun{', ' + since if since else ''}",
+                "next": "Next: you dispatch the pull request, if it passes"}
     idle = pipeline.idle_reason(key)
     held = ""
-    if automation.on and row and not row["flags"]:
-        if row["stage"] == "qa_approved":  # the pp-dev check is a step with no agent: say what it waits for
-            if not pipeline.owned(key, row["stage"]):
+    if row and not row["flags"]:
+        if row["stage"] == "qa_approved":  # the PokeRun is a step with no agent: say what it waits for
+            review_state = pokerun_review(s, settings, key, row["stage"], row["flags"])
+            if review_state:
+                idle = {"why": "Waiting for you: approve the PokeRun plan." if review_state == "needed" else
+                        "Waiting for you: the PokeRun plan changed since you approved it. Approve it again.",
+                        "wait": "approval"}
+            elif automation.on and not pipeline.owned(key, row["stage"]):
                 idle = {"why": f"{OUTSIDE}.", "wait": "outside", "can_run": True}
             elif not automation.runs("pp_dev"):
                 idle = {"why": f"{BY_ID['pp_dev'].waiting}.", "wait": "manual", "step": "pp_dev", "can_run": True}
-        elif idle is None and not mine:
+            else:
+                idle = {"why": "Waiting for the PokeRun (starts automatically).", "can_run": False}
+        elif automation.on and idle is None and not mine:
             planned = pipeline.plan_pass(settings.limits, [(r["role"], r["key"]) for r in agent_runs_now(snap["jobs"])], automation)
             held = next((a.skipped for a in planned if a.key == key and a.skipped), "")
     return status_line(
@@ -233,7 +251,8 @@ def for_ticket(s, settings, key: str) -> dict:
         other_running=(others[0] if others and snap["full"] and not mine else None),
         paused=s.pause.is_paused(), access=settings.claude_code_access, pr_url=s.tickets.last_note(key, "pr") or "",
         review=review_text(s.tickets, key), pr_ended=s.tickets.last_note(key, review.ENDED),
-        result=last_result(s.agent_runs.runs_for(key)), plan_approval=settings.plan_approval)
+        result=last_result(s.agent_runs.runs_for(key)), plan_approval=settings.plan_approval,
+        pokerun_approval=settings.pokerun_approval)
 
 
 # Where an event or comment came from: this machine's pipeline, Jira, or the org's GitHub pull request.
@@ -258,7 +277,8 @@ def comment_source(comment: dict) -> str:
     return "Pokepod"
 
 
-def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True) -> dict | None:
+def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True,
+             pokerun: str = "") -> dict | None:
     """The Sprints page's "Now" marker for one ticket, as a chip {text, state, title}: the role running, the role next,
     what waits for you, or the org. None when there is nothing to do."""
     def chip(text: str, state: str = "neutral", title: str = "") -> dict:
@@ -272,6 +292,8 @@ def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_r
         return chip("You · clear flag", "warn", f"You · clear flag ({', '.join(flags)})")
     if stage == "plan_review":
         return chip("You · approve plan", "warn")
+    if pokerun:
+        return chip("You · approve PokeRun", "warn")
     if stage == "ready_to_dispatch":
         return chip("You · dispatch PR", "warn")
     if stage == "dispatched":

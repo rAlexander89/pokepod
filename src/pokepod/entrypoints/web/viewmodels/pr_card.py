@@ -27,7 +27,7 @@ class PrCardViewModel(ViewModel):
     approved: str = ""
     last_run: str = ""
     stage: str = ""
-    pp_dev: str = ""  # whether the commit has passed in pp-dev
+    pokerun: str = ""  # whether the commit has passed its PokeRun
     stack: str = ""
     review: str = ""  # the review state of the open pull request, and the comments waiting for an answer
     drafts: list = field(default_factory=list)  # replies the PR agent drafted, waiting for the person to post or discard
@@ -59,7 +59,7 @@ class PrCardViewModel(ViewModel):
                 summary=stat[-1] if stat else "no changes against main",
                 approved=", ".join(approvals) if approvals else "none at this commit",
                 last_run="ok" if tests == 0 else "not ok" if tests is not None else "none",
-                stage=ticket.stage, pp_dev="passed at this commit" if passed else "not yet at this commit",
+                stage=ticket.stage, pokerun="passed at this commit" if passed else "not yet at this commit",
                 stack=stack_text(s.publish(settings), key), review=review_text(s.tickets, key),
                 drafts=drafts)
 

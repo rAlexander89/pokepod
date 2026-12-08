@@ -377,6 +377,18 @@ def plan(command: str, *, role: str, key: str, rules: Iterable[Rule], worktree: 
     return Plan(tuple(steps))
 
 
+def person_plan(command: str, *, network: bool, worktree: str, realpath: Callable[[str], str],
+                protected: Iterable[str] = ()) -> Plan:
+    """The argvs for a command a person typed into a PokeRun plan. No allowlist: the person is the one allowing it. The
+    rules no allowlist can lift still apply (no shell, no push, no network tools, nothing outside the checkout)."""
+    steps = []
+    for argv in split_chain(command):
+        check_program(argv)
+        check_paths(argv, worktree=worktree, realpath=realpath, protected=protected, network=network)
+        steps.append(Step(argv, network, " ".join(argv)))
+    return Plan(tuple(steps))
+
+
 # --- the allowlist as a person edits it: one entry a line, `[network]` in front of one that may use the network --------------
 
 NETWORK_MARK = "[network]"

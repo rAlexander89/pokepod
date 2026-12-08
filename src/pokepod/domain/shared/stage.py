@@ -16,7 +16,7 @@ class Stage(StrEnum):
     READY_FOR_PERF_REVIEW = "ready_for_perf_review"
     READY_FOR_QA = "ready_for_qa"
     QA_APPROVED = "qa_approved"
-    READY_TO_DISPATCH = "ready_to_dispatch"  # passed in pp-dev; waiting for the person to open the pull request
+    READY_TO_DISPATCH = "ready_to_dispatch"  # passed its PokeRun; waiting for the person to open the pull request
     DISPATCHED = "dispatched"  # the pull request is open on the org's repo
     DONE = "done"  # the org merged it
 

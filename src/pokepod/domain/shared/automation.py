@@ -10,6 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+POKERUN_EXPLAIN = ("A test run in the Pokepod sandbox. Your ticket is merged with the other approved tickets on a local "
+                   "branch that is never pushed, and the tests run there.")
+
+
 @dataclass(frozen=True)
 class Step:
     id: str
@@ -28,8 +32,9 @@ STEPS: tuple[Step, ...] = (
     Step("perf_review", "Performance review", "Checks the change for performance problems.",
          "Waiting for you to start the performance review"),
     Step("qa", "QA", "Tests the change.", "Waiting for you to start QA"),
-    Step("pp_dev", "pp-dev check", "Tries the ticket together with the others on this machine.",
-         "Waiting for you to start the pp-dev check"),
+    Step("pokerun_approval", "PokeRun plan approval", "You approve the PokeRun plan before anything in it runs.",
+         locked="you approve"),  # shown only while agents.pokerun_approval is on
+    Step("pp_dev", "PokeRun", POKERUN_EXPLAIN, "Waiting for you to start the PokeRun"),
     Step("pr_agent", "PR agent", "Drafts the pull request and replies to reviewers. With agents.pr_replies set to auto, replies are posted and follow-ups pushed.",
          "Waiting for you to start the PR agent"),
     Step("replanning", "Re-planning", "Product and Staff plan again after review feedback.",

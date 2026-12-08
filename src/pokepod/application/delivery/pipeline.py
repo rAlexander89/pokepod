@@ -132,7 +132,7 @@ class PipelineService:
             adopted=self._commands.last_note(key, "adopted") is not None)
 
     def may_try(self, key: str, automation: Automation) -> bool:
-        """Whether the loop may try this ticket in pp-dev."""
+        """Whether the loop may start this ticket's PokeRun."""
         row = self._queries.pipeline_row(key)
         if row is None or row["flags"] or self._ended(key) or not self.owned(key, row["stage"]):
             return False

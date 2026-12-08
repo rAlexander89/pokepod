@@ -51,7 +51,7 @@ class PublishService:
         if ticket is None:
             raise PublishBlocked(f"no ticket {key}")
         if ticket.stage != "ready_to_dispatch":
-            raise PublishBlocked(f"{key} is in {ticket.stage}; it must pass QA and the pp-dev check first")
+            raise PublishBlocked(f"{key} is in {ticket.stage}; it must pass QA and its PokeRun first")
         if not confirm:
             raise PublishBlocked("publishing to GitHub needs an explicit confirm")
         if not self._target.hosted:  # before the push: a local repo's code never leaves the machine
@@ -71,7 +71,7 @@ class PublishService:
             base, stack_line = branch_for(parent), f"Stacked on {parent}: {parent_pr}\n\n"
         head = self._workspace.branch_head(key)
         if head is None or self._commands.last_note(key, integration.NOTE) != integration.passed_note(head):
-            raise PublishBlocked(f"{key} has not passed in pp-dev at its current commit yet")
+            raise PublishBlocked(f"{key} has not passed its PokeRun at its current commit yet")
         try:
             conflicts = self._workspace.bring_up_to_date(key)
         except RuntimeError as e:
@@ -103,7 +103,7 @@ class PublishService:
         request. The branch is merged with main, never rebased, so no force push is ever needed."""
         head = self._workspace.branch_head(key)
         if head is None or self._commands.last_note(key, integration.NOTE) != integration.passed_note(head):
-            raise PublishBlocked(f"{key} has not passed in pp-dev at its current commit yet")
+            raise PublishBlocked(f"{key} has not passed its PokeRun at its current commit yet")
         status = self._prs.status(url)
         if not status.get("ok") or status.get("state") != "OPEN":
             raise PublishBlocked(f"the pull request {url} is not open ({status.get('state') or status.get('error', 'unknown')})")

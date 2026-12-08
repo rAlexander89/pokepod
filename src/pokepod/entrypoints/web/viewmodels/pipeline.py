@@ -56,6 +56,17 @@ def review_text(commands, key: str) -> str:
         f"{drafted} repl{'ies' if drafted != 1 else 'y'} waiting for you" if drafted else "") if p)
 
 
+def pokerun_review(s, settings, key: str, stage: str, flags) -> str:
+    """"needed" or "stale" when this ticket's PokeRun plan waits for a person, else ""."""
+    if not (settings.pokerun_approval and settings.repos and stage == "qa_approved") or flags:
+        return ""
+    try:
+        state = s.integration(settings).review(key, settings.test_cmd)
+    except (RuntimeError, OSError):  # a repo that cannot be read must not take the page down
+        return ""
+    return state if state in ("needed", "stale") else ""
+
+
 def stack_text(publisher, key: str) -> str:
     """Where a ticket's pull request goes in the real world: on top of another ticket's, or straight to main."""
     below = publisher.stacked_on(key)
@@ -81,6 +92,7 @@ class CardViewModel(ViewModel):
     stack: str = ""  # "Stacked on K-1" or "Targets main", for a ticket built on another one's branch
     can_retarget: bool = False  # the pull request underneath was merged: this one can now be aimed at main
     can_refresh: bool = False  # the open pull request is behind main or conflicts with it
+    pokerun: str = ""  # "needed" or "stale" while the PokeRun plan waits for a person
     agents_off: bool = False  # an agent would pick this ticket up, but Claude Code access is off
     review: str = ""  # the open pull request's review state in words, and how many reviewer comments wait for an answer
     last: dict | None = None
@@ -109,7 +121,7 @@ class CardViewModel(ViewModel):
     def chip_state(self) -> str:
         from pokepod.entrypoints.web.viewmodels.status import running_on
         running = running_on(self.state or {}, self.key)
-        return stage_view.stage_state(self.stage, running=running, flagged=bool(self.flag_list),
+        return stage_view.stage_state(self.stage, running=running, flagged=bool(self.flag_list) or self.awaiting_pokerun,
                                       failed=bool(self.last and self.last["exit_code"] != 0))
 
     @property
@@ -128,13 +140,17 @@ class CardViewModel(ViewModel):
 
     @property
     def needs_person(self) -> bool:
-        return bool(self.flag_list) or self.can_publish or self.awaiting_plan or bool(
+        return bool(self.flag_list) or self.can_publish or self.awaiting_plan or self.awaiting_pokerun or bool(
             self.idle and self.idle.get("can_run") and self.idle.get("wait") != "outside")  # not ours: no call on you
 
     @property
     def awaiting_plan(self) -> bool:
         """The plan is agreed and waits for a person to approve it before dev starts."""
         return self.stage == "plan_review" and not self.flag_list
+
+    @property
+    def awaiting_pokerun(self) -> bool:
+        return self.pokerun in ("needed", "stale") and not self.flag_list
 
     @property
     def run_label(self) -> str:
@@ -231,6 +247,7 @@ class PipelineBoardViewModel(ViewModel):
                     stack=stack_text(publisher, r["key"]), can_retarget=publisher.needs_retarget(r["key"]),
                     review=review_text(s.tickets, r["key"]) if r["stage"] != "done" else "",
                     can_refresh=publisher.needs_refresh(r["key"]),
+                    pokerun=pokerun_review(s, settings, r["key"], r["stage"], flags),
                     agents_off=not settings.claude_code_access and not flags and r["sprint_state"] == "active"
                     and bool(STAGE_ROLE.get(r["stage"])),
                     last={"exit_code": last_code} if last_code is not None else None, state=state))
@@ -395,18 +412,20 @@ class PipelineCommands:
         self.log(f"{key}: adopted")
         return "Adopted. The loop may work on it now, as your automation settings say."
 
-    def try_in_pp_dev(self, key: str) -> str:
-        """Start the pp-dev check by hand, for when it is not an automatic step."""
+    def pokerun(self, key: str) -> str:
+        """Start a ticket's PokeRun by hand, or right after its plan is approved."""
         settings = self.c.settings()
         with self.c.session() as s:
             if s.pause.is_paused():
-                return "Not started: work is paused. Resume it, then run the check."
+                return "Not started: work is paused. Resume it, then start the PokeRun."
             if not settings.repos or key not in s.integration(settings).pending():
-                return "Not started: this ticket is not waiting for the pp-dev check."
-        work = self.c.background_work(settings).try_in_pp_dev
-        if not activity.start(f"try {key} in pp-dev", lambda: work(key)):
+                return "Not started: this ticket is not waiting for a PokeRun."
+            if key not in s.integration(settings).runnable(settings.test_cmd):
+                return "Not started: approve the PokeRun plan first."
+        work = self.c.background_work(settings).pokerun
+        if not activity.start(f"PokeRun for {key}", lambda: work(key)):
             return "Not started: another action is already running."
-        return "Started the pp-dev check."
+        return "Started the PokeRun."
 
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:

@@ -137,6 +137,7 @@ class SprintViewModel(ViewModel):
     def load(cls, container, sprint_id: str) -> "SprintViewModel | None":
         from pokepod.domain.execution.usage import summarize, total
         from pokepod.entrypoints.web import activity
+        from pokepod.entrypoints.web.viewmodels.pipeline import pokerun_review
         from pokepod.entrypoints.web.viewmodels.status import now_cell, role_of_running
         settings = container.settings()
         labels = [j["label"] for j in activity.snapshot()["jobs"]]
@@ -146,12 +147,13 @@ class SprintViewModel(ViewModel):
                 return None
             pipeline = s.pipeline(settings)
             for t in row["tickets"]:  # what each ticket is doing now: the role running, who is next, or whether it is you
+                t["waits"] = pokerun_review(s, settings, t["key"], t["stage"], t["flags"])
                 t["now"] = now_cell(stage=t["stage"], flags=t["flags"], running_role=next((r for r in (role_of_running(l, t["key"]) for l in labels) if r), None),
-                                    next_role=pipeline.next_role(t["key"]), access=settings.claude_code_access)
+                                    next_role=pipeline.next_role(t["key"]), access=settings.claude_code_access, pokerun=t["waits"])
         runs = [r for r in container.usage_log().run_usage() if r.sprint == sprint_id]
         spent = {t.name: t for t in summarize([r for r in runs if r.key], lambda r: r.key)}
         tickets = [{**t, **chips_of(t["stage"], t.get("jira_status"), running=bool(t["now"] and t["now"]["state"] == "active"),
-                                flagged=bool(t["flags"])), "world": stage_view.world_of(t["stage"]),
+                                flagged=bool(t["flags"] or t["waits"])), "world": stage_view.world_of(t["stage"]),
                     "tokens": spent.get(t["key"])} for t in row["tickets"]]
         info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
                 "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}

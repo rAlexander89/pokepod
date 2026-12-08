@@ -1,5 +1,5 @@
-"""One cycle of the auto loop: read Jira if it changed, see which dispatched pull requests the org merged, try finished
-tickets in pp-dev, link, advance, and start a pass when a ticket is ready.
+"""One cycle of the auto loop: read Jira if it changed, see which dispatched pull requests the org merged, write and run
+PokeRuns, link, advance, and start a pass when a ticket is ready.
 
 The loop itself (waiting, waking on a webhook) belongs to the entrypoint. This is what one wake-up does.
 """
@@ -26,7 +26,7 @@ class BackgroundWork:
     jira_sync: Callable[[], None]
     link_pending: Callable[[list[tuple[str, str]]], None]
     run_pass: Callable[[], None]
-    try_in_pp_dev: Callable[[str], None]
+    pokerun: Callable[[str], None]
     auto_pass: Callable[[], None]  # a pass that starts only what the automation settings allow
 
 
@@ -82,17 +82,22 @@ class HarnessCycle:
         still_changed = jira_changed
         if jira_changed and s.claude_code_access:
             still_changed = not self._tasks.start("jira sync", self._work.jira_sync)  # busy: try again next time
+        if s.repos:
+            try:
+                self._integration.write_plans(s.test_cmd)  # written and shown whether or not anything runs by itself
+            except (RuntimeError, OSError) as e:
+                self._log.log(f"could not write a PokeRun plan: {e}")
         automation = s.automation
         if not (automation.on and s.repos and s.claude_code_access):
             return still_changed
         self.observe()  # read-only on the forge: reads deploys even while an agent is busy
         if self._tasks.busy():
             return still_changed
-        untried = [k for k in self._integration.pending() if self._passes.may_try(k, automation)] \
+        untried = [k for k in self._integration.runnable(s.test_cmd) if self._passes.may_try(k, automation)] \
             if automation.runs("pp_dev") else []
         if untried:
             key = untried[0]  # one at a time: each is tried on top of those that already passed
-            if self._tasks.start(f"try {key} in pp-dev", lambda k=key: self._work.try_in_pp_dev(k)):
+            if self._tasks.start(f"PokeRun for {key}", lambda k=key: self._work.pokerun(k)):
                 self._passes.note_auto_start(key, "pp-dev")
             return still_changed
         pending = self._jira.pending_links()

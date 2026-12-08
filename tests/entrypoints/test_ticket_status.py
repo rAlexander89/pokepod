@@ -32,7 +32,7 @@ def test_a_running_agent_is_named_with_its_start_time_and_what_is_next_and_nothi
     s = line(running="ABC-1 qa", started_at=1_700_000_000, now=1_700_000_130)
     assert s["kind"] == "running" and s["role"] == "qa" and s["run"] is None and s["result"] is None
     assert s["text"].startswith("Running now: QA agent, started ") and s["text"].endswith("(2m ago)")
-    assert s["next"] == "Next: Dispatch, when this finishes"
+    assert s["next"] == "Next: PokeRun, when this finishes"
 
 
 @pytest.mark.parametrize("role, kw, says", [

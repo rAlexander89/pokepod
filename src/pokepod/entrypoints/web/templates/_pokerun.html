@@ -1,0 +1,78 @@
+{% from "_macros.html" import chip %}
+<section class="{{ 'callout warn-callout' if pokerun.waits else 'panel' }}" id="pokerun" style="margin:{{ '12px 0 0' if pokerun.waits else '0 0 14px' }}">
+  <b>{{ 'Approve the PokeRun plan' if pokerun.waits else 'PokeRun' }}</b>
+  {% if pokerun.state == 'approved' %}{{ chip('approved', state='good') }}{% endif %}
+  {% if pokerun.state == 'stale' %}{{ chip('approval out of date', state='warn') }}{% endif %}
+  {% if pokerun.edited %}{{ chip('edited by you') }}{% endif %}
+  {% if pokerun.result %}{{ chip('last run passed' if pokerun.result.ok else 'last run failed', state='good' if pokerun.result.ok else 'bad', title='at commit ' ~ pokerun.result.head) }}{% endif %}
+  {% if pokerun.waits %}<span class="muted">Nothing runs until you approve it.</span>
+  {% elif pokerun.automatic %}<span class="muted">Runs without asking. Change that under <a href="/settings#pokerun">Settings</a>.</span>{% endif %}
+  <p class="muted" style="margin:6px 0 0">{{ pokerun.explain }}</p>
+
+  {% if pokerun.changes %}
+  <div class="callout" style="margin-top:10px"><b>Changed since you approved it:</b>
+    <ul style="margin:6px 0 0 18px">{% for c in pokerun.changes %}<li>{{ c }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <div style="margin-top:12px"><b>Merged, in this order</b>
+    <ol style="margin:4px 0 0 18px;padding:0">
+      <li>{{ pokerun.base_name }} at <code>{{ pokerun.base }}</code></li>
+      {% for x in pokerun.layered if x.included %}<li><a href="/board/ticket/{{ x.key }}">{{ x.key }}</a> at <code>{{ x.commit }}</code> <span class="muted">already passed</span></li>{% endfor %}
+      <li>This ticket at <code>{{ pokerun.head }}</code></li>
+    </ol>
+    {% for x in pokerun.layered if not x.included %}<div class="muted">{{ x.key }} is left out.</div>{% endfor %}
+    {% if pokerun.result and pokerun.result.skipped %}<div class="muted">Did not apply in the last run, so left out of it: {{ pokerun.result.skipped|join(', ') }}.</div>{% endif %}
+  </div>
+
+  <div style="margin-top:12px"><b>Commands</b> <span class="muted">at the root of the PokeRun checkout</span>
+    {% for r in pokerun.rows %}
+    <div class="item">
+      <div class="row" style="gap:8px"><code>{{ r.command }}</code>{% if r.ran %}{{ chip(r.ran.text, state=r.ran.state) }}{% endif %}</div>
+      <div class="meta">{{ r.how }} · time limit {{ r.limit }}</div>
+      {% if r.ran and r.ran.output %}<details><summary>End of the output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ r.ran.output }}</pre></details>{% endif %}
+    </div>
+    {% else %}<div class="item">No command: set <code>agents.test_cmd</code>{% if pokerun.can_edit %} or add one with Edit plan{% endif %}.</div>{% endfor %}
+  </div>
+
+  {% if pokerun.result and (pokerun.result.message or pokerun.result.rows) %}
+  <div style="margin-top:12px"><b>Last run</b> <span class="muted">at commit {{ pokerun.result.head }}</span>
+    {% if pokerun.result.message %}<div class="item">{{ pokerun.result.message }}</div>{% endif %}
+    {% for r in pokerun.result.rows %}
+    <div class="item"><div class="row" style="gap:8px"><code>{{ r.command }}</code>{{ chip(r.ran.text, state=r.ran.state) }}</div>
+      {% if r.ran.output %}<details><summary>End of the output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ r.ran.output }}</pre></details>{% endif %}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div style="margin-top:12px"><b>Passes when</b><div style="margin-top:4px">{{ pokerun.criteria }}</div></div>
+  <div style="margin-top:12px"><b>App and data</b><div style="margin-top:4px">{{ pokerun.needs }}</div></div>
+  <details style="margin-top:10px"><summary>What it will not do, and how commands run</summary>
+    <ul style="margin:0 0 0 18px">{% for w in pokerun.wont %}<li>{{ w }}</li>{% endfor %}</ul></details>
+
+  {% if pokerun.can_edit %}
+  {% if pokerun.waits %}
+  <form method="post" action="/board/ticket/{{ ticket.key }}/pokerun/approve" style="margin-top:14px;display:block" data-confirm-title="Run the PokeRun for {{ ticket.key }}?" data-confirm="The commands in the plan run on this machine." data-confirm-label="Approve and run">
+    <input type="hidden" name="seen" value="{{ pokerun.seen }}">
+    <button class="primary">Approve and run</button>
+  </form>
+  {% endif %}
+  <details style="margin-top:12px"><summary>Edit plan</summary>
+    <form method="post" action="/board/ticket/{{ ticket.key }}/pokerun/edit" style="display:block">
+      <label style="display:block;font-weight:600;font-size:13px;margin:0 0 4px">Commands, one a line</label>
+      <textarea name="commands" rows="{{ [pokerun.rows|length + 2, 4]|max }}" required style="font-family:monospace;font-size:13px">{{ pokerun.text }}</textarea>
+      <div class="muted" style="font-size:12px;margin-top:4px">Put <code>[network]</code> in front of a command that needs the network. Pipes, redirects, pushes and paths outside the checkout are refused.</div>
+      {% for x in pokerun.layered %}
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 0">
+        <input type="hidden" name="offered" value="{{ x.key }}"><input type="checkbox" name="layer" value="{{ x.key }}" {% if x.included %}checked{% endif %}>Merge {{ x.key }} in</label>
+      {% endfor %}
+      <label style="display:block;font-size:13px;margin:8px 0 0">Time limit for each command, in seconds
+        <input type="number" name="timeout" min="1" value="{{ pokerun.timeout }}" style="width:100px;margin-left:8px"></label>
+      <button style="margin-top:8px">Save plan</button> <span class="submit-hint" data-submit-hint></span>
+    </form>
+  </details>
+  <form method="post" action="/board/ticket/{{ ticket.key }}/pokerun/send-back" style="margin-top:14px;display:block">
+    <textarea name="reason" rows="2" required placeholder="Why does this go back? QA reads it on its next run." style="min-height:0"></textarea>
+    <button style="margin-top:8px">Send back to QA</button> <span class="submit-hint" data-submit-hint></span>
+  </form>
+  {% endif %}
+</section>

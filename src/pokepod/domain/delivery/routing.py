@@ -34,7 +34,7 @@ MAX_DISPATCHES_PER_STATUS = 10  # loop guard; a ticket bouncing this often needs
 #   "perf_review"   the performance reviewer of the code
 #   "performance"   the performance agent, when the dev asked for a check
 #   "qa"            the QA agent
-#   "harness:merge" the harness tries the ticket in pp-dev once all three approvals exist
+#   "harness:merge" the harness gives the ticket its PokeRun once all three approvals exist
 STAGE_OWNERS: dict[Stage, Owner | None] = {
     Stage.BACKLOG: None,
     Stage.IN_REFINEMENT: Owner.PLANNING,
