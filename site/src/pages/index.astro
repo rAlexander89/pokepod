@@ -79,12 +79,28 @@ const path = [
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
       <div class="pod">
         <b>Your pod, on your machine</b>
-        <ul>
-          <li>Its own board</li>
-          <li>Its own branches, <code>pp-&lt;KEY&gt;</code></li>
-          <li>Its own worktrees, outside your checkout</li>
-          <li>Agents act through Pocket Pod's tools</li>
-        </ul>
+        <p>The agents have their own Jira-style board and their own pull request review. They plan, sort and review the
+          work in there, so the back and forth stays with you instead of spilling into your team's tools.</p>
+        <div class="systems">
+          <div>
+            <h3>Its own board</h3>
+            <ul>
+              <li>Agents plan the ticket and discuss it in comments</li>
+              <li>They move it from stage to stage, or send it back</li>
+              <li>Anything that needs you is flagged and waits</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Its own pull request review</h3>
+            <ul>
+              <li>Bot reviewers read the diff of every branch</li>
+              <li>They approve it, or send it back with reasons</li>
+              <li>All of them pass the same commit before you can dispatch it</li>
+            </ul>
+          </div>
+        </div>
+        <p class="ground">Their comments and reviews are never posted to your team's Jira. The code sits on local{" "}
+          <code>pp-&lt;KEY&gt;</code> branches, in worktrees outside your checkout, until you dispatch it.</p>
       </div>
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
       <div class="outside"><b>Your team's repository</b><span>One pull request, when you press Dispatch</span></div>
@@ -212,14 +228,20 @@ const path = [
   .facts p { color: var(--muted); }
 
   /* the pod is the one rounded shape with a skin: everything outside it is plain */
-  .flow { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.5fr) 40px minmax(0, 1fr); gap: 14px; align-items: center; margin: 36px 0 22px; }
-  .outside { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; margin: 36px 0 22px; }
+  .outside { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 28px; text-align: center; }
   .outside b, .outside span { display: block; }
   .outside span { color: var(--muted); font-size: .92rem; margin-top: 4px; }
-  .pod { background: var(--accent-soft); border: 2px solid var(--accent); border-radius: 44px; padding: 28px 30px; color: var(--lav-ink); box-shadow: var(--shadow); }
-  .pod b { font-size: 1.2rem; color: var(--fg); }
+  .pod { width: 100%; background: var(--accent-soft); border: 2px solid var(--accent); border-radius: 36px; padding: 32px clamp(20px, 4vw, 40px); color: var(--lav-ink); box-shadow: var(--shadow); }
+  .pod > b { display: block; font-size: 1.4rem; color: var(--fg); margin-bottom: 8px; }
+  .pod p { color: var(--fg); }
+  .systems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 22px 0; }
+  .systems > div { background: var(--panel); border-radius: 16px; padding: 20px 22px; }
+  .systems h3 { color: var(--fg); }
   .pod ul { margin: 10px 0 0; padding-left: 18px; font-size: .96rem; }
-  .arrow { width: 40px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .pod li + li { margin-top: 4px; }
+  .pod .ground { margin: 0; font-size: .96rem; color: var(--lav-ink); }
+  .arrow { width: 40px; margin-block: 8px; transform: rotate(90deg); fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .honest { color: var(--muted); font-size: .96rem; }
 
   .compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; margin: 34px 0 16px; align-items: stretch; }
@@ -248,8 +270,7 @@ const path = [
   .code button:hover { background: #2b3150; }
 
   @media (max-width: 860px) {
-    .path li, .facts, .compare, .install, .flow, .lane { grid-template-columns: minmax(0, 1fr); }
-    .arrow { transform: rotate(90deg); justify-self: center; }
+    .path li, .facts, .compare, .install, .systems, .lane { grid-template-columns: minmax(0, 1fr); }
     .facts { gap: 12px; }
   }
 </style>
