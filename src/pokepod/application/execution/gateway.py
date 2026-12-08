@@ -57,8 +57,7 @@ class RunTools:
             raise BoardError(f"no ticket {self.key}")
         for name, items in list(detail.items()):
             if isinstance(items, list) and len(items) > self.MAX_HISTORY:
-                # comments are oldest-first; the other history lists are newest-first
-                detail[name] = items[-self.MAX_HISTORY:] if name == "comments" else items[:self.MAX_HISTORY]
+                detail[name] = items[-self.MAX_HISTORY:]  # every list here is oldest-first: keep the newest
                 detail[f"{name}_omitted"] = len(items) - self.MAX_HISTORY
         return detail
 
@@ -76,6 +75,8 @@ class RunTools:
             stage, out = "plan_review", {"note": "plan approval is on: the ticket waits in plan_review for a person to "
                                                  "approve the plan before dev starts"}
         if str(self.role) == "qa" and stage == "qa_approved":
+            if self._commands.get(self.key).stage == "qa_approved":
+                return {"moved_to": stage, "note": "your approval already moved it there"}
             self._require_browser_check()
         self._commands.move_stage(self.key, stage, self.role, reason)
         if stage == "plan_review":
@@ -147,6 +148,8 @@ class RunTools:
         if self.role == "perf_review" and stage == "ready_for_perf_review":
             self._commands.move_stage(self.key, "ready_for_qa", self.role,
                                       f"code performance review approved at {head[:8]}")
+        if self.role == "qa" and stage == "ready_for_qa":  # like the reviews: an approval is enough to move on
+            self._commands.move_stage(self.key, "qa_approved", self.role, f"QA approved at {head[:8]}")
         return {"approved": head}
 
     def request_changes(self, reason: str) -> dict:

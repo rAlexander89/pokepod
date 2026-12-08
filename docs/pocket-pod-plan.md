@@ -108,7 +108,7 @@ a pull request, it only ever grows.**
 | Dispatch by button, or automatic? | Button |
 | Handle org review comments and CI failures after handoff? | Yes |
 | Who moves the org ticket to "in progress"? | I do, and that starts the pod |
-| Rename the old `agent/FKST-*` branches in Fokist? | Yes |
+| Rename the old `agent/<KEY>` branches in the work repo? | Yes |
 | Where does a dependent ticket branch from? | Its one unfinished prerequisite's branch, once that passed pp-dev (decided, built) |
 
 ## Check before using it at work

@@ -269,6 +269,39 @@ def _dev_and_qa_may_run_the_browser_check(conn: sqlite3.Connection) -> None:
              bot_email, int(time.time()), skills))
 
 
+# Step 12: lines in the first QA prompt that described one particular product, or asked for edits QA cannot make.
+QA_DROP = ("- To open a listing, use the search page itself.", "- For anything inside a listing modal (")
+QA_SWAPS = (
+    ('- Write regression tests for the behavior you verify. Make them specific and stable, because future tests build on them.',
+     '- You cannot edit files. Where a behavior you verified has no test, say in your comment which regression test is missing and what it should check.'),
+    ('- Never weaken or delete an existing test to make a run pass. You may only add tests or fix your own.',
+     '- A test weakened or deleted to make a run pass is a failure: send the ticket back.'),
+    ('screenshot, measure, write regression tests, and read any part of the repo.',
+     'screenshot, measure, and read any part of the repo.'),
+    ('write a regression test that drives the screen with the data you can build; ',
+     ''),
+)
+
+
+def _qa_prompt_fits_any_repo(conn: sqlite3.Connection) -> None:
+    """A new version of every QA agent still carrying those lines. Only the unchanged sentences are touched, and every
+    other column is carried over, so a person's own edits and skills survive."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role = 'qa' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        new = "".join(line for line in prompt.splitlines(keepends=True) if not line.startswith(QA_DROP))
+        for old, replacement in QA_SWAPS:
+            new = new.replace(old, replacement)
+        if new == prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -281,4 +314,5 @@ STEPS = (
     (9, "dev knows the commit tool adds the key, and can reword and squash its own commits", _dev_knows_its_commit_tools),
     (10, "staff and dev know the read-only git history tools", _staff_and_dev_know_the_history_tools),
     (11, "dev and QA with an explicit tool list may run the browser check", _dev_and_qa_may_run_the_browser_check),
+    (12, "the QA prompt fits any repo and asks only for what QA can do", _qa_prompt_fits_any_repo),
 )

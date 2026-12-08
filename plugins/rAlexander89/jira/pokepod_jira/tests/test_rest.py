@@ -12,15 +12,15 @@ ADF = {"type": "doc", "content": [
     {"type": "bulletList", "content": [{"type": "listItem", "content": [
         {"type": "paragraph", "content": [{"type": "text", "text": "on mobile"}]}]}]}]}
 
-ISSUE = {"id": "10001", "key": "FKST-1", "fields": {
+ISSUE = {"id": "10001", "key": "ACME-1", "fields": {
     "summary": "Button", "description": ADF, "status": {"name": "To Do", "statusCategory": {"key": "new"}},
     "issuetype": {"name": "Bug"}, "priority": {"name": "High"}, "labels": ["hotfix"],
-    "project": {"key": "FKST", "name": "Fokist"}, "updated": "2026-11-20T10:00:00.000+0000",
+    "project": {"key": "ACME", "name": "Sample"}, "updated": "2026-11-20T10:00:00.000+0000",
     "assignee": {"accountId": "abc", "displayName": "Ryan"},
     "customfield_10016": 3,
     "customfield_10020": [{"id": 7, "name": "Sprint 7", "state": "active", "boardId": 2},
                           {"id": 6, "name": "Sprint 6", "state": "closed", "boardId": 2}],
-    "issuelinks": [{"type": {"name": "Blocks"}, "inwardIssue": {"key": "FKST-2", "fields": {
+    "issuelinks": [{"type": {"name": "Blocks"}, "inwardIssue": {"key": "ACME-2", "fields": {
         "summary": "Other", "status": {"name": "Done"}}}}],
     "comment": {"comments": [{"id": "5", "author": {"displayName": "Sam"}, "body": ADF,
                               "created": "2026-11-19T09:00:00.000+0000"}]}}}
@@ -66,15 +66,15 @@ def test_adf_becomes_plain_lines():
 def test_the_sync_payload_matches_the_schema_and_carries_the_tickets(tmp_path):
     j, _ = rest(tmp_path, {
         ("GET", "/search/jql"): {"issues": [ISSUE]},
-        ("GET", "/project/FKST/statuses"): [{"statuses": [
+        ("GET", "/project/ACME/statuses"): [{"statuses": [
             {"name": "To Do", "statusCategory": {"key": "new"}},
             {"name": "Deployed to prod", "statusCategory": {"key": "done"}}]}]})
     p = j.sync_payload()
     assert problems(p, SYNC_SCHEMA) == []
     t = p["tickets"][0]
-    assert (t["key"], t["status"], t["sprint_id"], t["points"], t["labels"]) == ("FKST-1", "To Do", "7", 3, ["hotfix"])
+    assert (t["key"], t["status"], t["sprint_id"], t["points"], t["labels"]) == ("ACME-1", "To Do", "7", 3, ["hotfix"])
     assert t["description"] == "Fix the button\non mobile"
-    assert t["links"] == [{"type": "Blocks", "direction": "inward", "key": "FKST-2", "summary": "Other", "status": "Done"}]
+    assert t["links"] == [{"type": "Blocks", "direction": "inward", "key": "ACME-2", "summary": "Other", "status": "Done"}]
     assert [s["id"] for s in p["sprints"]] == ["7"]  # the closed sprint is not carried
     assert {s["name"]: s["source"] for s in p["projects"][0]["statuses"]} == {"To Do": "observed",
                                                                               "Deployed to prod": "workflow"}
@@ -83,25 +83,25 @@ def test_the_sync_payload_matches_the_schema_and_carries_the_tickets(tmp_path):
 
 def test_every_page_of_the_search_is_read(tmp_path):
     j, http = rest(tmp_path, {("GET", "/search/jql"): {"issues": []}})
-    j._open = Http({FIELDS_ROUTE: SPRINT_FIELD, ("GET", "nextPageToken=t2"): {"issues": [{**ISSUE, "key": "FKST-2"}]},
+    j._open = Http({FIELDS_ROUTE: SPRINT_FIELD, ("GET", "nextPageToken=t2"): {"issues": [{**ISSUE, "key": "ACME-2"}]},
                     ("GET", "/search/jql"): {"issues": [ISSUE], "nextPageToken": "t2"},
                     ("GET", "/statuses"): []})
-    assert [t["key"] for t in j.sync_payload()["tickets"]] == ["FKST-1", "FKST-2"]
+    assert [t["key"] for t in j.sync_payload()["tickets"]] == ["ACME-1", "ACME-2"]
 
 
 def test_observations_list_each_status_and_its_moves_and_skip_unreadable_tickets(tmp_path):
     j, _ = rest(tmp_path, {
-        ("GET", "/issue/FKST-1?fields=status"): {"fields": {"status": {"name": "To Do"}}},
-        ("GET", "/issue/FKST-1/transitions"): {"transitions": [{"id": 11, "to": {"name": "In Progress"}}]}})
-    out = j.observe_items(["FKST-1"])
-    assert out == {"FKST-1": {"status": "To Do", "transitions": [{"id": "11", "to": "In Progress"}]}}
+        ("GET", "/issue/ACME-1?fields=status"): {"fields": {"status": {"name": "To Do"}}},
+        ("GET", "/issue/ACME-1/transitions"): {"transitions": [{"id": 11, "to": {"name": "In Progress"}}]}})
+    out = j.observe_items(["ACME-1"])
+    assert out == {"ACME-1": {"status": "To Do", "transitions": [{"id": "11", "to": "In Progress"}]}}
 
 
 def test_a_send_applies_the_move_and_reports_the_status_after(tmp_path):
     j, http = rest(tmp_path, {("POST", "/transitions"): {}, ("GET", "fields=status"): {"fields": {"status": {"name": "In Progress"}}}})
-    out = j.send_transitions([{"id": 4, "key": "FKST-1", "transition_id": "11", "to_status": "In Progress"}])
+    out = j.send_transitions([{"id": 4, "key": "ACME-1", "transition_id": "11", "to_status": "In Progress"}])
     assert out == [{"id": 4, "ok": True, "jira_status": "In Progress"}]
-    assert ("POST", "https://t.atlassian.net/rest/api/3/issue/FKST-1/transitions", {"transition": {"id": "11"}}) in http.seen
+    assert ("POST", "https://t.atlassian.net/rest/api/3/issue/ACME-1/transitions", {"transition": {"id": "11"}}) in http.seen
 
 
 def test_a_refused_send_is_reported_not_raised(tmp_path):
@@ -111,21 +111,21 @@ def test_a_refused_send_is_reported_not_raised(tmp_path):
         raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, None)
     j, _ = rest(tmp_path, {})
     j._open = refuse
-    out = j.send_transitions([{"id": 4, "key": "FKST-1", "transition_id": "11", "to_status": "X"}])
+    out = j.send_transitions([{"id": 4, "key": "ACME-1", "transition_id": "11", "to_status": "X"}])
     assert out[0]["ok"] is False and "400" in out[0]["error"]
 
 
 def test_a_blocks_link_makes_the_first_key_block_the_second(tmp_path):
     j, http = rest(tmp_path, {("POST", "/issueLink"): {}})
-    assert j.link_blocks([("FKST-1", "FKST-2")]) == [("FKST-1", "FKST-2")]
-    assert http.seen[0][2] == {"type": {"name": "Blocks"}, "outwardIssue": {"key": "FKST-1"},
-                               "inwardIssue": {"key": "FKST-2"}}
+    assert j.link_blocks([("ACME-1", "ACME-2")]) == [("ACME-1", "ACME-2")]
+    assert http.seen[0][2] == {"type": {"name": "Blocks"}, "outwardIssue": {"key": "ACME-1"},
+                               "inwardIssue": {"key": "ACME-2"}}
 
 
 def test_a_sprint_move_sends_only_the_keys_and_rejects_bad_ones(tmp_path):
     j, http = rest(tmp_path, {("POST", "/sprint/7/issue"): {}})
-    assert j.move_to_sprint(["FKST-1"], "7") == ["FKST-1"]
-    assert http.seen[0][2] == {"issues": ["FKST-1"]}
+    assert j.move_to_sprint(["ACME-1"], "7") == ["ACME-1"]
+    assert http.seen[0][2] == {"issues": ["ACME-1"]}
     with pytest.raises(api.ContractError):
         j.move_to_sprint(["not a key"], "7")
 
@@ -189,31 +189,31 @@ S_OLD = {"id": 3, "name": "Old", "state": "closed", "boardId": 2}
 
 def scoped(tmp_path, boards):
     j, _ = rest(tmp_path, {("GET", "/search/jql"): {"issues": [
-        issue_in("FKST-1", S_A), issue_in("FKST-2", S_B), issue_in("FKST-3", S_A, S_B),
-        issue_in("FKST-4"), issue_in("FKST-5", S_OLD)]}, ("GET", "/statuses"): []})
+        issue_in("ACME-1", S_A), issue_in("ACME-2", S_B), issue_in("ACME-3", S_A, S_B),
+        issue_in("ACME-4"), issue_in("ACME-5", S_OLD)]}, ("GET", "/statuses"): []})
     return j.sync_payload(boards)
 
 
 def test_with_no_board_linked_every_open_sprint_is_read(tmp_path):
     p = scoped(tmp_path, ())
-    assert [t["key"] for t in p["tickets"]] == ["FKST-1", "FKST-2", "FKST-3", "FKST-4", "FKST-5"]
+    assert [t["key"] for t in p["tickets"]] == ["ACME-1", "ACME-2", "ACME-3", "ACME-4", "ACME-5"]
     assert sorted(s["id"] for s in p["sprints"]) == ["7", "9"]
 
 
 def test_a_linked_board_keeps_only_its_sprints_and_drops_tickets_that_are_only_elsewhere(tmp_path):
     p = scoped(tmp_path, ["2"])
     keys = {t["key"]: t["sprint_id"] for t in p["tickets"]}
-    assert keys == {"FKST-1": "7", "FKST-3": "7", "FKST-4": None, "FKST-5": None}  # FKST-2 is only on board 5
+    assert keys == {"ACME-1": "7", "ACME-3": "7", "ACME-4": None, "ACME-5": None}  # ACME-2 is only on board 5
     assert [s["id"] for s in p["sprints"]] == ["7"]
 
 
 def test_a_ticket_on_two_boards_takes_the_sprint_on_the_board_that_is_linked(tmp_path):
     p = scoped(tmp_path, ["5"])
-    assert {t["key"]: t["sprint_id"] for t in p["tickets"]}["FKST-3"] == "9"
+    assert {t["key"]: t["sprint_id"] for t in p["tickets"]}["ACME-3"] == "9"
 
 
 def test_boards_may_be_given_as_numbers_or_text(tmp_path):
-    assert [t["key"] for t in scoped(tmp_path, [5])["tickets"]][:2] == ["FKST-2", "FKST-3"]
+    assert [t["key"] for t in scoped(tmp_path, [5])["tickets"]][:2] == ["ACME-2", "ACME-3"]
 
 
 # --- a board the account can see ----------------------------------------------------------------------------------
