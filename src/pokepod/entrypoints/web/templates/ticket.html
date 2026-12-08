@@ -182,7 +182,7 @@ history.replaceState(null, '', location.pathname);
       <div class="item runline" title="{{ r.output_path }}">
         <b>{{ r.role|role_name }}</b> <span class="muted">on {{ r.stage|stage_name }}</span>
         {{ chip(('ok' if r.exit_code == 0 else 'failed') ~ (', timed out' if r.timed_out else ''), state='good' if r.exit_code == 0 else 'bad') }}
-        <span class="meta">{{ r.when }}</span>
+        <span class="meta">{{ r.when }}{% if r.auto %} · started automatically{% endif %}</span>
       </div>
       {% else %}<div class="muted">No runs yet.</div>{% endfor %}
       {% if runs|length > 5 %}<details><summary>{{ runs|length - 5 }} earlier run{{ '' if runs|length - 5 == 1 else 's' }}</summary>
@@ -190,7 +190,7 @@ history.replaceState(null, '', location.pathname);
         <div class="item runline" title="{{ r.output_path }}">
           <b>{{ r.role|role_name }}</b> <span class="muted">on {{ r.stage|stage_name }}</span>
           {{ chip(('ok' if r.exit_code == 0 else 'failed') ~ (', timed out' if r.timed_out else ''), state='good' if r.exit_code == 0 else 'bad') }}
-          <span class="meta">{{ r.when }}</span>
+          <span class="meta">{{ r.when }}{% if r.auto %} · started automatically{% endif %}</span>
         </div>
         {% endfor %}
       </details>{% endif %}
@@ -259,7 +259,7 @@ history.replaceState(null, '', location.pathname);
         {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
         {%- else -%}{{ v|role_words }}{%- endif -%}
       {%- endmacro %}
-      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen'} %}
+      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen','auto_start':'Automation','research_started':'Research','adopted':'Adopted'} %}
       {% for e in events[:8] %}
       <div class="item">
         <div><b>{{ kinds.get(e.kind, e.kind) }}</b> {{ chip(e.source, e.source|lower, compact=true) }} <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span></div>

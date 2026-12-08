@@ -133,4 +133,5 @@ def perf_requested(history: list[TicketEvent]) -> bool:
 
 def changed_since(history: list[TicketEvent], at: int, by_anyone_but: str) -> bool:
     """True if anyone other than `by_anyone_but` did something to the ticket at or after `at`."""
-    return any(e.at >= at and e.actor != by_anyone_but for e in history)
+    # "auto_start" only records that the loop started a run: it is not something that happened to the work
+    return any(e.at >= at and e.actor != by_anyone_but and e.kind != "auto_start" for e in history)

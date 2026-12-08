@@ -27,6 +27,21 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/automation")
+    async def save_automation(request: Request):
+        form = await request.form()
+        preset = str(form.get("preset", "manual"))
+        steps = [str(x) for x in form.getlist("step")]
+        if set(steps) != set(filter(None, str(form.get("shown", "")).split(","))):
+            preset = "custom"  # the person ticked steps themselves: those are what is saved
+        try:
+            chosen = container.set_automation(preset, steps)
+            msg, failed = ("Saved. Nothing starts by itself." if not chosen.on else
+                           "Saved. The loop starts the automatic steps by itself."), 0
+        except ConfigError as e:  # nothing is saved
+            msg, failed = str(e), 1
+        return RedirectResponse(f"/settings?msg={quote(msg[:300])}&failed={failed}#automation", status_code=303)
+
     @app.post("/settings/concurrency")
     async def save_concurrency(request: Request):
         form = await request.form()

@@ -45,7 +45,7 @@ class AgentRunService:
     def run(self, role: str, key: str, *, access: bool, model: str, test_cmd: str = "", app_cmd: str = "",
             app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
             runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
-            app_port: int = 0) -> AgentResult:
+            app_port: int = 0, auto: bool = False) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -90,6 +90,8 @@ class AgentRunService:
         if commands and tools and "run_command" not in tools:
             tools += ("run_command",)  # a person allowed commands for this role in settings: that is the grant
         skills = tuple(self._prompts.skills(role))
+        if auto:  # the history says which runs the loop started; the run's folder name ties it to the run
+            self._commands.record_note(key, "harness", "auto_start", f"{role}-{now}")
         result = self._runner.run(AgentRunRequest(
             worktree=worktree, prompt=task,
             system_prompt=self.system_prompt(role, bot_email, cred_path), model=model,

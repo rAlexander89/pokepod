@@ -249,7 +249,7 @@ def test_now_idle_says_what_the_next_pass_picks_up():
     actions = [{"key": "ABC-9", "role": "dev", "skipped": "dev is busy"}, {"key": "ABC-2", "role": "qa", "skipped": None}]
     vm = NowViewModel.build(jobs=[], now=1, actions=actions)
     assert vm.note == "Next pass picks up:" and vm.note_label == "Idle" and vm.upcoming == [{"key": "ABC-2", "role": "QA"}]
-    assert vm.headline == "Auto-run is on" and vm.crew_status == "idle" and vm.crew_note == "Nothing is blocked."
+    assert vm.headline == "Autopilot: on" and vm.crew_status == "idle" and vm.crew_note == "Nothing is blocked."
     assert "Run a pass would pick up" in NowViewModel.build(jobs=[], now=1, actions=actions, auto_run=False).note
 
 

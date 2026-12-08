@@ -295,6 +295,31 @@ and which plugins are on. Credentials are never written to it.
   the variable the config names and never stored.
 - **Where things live:** worktrees and run output go under `~/pokepod-runs`, outside your repos.
 
+## Automation: what runs by itself
+
+By default nothing does: you press **Run** or **Run a pass**. **Settings, Automation** chooses, per step, what the loop may
+start on its own. Every automatic run spends your tokens.
+
+- **Manual** (the default): nothing starts by itself.
+- **Autopilot between my decisions**: you start research, approve the plan and press Dispatch. Dev, the PR and performance
+  reviews, QA, the pp-dev check, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
+  start research, product and staff take their turns until the plan is ready. Triage stays manual, so a flag stays yours.
+- **Custom**: tick each step.
+
+**Plan approval** and **Dispatch** are always yours; no setting makes them automatic. (`agents.plan_approval: false`, if you
+set it yourself, still sends a finished plan straight to dev.)
+
+The loop only works on tickets in the active sprint that Pokepod planned or built (the PR agent also follows a pull request
+Pokepod opened after its sprint ends). A ticket that reached development or review some other way, such as with a pull
+request opened by hand, says **Opened outside Pokepod: not automated** until you press **Adopt** on it (running the Dev
+agent on it yourself does the same). A flag, three failed
+runs in a row, the concurrency limit and **Pause work** stop the loop, and the ticket or the dashboard says why. Runs the loop
+started are marked **started automatically** in the ticket's history. There is no token budget cap: watch the Tokens page.
+
+The choice is saved in `workflow.json` as `agents.automation` (`"auto"` or `"manual"` per step), with `agents.auto_run` as
+the master switch: `false` stops all of it. A config from before this with `auto_run: true` and no `automation` still runs
+every step that can be automatic, except on tickets started outside Pokepod.
+
 ## Running agents in parallel
 
 By default one agent runs at a time. You can let several run at once, in **Settings, Concurrency**, or with

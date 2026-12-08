@@ -37,8 +37,9 @@ class NowViewModel(ViewModel):
     @classmethod
     def build(cls, *, jobs: list, now: float, paused_since: float | None = None, access: bool = True,
               auto_run: bool = True, has_repo: bool = True, actions: list | None = None, needs: int = 0,
-              agents_off: int = 0, blocked: int = 0) -> "NowViewModel":
-        """`actions` is the pass planner's dry run, None when it could not be worked out."""
+              agents_off: int = 0, blocked: int = 0, autopilot: bool = False, stuck: list | None = None) -> "NowViewModel":
+        """`actions` is the pass planner's dry run, None when it could not be worked out. `autopilot` says the loop
+        starts steps by itself; `stuck` is the tickets that wait for a person, flagged ones first."""
         runs = agent_runs_now(jobs)
         lines = [{"key": r["key"], "who": role_name(r["role"]), "since": since_text(r["started_at"], now)} for r in runs]
         for j in jobs:
@@ -66,6 +67,10 @@ class NowViewModel(ViewModel):
                 note = "Next pass picks up:" if auto_run else "Auto-run is off. Run a pass would pick up:"
                 upcoming = [{"key": a["key"], "role": role_name(a["role"])} for a in ready[:SHOWN_NEXT]]
                 more = len(ready) - len(upcoming)
+            elif autopilot and stuck:
+                note = "Autopilot paused: needs you on"
+                upcoming = [{"key": stuck[0], "role": ""}]
+                more = len(stuck) - 1
             elif held:
                 note = f"Nothing to do: {held['key']}: {role_words(held['skipped'])}"
             elif needs:
@@ -77,11 +82,11 @@ class NowViewModel(ViewModel):
             headline = f"Paused since {started_text(paused_since)}" + (
                 f", {_count(working, 'agent')} still working" if working else "")
         elif working:
-            headline = f"{_count(working, 'agent')} working"
+            headline = ("Autopilot: on, " if autopilot else "") + f"{_count(working, 'agent')} working"
         elif not access:
             headline = "Claude Code access is off"
         else:
-            headline = "Auto-run is on" if auto_run else "Auto-run is off"
+            headline = "Autopilot: on" if auto_run else "Auto-run is off"
 
         keys: dict = {}
         for r in runs:
@@ -116,7 +121,8 @@ class NowViewModel(ViewModel):
             paused_since = s.pause.paused_since()
             if not jobs and not paused_since and settings.repos and settings.claude_code_access:
                 try:
-                    actions = s.passes(settings).plan(dry_run=True)
+                    actions = s.passes(settings).plan(
+                        dry_run=True, automation=settings.automation if settings.auto_run else None)
                 except Exception:  # a repo that cannot be read must not take the page down
                     actions = None
         cards = [c for col in board.columns for c in col.tickets]
@@ -124,4 +130,6 @@ class NowViewModel(ViewModel):
             jobs=jobs, now=time.time(), paused_since=paused_since, access=settings.claude_code_access,
             auto_run=settings.auto_run, has_repo=bool(settings.repos), actions=actions,
             needs=sum(1 for c in cards if c.needs_person), agents_off=board.waiting_with_agents_off,
-            blocked=sum(1 for c in cards if c.idle and "to be finished" in c.idle["why"]))
+            blocked=sum(1 for c in cards if c.idle and "to be finished" in c.idle["why"]),
+            autopilot=settings.auto_run,
+            stuck=[c.key for c in sorted(cards, key=lambda c: not c.flag_list) if c.needs_person])

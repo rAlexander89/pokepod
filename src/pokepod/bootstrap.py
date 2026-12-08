@@ -24,6 +24,7 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
+from pokepod.domain.shared import automation
 from pokepod.domain.shared.roles import Actor
 DEFAULT_WORKFLOW_ID = _plugin_api.DEFAULT_WORKFLOW_ID
 Item = _plugin_api.Item
@@ -327,7 +328,8 @@ class Session:
     def pipeline(self, s: Settings) -> PipelineService:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
                                runs=self.agent_runs, workspace=self._workspace(s),
-                               plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval)
+                               plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval,
+                               automation=s.automation)
 
     def forge_for_url(self, url: str) -> Forge:
         """A pull request link names its own forge."""
@@ -555,6 +557,13 @@ class Container:
         c.set_claude_code_access(enabled)
         self.save_config(c)
 
+    def set_automation(self, preset: str, steps: list | tuple = ()):
+        """Save which steps the loop starts by itself. The next cycle reads it, so no restart is needed."""
+        c = self.config()
+        chosen = c.set_automation(preset, steps)
+        self.save_config(c)
+        return chosen
+
     def set_concurrency(self, total, per_role: dict | None = None, safe_repos: list | None = None,
                         base_port=None) -> list[str]:
         """Save how many agent runs may be in flight. The next pass reads it, so no restart is needed. Returns what was
@@ -609,7 +618,7 @@ class Container:
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
-            model=c.agents.model, claude_code_access=c.model.claude_code_access, auto_run=c.agents.auto_run,
+            model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
@@ -749,10 +758,14 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_pass()
 
+        def auto_pass() -> None:
+            with self.session() as session:
+                session.passes(s).run_pass(automation=s.automation)
+
         def try_in_pp_dev(key: str) -> None:
             with self.session() as session:
                 passed = session.integration(s).try_ticket(key, s.test_cmd)
             self.log.log(f"{key}: {'passed' if passed else 'needs you after being tried'} in pp-dev")
 
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              try_in_pp_dev=try_in_pp_dev)
+                              auto_pass=auto_pass, try_in_pp_dev=try_in_pp_dev)
