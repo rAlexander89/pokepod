@@ -30,7 +30,7 @@
 <section class="hero">
   {% if sprint %}
   <div class="row"><h2>{{ sprint.name }}</h2><span class="state">{{ 'Active' if sprint.state == 'active' else sprint.state|capitalize }}</span></div>
-  <p>{{ sprint.done }} of {{ sprint.total }} tickets are done and on dev.</p>
+  <p>{{ sprint.done }} of {{ sprint.total }} tickets are done.</p>
   <div class="row progress"><div class="track"><i style="width:{{ sprint.percent }}%"></i></div><b>{{ sprint.percent }}%</b></div>
   <a class="milestone" href="/board/sprints">{% if sprint.when %}<span>{{ 'Ends' if sprint.state == 'active' else 'Closed' }}</span><b>{{ sprint.when }}</b>{% endif %}<span class="go">Open sprints</span></a>
   {% else %}
@@ -131,7 +131,7 @@
   @keyframes pulse { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 70%, 100% { box-shadow:0 0 0 6px transparent; } }
   @media (prefers-reduced-motion: reduce) { .face.busy { animation:none; } }
   .crew .working { display:flex; align-items:center; gap:8px; flex:0 0 100%; } .crew .working a:not(.face) { display:block; font-weight:600; text-decoration:none; }
-  .nowstrip { margin:0 0 14px; } .now-who { display:flex; align-items:center; gap:10px; min-width:0; }
+  .nowstrip { margin:0 0 14px; } .now-who { display:flex; align-items:center; gap:10px; min-width:0; } .now-who .chip { flex:none; }
   .card.running { border-color:var(--chip-pokepod-active-bg); background:var(--chip-pokepod-neutral-bg); } .card.running .when { color:var(--chip-pokepod-neutral-fg); font-weight:650; }
   .log { margin-top:18px; } .log > summary { cursor:pointer; font-weight:600; font-size:13px; padding:8px 0; }
   .envline { font-size:12px; color:var(--muted); margin:10px 0 0; overflow-wrap:anywhere; }

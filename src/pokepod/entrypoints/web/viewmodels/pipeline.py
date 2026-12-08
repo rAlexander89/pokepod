@@ -283,7 +283,7 @@ class PipelineViewModel(PipelineBoardViewModel):
             sprints = s.queries.sprint_rows()
         sprint = next((x for x in sprints if x["state"] == "active"), sprints[0] if sprints else None)
         if sprint is not None:
-            done = sum(1 for t in sprint["tickets"] if t["stage"] == "deployed")
+            done = sum(1 for t in sprint["tickets"] if t["stage"] == "done")
             total = len(sprint["tickets"])
             when = sprint["complete_date"] or sprint["end_date"]
             page.sprint = {"id": sprint["id"], "name": sprint["name"], "state": sprint["state"], "done": done,
