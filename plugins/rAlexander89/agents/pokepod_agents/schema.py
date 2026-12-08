@@ -302,6 +302,84 @@ def _qa_prompt_fits_any_repo(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, grants, bot_email, int(time.time()), skills))
 
 
+def _add_allowed_models(conn: sqlite3.Connection) -> None:
+    """Each version lists the models its agent may use. Existing versions list none, which allows any."""
+    conn.execute(f"alter table {TABLE} add column allowed_models text not null default '[]'")
+
+
+def _add_estimator(conn: sqlite3.Connection) -> None:
+    """The token prediction agent joins the standard agents. A database that already has it is left alone."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] != "estimator":
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
+            "values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]', '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
+STUCK_MARKER = "**When you are stuck.**"
+STUCK_PARAGRAPH = (
+    '**When you are stuck.** If the same problem has beaten you twice, or the work is clearly harder than'
+    ' the model you are on can manage, call `switch_model(model, reason)` with one of the models allowed '
+    'for you; the call lists them if you name one that is not. Commit what works, leave a comment saying '
+    'where you got to and what you tried, and end your run: a new Dev run starts on that model in the sam'
+    'e worktree. Do not switch to avoid reading the code or running the tests.'
+)
+
+
+def _dev_may_change_model(conn: sqlite3.Connection) -> None:
+    """A new version of each Dev agent that says when to change model, with the tool added to an explicit tool list. Its
+    own edits, skills and models are carried over."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'dev' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        tools = json.loads(grants)
+        if tools and "switch_model" not in tools:  # no grants already means every tool of the role
+            tools.append("switch_model")
+        new = prompt if STUCK_MARKER in prompt else prompt.rstrip() + "\n\n" + STUCK_PARAGRAPH
+        if new == prompt and json.dumps(tools) == grants:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, new, personality, template, model, json.dumps(tools), bot_email,
+             int(time.time()), skills, allowed))
+
+
+PLAN_MARKER = "**Plan so that a cheaper model can build it.**"
+PLAN_PARAGRAPH = (
+    '**Plan so that a cheaper model can build it.** Every token Dev spends guessing is one your plan coul'
+    'd have saved. Do the thinking here: name the files and functions to change and what each change is; '
+    'give the existing pattern to follow, with a path; list the edge cases and the tests that prove each '
+    'acceptance criterion; and say what must not change. Settle open questions instead of leaving them to'
+    ' Dev. Be economical too: read only what the plan needs, and keep the plan as short as the ticket all'
+    'ows. A one-line fix needs three lines, not three paragraphs. Put the whole plan in one comment.'
+)
+
+
+def _staff_plans_for_a_cheaper_dev(conn: sqlite3.Connection) -> None:
+    """A new version of each Staff agent that says to plan so dev need not guess, keeping its own edits."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'staff' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if PLAN_MARKER in prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.rstrip() + "\n\n" + PLAN_PARAGRAPH, personality, template, model,
+             grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -315,4 +393,8 @@ STEPS = (
     (10, "staff and dev know the read-only git history tools", _staff_and_dev_know_the_history_tools),
     (11, "dev and QA with an explicit tool list may run the browser check", _dev_and_qa_may_run_the_browser_check),
     (12, "the QA prompt fits any repo and asks only for what QA can do", _qa_prompt_fits_any_repo),
+    (13, "each agent lists the models it may use", _add_allowed_models),
+    (14, "the token prediction agent joins the standard agents", _add_estimator),
+    (15, "dev may change model when it is stuck", _dev_may_change_model),
+    (16, "staff plans so that a cheaper model can build it", _staff_plans_for_a_cheaper_dev),
 )

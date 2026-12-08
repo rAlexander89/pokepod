@@ -30,7 +30,7 @@
 <section class="hero">
   {% if sprint %}
   <div class="row"><h2>{{ sprint.name }}</h2><span class="state">{{ 'Active' if sprint.state == 'active' else sprint.state|capitalize }}</span></div>
-  <p>{{ sprint.done }} of {{ sprint.total }} tickets are done and on dev.</p>
+  <p>{{ sprint.done }} of {{ sprint.total }} tickets are done.</p>
   <div class="row progress"><div class="track"><i style="width:{{ sprint.percent }}%"></i></div><b>{{ sprint.percent }}%</b></div>
   <a class="milestone" href="/board/sprints">{% if sprint.when %}<span>{{ 'Ends' if sprint.state == 'active' else 'Closed' }}</span><b>{{ sprint.when }}</b>{% endif %}<span class="go">Open sprints</span></a>
   {% else %}

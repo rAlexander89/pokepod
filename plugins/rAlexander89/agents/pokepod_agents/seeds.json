@@ -52,5 +52,11 @@
     "name": "Triage",
     "role": "triage",
     "file": "triage.md"
+  },
+  {
+    "agent_id": "estimator",
+    "name": "Token prediction",
+    "role": "estimator",
+    "file": "estimator.md"
   }
 ]

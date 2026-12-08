@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod import plugin_api as api
-from pokepod.adapters.persistence.sqlite import agent_runs, changes, lifecycle, migrations, pause, runs, usage
+from pokepod.adapters.persistence.sqlite import agent_runs, changes, lifecycle, migrations, pause, predictions, runs, usage
 from pokepod.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
@@ -281,6 +281,13 @@ def _step_11(conn: sqlite3.Connection) -> None:
     conn.execute("delete from stage_mapping where stage in ('merged', 'regression', 'performance', 'deployed')")
 
 
+def _step_12(conn: sqlite3.Connection) -> None:
+    """Token predictions."""
+    for statement in predictions.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -293,6 +300,7 @@ CORE = Namespace("core", (
     Step(9, "notification.ticket and notification.stage: where an error came from", _step_9),
     Step(10, "move hotfix_review to in_refinement", _step_10),
     Step(11, "merged, regression, performance and deployed tickets are done", _step_11),
+    Step(12, "token_prediction table", _step_12),
 ))
 
 

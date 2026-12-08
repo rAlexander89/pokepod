@@ -10,6 +10,7 @@ from pokepod.adapters.persistence.sqlite.migrations import table_prefix
 from pokepod_agents import IDENTITY, Plugin
 from pokepod_agents.repository import AgentError, AgentRepository, render
 from pokepod_agents.schema import PREFIX, SEEDS, STEPS, TABLE
+from pokepod_agents.schema import _add_allowed_models
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def test_the_prefix_is_the_engines_prefix_for_this_identity():
 def test_the_standard_agents_are_seeded_as_version_one(db):
     repo = AgentRepository(db)
     ids = [a.agent_id for a in repo.list_current()]
-    assert ids == ["dev", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "staff", "triage"]
+    assert ids == ["dev", "estimator", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "staff", "triage"]
     dev = repo.current("dev")
     assert dev.version == 1 and dev.name == "Dev" and dev.role == "dev"
     assert dev.system_prompt.startswith("# Dev agent: system prompt")
@@ -144,10 +145,11 @@ def test_a_database_made_before_the_pr_agent_gets_it_as_version_one_and_keeps_ev
     conn = sqlite3.connect(str(path), isolation_level=None)
     old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:5]), plugin=True)
     migrations.apply(conn, [(old, s) for s in old.steps])
+    _add_allowed_models(conn)  # the repository reads it; the steps under test come before it
     conn.execute(f"delete from {TABLE} where agent_id = 'pr_agent'")  # as a database from before it existed
     repo = AgentRepository(conn)
     repo.update("dev", personality="terse")
-    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
     migrations.apply(conn, migrations.plan(conn, [full]))
     agent = repo.current("pr_agent")
     assert agent.version == 1 and agent.name == "PR agent" and agent.role == "pr_agent" and agent.skills == ()
@@ -180,6 +182,7 @@ def test_an_older_database_gets_a_new_version_of_each_and_keeps_every_edit_and_s
     conn = sqlite3.connect(str(path), isolation_level=None)
     old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:6]), plugin=True)
     migrations.apply(conn, [(old, s) for s in old.steps])
+    _add_allowed_models(conn)  # the repository reads it; the steps under test come before it
     repo = AgentRepository(conn)
     for agent in ("product", "staff"):  # as a database from before the paragraph existed, with the person's own edits
         text = repo.current(agent).system_prompt.replace("When the ticket came back from PR review", "Back from review")
@@ -187,7 +190,7 @@ def test_an_older_database_gets_a_new_version_of_each_and_keeps_every_edit_and_s
                     .replace('"Review feedback to address:"', "x"), personality="blunt", model="m1", tool_grants=("get_ticket",),
                     bot_email="p@bots.test", skills=("pr-review",))
     before = {a: repo.current(a) for a in ("product", "staff", "dev")}
-    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
     migrations.apply(conn, migrations.plan(conn, [full]))
     for agent in ("product", "staff"):
         now = repo.current(agent)
@@ -238,13 +241,14 @@ def test_an_older_database_gets_the_comments_first_step_as_a_new_version_keeping
     conn = sqlite3.connect(str(path), isolation_level=None)
     old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:7]), plugin=True)
     migrations.apply(conn, [(old, s) for s in old.steps])
+    _add_allowed_models(conn)  # the repository reads it; the steps under test come before it
     repo = AgentRepository(conn)
     for agent in ("product", "staff"):
         repo.update(agent, system_prompt=repo.current(agent).system_prompt.replace("## Start with the comments", "## Something else")
                     .replace(COMMENTS_FIRST, "Do not read the comments") + "\n\nA line the person added.",
                     personality="blunt", model="m1", tool_grants=("get_ticket",), bot_email="p@bots.test", skills=("pr-review",))
     before = {a: repo.current(a) for a in ("product", "staff", "dev")}
-    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
     migrations.apply(conn, migrations.plan(conn, [full]))
     for agent in ("product", "staff"):
         now = repo.current(agent)
@@ -290,12 +294,13 @@ def test_an_older_database_gets_the_commit_note_as_a_new_dev_version_keeping_edi
     conn = sqlite3.connect(str(path), isolation_level=None)
     old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:8]), plugin=True)
     migrations.apply(conn, [(old, s) for s in old.steps])
+    _add_allowed_models(conn)  # the repository reads it; the steps under test come before it
     repo = AgentRepository(conn)
     stripped = repo.current("dev").system_prompt.replace("reword_commit", "x").replace("**12b. Your commits**", "**12b. Other**")
     repo.update("dev", system_prompt=stripped + "\n\nA line the person added.", personality="terse", model="m1",
                 tool_grants=("get_ticket", "commit", "run_tests"), bot_email="d@bots.test", skills=("team-style",))
     before = {a: repo.current(a) for a in ("dev", "qa")}
-    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
     migrations.apply(conn, migrations.plan(conn, [full]))
     now = repo.current("dev")
     assert now.version == before["dev"].version + 1 and "`reword_commit(message)`" in now.system_prompt
@@ -332,13 +337,14 @@ def test_an_older_database_gets_the_history_note_as_a_new_version_keeping_edits_
     conn = sqlite3.connect(str(path), isolation_level=None)
     old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:9]), plugin=True)
     migrations.apply(conn, [(old, s) for s in old.steps])
+    _add_allowed_models(conn)  # the repository reads it; the steps under test come before it
     repo = AgentRepository(conn)
     for role, grants in (("staff", ("get_ticket", "post_comment")), ("dev", ())):
         stripped = repo.current(role).system_prompt.replace("git_blame", "x")
         repo.update(role, system_prompt=stripped + "\n\nA line the person added.", personality="terse", model="m1",
                     tool_grants=grants, bot_email="a@bots.test", skills=("team-style",))
     before = {a: repo.current(a) for a in ("staff", "dev", "qa")}
-    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
     migrations.apply(conn, migrations.plan(conn, [full]))
     for role in ("staff", "dev"):
         now = repo.current(role)
@@ -374,3 +380,30 @@ def test_an_explicit_dev_or_qa_tool_list_with_start_app_gains_the_browser_check_
     assert qa.tool_grants == ("get_ticket", "start_app", "browser_check") and qa.version == before["qa"].version + 1
     assert qa.system_prompt == before["qa"].system_prompt and qa.skills == before["qa"].skills
     assert all(repo.current(a).version == before[a].version for a in ("dev", "pr_review"))
+
+
+def test_an_older_database_gets_the_models_column_the_prediction_agent_and_a_dev_that_may_change_model(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / "old.sqlite"), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:12]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    conn.execute(f"delete from {TABLE} where agent_id = 'estimator'")  # a database that never had it
+    conn.execute(f"update {TABLE} set tool_grants = '[\"commit\"]', personality = 'terse', "
+                 "system_prompt = 'My own dev rules.' where agent_id = 'dev'")
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    repo = AgentRepository(conn)
+    dev = repo.current("dev")
+    assert dev.system_prompt.startswith("My own dev rules.") and "switch_model(model, reason)" in dev.system_prompt
+    assert dev.tool_grants == ("commit", "switch_model") and dev.personality == "terse" and dev.allowed_models == ()
+    assert repo.current("estimator").version == 1
+    conn.close()
+
+
+def test_a_model_outside_the_checked_ones_cannot_be_the_starting_model(db):
+    repo = AgentRepository(db)
+    with pytest.raises(AgentError, match="not one of the models checked"):
+        repo.update("dev", model="claude-opus-5-5", allowed_models=("claude-haiku-5-5",))
+    with pytest.raises(AgentError, match="not a model name"):
+        repo.update("dev", allowed_models=("--dangerous",))
+    saved = repo.update("dev", model="claude-opus-5-5", allowed_models=("claude-opus-5-5", "claude-haiku-5-5"))
+    assert saved.allowed_models == ("claude-opus-5-5", "claude-haiku-5-5")

@@ -80,6 +80,12 @@ PROFILES: dict[str, dict[str, list[str]]] = {
             "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
             "post_comment", "flag_ticket"),
     },
+    # The token prediction agent reads and records numbers. It cannot move, comment on or change anything else.
+    "estimator": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
+            "get_ticket", "get_prediction_history", "record_prediction", "explain_outcome"),
+    },
     "performance": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
@@ -88,9 +94,11 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     },
 }
 
+PROFILES["dev"]["allowed_tools"] += _tools("switch_model")
+
 # Read-only git history (log, blame, show, the branch's commits) for every role but product.
 for _role, _spec in PROFILES.items():
-    if _role != "product":
+    if _role not in ("product", "estimator"):  # the prediction agent reads the plan and the code, nothing more
         _spec["allowed_tools"] += _tools("git_log", "git_blame", "git_show", "git_branch_commits")
 
 # Every role may sign in to the local app as its own bot account and sign out again.

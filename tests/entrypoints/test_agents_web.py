@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from pokepod.adapters.config import workspace as cfgmod
 from pokepod.entrypoints.web.app import create_app
-from tests.builders import migrated, board_over, payload, sync, ticket
+from tests.builders import board_over, make_container, migrated, payload, set_stage, sync, ticket
 
 
 @pytest.fixture
@@ -198,3 +198,13 @@ def test_posting_needs_the_confirm_and_a_forge_that_accepts_it(tmp_path):
     r = c.post("/board/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "post", "body": "x"}, follow_redirects=False)
     assert "needs%20the%20confirm" in r.headers["location"]
     assert "Replies waiting for you" in c.get("/board/ticket/ABC-1/pr-card").text  # still there: nothing was sent
+
+
+def test_the_sprint_counts_the_tickets_the_org_merged(tmp_path):
+    from pokepod.entrypoints.web.viewmodels.pipeline import PipelineViewModel
+    container = make_container(tmp_path)
+    with container.session() as s:
+        sync(s.conn, payload(tickets=[ticket("ABC-1"), ticket("ABC-2")]))
+        set_stage(s.conn, "ABC-1", "done")
+    sprint = PipelineViewModel.load(container).sprint
+    assert (sprint["done"], sprint["total"], sprint["percent"]) == (1, 2, 50)

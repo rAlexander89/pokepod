@@ -20,7 +20,7 @@ from pokepod.application.delivery import workflow
 
 
 class PassService:
-    def __init__(self, *, pipeline: PipelineService, commands: TicketCommands, agents: AgentRunService,
+    def __init__(self, *, predictions=None, pipeline: PipelineService, commands: TicketCommands, agents: AgentRunService,
                  settings: Settings, log: ActivityLog, runner_secret: str = "", notices=None,
                  run_lock: RunLock | None = None, clock: Callable[[], float] = lambda: 0.0, inflight: InFlight = RUNS,
                  fresh: Callable[[], AbstractContextManager["PassService"]] | None = None):
@@ -34,12 +34,40 @@ class PassService:
         self._run_lock = run_lock
         self._clock = clock
         self._inflight = inflight
+        self._predictions = predictions
         self._fresh = fresh  # a pass service on its own board session: what a run on another thread uses
 
     def _limits(self) -> Limits:
         return getattr(self._settings, "limits", None) or Limits()
 
     def run_agent(self, role: str, key: str, *, auto: bool = False):
+        """Run one agent, then what its run calls for straight away: the token prediction for a plan it finished, or dev
+        again on the model it changed to."""
+        switched = self._switch_count(key) if str(role) == "dev" else 0
+        result = self._run_alone(role, key, auto=auto)
+        run = result.run
+        if self._predictions is None or run is None or run.exit_code != 0 or run.timed_out or self._pipeline.paused():
+            return result
+        if str(role) == "dev":
+            ticket = self._commands.get(key)
+            if self._switch_count(key) > switched and ticket is not None and ticket.stage in ("ready_for_dev", "in_dev"):
+                return self.run_agent(role, key, auto=auto)  # bounded: a ticket allows only a few changes
+        elif str(role) != "estimator":
+            try:
+                if self._predictions.needs_prediction(key):
+                    self._run_alone("estimator", key, auto=auto)
+            except Exception as e:  # a prediction that could not run never fails the plan; the ticket offers another try
+                self._log.log(f"{key}: the token prediction did not run: {e}")
+        return result
+
+    def _switch_count(self, key: str) -> int:
+        try:
+            return len(self._predictions.switches(key)) if self._predictions else 0
+        except Exception as e:
+            self._log.log(f"{key}: could not read the model switches: {e}")
+            return 0
+
+    def _run_alone(self, role: str, key: str, *, auto: bool = False):
         """Run one agent on a ticket. Only one run per ticket at a time, across every process: a second start while a
         run is in progress does nothing, so two loops (or a loop and a Run again click) never run the same ticket twice."""
         if self._run_lock is not None and not self._run_lock.acquire(key):

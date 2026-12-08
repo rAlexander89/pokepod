@@ -24,4 +24,27 @@
 <h2>By ticket</h2>
 {{ tickets(by_ticket) }}
 {% endif %}
+{% if planning_models %}
+<h2 id="planning">Which model plans best, by kind of ticket</h2>
+<p class="muted">Averages count new input, output and cache writes. A few tickets say little: wait for more before deciding.</p>
+<table>
+  <tr><th>Kind</th><th>Planned on</th><th>Plans</th><th>Merged</th><th>Planned again</th><th>Planning tokens</th><th>Build tokens</th><th>Sent back</th><th>Dev ended on</th></tr>
+  {% for g in planning_models %}
+  <tr><td>{{ g.nature }}</td><td>{{ g.model }}</td><td>{{ g.plans }}</td><td>{{ g.merged }}</td><td>{{ g.again }}</td><td>{{ g.planning }}</td><td>{{ g.building }}</td><td>{{ g.sent_back }}</td><td>{{ g.dev_models }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if predictions %}
+<h2 id="predictions">Predicted against used</h2>
+<table>
+  <tr><th>Ticket</th><th>Kind</th><th>Planned on</th><th>Dev model</th><th>Predicted</th><th>Used</th><th>Difference</th><th>Sent back</th><th>Outcome</th></tr>
+  {% for p in predictions %}
+  <tr><td><a href="/board/ticket/{{ p.key }}#prediction">{{ p.key }}</a>{% if p.version > 1 %} v{{ p.version }}{% endif %}</td>
+    <td>{{ p.nature }} · {{ p.area }}</td><td>{{ p.planned_by }}</td><td>{{ p.ended_model or p.model }}</td><td>{{ p.predicted_total }}</td>
+    <td>{{ p.actual_total if p.done else '' }}</td><td>{{ p.difference }}{% if p.percent %} ({{ p.percent }}){% endif %}</td>
+    <td>{{ p.sent_back if p.done else '' }}</td><td>{{ p.outcome }}</td></tr>
+  {% if p.why %}<tr class="muted"><td></td><td colspan="8">{{ p.why }}</td></tr>{% endif %}
+  {% endfor %}
+</table>
+{% endif %}
 {% endblock %}

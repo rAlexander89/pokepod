@@ -77,6 +77,27 @@
   </form>
 </div>
 {% endif %}
+{% if prediction_on is defined %}
+<div class="panel" id="prediction" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Token prediction</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">After each plan, an agent predicts the tokens and picks the model dev starts on. When the ticket
+    ends, what was used is compared with it. The agent's own runs use tokens too.</p>
+  <form method="post" action="/settings/prediction" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="enabled" value="yes" {% if prediction_on %}checked{% endif %}>Predict each planned ticket</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 4px">
+      <input type="checkbox" name="rotate" value="yes" {% if rotation_on %}checked{% endif %}>Rotate the planning model</label>
+    <p class="muted" style="font-size:12px;margin:0 0 10px 24px">On: Staff plans on Opus, Sonnet and Haiku in turn (only the ones checked for Staff), so the
+      Tokens page can show which plans best for each kind of ticket. Off: Staff uses its own model, or Opus. Needs predictions on.</p>
+    <button class="primary">Save</button>
+  </form>
+  <form method="post" action="/telemetry" class="row" style="margin-top:14px;gap:10px;align-items:center">
+    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
+    <button name="answer" value="{{ 'no' if telemetry_consent == 'yes' else 'yes' }}">Turn sharing {{ 'off' if telemetry_consent == 'yes' else 'on' }}</button>
+    <a href="/telemetry">See exactly what is sent</a>
+  </form>
+</div>
+{% endif %}
 {% if pokerun_explain is defined and pokerun_explain %}
 <div class="panel" id="pokerun" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>PokeRun</b><span class="muted" style="font-size:12px">core</span></div>

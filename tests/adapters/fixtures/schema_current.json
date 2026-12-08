@@ -70,6 +70,13 @@
   ],
   "table": "ticket"
  },
+ "index token_prediction_open": {
+  "columns": [
+   "outcome",
+   "ticket_key"
+  ],
+  "table": "token_prediction"
+ },
  "table agent_run": {
   "columns": [
    "(0, 'id', 'INTEGER', 0, None, 1)",
@@ -332,6 +339,32 @@
    "(4, 'other_summary', 'TEXT', 0, None, 0)",
    "(5, 'other_status', 'TEXT', 0, None, 0)",
    "(6, 'synced', 'INTEGER', 1, '1', 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table token_prediction": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'ticket_key', 'TEXT', 1, None, 0)",
+   "(10, 'planning', 'TEXT', 1, \"'{}'\", 0)",
+   "(11, 'result', 'TEXT', 1, \"'{}'\", 0)",
+   "(12, 'outcome', 'TEXT', 1, \"''\", 0)",
+   "(13, 'difference', 'INTEGER', 0, None, 0)",
+   "(14, 'difference_pct', 'REAL', 0, None, 0)",
+   "(15, 'plan_at', 'INTEGER', 1, '0', 0)",
+   "(16, 'from_run', 'INTEGER', 1, None, 0)",
+   "(17, 'from_event', 'INTEGER', 1, None, 0)",
+   "(18, 'created_at', 'INTEGER', 1, None, 0)",
+   "(19, 'closed_at', 'INTEGER', 0, None, 0)",
+   "(2, 'version', 'INTEGER', 1, None, 0)",
+   "(20, 'telemetry_sent_at', 'INTEGER', 0, None, 0)",
+   "(3, 'nature', 'TEXT', 1, None, 0)",
+   "(4, 'area', 'TEXT', 1, None, 0)",
+   "(5, 'dev_model', 'TEXT', 1, None, 0)",
+   "(6, 'chosen_model', 'TEXT', 1, \"''\", 0)",
+   "(7, 'prediction', 'TEXT', 1, None, 0)",
+   "(8, 'setup', 'TEXT', 1, None, 0)",
+   "(9, 'plan_model', 'TEXT', 1, \"''\", 0)"
   ],
   "foreign_keys": []
  },

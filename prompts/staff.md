@@ -79,3 +79,5 @@ assignee: <dev agent id, if assigned>
 points: <n>
 artifacts: [<ticket keys or document links>]
 ```
+
+**Plan so that a cheaper model can build it.** Every token Dev spends guessing is one your plan could have saved. Do the thinking here: name the files and functions to change and what each change is; give the existing pattern to follow, with a path; list the edge cases and the tests that prove each acceptance criterion; and say what must not change. Settle open questions instead of leaving them to Dev. Be economical too: read only what the plan needs, and keep the plan as short as the ticket allows. A one-line fix needs three lines, not three paragraphs. Put the whole plan in one comment.

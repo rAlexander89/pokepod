@@ -169,6 +169,29 @@ The rules behind it:
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
+## Token predictions
+
+After Product and Staff agree on a plan, the **token prediction** agent predicts the tokens the ticket will take, per model
+and per kind (new input, output, cache write, cache read), and picks the model Dev starts on. You see it with the plan and
+can pick another model when you approve.
+
+- **Graded when the ticket ends.** Pocket Pod adds up what the runs really used and records the difference in tokens and
+  percent, then the agent writes why. The over/under counts new input, output and cache writes; cache reads are shown beside it.
+- **One row per plan** in the `token_prediction` table. Planning again keeps the old row, marked as planned again.
+- **Which model plans best.** With rotation on (the default), Staff plans on Opus, Sonnet and Haiku in turn, and the
+  Tokens page compares them by kind of ticket. With it off, Staff uses its own model, or Opus.
+- **Models per agent.** Each agent's page lists the models it may use. Dev can change to another allowed one when it is
+  stuck, up to three times per plan.
+- It costs tokens of its own: one run after each plan and one when the ticket ends. Turn it off under Settings.
+
+### Sharing (optional)
+
+Pocket Pod asks once whether to share these records, and shows an example ticket, its plan and the exact payload. Only
+numbers and words from fixed lists are sent: never code, file names, ticket keys or text, plans, or repository names. You
+can turn it off or on under Settings. The payload is built in one function, `telemetry_payload` in
+`src/pokepod/domain/execution/prediction.py`. Once you say yes, records go to `https://pokepod.ai/v1/telemetry`, whose
+code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address, and an empty one sends nothing.
+
 ## Reviewing your team's pull requests
 
 The `pr-review` plugin drafts reviews of other people's pull requests in your linked GitHub repos, so you can review

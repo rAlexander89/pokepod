@@ -29,7 +29,8 @@ _WORKTREES = threading.Lock()
 class AgentRunService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, runs: AgentRunRepository,
                  workspace: Workspace, runner: AgentRunner, prompts: PromptLibrary, runs_dir: Path,
-                 clock: Callable[[], float], usage: UsageLog | None = None):
+                 clock: Callable[[], float], usage: UsageLog | None = None, predictions=None):
+        self._predictions = predictions
         self._commands = commands
         self._queries = queries
         self._runs = runs
@@ -67,6 +68,13 @@ class AgentRunService:
             self._commands.set_flag(key, "blocked", "harness", str(e))
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
+        if self._predictions is not None:  # which model this agent runs on, and what the prediction agent is to do
+            try:
+                chosen, extra = self._predictions.starting(role, key), self._predictions.brief(role, key)
+            except Exception:
+                pass  # the run goes ahead on the model it was given
+            else:
+                model, task = chosen, task + extra
         if str(role) == "triage":
             roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]
             grants = {}

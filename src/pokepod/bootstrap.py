@@ -11,6 +11,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
@@ -40,6 +41,7 @@ from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
 from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
 from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
 from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from pokepod.adapters.contracts.items import BoardItemSource
@@ -67,9 +69,12 @@ from pokepod.adapters.system import claude_cli
 from pokepod.adapters.system.preflight import MacMachineChecks
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
+from pokepod.adapters.system.telemetry import post_json
 from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
+from pokepod.application.execution.prediction import Predictions
+from pokepod.application.execution.telemetry import send_pending
 from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
 from pokepod.application.delivery.pipeline import PipelineService
@@ -132,6 +137,7 @@ class Overrides:
     pull_requests: PullRequests | None = None  # reads a pull request's state
     tracker: Tracker | None = None  # Jira, through the user's session
     git_runner: Callable | None = None  # runs git and gh commands: (argv, cwd) -> CompletedProcess
+    telemetry_post: Callable | None = None  # delivers a telemetry payload: (endpoint, payload)
 
 
 class NullLog:
@@ -223,6 +229,25 @@ class _DefinitionPrompts:
     def tool_grants(self, role: str) -> tuple[str, ...]:
         try:
             return tuple(self._definitions.tool_grants(role))
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+
+    def models(self, role: str) -> tuple[str, tuple[str, ...]]:
+        read = getattr(self._definitions, "models", None)
+        if read is None:
+            return "", ()
+        try:
+            default, allowed = read(role)
+        except api.ContractError as e:
+            raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
+        return str(default), tuple(allowed)
+
+    def version(self, role: str) -> int | None:
+        read = getattr(self._definitions, "version", None)
+        if read is None:
+            return None
+        try:
+            return int(read(role))
         except api.ContractError as e:
             raise FileNotFoundError(f"no prompt for role {role!r}: {e.message}") from e
 
@@ -358,7 +383,25 @@ class Session:
             commands=self.tickets, queries=self.queries, runs=self.agent_runs, workspace=self._workspace(s),
             runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
             prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
-            usage=self._c.usage_log())
+            usage=self._c.usage_log(), predictions=self.predictions(s))
+
+    @property
+    def prediction_store(self) -> SqlitePredictions:
+        return SqlitePredictions(self.conn)
+
+    def predictions(self, s: Settings) -> Predictions:
+        """Token predictions: the model each run gets, and the grading."""
+        return Predictions(store=self.prediction_store, commands=self.tickets, queries=self.queries,
+                           prompts=self.prompt_library(), clock=self._c.clock, default_model=s.model,
+                           enabled=s.usage_prediction, plan_approval=s.plan_approval, rotate=s.plan_model_rotation,
+                           guardrails={"plan_approval": s.plan_approval, "pokerun_approval": s.pokerun_approval,
+                                       "plan_for_ready_tickets": s.plan_for_ready_tickets,
+                                       "plan_model_rotation": s.plan_model_rotation})
+
+    def send_telemetry(self, s: Settings) -> int:
+        return send_pending(store=self.prediction_store, consent=s.telemetry_consent,
+                            consented_at=s.telemetry_consented_at, endpoint=s.telemetry_endpoint,
+                            post=self._c.overrides.telemetry_post or post_json, now=self._c.clock)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager
@@ -368,6 +411,7 @@ class Session:
                 yield other.passes(s, parallel=False)
 
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
+                           predictions=self.predictions(s),
                            log=self._c.log, runner_secret=self._c.runner_secret,
                            notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock(), clock=self._c.clock,
                            fresh=fresh if parallel else None)
@@ -468,7 +512,8 @@ class Session:
         return HarnessCycle(
             settings=s, pause=self.pause, queries=self.queries, passes=self.passes(s), jira=self.jira(s),
             integration=self.integration(s), publish=self.publish(s), tasks=tasks,
-            work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk())
+            work=self._c.background_work(s), log=self._c.log, reviews=self.review_desk(),
+            predictions=self.predictions(s), send_telemetry=lambda: self._c.send_telemetry_in_background(s))
 
 
 def _limits(c) -> Limits:
@@ -531,6 +576,7 @@ class Container:
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
+        self._telemetry_thread: threading.Thread | None = None
         self.deploy_cache: dict = {}  # shared by every request: the deploy graph is cached briefly
 
     def run_output(self) -> RunOutput:
@@ -583,6 +629,19 @@ class Container:
     def project_commands(self) -> dict:
         a = self.config().agents
         return {"test_cmd": a.test_cmd, "app_cmd": a.app_cmd, "app_url": a.app_url}
+
+    def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
+        c = self.config()
+        c.set_token_prediction(enabled, rotate_planning)
+        self.save_config(c)
+
+    def telemetry_unanswered(self) -> bool:
+        return not self.config().telemetry.consent
+
+    def set_telemetry_consent(self, yes: bool) -> None:
+        c = self.config()
+        c.set_telemetry_consent(yes, int(self.clock()))
+        self.save_config(c)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
@@ -655,6 +714,8 @@ class Container:
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
+            usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
+            telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
             commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1),
@@ -730,6 +791,22 @@ class Container:
         except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
             return NoAgentRunner(e.message)
         return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+
+    def send_telemetry_in_background(self, s: Settings) -> None:
+        """Send on a thread of its own, one at a time, so a slow or dead server never holds up the loop. Failures are
+        silent: what was not delivered is still marked unsent, and goes on a later pass."""
+        if self._telemetry_thread is not None and self._telemetry_thread.is_alive():
+            return
+
+        def send() -> None:
+            try:
+                with self.session() as session:
+                    session.send_telemetry(s)
+            except Exception:
+                pass
+
+        self._telemetry_thread = threading.Thread(target=send, name="telemetry", daemon=True)
+        self._telemetry_thread.start()
 
     def _work_paused(self) -> bool:
         with self.session() as s:
@@ -824,5 +901,9 @@ class Container:
                 passed = session.integration(s).try_ticket(key, s.test_cmd)
             self.log.log(f"{key}: PokeRun {'passed' if passed else 'did not pass: see the ticket'}")
 
+        def explain(key: str) -> None:
+            with self.session() as session:
+                session.passes(s).run_agent("estimator", key)
+
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, pokerun=pokerun)
+                              auto_pass=auto_pass, pokerun=pokerun, explain=explain)

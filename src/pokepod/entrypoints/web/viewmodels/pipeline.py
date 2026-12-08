@@ -283,7 +283,7 @@ class PipelineViewModel(PipelineBoardViewModel):
             sprints = s.queries.sprint_rows()
         sprint = next((x for x in sprints if x["state"] == "active"), sprints[0] if sprints else None)
         if sprint is not None:
-            done = sum(1 for t in sprint["tickets"] if t["stage"] == "deployed")
+            done = sum(1 for t in sprint["tickets"] if t["stage"] == "done")
             total = len(sprint["tickets"])
             when = sprint["complete_date"] or sprint["end_date"]
             page.sprint = {"id": sprint["id"], "name": sprint["name"], "state": sprint["state"], "done": done,
@@ -496,6 +496,20 @@ class PipelineCommands:
 
         if not activity.start(f"publish {key}", work):
             self.log("another action is already running")
+
+    def predict(self, key: str) -> str:
+        """Start the token prediction agent on a planned ticket."""
+        settings = self.c.settings()
+        if not settings.claude_code_access:
+            return "Not started: Claude Code access is off. Turn it on in Settings."
+
+        def work():
+            with self.c.session() as s:
+                s.passes(settings).run_agent("estimator", key)
+
+        if not activity.start(f"token prediction for {key}", work):
+            return "Not started: another action is already running."
+        return "Started the token prediction. It shows here when it is done."
 
     def jira_sync(self) -> None:
         if not activity.start("jira sync", self.c.background_work(self.c.settings()).jira_sync):

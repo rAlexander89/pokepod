@@ -34,7 +34,8 @@ class BrowserScope:
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
                  toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None,
-                 grant: command_policy.Grant | None = None, browser: BrowserScope | None = None):
+                 grant: command_policy.Grant | None = None, browser: BrowserScope | None = None, predictions=None):
+        self._predictions_factory = predictions  # builds the prediction service when a prediction tool is first used
         self._browser = browser or BrowserScope()
         self._plan_approval = plan_approval  # a person approves the plan before dev: staff's finish waits in plan_review
         self._notify = notify or (lambda message, stage: None)  # tells the person something needs them
@@ -105,6 +106,26 @@ class RunTools:
     def post_comment(self, body: str) -> dict:
         gateway_rules.check_comment_length(body)
         return {"comment_id": self._commands.add_comment(self.key, self.role, body)}
+
+    # --- token predictions ------------------------------------------------------------------
+
+    def _predictions(self, role: str):
+        if str(self.role) != role:
+            raise PermissionError(f"only the {'token prediction' if role == 'estimator' else role} agent may do that")
+        return self._predictions_factory()
+
+    def get_prediction_history(self, nature: str = "") -> dict:
+        return {"finished": self._predictions("estimator").history(nature)}
+
+    def record_prediction(self, nature: str, area: str, dev_model: str, tokens, reasoning: str) -> dict:
+        return self._predictions("estimator").record(self.key, nature=nature, area=area, dev_model=dev_model,
+                                                     tokens=tokens, reasoning=reasoning)
+
+    def explain_outcome(self, explanation: str) -> dict:
+        return self._predictions("estimator").explain(self.key, explanation)
+
+    def switch_model(self, model: str, reason: str) -> dict:
+        return self._predictions("dev").switch(self.key, model, reason)
 
     def request_perf_check(self, reason: str) -> dict:
         self._commands.request_perf_check(self.key, self.role, reason)

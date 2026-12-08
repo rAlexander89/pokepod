@@ -135,7 +135,7 @@ def test_autopilot_waits_for_you_to_start_research_then_takes_it_to_your_approva
     w.do(lambda s: s.run_ticket(w.container.settings()).execute(s.run_ticket(w.container.settings()).prepare("ABC-1")))
     assert w.notes("auto_start") == []  # you started this one
     w.cycle(4)
-    assert w.roles() == ["product", "staff"] and w.stage() == "plan_review"
+    assert w.roles() == ["product", "staff", "estimator"] and w.stage() == "plan_review"
 
 
 def test_manual_is_the_default_and_the_loop_does_nothing(tmp_path):
@@ -156,7 +156,7 @@ def test_the_old_auto_run_switch_still_starts_everything_including_research(tmp_
     w = World(tmp_path, auto_run=True)
     w.at("in_refinement")
     w.cycle(2)
-    assert w.roles() == ["product", "staff"] and w.container.settings().automation.legacy
+    assert w.roles() == ["product", "staff", "estimator"] and w.container.settings().automation.legacy
 
 
 @pytest.mark.parametrize("config", [{"automation": AUTOPILOT}, {"auto_run": True}], ids=["autopilot", "old auto_run"])
@@ -249,4 +249,4 @@ def test_a_planner_that_crashed_goes_again_before_the_other_takes_its_turn(tmp_p
     w.cycle()
     w.agents.fail = False
     w.cycle(2)
-    assert w.roles() == ["product", "product", "staff"]
+    assert w.roles() == ["product", "product", "staff", "estimator"]

@@ -18,6 +18,14 @@ class PromptLibrary(Protocol):
         """The gateway tools the role is granted. None when no grants are known: the runner then uses its own profile."""
         ...
 
+    def models(self, role: str) -> tuple[str, tuple[str, ...]]:
+        """(the model the agent starts on, the models it may use); ("", ()) when nobody chose."""
+        ...
+
+    def version(self, role: str) -> int | None:
+        """The agent's current version, when it has versions."""
+        ...
+
     def skills(self, role: str) -> tuple[str, ...]:
         """The names of the Claude Code skills the role may use. Empty when it has none."""
         ...
