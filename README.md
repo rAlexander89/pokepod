@@ -392,11 +392,12 @@ and which plugins are on. Credentials are never written to it.
 
 ## Automation: what runs by itself
 
-By default nothing does: you press **Run** or **Run a pass**. **Settings, Automation** chooses, per step, what the loop may
+A new install starts on **Autopilot between my decisions**. **Settings, Automation** chooses, per step, what the loop may
 start on its own. Every automatic run spends your tokens.
 
-- **Manual** (the default): nothing starts by itself.
-- **Autopilot between my decisions**: you start research, approve the plan and press Dispatch. Dev, the PR and performance
+- **Manual**: nothing starts by itself; you press **Run** or **Run a pass**. An install from before autopilot was the
+  default stays on what it had.
+- **Autopilot between my decisions** (the default): you start research, approve the plan and press Dispatch. Dev, the PR and performance
   reviews, QA, the PokeRun, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
   start research, product and staff take their turns until the plan is ready. Triage stays manual, so a flag stays yours.
 - **Custom**: tick each step.
