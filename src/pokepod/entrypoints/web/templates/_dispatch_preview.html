@@ -27,7 +27,7 @@
   <div style="margin-top:10px"><span class="muted">Changes</span> {{ p.files|length }} file{{ '' if p.files|length == 1 else 's' }}, <span class="ok">+{{ p.adds }}</span> <span class="bad">-{{ p.dels }}</span>
     <details><summary>Files</summary><ul style="margin:4px 0 0 18px">{% for f in p.files %}<li><code>{{ f.name }}</code> <span class="ok">+{{ f.adds }}</span> <span class="bad">-{{ f.dels }}</span></li>{% endfor %}</ul></details></div>
   <div style="margin-top:8px"><span class="muted">Checks at {{ p.head[:8] }}</span>
-    {% for name, ok in p.checks %}<span class="{{ 'ok' if ok else 'bad' }}" style="margin-right:10px">{{ name }}: {{ 'passed' if ok else 'missing' }}</span>{% endfor %}</div>
+    {% for name, state in p.checks %}<span class="{{ 'ok' if state == 'passed' else 'bad' if state == 'missing' else 'muted' }}" style="margin-right:10px">{{ name }}: {{ state }}</span>{% endfor %}</div>
   {% if p.caveats %}<div class="callout warn-callout" style="margin-top:10px"><b>Heads up</b> <span class="muted">what the agents said they could not check</span>
     <ul style="margin:4px 0 0 18px">{% for c in p.caveats %}<li>{{ c }}</li>{% endfor %}</ul></div>{% endif %}
 </section>

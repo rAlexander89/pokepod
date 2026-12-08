@@ -320,6 +320,26 @@ def _add_estimator(conn: sqlite3.Connection) -> None:
              int(time.time())))
 
 
+def _add_intake(conn: sqlite3.Connection) -> None:
+    """The intake agent joins the standard agents, on a small model: it only sorts. A database that has it is left alone."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] != "intake":
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
+            "values (?, 1, ?, ?, ?, '', ?, 'claude-haiku-5-5', '[]', '', ?, '[]', '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
+PERF_MARKER = "**Performance review.**"
+PERF_PARAGRAPH = (
+    "**Performance review.** Once you have a plan, call `set_performance_review(needed, reason)`. Not needed for copy, "
+    "styles, configuration, tests, docs or a fix off any busy path. Needed for database queries, request handlers, loops over "
+    "data that can grow, long lists, caching or concurrency. When unsure, it is needed.")
+
+
 STUCK_MARKER = "**When you are stuck.**"
 STUCK_PARAGRAPH = (
     '**When you are stuck.** If the same problem has beaten you twice, or the work is clearly harder than'
@@ -380,6 +400,23 @@ def _staff_plans_for_a_cheaper_dev(conn: sqlite3.Connection) -> None:
              grants, bot_email, int(time.time()), skills, allowed))
 
 
+def _staff_decides_performance_review(conn: sqlite3.Connection) -> None:
+    """A new version of each Staff agent that says whether a ticket gets a performance review, keeping its own edits."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'staff' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if PERF_MARKER in prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.rstrip() + "\n\n" + PERF_PARAGRAPH, personality, template, model,
+             grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -397,4 +434,6 @@ STEPS = (
     (14, "the token prediction agent joins the standard agents", _add_estimator),
     (15, "dev may change model when it is stuck", _dev_may_change_model),
     (16, "staff plans so that a cheaper model can build it", _staff_plans_for_a_cheaper_dev),
+    (17, "the intake agent joins the standard agents", _add_intake),
+    (18, "staff says whether a ticket gets a performance review", _staff_decides_performance_review),
 )

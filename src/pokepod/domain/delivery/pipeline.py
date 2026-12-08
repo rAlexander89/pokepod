@@ -43,6 +43,7 @@ class AdvanceFacts:
     flagged: bool = False  # a person has to clear a flag before the harness moves the ticket
     head: str | None = None  # the branch's current commit, None if the branch does not exist
     approved_at_head: frozenset[str] = frozenset()
+    perf_review: bool = True
 
 
 # --- whose work a ticket is ---------------------------------------------------------------------
@@ -82,6 +83,8 @@ def advance_move(f: AdvanceFacts) -> Move | None:
     if f.flagged or f.head is None:
         return None
     if f.stage in ("pr_open", "pr_in_review") and "pr_review" in f.approved_at_head:
+        if not f.perf_review:
+            return Move("ready_for_qa", f"PR review approved at {f.head[:8]}; no performance review for this ticket")
         return Move("ready_for_perf_review", f"PR review approved at {f.head[:8]}")
     return None
 

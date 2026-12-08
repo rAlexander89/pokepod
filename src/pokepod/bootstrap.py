@@ -362,6 +362,7 @@ class Session:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
                                runs=self.agent_runs, workspace=self._workspace(s),
                                plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval,
+                               intake=s.intake,
                                automation=s.automation)
 
     def forge_for_url(self, url: str) -> Forge:
@@ -714,6 +715,11 @@ class Container:
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
                 "app_found": _found(c, find_tests.app), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
+    def set_intake(self, enabled: bool) -> None:
+        c = self.config()
+        c.set_intake(enabled)
+        self.save_config(c)
+
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
         c.set_token_prediction(enabled, rotate_planning)
@@ -828,6 +834,7 @@ class Container:
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
+            intake=c.agents.intake is True,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
             usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
@@ -1028,5 +1035,9 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_agent("estimator", key)
 
+        def intake(key: str) -> None:
+            with self.session() as session:
+                session.passes(s).run_agent("intake", key)
+
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, pokerun=pokerun, explain=explain)
+                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake)

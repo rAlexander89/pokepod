@@ -96,6 +96,9 @@ class PassService:
         if ticket is not None and ticket.stage == "in_refinement" and not self._pipeline.research_started(key):
             self._commands.record_note(key, "user", "research_started", "planning started by you")
 
+    def next_intake(self) -> str | None:
+        return self._pipeline.next_intake()
+
     def note_auto_start(self, key: str, what: str) -> None:
         self._commands.record_note(key, "harness", "auto_start", what)
 

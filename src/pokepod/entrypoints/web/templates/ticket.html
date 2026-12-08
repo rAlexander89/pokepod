@@ -78,6 +78,17 @@ history.replaceState(null, '', location.pathname);
 </div>
 
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
+<div class="row" id="routing" style="margin-top:10px;gap:14px;align-items:center;flex-wrap:wrap">
+  {% if planners %}
+  <span><b>Intake{{ ' (overruled by you)' if planners.by == 'user' else '' }}:</b>
+    {{ 'Product and Staff plan this' if planners.product and planners.staff else 'Staff only, no Product' if planners.staff else 'Product only, no Staff' if planners.product else 'no planning needed' }}.
+    {% if planners.by != 'user' and (planners.product or planners.staff) %}<span class="muted">{{ planners.why }}</span>{% endif %}</span>
+  {% if can_replan %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/intake/both" style="margin:0"><button>Plan with Product and Staff</button></form>{% endif %}
+  {% endif %}
+  <span><b>Performance review:</b> {{ 'yes' if perf_needed else 'skipped for this ticket' }}</span>
+  {% if can_set_perf %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/perf-review" style="margin:0">
+    <input type="hidden" name="needed" value="{{ 'no' if perf_needed else 'yes' }}"><button>{{ 'Skip it' if perf_needed else 'Require it' }}</button></form>{% endif %}
+</div>
 </section>
 
 {% if ticket.flag_list %}

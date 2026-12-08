@@ -116,9 +116,21 @@ class SentToJira(DomainEvent):
 
 # --- questions about a ticket's history --------------------------------------------------------
 
+PERF_NOTE = "perf_review_needed"  # "yes" or "no": the latest says whether this ticket gets a performance review
+
+
+def perf_review_needed(history: list[TicketEvent]) -> bool:
+    """Yes unless intake, staff or the person said it is not."""
+    said = [e.detail for e in history if e.kind == PERF_NOTE]
+    return not said or said[-1] != "no"
+
+
 def approvals_at(history: list[TicketEvent], head: str) -> set[str]:
     """The roles that approved the ticket at exactly this commit."""
-    return {e.actor for e in history if e.kind == "approve" and e.detail == head}
+    approved = {e.actor for e in history if e.kind == "approve" and e.detail == head}
+    if not perf_review_needed(history):
+        approved.add("perf_review")  # nothing waits for a review nobody is going to make
+    return approved
 
 
 def approvals_since_stage(history: list[TicketEvent], head: str, stage: str) -> set[str]:

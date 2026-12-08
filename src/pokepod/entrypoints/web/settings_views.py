@@ -30,6 +30,13 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/intake")
+    async def save_intake(request: Request):
+        on = (await request.form()).get("enabled") == "yes"
+        container.set_intake(on)
+        msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
+        return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
+
     @app.post("/settings/prediction")
     async def save_prediction(request: Request):
         form = await request.form()

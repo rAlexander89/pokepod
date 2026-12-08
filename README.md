@@ -169,6 +169,19 @@ The rules behind it:
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
+## Intake: step 0
+
+Before any planning, the **intake** agent reads each new ticket in the active sprint and decides which planners it needs:
+Product (what should happen), Staff (how to build it), both, or neither. A named error in a named file needs neither; a
+backend change needs no Product; a new form on an existing endpoint needs no Staff. No planner starts until it has decided.
+It also says whether the ticket needs a **performance review**, which Staff can change after planning.
+
+- With **neither** planner, intake writes a short plan and the ticket waits for your approval. No code is written before you
+  say yes.
+- The ticket shows what was decided. **Plan with Product and Staff** overrules intake, and so does asking for changes to a
+  plan. **Skip it** / **Require it** set the performance review.
+- It runs on Haiku, whether or not anything else is automatic. Turn it off under **Settings, Intake**.
+
 ## Token predictions
 
 After Product and Staff agree on a plan, the **token prediction** agent predicts the tokens the ticket will take, per model

@@ -121,6 +121,15 @@ def mount_board(app: FastAPI, container: Container) -> None:
         TicketViewModel.answer(container, key, answer)
         return redirect(f"/sprints/ticket/{key}")
 
+    @app.post("/sprints/ticket/{key}/perf-review")
+    def set_perf_review(key: str, needed: str = Form("yes")):
+        notice = TicketViewModel.set_performance_review(container, key, needed == "yes")
+        return redirect(PipelineCommands(container).ticket_url(key, notice))
+
+    @app.post("/sprints/ticket/{key}/intake/both")
+    def plan_with_both(key: str):
+        return redirect(PipelineCommands(container).ticket_url(key, TicketViewModel.plan_with_both(container, key)))
+
     @app.post("/sprints/ticket/{key}/flag/rerun-pokerun")
     def rerun_pokerun(key: str):
         commands = PipelineCommands(container)

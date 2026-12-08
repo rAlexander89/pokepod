@@ -166,6 +166,14 @@ TOOLS: list[dict[str, Any]] = [
      "branch as it is now. The person reads it and presses Dispatch.",
      "inputSchema": {"type": "object", "required": ["title", "body"],
                      "properties": {"title": {"type": "string"}, "body": {"type": "string"}}}},
+    {"name": "record_intake", "description": "Intake agent only: record which planners and reviews this new ticket needs. "
+     "With product and staff both false, note is the plan the person approves.",
+     "inputSchema": {"type": "object", "required": ["product", "staff", "performance_review", "note"], "properties": {
+         "product": {"type": "boolean"}, "staff": {"type": "boolean"}, "performance_review": {"type": "boolean"},
+         "note": {"type": "string"}}}},
+    {"name": "set_performance_review", "description": "Staff only: say whether this ticket gets a performance review.",
+     "inputSchema": {"type": "object", "required": ["needed", "reason"],
+                     "properties": {"needed": {"type": "boolean"}, "reason": {"type": "string"}}}},
     {"name": "get_prediction_history", "description": "Token prediction agent only: what finished tickets were predicted to "
      "use and really used, and why. Give nature to list that kind first.",
      "inputSchema": {"type": "object", "properties": {"nature": {"type": "string"}}}},
@@ -303,6 +311,13 @@ class Gateway:
     def record_prediction(self, args: dict) -> dict:
         return self._run(lambda t: t.record_prediction(args["nature"], args["area"], args["dev_model"], args["tokens"],
                                                        args["reasoning"]))
+
+    def record_intake(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_intake(args["product"] is True, args["staff"] is True, args["note"],
+                                                   args.get("performance_review") is not False))
+
+    def set_performance_review(self, args: dict) -> dict:
+        return self._run(lambda t: t.set_performance_review(args["needed"] is not False, args["reason"]))
 
     def explain_outcome(self, args: dict) -> dict:
         return self._run(lambda t: t.explain_outcome(args["explanation"]))

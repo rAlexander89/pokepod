@@ -58,5 +58,11 @@
     "name": "Token prediction",
     "role": "estimator",
     "file": "estimator.md"
+  },
+  {
+    "agent_id": "intake",
+    "name": "Intake",
+    "role": "intake",
+    "file": "intake.md"
   }
 ]

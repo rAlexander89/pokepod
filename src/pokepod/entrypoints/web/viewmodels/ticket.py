@@ -11,6 +11,8 @@ from pathlib import Path
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.execution.prediction import PredictionError
+from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
+from pokepod.domain.delivery import intake
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
@@ -151,6 +153,10 @@ class TicketViewModel(ViewModel):
     org_pr: bool = False  # a pull request exists on the org's repo
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
+    planners: dict | None = None  # what intake decided: {product, staff, why, by}
+    can_replan: bool = False  # intake skipped a planner and nothing is built yet: the person may ask for both
+    perf_needed: bool = True
+    can_set_perf: bool = False  # not yet at the performance review: the person may still turn it on or off
     model: str = ""  # "Dev · claude-...": shown beside the chips
     tokens: dict | None = None  # the Tokens section at the bottom of the page
     sprint: dict | None = None  # {id, name} of the sprint the ticket is in, for the trail back; None in the backlog
@@ -229,6 +235,11 @@ class TicketViewModel(ViewModel):
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 sprint=sprint,
+                planners=(planned := intake.route(s.tickets.history(key))),
+                can_replan=bool(planned and not (planned["product"] and planned["staff"])
+                                and stage in ("backlog", "in_refinement", "plan_review")),
+                perf_needed=perf_review_needed(s.tickets.history(key)),
+                can_set_perf=stage in ("backlog", "in_refinement", "plan_review", "ready_for_dev", "in_dev", "pr_open", "pr_in_review"),
                 model=model_chip(s, settings, key, None if t["flag_list"] else STAGE_ROLE.get(stage or ""),
                                  running_on(activity.snapshot(), key) and status.get("role")),
                 tokens=ticket_tokens(s, key),
@@ -329,6 +340,30 @@ class TicketViewModel(ViewModel):
             s.tickets.add_comment(key, "user", text, origin="user")
             for flag in list(s.tickets.get(key).flags):
                 s.tickets.clear_flag(key, flag, "user")
+
+    @staticmethod
+    def set_performance_review(container, key: str, needed: bool) -> str:
+        try:
+            with container.session() as s:
+                s.tickets.record_note(key, "user", PERF_NOTE, "yes" if needed else "no")
+        except BoardError as e:
+            return str(e)
+        return "This ticket gets a performance review." if needed else "This ticket skips the performance review."
+
+    @staticmethod
+    def plan_with_both(container, key: str) -> str:
+        """The person overrules intake: Product and Staff both plan the ticket."""
+        try:
+            with container.session() as s:
+                ticket = s.tickets.get(key)
+                if ticket is None or str(ticket.stage) not in ("backlog", "in_refinement", "plan_review"):
+                    return "Too late: this ticket is already past planning."
+                s.tickets.record_note(key, "user", intake.NOTE, intake.encode(True, True, "you asked for both", "user"))
+                if str(ticket.stage) != "in_refinement":
+                    s.tickets.move_stage(key, "in_refinement", "user", "planning with product and staff")
+        except BoardError as e:
+            return str(e)
+        return "Product and Staff will both plan this ticket."
 
     @staticmethod
     def clear_flags(container, key: str) -> None:

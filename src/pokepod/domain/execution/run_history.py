@@ -27,7 +27,7 @@ class AgentRunRecord:
 def without_triage(runs: list[AgentRunRecord]) -> list[AgentRunRecord]:
     """The stage roles' runs only. A triage run is not work at a stage: it must not count as the stage's last run, its
     failures, or a turn in refinement, or the note it leaves could never make the stage's role run again."""
-    return [r for r in runs if str(r.role) not in ("triage", "estimator")]  # nor is a token prediction
+    return [r for r in runs if str(r.role) not in ("triage", "estimator", "intake")]  # nor is a token prediction
 
 
 def at_stage(runs: list[AgentRunRecord], stage: str) -> list[AgentRunRecord]:

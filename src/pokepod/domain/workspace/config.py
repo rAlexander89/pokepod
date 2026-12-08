@@ -71,6 +71,7 @@ class ModelConfig:
 class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
+    intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
     github_check_minutes: int = 2  # how often pull requests are read for merges, apart from the agent loop
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
     install_cmd: str = ""  # fetches dependencies into a fresh checkout. Empty: found in the repo. "none": never
@@ -184,6 +185,9 @@ class Config:
         """How to test and start the repo being worked on. None leaves a value as it is; an empty text clears it."""
         given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url, "install_cmd": install_cmd}
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
+
+    def set_intake(self, enabled: bool) -> None:
+        self.agents = replace(self.agents, intake=bool(enabled))
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))
