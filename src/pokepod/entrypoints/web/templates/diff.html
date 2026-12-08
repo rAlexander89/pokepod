@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Diff {{ key }}{% endblock %}
 {% block content %}
+{% from "_macros.html" import chip %}
 {% from "_icons.html" import icon %}
 {% macro code(l) %}{% if l.words %}{% for t, ch in l.words %}{% if ch %}<span class="w">{{ t }}</span>{% else %}{{ t }}{% endif %}{% endfor %}{% else %}{{ l.text }}{% endif %}{% if l.no_newline %}<span class="nonl"> (no newline at end of file)</span>{% endif %}{% endmacro %}
 <section class="dhero">
@@ -40,7 +41,7 @@
     <summary>
       <span class="tog" aria-hidden="true"></span>
       <b class="path">{{ f.title }}</b>
-      <span class="chip">{{ f.status }}</span>
+      {{ chip(f.status) }}
       <span class="counts"><span class="dadd">+{{ f.adds }}</span> <span class="ddel">-{{ f.dels }}</span></span>
       <span class="dbar" aria-hidden="true">{% for c in v.bar %}<i class="{{ c }}"></i>{% endfor %}</span>
       {% if f.hunks and f.deleted_only and v.rendered %}<span class="muted showhint">Show {{ f.dels }} lines</span>{% endif %}

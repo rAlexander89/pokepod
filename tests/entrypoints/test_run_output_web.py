@@ -222,6 +222,9 @@ def test_the_live_stream_says_when_a_ticket_s_output_changed(world, running):
 def test_a_log_line_knows_its_ticket_and_role():
     assert log_entry("14:35:39  ABC-1: dev started") == {"time": "14:35:39", "text": "ABC-1: dev started", "ticket": "ABC-1", "role": "dev"}
     assert log_entry("14:35:39  ABC-1: pr_review finished (exit 0)")["role"] == "pr_review"
+    assert log_entry("14:35:39  ABC-1: PR review agent started")["role"] == "pr_review"
+    assert log_entry("14:35:39  ABC-1: Performance review agent started")["role"] == "perf_review"
+    assert log_entry("14:35:39  ABC-1: PR agent finished")["role"] == "pr_agent"
     assert log_entry("14:35:39  the dev server restarted") == {"time": "14:35:39", "text": "the dev server restarted", "ticket": "", "role": ""}
 
 
@@ -232,10 +235,10 @@ def test_a_run_from_the_button_is_one_line_when_it_starts_and_one_when_it_ends()
     while activity.jobs() and time.time() < deadline:
         time.sleep(0.01)
     entries = activity.snapshot()["entries"]
-    assert [e["text"] for e in entries] == ["ABC-7: dev started", "ABC-7: dev finished (exit 0)"]
+    assert [e["text"] for e in entries] == ["ABC-7: Dev agent started", "ABC-7: Dev agent finished (exit 0)"]
     from pokepod.entrypoints.web.viewmodels.pipeline import ActivityViewModel
     html = render_to_string(ActivityViewModel.load())
-    assert 'data-ticket="ABC-7"' in html and '<span class="chip">dev</span>' in html
+    assert 'data-ticket="ABC-7"' in html and '<span class="chip-txt">Dev</span>' in html
 
 
 def test_the_agents_page_can_filter_the_log_to_one_ticket(world):

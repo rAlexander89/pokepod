@@ -10,6 +10,7 @@ import time
 import traceback
 
 from pokepod.application.harness.inflight import RUNS
+from pokepod.entrypoints.web.pipeline import agent_name
 from pokepod.entrypoints.web.text import log_entry
 
 _lock = threading.Lock()
@@ -72,7 +73,7 @@ def try_start(label: str, fn, ticket: str = "", role: str = "", limit: int = 1) 
         _jobs.append(job)
         _state["limit"] = limit
         _show_oldest()
-    log(f"{ticket}: {role} started" if ticket else f"started: {label}")
+    log(f"{ticket}: {agent_name(role)} started" if ticket else f"started: {label}")
 
     def work():
         try:
@@ -80,13 +81,13 @@ def try_start(label: str, fn, ticket: str = "", role: str = "", limit: int = 1) 
             with _lock:
                 _state["last"] = f"{label}: done"
             if ticket:
-                log(f"{ticket}: {role} finished {said or ''}".rstrip())
+                log(f"{ticket}: {agent_name(role)} finished {said or ''}".rstrip())
             else:
                 log(f"finished: {label}")
         except Exception as e:  # shown on the page; the thread must not die silently
             with _lock:
                 _state["last"] = f"{label}: failed: {e}"
-            log(f"{ticket}: {role} failed: {e}" if ticket else f"failed: {label}: {e}")
+            log(f"{ticket}: {agent_name(role)} failed: {e}" if ticket else f"failed: {label}: {e}")
             log(traceback.format_exc(limit=2).strip().splitlines()[-1])
         finally:
             with _lock:

@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words, stage_name
 from pokepod.entrypoints.web.text import key_parts, preview
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
@@ -22,6 +23,8 @@ def _shared_context(request: Request) -> dict:
 templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])
 templates.env.filters["key_parts"] = key_parts
 templates.env.filters["preview"] = preview
+for _filter in (agent_name, role_name, role_words, stage_name):
+    templates.env.filters[_filter.__name__] = _filter
 
 
 def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLResponse:
@@ -29,9 +32,9 @@ def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLRespo
     return templates.TemplateResponse(request, vm.template, vm.bindings(), status_code=status_code)
 
 
-def render_to_string(vm: ViewModel) -> str:
-    """The same, as text: for the live stream, which sends fragments."""
-    return templates.get_template(vm.template).render(**vm.bindings())
+def render_to_string(vm: ViewModel, template: str = "") -> str:
+    """The same, as text: for the live stream, which sends fragments. `template` picks another fragment of the model."""
+    return templates.get_template(template or vm.template).render(**vm.bindings())
 
 
 def redirect(url: str) -> RedirectResponse:

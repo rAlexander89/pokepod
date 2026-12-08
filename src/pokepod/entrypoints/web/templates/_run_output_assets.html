@@ -83,6 +83,12 @@
     next.catch(function () {}).then(function () { busy = false; if (again) { again = false; refresh(); } });
   }
   document.addEventListener('pokepod:output', refresh);
+  // The status line's "output" links mean the newest run: leave an earlier one that was picked.
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.statusline a[href="#live-output"]') || state().pinned !== '1') return;
+    e.preventDefault();
+    location.assign('/board/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
+  });
   panel.addEventListener('change', function (e) {
     if (e.target.name !== 'run') return;
     var f = e.target.form;

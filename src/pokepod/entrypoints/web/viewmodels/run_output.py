@@ -14,6 +14,7 @@ from pathlib import Path
 
 from pokepod.domain.execution import run_output
 from pokepod.entrypoints.web import activity
+from pokepod.entrypoints.web.pipeline import role_name, stage_name
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 QUIET_LIMIT = 600  # a run this process did not start counts as going while its output grew in the last ten minutes
@@ -36,11 +37,12 @@ class _Run:
 
     @property
     def tone(self) -> str:
-        return {"running": "warn", "ok": "ok", "failed": "bad", "timed out": "bad"}.get(self.state, "")
+        return {"running": "active", "ok": "good", "failed": "bad", "timed out": "bad"}.get(self.state, "neutral")
 
     @property
     def label(self) -> str:
-        return " · ".join(p for p in (self.role, f"on {self.stage}" if self.stage else "", self.when, self.state) if p)
+        on = f"on {stage_name(self.stage)}" if self.stage else ""
+        return " · ".join(p for p in (role_name(self.role), on, self.when, self.state) if p)
 
 
 def _runs(container, key: str, files) -> list[_Run]:

@@ -24,6 +24,7 @@ from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
 from pokepod.entrypoints.web.viewmodels.diff import DiffViewModel
+from pokepod.entrypoints.web.viewmodels.now import NowViewModel
 from pokepod.entrypoints.web.viewmodels.pr_card import PrCardViewModel
 from pokepod.entrypoints.web.viewmodels import run_output
 from pokepod.entrypoints.web.viewmodels.ticket import TicketFlowViewModel
@@ -146,7 +147,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     # --- the live stream --------------------------------------------------------------------
 
     @app.get("/events")
-    async def events(request: Request, ticket: str = ""):
+    async def events(request: Request, ticket: str = "", now: bool = False):
         """One server-sent stream for the page. It sends only what changed since the last message.
 
         The browser opens it once and never polls. The server checks the board about every
@@ -160,6 +161,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_live = None
             prev_flow = None
             prev_output = None
+            prev_now = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -179,6 +181,12 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                     if state_html != prev_state:
                         msgs.append({"type": "state", "html": state_html})
                         prev_state = state_html
+                    if now:
+                        now_vm = NowViewModel.load(container, board)
+                        parts = {name: render_to_string(now_vm, f"_{name}.html") for name in ("now", "headline", "crew")}
+                        if parts != prev_now:
+                            msgs.append({"type": "now", "parts": parts})
+                            prev_now = parts
                     if ticket:
                         live = render_to_string(TicketLiveViewModel.load(container, ticket))
                         if live != prev_live:

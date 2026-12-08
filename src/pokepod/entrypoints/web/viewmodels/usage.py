@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from pokepod.domain.execution.usage import UsageTotal, rounds, summarize, total
+from pokepod.entrypoints.web.pipeline import role_name, stage_name
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -13,7 +14,7 @@ def _by_ticket(runs: list) -> list:
     out = []
     for t in summarize([r for r in runs if r.key], lambda r: r.key):
         mine = [r for r in runs if r.key == t.name]
-        out.append((t, len(rounds(mine)), summarize(mine, lambda r: r.role)))
+        out.append((t, len(rounds(mine)), summarize(mine, lambda r: role_name(r.role))))
     return out
 
 
@@ -44,8 +45,8 @@ class UsageViewModel(ViewModel):
         return cls(
             overall=total(runs),
             by_sprint=_by_sprint(runs, ledger.sprint_names()),
-            by_agent=summarize(runs, lambda r: r.role),
-            by_step=summarize(runs, lambda r: f"{r.stage or 'outside a stage'} · {r.role}"),
+            by_agent=summarize(runs, lambda r: role_name(r.role)),
+            by_step=summarize(runs, lambda r: f"{stage_name(r.stage) if r.stage else 'outside a stage'} · {role_name(r.role)}"),
             by_ticket=_by_ticket(runs))
 
 
@@ -66,7 +67,7 @@ class TicketUsageViewModel(ViewModel):
         if not runs:
             return None
         return cls(
-            key=key, by_sprint=_by_sprint(runs, ledger.sprint_names()), overall=total(runs), by_agent=summarize(runs, lambda r: r.role),
+            key=key, by_sprint=_by_sprint(runs, ledger.sprint_names()), overall=total(runs), by_agent=summarize(runs, lambda r: role_name(r.role)),
             rounds=[(n, total(group), [(time.strftime("%b %d %H:%M", time.localtime(r.at)), r) for r in group])
                     for n, group in enumerate(rounds(runs), 1)])
 
@@ -89,6 +90,6 @@ class SprintUsageViewModel(ViewModel):
             return None
         return cls(
             name=ledger.sprint_names().get(sprint, f"sprint {sprint}"), overall=total(runs),
-            by_agent=summarize(runs, lambda r: r.role),
-            by_step=summarize(runs, lambda r: f"{r.stage or 'outside a stage'} · {r.role}"),
+            by_agent=summarize(runs, lambda r: role_name(r.role)),
+            by_step=summarize(runs, lambda r: f"{stage_name(r.stage) if r.stage else 'outside a stage'} · {role_name(r.role)}"),
             by_ticket=_by_ticket(runs))

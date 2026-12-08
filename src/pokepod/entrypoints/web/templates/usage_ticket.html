@@ -14,7 +14,7 @@ A round starts each time dev picks the ticket up again. <a href="/usage">All tic
 <table>
   <tr><th>Started</th><th>Agent</th><th>Stage</th><th>Tokens in</th><th>Tokens out</th></tr>
   {% for when, r in runs %}
-  <tr><td>{{ when }}</td><td>{{ r.role }}</td><td>{{ r.stage }}</td>
+  <tr><td>{{ when }}</td><td>{{ r.role|role_name }}</td><td>{{ r.stage|stage_name if r.stage else '—' }}</td>
     {% if r.tokens %}<td>{{ n(r.tokens.total_input) }}</td><td>{{ n(r.tokens.output) }}</td>{% else %}<td colspan="2" class="muted">no count</td>{% endif %}</tr>
   {% endfor %}
 </table>

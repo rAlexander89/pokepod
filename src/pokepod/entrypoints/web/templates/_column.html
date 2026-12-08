@@ -3,7 +3,7 @@
 {% set LIMIT = 5 %}
 {% set ns = namespace(shown=0, hidden=[]) %}
 {% for t in col.tickets %}
-  {% set needs = t.flag_list or t.idle or (t.last and t.last.exit_code != 0) %}
+  {% set needs = t.running or t.flag_list or t.idle or (t.last and t.last.exit_code != 0) %}
   {% if needs or ns.shown < LIMIT %}{% set ns.shown = ns.shown + 1 %}{% else %}{% set ns.hidden = ns.hidden + [t] %}{% endif %}
 {% endfor %}
 <section class="col {% if col.tickets %}has{% endif %}" id="column-{{ col.stage }}" data-column="{{ col.stage }}">

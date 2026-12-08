@@ -5,7 +5,7 @@
     {% if output.expecting %}<p class="muted ro-note">An agent is starting on this ticket. Its output appears here.</p>{% endif %}
     {% if output.run %}
     <button type="button" class="ro-earlier"{% if not output.start %} hidden{% endif %}>Load earlier</button>
-    <div class="ro-scroll" tabindex="0" role="log" aria-label="Output of the {{ output.run.role }} run">
+    <div class="ro-scroll" tabindex="0" role="log" aria-label="Output of the {{ output.run.role|role_name }} run">
       <ol class="ro-list">{% with items = output.items %}{% include "_run_events.html" %}{% endwith %}</ol>
       {% if not output.items %}<p class="muted ro-empty">{{ 'No output yet.' if output.live else 'This run left no output.' }}</p>{% endif %}
     </div>

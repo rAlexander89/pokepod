@@ -1,6 +1,7 @@
+{% from "_macros.html" import chip %}
 <div class="ro-title">
   <b>{{ 'Live output' if output.live else 'Run output' }}</b>
-  {% if output.run %}<span class="chip">{{ output.run.role }}</span> <span class="chip {{ output.run.tone }}">{{ output.run.state }}</span>{% endif %}
+  {% if output.run %}{{ chip(output.run.role|role_name, owner='pokepod', compact=true) }} {{ chip(output.run.state, state=output.run.tone) }}{% endif %}
 </div>
 {% if output.run %}
 <div class="ro-tools">

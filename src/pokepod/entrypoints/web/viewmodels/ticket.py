@@ -13,24 +13,31 @@ from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_sourc
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
+from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.viewmodels.board import when
 from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel
+from pokepod.entrypoints.web.viewmodels.status import running_on
 
 SEND_BACK_STAGES = ("in_dev", "pr_open", "ready_for_qa")
 
 
 def ticket_chips(t: dict, stage: str | None, pr_url: str, s, key: str) -> list[dict]:
     """The status chips of a ticket page, each naming its owner: Jira's status, Pokepod's stage, and the org's pull
-    request, in the colours of their world."""
+    request. Each is {owner, text, state, title, href}."""
     import re
-    chips = [{"text": f"Jira: {t['jira_status'] or 'unknown'}", "world": "external"},
-             {"text": stage_view.stage_chip(stage), "world": stage_view.world_of(stage)}]
+    jira = t["jira_status"] or "unknown"
+    running = running_on(activity.snapshot(), key)
+    chips = [{"owner": "jira", "text": jira, "state": stage_view.jira_state(jira), "title": f"Jira: {jira}", "href": ""},
+             {"owner": stage_view.owner_of(stage), "text": stage_view.stage_short(stage), "title": stage_view.stage_chip(stage),
+              "state": stage_view.stage_state(stage, running=running, flagged=bool(t.get("flag_list"))), "href": ""}]
     if pr_url:
         number = re.search(r"/pull/(\d+)", pr_url)
         state = review.state(s.tickets.last_note(key, review.STATE))
         word = ("merged" if stage == "done" or state.get("state") == "MERGED" else "closed" if state.get("state") == "CLOSED"
                 else review.status_line(state) or "open")
-        chips.append({"text": f"GitHub PR{' #' + number.group(1) if number else ''}: {word}", "world": "external", "href": pr_url})
+        pr = f"PR{' #' + number.group(1) if number else ''}"
+        chips.append({"owner": "github", "text": f"{pr}: {word}", "state": stage_view.pr_state(word, state.get("decision")),
+                      "title": f"GitHub {pr}: {word}", "href": pr_url})
     return chips
 
 
@@ -55,6 +62,7 @@ class TicketViewModel(ViewModel):
     runs: list = field(default_factory=list)
     next_role: str | None = None
     notice: str = ""
+    notice_transient: bool = False  # a "Started ..." banner: the status line takes over from it
     stages: list = field(default_factory=list)
     title: str = ""
     failures: list = field(default_factory=list)
@@ -96,7 +104,7 @@ class TicketViewModel(ViewModel):
                 c["source"] = comment_source(c)
                 c["limits"] = limitations(c["body"] or "")
             failures = [
-                {"step": f"{r['role']} agent on {r['stage']}", "job": "agent run", "url": "",
+                {"step": f"{stage_view.agent_name(r['role'])} on {stage_view.stage_name(r['stage'])}", "job": "agent run", "url": "",
                  "reasons": ["timed out" if r["timed_out"] else f"exit {r['exit_code']}"],
                  "output": r["output_path"], "stderr": r["output_path"].replace("output.jsonl", "stderr.log")}
                 for r in runs if r["exit_code"] not in (0, None) or r["timed_out"]]
@@ -112,6 +120,9 @@ class TicketViewModel(ViewModel):
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
             status = status_for_ticket(s, settings, key)
+            started = notice.startswith("Started the ")
+            if started and status["kind"] != "running":
+                notice = ""  # the run is over: the status line says how it went
             expected = s.tickets.status_for(t["project_key"], stage) if stage else None
             fallback = ""
             if not shown:
@@ -128,7 +139,7 @@ class TicketViewModel(ViewModel):
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
-                stages=stage_view.progress(stage), title=key, failures=failures,
+                notice_transient=started and bool(notice), stages=stage_view.progress(stage), title=key, failures=failures,
                 plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key), org_pr=bool(pr_url),
