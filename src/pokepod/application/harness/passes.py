@@ -50,7 +50,7 @@ class PassService:
             return result
         if str(role) == "dev":
             ticket = self._commands.get(key)
-            if len(self._predictions.switches(key)) > switched and ticket is not None and ticket.stage == "in_dev":
+            if len(self._predictions.switches(key)) > switched and ticket is not None and ticket.stage in ("ready_for_dev", "in_dev"):
                 return self.run_agent(role, key, auto=auto)  # bounded: a ticket allows only a few changes
         elif str(role) != "estimator" and self._predictions.needs_prediction(key):
             try:

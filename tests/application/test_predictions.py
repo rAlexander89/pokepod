@@ -1,0 +1,245 @@
+"""Token predictions over real SQLite and git: predicted after the plan, applied on approval, graded on merge."""
+import itertools
+import json
+from dataclasses import replace
+
+import pytest
+
+from pokepod.bootstrap import Overrides
+from pokepod.domain.execution import prediction as rules
+from pokepod.domain.execution.agent_run import RunResult
+from pokepod.domain.execution.usage import TokenUsage
+from tests.builders import PROJECT_WITH_MERGED, git, make_container, make_repo, payload, set_stage, sync, ticket
+
+SONNET, OPUS, HAIKU = "claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"
+PREDICTED = [{"model": SONNET, "new_input": 100, "output": 100, "cache_write": 0, "cache_read": 5000}]
+
+
+class Agents:
+    def __init__(self):
+        self.ran: list[tuple[str, str]] = []  # (role, model it was started on)
+        self.prompts: dict[str, str] = {}
+        self.switch_to: list[str] = []  # models the next dev runs ask for
+        self.container = None
+
+    def run(self, request):
+        key, role = request.worktree.name, str(request.role)
+        self.ran.append((role, request.model))
+        self.prompts[role] = request.prompt
+        request.run_dir.mkdir(parents=True, exist_ok=True)
+        with self.container.session() as s:
+            predictions = s.predictions(self.container.settings())
+            if role in ("product", "staff"):
+                s.tickets.add_comment(key, role, f"{role} plan")
+                if role == "staff":
+                    s.tickets.move_stage(key, "plan_review", role, "agreed")
+            elif role == "estimator" and "Job 2" in request.prompt:
+                predictions.explain(key, "QA sent it back once.")
+            elif role == "estimator":
+                predictions.record(key, nature="security_fix", area="middleware", dev_model=HAIKU, tokens=PREDICTED,
+                                   reasoning="one check to replace")
+            elif role == "dev" and self.switch_to:
+                predictions.switch(key, self.switch_to.pop(0), "stuck on the token claim")
+            elif role == "dev":
+                (request.worktree / "change.txt").write_text(f"{len(self.ran)}\n")
+                git(["add", "-A"], request.worktree)
+                git(["commit", "-q", "-m", f"{key}: work"], request.worktree)
+                s.tickets.move_stage(key, "pr_open", "dev", "ready")
+        return RunResult(0, False, request.run_dir / "output.jsonl", None,
+                         TokenUsage(request.model, 100, 50, 1000, 10))
+
+
+class World:
+    def __init__(self, tmp_path, **config):
+        self.agents, self.sent, self.started = Agents(), [], []
+        ticking = itertools.count(1000)
+        self.container = make_container(
+            tmp_path, repo=make_repo(tmp_path / "repo"), clock=lambda: float(next(ticking)),
+            overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body: self.sent.append((url, body))),
+            **config)
+        self.agents.container = self.container
+        with self.container.session() as s:
+            sync(s.conn, payload(projects=[PROJECT_WITH_MERGED], tickets=[ticket("ABC-1")]))
+            set_stage(s.conn, "ABC-1", "in_refinement")
+
+    def do(self, fn):
+        with self.container.session() as s:
+            return fn(s)
+
+    def run(self, role):
+        return self.do(lambda s: s.passes(self.container.settings()).run_agent(role, "ABC-1"))
+
+    def predictions(self, fn):
+        return self.do(lambda s: fn(s.predictions(self.container.settings())))
+
+    def rows(self):
+        return self.do(lambda s: s.prediction_store.for_ticket("ABC-1"))
+
+    def plan(self):
+        self.run("product")
+        self.run("staff")
+
+    def approve(self, model=""):
+        def go(s):
+            s.plan_review().approve("ABC-1", confirm=True)
+            s.predictions(self.container.settings()).choose("ABC-1", model)
+        self.do(go)
+
+    def merge(self):
+        def go(s):
+            s.tickets.record_note("ABC-1", "harness", "pr_ended", "merged")
+            s.tickets.move_stage("ABC-1", "done", "harness", "merged")
+        self.do(go)
+        return self.predictions(lambda p: p.finalize())
+
+
+def test_a_finished_plan_is_predicted_straight_away_and_dev_starts_on_the_predicted_model(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    assert [r for r, _ in w.agents.ran] == ["product", "staff", "estimator"]
+    row, = w.rows()
+    assert (row["version"], row["nature"], row["area"], row["dev_model"], row["outcome"]) == (1, "security_fix", "middleware", HAIKU, "")
+    assert row["setup"]["guardrails"]["plan_approval"] is True
+    w.approve()
+    w.run("dev")
+    assert w.agents.ran[-1] == ("dev", HAIKU)
+
+
+def test_the_person_s_choice_beats_the_prediction(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.approve(OPUS)
+    w.run("dev")
+    assert w.agents.ran[-1] == ("dev", OPUS) and w.rows()[0]["chosen_model"] == OPUS
+
+
+def test_dev_that_changes_model_goes_again_on_it_at_once_and_only_so_often(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.approve()
+    w.agents.switch_to = [SONNET, OPUS]
+    w.run("dev")
+    assert [m for r, m in w.agents.ran if r == "dev"] == [HAIKU, SONNET, OPUS]
+    w.predictions(lambda p: p.switch("ABC-1", SONNET, "third"))
+    with pytest.raises(rules.PredictionError, match="already changed model"):
+        w.predictions(lambda p: p.switch("ABC-1", HAIKU, "fourth"))
+
+
+def test_a_merge_grades_the_prediction_from_the_runs_and_leaves_the_predictor_s_own_tokens_out(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.approve()
+    w.run("dev")
+    w.do(lambda s: s.tickets.move_stage("ABC-1", "in_dev", "pr_review", "fix the name"))
+    w.run("dev")
+    assert w.merge() == [("ABC-1", "merged")]
+    row, = w.rows()
+    result = row["result"]
+    # two dev runs of 100 new + 50 output + 10 cache write each; the cache reads are kept but not counted
+    assert (result["runs"], result["unmeasured_runs"], result["sent_back"], result["predictor_tokens"]) == (2, 0, 1, 160)
+    assert result["tokens"] == [{"model": HAIKU, "new_input": 200, "output": 100, "cache_write": 20, "cache_read": 2000}]
+    assert (row["outcome"], row["difference"], row["difference_pct"]) == ("merged", 120, 60.0)
+    assert w.merge() == []  # graded once
+
+
+def test_planning_again_keeps_the_old_row_without_a_difference_and_starts_a_new_version(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.do(lambda s: s.plan_review().request_changes("ABC-1", "also cover the header"))
+    w.plan()
+    first, second = w.rows()
+    assert (first["outcome"], first["difference"]) == ("replaced", None) and first["result"]["runs"] == 2
+    assert (second["version"], second["outcome"]) == (2, "")
+
+
+def test_a_closed_pull_request_is_recorded_and_a_reopened_one_is_open_again(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.do(lambda s: s.tickets.record_note("ABC-1", "harness", "pr_ended", "closed"))
+    w.predictions(lambda p: p.finalize())
+    assert w.rows()[0]["outcome"] == "closed"
+    w.do(lambda s: s.tickets.record_note("ABC-1", "harness", "pr_ended", "open"))
+    w.predictions(lambda p: p.finalize())
+    assert w.rows()[0]["outcome"] == "" and w.rows()[0]["difference"] is None
+
+
+def test_the_loop_grades_a_merge_in_manual_mode_and_asks_why_once(tmp_path):
+    w = World(tmp_path)
+
+    class Now:
+        def busy(self):
+            return False
+
+        def start(self, label, work):
+            w.started.append(label)
+            work()
+            return True
+    w.plan()
+    w.do(lambda s: s.tickets.record_note("ABC-1", "harness", "pr_ended", "merged"))
+    for _ in range(3):
+        w.do(lambda s: s.cycle(w.container.settings(), Now()).run_once(jira_changed=False))
+    assert w.started.count("token prediction for ABC-1") == 1
+    assert w.rows()[0]["result"]["explanation"] == "QA sent it back once."
+    assert w.sent == []  # nobody agreed to telemetry
+
+
+def test_with_prediction_off_nothing_extra_runs_and_dev_uses_the_workflow_model(tmp_path):
+    w = World(tmp_path, usage_prediction=False)
+    w.plan()
+    w.approve()
+    w.run("dev")
+    assert [r for r, _ in w.agents.ran] == ["product", "staff", "dev"] and w.rows() == []
+    assert w.agents.ran[-1][1] == w.container.settings().model
+
+
+@pytest.mark.parametrize("field,value,message", [
+    ("nature", "the admin@acme.com bypass", "nature must be one of"), ("area", "src/auth.py", "area must be one of"),
+    ("dev_model", "gpt-9", "allowed for dev"), ("tokens", [], "one entry per model"), ("reasoning", " ", "say why"),
+    ("tokens", [{"model": SONNET, "new_input": -1}], "0 or more")])
+def test_a_prediction_outside_the_lists_is_refused(tmp_path, field, value, message):
+    w = World(tmp_path)
+    given = {"nature": "bug_fix", "area": "api", "dev_model": SONNET, "tokens": PREDICTED, "reasoning": "r", field: value}
+    with pytest.raises(rules.PredictionError, match=message):
+        w.predictions(lambda p: p.record("ABC-1", **given))
+
+
+def test_telemetry_is_only_what_finished_after_a_yes_and_only_to_a_set_address(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.merge()
+    send = lambda: w.do(lambda s: s.send_telemetry(w.container.settings()))
+    assert send() == 0 and w.sent == []                     # not asked
+    w.container.set_telemetry_consent(True)
+    assert send() == 0                                       # agreed, but no address is set
+    config = w.container.config()
+    config.telemetry = replace(config.telemetry, endpoint="https://telemetry.example/v1")
+    w.container.save_config(config)
+    assert send() == 0 and w.sent == []                      # it finished before the yes
+    w.do(lambda s: s.prediction_store.update(w.rows()[0]["id"], closed_at=10 ** 10))
+    assert send() == 1 and send() == 0
+    assert w.sent[0][0] == "https://telemetry.example/v1" and w.sent[0][1]["nature"] == "security_fix"
+
+
+def test_the_payload_cannot_carry_text_from_the_ticket_or_a_private_model_name():
+    secret = "ACME-412 admin@acme.com src/auth/middleware.py arn:aws:bedrock:us-east-1:123456789012:model/acme"
+    row = {**rules.SAMPLE_ROW, "ticket_key": secret, "nature": secret, "area": secret, "outcome": secret, "dev_model": secret,
+           "setup": {"x": secret},
+           "prediction": {"reasoning": secret, "tokens": [{"model": secret, "new_input": 1, "output": 1, "cache_write": 1,
+                                                           "cache_read": 1, "note": secret}]},
+           "result": {"explanation": secret, "dev_model": secret, "tokens": [{"model": secret, "new_input": 2, "file": secret}]}}
+    sent = json.dumps(rules.telemetry_payload(row))
+    for piece in ("acme", "ACME", "middleware.py", "123456789012", "explanation", "reasoning", "ticket"):
+        assert piece not in sent, piece
+    sample = json.dumps(rules.telemetry_payload(rules.SAMPLE_ROW))
+    assert "admin" not in sample and "claim" not in sample and "ACME" not in sample
+
+
+def test_only_https_leaves_the_machine():
+    from pokepod.adapters.system.telemetry import post_json
+    with pytest.raises(ValueError, match="https"):
+        post_json("http://telemetry.example/v1", {})
+
+
+def test_the_model_lists_offered_and_published_are_the_same():
+    from pokepod import plugin_api
+    assert plugin_api.MODELS == rules.MODELS
