@@ -1,0 +1,61 @@
+// What the server accepts, field for field what `telemetry_payload` builds in
+// src/pokepod/domain/execution/prediction.py. Anything extra, missing or free-form is refused, so nothing a client
+// sends can put a ticket's words, code or names into the database.
+
+const NATURES = ["bug_fix", "security_fix", "feature", "new_endpoint", "endpoint_refactor", "refactor",
+  "data_transform", "data_migration", "ui", "performance", "infrastructure", "tests", "docs", "other"];
+const AREAS = ["router", "middleware", "api", "auth", "business_logic", "data_model", "database", "ui", "integration",
+  "build", "infrastructure", "tooling", "other"];
+const OUTCOMES = ["merged", "closed", "abandoned", "replaced"];
+const KINDS = ["new_input", "output", "cache_write", "cache_read"];
+// published model names only; the pattern lets a newer one through without a server change
+const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
+const MAX_TOKENS = 1e10;
+
+export type Tokens = Record<string, string | number>;
+export interface Payload {
+  schema: 1;
+  plan: { model: string; tokens: Tokens[]; version: number; length_characters: number };
+  nature: string;
+  area: string;
+  outcome: string;
+  predicted: { dev_model: string; tokens: Tokens[] };
+  actual: { dev_model: string; tokens: Tokens[]; model_switches: number; sent_back: number; unmeasured_runs: number };
+  difference_tokens: number | null;
+  difference_percent: number | null;
+}
+
+type Check = (value: unknown) => boolean;
+
+const whole = (max: number): Check => (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+const oneOf = (words: string[]): Check => (v) => typeof v === "string" && words.includes(v);
+const model: Check = (v) => typeof v === "string" && MODEL.test(v);
+const orNull = (check: Check): Check => (v) => v === null || check(v);
+const signed = (max: number): Check => (v) => Number.isInteger(v) && Math.abs(v as number) <= max;
+const finite: Check = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1e12;
+
+/** An object with exactly these keys, each passing its check. */
+const exactly = (shape: Record<string, Check>): Check => (v) => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const keys = Object.keys(v);
+  return keys.length === Object.keys(shape).length
+    && Object.entries(shape).every(([k, check]) => Object.hasOwn(v, k) && check((v as Record<string, unknown>)[k]));
+};
+
+const tokenRow = exactly({ model, ...Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)])) });
+const tokenRows: Check = (v) => Array.isArray(v) && v.length <= 8 && v.every(tokenRow);
+
+const payload = exactly({
+  schema: (v) => v === 1,
+  plan: exactly({ model, tokens: tokenRows, version: whole(1000), length_characters: whole(1e6) }),
+  nature: oneOf(NATURES),
+  area: oneOf(AREAS),
+  outcome: oneOf(OUTCOMES),
+  predicted: exactly({ dev_model: model, tokens: tokenRows }),
+  actual: exactly({ dev_model: model, tokens: tokenRows, model_switches: whole(1000), sent_back: whole(1000),
+    unmeasured_runs: whole(1e5) }),
+  difference_tokens: orNull(signed(MAX_TOKENS)),
+  difference_percent: orNull(finite),
+});
+
+export const isPayload = (value: unknown): value is Payload => payload(value);

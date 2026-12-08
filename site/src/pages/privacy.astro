@@ -1,0 +1,46 @@
+---
+import sample from "../data/sample.json";
+import Base from "../layouts/Base.astro";
+const source = "https://github.com/rAlexander89/pokepod";
+---
+<Base title="Privacy: what Pocket Pod shares" description="Sharing is optional and off until you say yes. This is exactly what is sent and stored.">
+  <article class="wrap">
+    <h1>Privacy</h1>
+    <p>Pocket Pod runs on your machine. Sharing token predictions with us is optional: <b>nothing is sent unless you say yes</b>,
+      and you can turn it off in Settings at any time.</p>
+
+    <h2>What a record holds</h2>
+    <p>When a ticket ends, or is planned again: what kind of change it was and which part of a system it touched, both from a
+      fixed list; which model wrote the plan, how long the plan was and how many times it was redone; the models that built it;
+      and the tokens predicted and used.</p>
+    <p>Never your code, diffs or file names; ticket keys, titles, descriptions or comments; the text of a plan; or repository,
+      company, branch or user names.</p>
+
+    <h2>An example</h2>
+    <p>Say your ticket reads:</p>
+    <blockquote>{sample.ticket}</blockquote>
+    <p>and the plan for it reads:</p>
+    <blockquote>{sample.plan}</blockquote>
+    <p>This is the whole of what would be sent. None of those words are in it:</p>
+    <pre tabindex="0"><code>{JSON.stringify(sample.payload, null, 2)}</code></pre>
+
+    <h2>What the server keeps</h2>
+    <p>The record, and the day it arrived. It stores no IP address, user agent, account or install ID, so we cannot tell
+      which records came from the same person. The server refuses any record with an extra field or with words outside the
+      fixed lists. Request logging is off.</p>
+    <p>The site runs on Cloudflare, which sees the address of every request, as any web host does. The address is used to
+      limit how often one sender can post, and is not stored with the record.</p>
+    <p>Because records carry no ID, we cannot find yours to delete them later. Turning sharing off stops new ones.</p>
+
+    <h2>Check it yourself</h2>
+    <p>The program and this server are both <a href={source}>open source</a>.</p>
+  </article>
+</Base>
+
+<style>
+  article { max-width: 780px; padding-top: 24px; }
+  h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin-bottom: 20px; }
+  h2 { font-size: 1.5rem; margin-top: 52px; }
+  blockquote { margin: 0 0 18px; padding: 16px 20px; background: var(--accent-soft); border-radius: 14px; color: var(--lav-ink); }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; overflow-x: auto; font-size: .82rem; line-height: 1.6; }
+</style>
