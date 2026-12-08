@@ -62,8 +62,6 @@ def test_the_running_job_of_another_ticket_is_not_this_tickets_run():
 
 @pytest.mark.parametrize("kw, text, why", [
     (dict(paused=True), "work is paused", "work is paused. Press Resume work"),
-    (dict(flags=["needs-human"], flag_reason="scope unclear"), "Waiting for you: scope unclear",
-     "the ticket is flagged. Answer the flag first."),
     (dict(access=False), "agents are off", "Claude Code access is off. Turn it on in Settings."),
     (dict(idle={"why": "Not in an active sprint, so no agent picks it up.", "can_run": False}),
      "Nothing to do: Not in an active sprint", "Move it into the sprint"),
@@ -249,12 +247,13 @@ def test_the_run_button_posts_to_the_one_run_handler_the_agents_page_uses(tmp_pa
     assert r.status_code == 303 and r.headers["location"].startswith("/board/ticket/ABC-1?notice=")
 
 
-def test_a_flagged_ticket_says_it_waits_for_you_and_the_run_button_says_why_it_is_off(tmp_path):
+def test_a_flagged_ticket_says_it_waits_for_you_and_offers_the_answer_instead_of_a_disabled_run(tmp_path):
     client, db, cfg = build(tmp_path)
     with Container(db, cfg).session() as s:
         s.tickets.set_flag("ABC-1", "needs-human", "dev", "scope unclear")
     page = client.get("/board/ticket/ABC-1").text
-    assert "Waiting for you: scope unclear" in page and "Cannot run: the ticket is flagged. Answer the flag first." in page
+    assert "Waiting for you: this ticket is flagged." in page and "Cannot run" not in page
+    assert page.index('id="needs-you"') < page.index("scope unclear") < page.index("Send answer and clear flag")
 
 
 def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):

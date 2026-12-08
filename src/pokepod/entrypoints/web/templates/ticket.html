@@ -72,17 +72,67 @@ history.replaceState(null, '', location.pathname);
       {% if mapping.expected %}&rarr; Jira status when sent: {{ mapping.expected }}{% else %}&rarr; no Jira status for this stage: nothing is sent{% endif %}
       {% if mapping.differs %}{{ chip('Jira says ' ~ mapping.jira ~ ': they differ', state='warn') }}{% endif %}</div>
   </div>
-  <div class="row">
-    {% if ticket.flag_list %}
-    <form method="post" action="/board/ticket/{{ ticket.key }}/flag/clear">
-      <input type="hidden" name="flag" value="{{ ticket.flag_list[0] }}"><button>Clear flag</button>
-    </form>
-    {% endif %}
-  </div>
 </div>
 
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 </section>
+
+{% if ticket.flag_list %}
+<section class="callout" id="needs-you" style="margin:0 0 14px;scroll-margin-top:12px">
+  <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}
+  {% set what = (flag_reason or '')|role_words %}
+  <div style="margin-top:4px;font-weight:600">{{ what|headline }}</div>
+  {% if what|trim != what|headline %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ what }}</pre></details>{% endif %}
+  {% for p in problems %}
+  <div style="margin-top:8px">
+    <div style="font-weight:600">{{ p.summary }}</div>
+    {% if p.full and p.full != p.summary %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ p.full }}</pre></details>{% endif %}
+    {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss" style="margin-top:6px"><button>Dismiss</button></form>{% endif %}
+    {% if p.failed_run %}<a href="#live-output">See what the run did</a>{% endif %}
+  </div>
+  {% endfor %}
+  <form method="post" action="/board/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
+    <textarea name="answer" rows="2" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;min-height:0;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="primary">Send answer and clear flag</button> <span class="submit-hint" data-submit-hint></span>
+    </div>
+  </form>
+  <div class="row" style="margin-top:8px">
+    {% if ticket.stage == 'qa_approved' and what.startswith('PokeRun failed') %}
+    <form method="post" action="/board/ticket/{{ ticket.key }}/flag/rerun-pokerun" style="margin:0"><button>Re-run PokeRun</button></form>
+    {% endif %}
+    <form method="post" action="/board/ticket/{{ ticket.key }}/flag/clear" style="margin:0">
+      <input type="hidden" name="flag" value="{{ ticket.flag_list[0] }}"><button>Clear flag without answering</button>
+    </form>
+  </div>
+  <details style="margin-top:10px">
+    <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
+    <form method="post" action="/board/ticket/{{ ticket.key }}/send-back" style="margin-top:8px">
+      <select name="to" style="font:inherit;padding:6px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)">
+        <option value="in_dev">Dev (rework the code)</option>
+        <option value="pr_open">PR review (re-review the branch)</option>
+        <option value="ready_for_qa">QA (run QA again)</option>
+      </select>
+      <textarea name="reason" rows="2" required placeholder="What is wrong, in one or two lines. The agent reads this on its next run." style="flex:1;min-width:260px;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
+      <button>Send back</button> <span class="submit-hint" data-submit-hint></span>
+    </form>
+  </details>
+</section>
+{% endif %}
+
+{% if problems and not ticket.flag_list %}
+<section class="callout" id="needs-you" style="margin:0 0 14px;scroll-margin-top:12px">
+  <b>A problem on this ticket</b>
+  {% for p in problems %}
+  <div style="margin-top:8px">
+    <div style="font-weight:600">{{ p.summary }}</div>
+    {% if p.full and p.full != p.summary %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ p.full }}</pre></details>{% endif %}
+    {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss" style="margin-top:6px"><button>Dismiss</button></form>{% endif %}
+    {% if p.failed_run %}<a href="#live-output">See what the run did</a>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 
 {% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}
 
@@ -151,20 +201,7 @@ history.replaceState(null, '', location.pathname);
 {% if pokerun %}{% include "_pokerun.html" %}{% endif %}
 {% if browser %}{% include "_browser_check.html" %}{% endif %}
 
-{% if ticket.flag_list %}
-<div class="callout">
-  <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}
-  <div style="margin-top:4px">{{ flag_reason|role_words }}</div>
-  <form method="post" action="/board/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
-    <textarea name="answer" rows="3" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button class="primary">Send answer and clear flag</button> <span class="submit-hint" data-submit-hint></span>
-      <span class="meta">The flag clears, then you can run the next step.</span>
-    </div>
-  </form>
-</div>
-{% endif %}
-
+{% if not ticket.flag_list %}
 <details style="margin-bottom:12px">
   <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
   <form method="post" action="/board/ticket/{{ ticket.key }}/send-back" style="margin-top:8px">
@@ -177,6 +214,7 @@ history.replaceState(null, '', location.pathname);
     <button>Send back</button> <span class="submit-hint" data-submit-hint></span>
   </form>
 </details>
+{% endif %}
 </div>
 
 <div class="cols">

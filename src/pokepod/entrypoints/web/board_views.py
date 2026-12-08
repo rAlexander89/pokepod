@@ -14,6 +14,7 @@ from pokepod.entrypoints.web.viewmodels.board import (
 )
 from pokepod.entrypoints.web.viewmodels.browser import browser_bundle, browser_file
 from pokepod.entrypoints.web.viewmodels.run_output import RunEventsViewModel, RunOutputViewModel, raw_lines
+from pokepod.entrypoints.web.viewmodels.pipeline import PipelineCommands
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
 
@@ -114,6 +115,12 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def answer_flag(key: str, answer: str = Form("")):
         TicketViewModel.answer(container, key, answer)
         return redirect(f"/board/ticket/{key}")
+
+    @app.post("/board/ticket/{key}/flag/rerun-pokerun")
+    def rerun_pokerun(key: str):
+        commands = PipelineCommands(container)
+        TicketViewModel.clear_flags(container, key)
+        return redirect(commands.ticket_url(key, commands.pokerun(key)))
 
     @app.post("/board/ticket/{key}/flag/clear")
     def clear_flag(key: str, flag: str = Form(...)):

@@ -182,5 +182,5 @@ def test_a_notice_links_its_ticket_in_the_toast_and_on_the_notifications_page(ap
     client = TestClient(application)
     for page in ("/runs", "/notifications"):
         text = client.get(page).text
-        assert text.count('<a href="/board/ticket/ABC-4">ABC-4</a>') >= 2, page  # the head and the message
+        assert text.count('<a href="/board/ticket/ABC-4#needs-you">ABC-4</a>') >= 2, page  # the head and the message
         assert "&lt;b&gt;bad&lt;/b&gt;" in text

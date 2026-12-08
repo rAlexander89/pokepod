@@ -60,3 +60,20 @@ def preview(body: str | None, limit: int = PREVIEW_LIMIT) -> dict:
     if not content[limit].isspace() and " " in cut:
         cut = cut[:cut.rindex(" ")]
     return {"text": cut.rstrip(" ,;:-") + "…", "more": True}
+
+
+# terminal colour and cursor codes, as test runners print them
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.?")
+
+
+def strip_ansi(text: str) -> str:
+    return _ANSI.sub("", text)
+
+
+def headline(reason: str | None, limit: int = 200) -> str:
+    """What happened, in a line: a long failure keeps its first sentence and leaves the log to be opened."""
+    text = strip_ansi(reason or "").strip()
+    # a PokeRun failure says what failed, then ": " and the end of the log
+    found = re.match(r"(.*?\bon top of [^:\n]+):\s", text)
+    line = found.group(1) + "." if found else text.split("\n", 1)[0].strip()
+    return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0] + "…"

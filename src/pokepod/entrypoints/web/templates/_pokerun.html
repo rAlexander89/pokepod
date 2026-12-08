@@ -36,7 +36,7 @@
 
   {% if pokerun.result and (pokerun.result.message or pokerun.result.rows) %}
   <div style="margin-top:12px"><b>Last run</b> <span class="muted">at commit {{ pokerun.result.head }}</span>
-    {% if pokerun.result.message %}<div class="item">{{ pokerun.result.message }}</div>{% endif %}
+    {% if pokerun.result.message and not ticket.flag_list %}<div class="item">{{ pokerun.result.message }}</div>{% endif %}
     {% for r in pokerun.result.rows %}
     <div class="item"><div class="row" style="gap:8px"><code>{{ r.command }}</code>{{ chip(r.ran.text, state=r.ran.state) }}</div>
       {% if r.ran.output %}<details><summary>End of the output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ r.ran.output }}</pre></details>{% endif %}</div>

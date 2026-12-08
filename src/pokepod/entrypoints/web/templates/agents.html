@@ -39,7 +39,7 @@
 </section>
 
 <div class="tiles">
-  <a class="tile" href="#board"><i class="blue">{{ icon('flag') }}</i><span><b>Needs you</b>{{ needs|length }} ticket{{ '' if needs|length == 1 else 's' }}</span></a>
+  <a class="tile" href="{% if needs|length == 1 %}/board/ticket/{{ needs[0].key }}{% if needs[0].flag_list %}#needs-you{% endif %}{% elif needs %}#needs-list{% else %}#board{% endif %}"><i class="blue">{{ icon('flag') }}</i><span><b>Needs you</b>{{ needs|length }} ticket{{ '' if needs|length == 1 else 's' }}</span></a>
   <a class="tile" href="/board/outbox"><i class="sage">{{ icon('queue') }}</i><span><b>Jira queue</b>{{ queued }} waiting</span></a>
   <a class="tile" href="/usage{% if sprint %}/sprint/{{ sprint.id }}{% endif %}"><i class="sand">{{ icon('tokens') }}</i><span><b>Tokens</b>{{ spend_total }} this sprint</span></a>
 </div>
@@ -197,9 +197,9 @@ document.addEventListener('DOMContentLoaded', function () {
   </div>
 </div>
 <div class="box">
-  <h2>Needs you</h2>
+  <h2 id="needs-list">Needs you</h2>
   {% for t in needs[:4] %}
-  <a class="need" href="/board/ticket/{{ t.key }}"><span class="key {{ t.tone }}">{{ t.key.split('-')[0] }}<b>{{ t.key.split('-')[-1] }}</b></span><span class="what"><b>{{ t.summary }}</b><span>{{ 'Ready to dispatch' if t.can_publish else (t.flag_reason or (t.idle.why if t.idle else ''))|role_words }}</span></span></a>
+  <a class="need" href="/board/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}"><span class="key {{ t.tone }}">{{ t.key.split('-')[0] }}<b>{{ t.key.split('-')[-1] }}</b></span><span class="what"><b>{{ t.summary }}</b><span>{{ 'Ready to dispatch' if t.can_publish else (t.flag_reason or (t.idle.why if t.idle else ''))|role_words|headline }}</span></span></a>
   {% else %}<p class="muted">Nothing is waiting on you.</p>{% endfor %}
 </div>
 <div class="box">

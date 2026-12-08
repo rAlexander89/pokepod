@@ -1,10 +1,10 @@
 {% from "_macros.html" import chip %}
-<article class="card clickable{% if t.running %} running{% endif %}" data-key="{{ t.key }}" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}'">
+<article class="card clickable{% if t.running %} running{% endif %}" data-key="{{ t.key }}" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}'">
   {{ chip(t.chip_text, t.chip_owner, t.chip_state, title=t.stage_chip) }}
-  <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
-  <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
+  <a href="/board/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="sum">{{ t.summary }}</a>
+  <a href="/board/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="key">{{ t.key }}</a>
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
-  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words }}</div>{% endif %}
+  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words|headline }}</div>{% endif %}
   {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
   <div class="row chips">
     {% if not t.in_sprint and not t.done %}{{ chip('not in sprint', state='warn') }}{% endif %}
