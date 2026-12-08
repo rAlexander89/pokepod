@@ -52,9 +52,10 @@ class Host(Protocol):
         `status` a one-line state such as "Connected". A secret is never read back to the page."""
         ...
 
-    def notify(self, kind: str, message: str, action: str = "") -> None:
+    def notify(self, kind: str, message: str, action: str = "", href: str = "", link_text: str = "") -> None:
         """Raise a notice to the user. kind is "error", "warning", or "info". The message is recorded with its kind and
-        the plugin that raised it, and shown on the Notifications page until it is acknowledged."""
+        the plugin that raised it, and shown on the Notifications page until it is acknowledged. `href` is a page of this
+        app (starting with /) the notice opens, with `link_text` on its button."""
         ...
 
     def run_command_grants(self) -> Mapping[str, Sequence[Mapping[str, Any]]]:
@@ -69,6 +70,10 @@ class Host(Protocol):
 
     def paused(self) -> bool:
         """Whether the user paused work. Start nothing while it is true."""
+        ...
+
+    def can_complete(self) -> bool:
+        """Whether `complete` would be answered now: the person allows Claude Code and work is not paused."""
         ...
 
     def complete(self, agent: str, request: "ModelRequest") -> "ModelResponse":

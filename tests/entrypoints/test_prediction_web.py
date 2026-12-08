@@ -28,12 +28,12 @@ def add_prediction(db):
 
 def test_a_waiting_plan_shows_the_prediction_and_approving_records_the_model_chosen(tmp_path):
     client, db, cfg = build(tmp_path)
-    assert "No prediction yet" in client.get("/board/ticket/ABC-1").text
+    assert "No prediction yet" in client.get("/sprints/ticket/ABC-1").text
     add_prediction(db)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Security fix" in page and "1,500 tokens" in page and 'name="dev_model"' in page
     assert '<option value="claude-haiku-5-5" selected>' in page
-    r = client.post("/board/ticket/ABC-1/plan/approve", data={"confirm": "yes", "dev_model": "claude-opus-5-5"}, follow_redirects=False)
+    r = client.post("/sprints/ticket/ABC-1/plan/approve", data={"confirm": "yes", "dev_model": "claude-opus-5-5"}, follow_redirects=False)
     assert r.status_code == 303
     from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
     with board_over(db) as b:
@@ -64,4 +64,4 @@ def test_prediction_can_be_turned_off_in_settings(tmp_path):
     client, db, cfg = build(tmp_path)
     client.post("/settings/prediction", data={})
     assert cfgmod.load(cfg).agents.usage_prediction is False
-    assert "Token prediction</b>" not in client.get("/board/ticket/ABC-1").text
+    assert "Token prediction</b>" not in client.get("/sprints/ticket/ABC-1").text

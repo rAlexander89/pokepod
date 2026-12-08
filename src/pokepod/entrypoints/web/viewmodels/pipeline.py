@@ -429,7 +429,7 @@ class PipelineCommands:
 
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:
-        return f"/board/ticket/{key}?notice={quote(notice)}"
+        return f"/sprints/ticket/{key}?notice={quote(notice)}"
 
     def retarget(self, key: str, confirm: str) -> None:
         if confirm != "yes":

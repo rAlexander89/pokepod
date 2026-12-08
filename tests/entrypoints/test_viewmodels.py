@@ -199,9 +199,9 @@ def test_the_activity_log_links_ticket_keys_and_escapes_everything_else():
     from pokepod.entrypoints.web.viewmodels.pipeline import ActivityViewModel
     activity.log("ABC-1: <script>alert(1)</script> and (ABC-2), but not xABC-3")
     html = render_to_string(ActivityViewModel.load())
-    assert '<a href="/board/ticket/ABC-1">ABC-1</a>: &lt;script&gt;alert(1)&lt;/script&gt;' in html
-    assert '(<a href="/board/ticket/ABC-2">ABC-2</a>)' in html
-    assert "<script>" not in html and "/board/ticket/ABC-3" not in html
+    assert '<a href="/sprints/ticket/ABC-1">ABC-1</a>: &lt;script&gt;alert(1)&lt;/script&gt;' in html
+    assert '(<a href="/sprints/ticket/ABC-2">ABC-2</a>)' in html
+    assert "<script>" not in html and "/sprints/ticket/ABC-3" not in html
 
 
 def test_the_running_job_carries_its_ticket_and_role_for_the_tile_to_link():
@@ -215,7 +215,7 @@ def test_the_running_job_carries_its_ticket_and_role_for_the_tile_to_link():
         assert snap["running"] == "ZZZ-7 dev" and snap["ticket"] == "ZZZ-7" and snap["role"] == "dev"
         html = render_to_string(ActivityViewModel.load())
         assert 'data-ticket="ZZZ-7"' in html and 'data-role="dev"' in html
-        assert '<a href="/board/ticket/ZZZ-7">ZZZ-7</a> dev' in html
+        assert '<a href="/sprints/ticket/ZZZ-7">ZZZ-7</a> dev' in html
     finally:
         gate.set()
 
@@ -233,8 +233,8 @@ def test_now_lists_each_running_agent_with_its_ticket_and_start_time():
     assert vm.headline == "2 agents working" and vm.crew_status == "2 working" and not vm.note
     assert {a["name"]: a["keys"] for a in vm.crew if a["keys"]} == {"Dev": ["ABC-1"], "PR review": ["ABC-2"]}
     html = render_to_string(vm)
-    assert 'href="/board/ticket/ABC-1"' in html and "pr_review" not in html
-    assert 'href="/board/ticket/ABC-2"' in render_to_string(vm, "_crew.html")
+    assert 'href="/sprints/ticket/ABC-1"' in html and "pr_review" not in html
+    assert 'href="/sprints/ticket/ABC-2"' in render_to_string(vm, "_crew.html")
 
 
 def test_now_never_says_idle_while_a_pass_or_the_pr_agent_runs():

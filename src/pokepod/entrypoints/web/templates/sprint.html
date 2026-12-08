@@ -18,11 +18,12 @@
   <div class="tile"><i class="sand">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
 </div>
 <h2>Tickets</h2>
+{% include "_freshness.html" %}
 <div class="table-scroll">
 <table class="sprint-tickets">
   <tr><th>Ticket</th><th>Summary</th><th>Pokepod</th><th>Jira</th><th>Now</th><th>Runs</th><th class="tok">Tokens in</th><th class="tok">Tokens out</th></tr>
   {% for t in tickets %}
-  <tr><td><a href="/board/ticket/{{ t.key }}"><b>{{ t.key }}</b></a></td><td class="sum" title="{{ t.summary }}">{{ t.summary }}</td>
+  <tr><td><a href="/sprints/ticket/{{ t.key }}"><b>{{ t.key }}</b></a></td><td class="sum" title="{{ t.summary }}">{{ t.summary }}</td>
     <td>{{ chip(t.stage_label, t.stage_owner, t.stage_state, compact=t.stage_owner == 'pokepod', title=t.stage_title) }}</td>
     <td>{% if t.jira_status %}{{ chip(t.jira_status, 'jira', t.jira_state, compact=true) }}{% else %}<span class="muted">—</span>{% endif %}</td>
     <td>{% if t.now %}{{ chip(t.now.text, state=t.now.state, title=t.now.title) }}{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -38,6 +39,7 @@
 <h2>Tokens by agent <a class="muted" href="/usage/sprint/{{ sprint.id }}" style="font-size:12px;font-weight:400">full breakdown</a></h2>
 {{ totals("Agent", by_agent) }}
 {% else %}<p class="muted">No agent runs recorded for this sprint.</p>{% endif %}
+{% include "_sprint_tokens.html" %}
 <style>
   .shero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
   .shero h1 { margin:0; } .shero p { margin:8px 0 0; }

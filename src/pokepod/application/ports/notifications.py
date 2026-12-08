@@ -12,12 +12,19 @@ NOTICE_KINDS = ("error", "warning", "info", "success")
 RETRYABLE_KINDS = ("error", "warning")  # a success clears these when the action that raised them succeeds
 
 
+def local_path(href: str) -> bool:
+    """Whether a link stays in this app: a path from the root, never another site (nor "//host", which a browser reads
+    as one)."""
+    return href.startswith("/") and not href.startswith("//") and "\\" not in href and href.isprintable()
+
+
 class NoticeSink(Protocol):
     """Records a notice. The engine, and every plugin through the host, raise notices through this."""
 
     def raise_notice(self, kind: str, source: str, message: str, action: str = "", ticket: str = "",
-                     stage: str = "") -> None:
-        """`action` names what the user can try again, for example "jira.sync"; empty when there is nothing to retry.
+                     stage: str = "", href: str = "", link_text: str = "") -> None:
+        """`href` is a page of this app the notice leads to, with `link_text` on its button.
+        `action` names what the user can try again, for example "jira.sync"; empty when there is nothing to retry.
         `ticket` and `stage` say where an error came from, when it came from a ticket at a stage."""
         ...
 

@@ -71,6 +71,8 @@ class ModelConfig:
 class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
+    github_check_minutes: int = 2  # how often pull requests are read for merges, apart from the agent loop
+    stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
     install_cmd: str = ""  # fetches dependencies into a fresh checkout. Empty: found in the repo. "none": never
     model: str = "claude-sonnet-5-5"  # Claude model for agent runs
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)

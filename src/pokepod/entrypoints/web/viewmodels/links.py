@@ -78,7 +78,7 @@ class CheckViewModel(ViewModel):
         """Check every linked repo and board, and report each."""
         c = container.config()
         rows = [CheckRow("repo", r.name, *_ok_detail(container.check_repo(r))) for r in c.repos]
-        rows += [CheckRow(f"board ({b.provider})", b.ref, *_ok_detail(issue_reader.check_board(b))) for b in c.boards]
+        rows += [CheckRow(f"board ({b.provider})", b.ref, *_ok_detail(container.check_board(b, issue_reader))) for b in c.boards]
         return cls(rows=rows)
 
 

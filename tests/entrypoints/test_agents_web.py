@@ -42,7 +42,7 @@ def test_state_partial_renders(client):
 
 
 def test_ticket_timeline_shows_stages_and_next_role(client):
-    r = client.get("/board/ticket/ABC-1")
+    r = client.get("/sprints/ticket/ABC-1")
     assert r.status_code == 200
     assert "Ready for dev" in r.text and "Run Dev agent" in r.text and "Waiting for the Dev agent" in r.text
 
@@ -83,7 +83,7 @@ def test_run_again_says_what_happened_on_the_ticket_page(client):
 
 
 def test_pages_have_no_polling_timers(client):
-    ticket = client.get("/board/ticket/ABC-1").text
+    ticket = client.get("/sprints/ticket/ABC-1").text
     assert 'data-key="ABC-1"' in ticket and "every " not in ticket
     board = client.get("/agents").text
     assert "every 4s" not in board and 'id="activity"' in board
@@ -129,9 +129,9 @@ def test_a_flagged_ticket_shows_its_flag_and_the_reason_on_the_page(tmp_path):
 
 def test_the_pr_card_is_a_template_and_escapes_what_it_shows(client):
     from pokepod.entrypoints.web import app as web_app  # noqa: F401
-    r = client.get("/board/ticket/ABC-1/pr-card")
+    r = client.get("/sprints/ticket/ABC-1/pr-card")
     assert r.status_code == 200 and "No repo linked." in r.text
-    assert client.get("/board/ticket/NOPE-1/pr-card").status_code == 404
+    assert client.get("/sprints/ticket/NOPE-1/pr-card").status_code == 404
 
 
 def test_the_pr_card_template_shows_the_pokerun_result_and_the_org_pull_request():
@@ -180,7 +180,7 @@ def _drafted(tmp_path):
 
 def test_the_pr_card_shows_each_drafted_reply_with_post_and_discard(tmp_path):
     c, db = _drafted(tmp_path)
-    page = c.get("/board/ticket/ABC-1/pr-card").text
+    page = c.get("/sprints/ticket/ABC-1/pr-card").text
     assert "Replies waiting for you" in page and "Nothing is sent until you post" in page
     assert "Answering lee: what about mobile?" in page and "@lee Covered by the breakpoint test." in page
     assert 'value="post"' in page and 'value="discard"' in page and 'data-confirm-label="Post reply"' in page
@@ -188,16 +188,16 @@ def test_the_pr_card_shows_each_drafted_reply_with_post_and_discard(tmp_path):
 
 def test_discarding_a_draft_removes_it_and_posts_nothing(tmp_path):
     c, db = _drafted(tmp_path)
-    r = c.post("/board/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "discard"}, follow_redirects=False)
+    r = c.post("/sprints/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "discard"}, follow_redirects=False)
     assert r.status_code == 303 and "Reply%20discarded" in r.headers["location"]
-    assert "Replies waiting for you" not in c.get("/board/ticket/ABC-1/pr-card").text
+    assert "Replies waiting for you" not in c.get("/sprints/ticket/ABC-1/pr-card").text
 
 
 def test_posting_needs_the_confirm_and_a_forge_that_accepts_it(tmp_path):
     c, db = _drafted(tmp_path)
-    r = c.post("/board/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "post", "body": "x"}, follow_redirects=False)
+    r = c.post("/sprints/ticket/ABC-1/pr-reply", data={"item": "comment:21", "action": "post", "body": "x"}, follow_redirects=False)
     assert "needs%20the%20confirm" in r.headers["location"]
-    assert "Replies waiting for you" in c.get("/board/ticket/ABC-1/pr-card").text  # still there: nothing was sent
+    assert "Replies waiting for you" in c.get("/sprints/ticket/ABC-1/pr-card").text  # still there: nothing was sent
 
 
 def test_the_sprint_counts_the_tickets_the_org_merged(tmp_path):

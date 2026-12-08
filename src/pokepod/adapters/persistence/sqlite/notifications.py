@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from pokepod.adapters.persistence.sqlite.schema import connect
-from pokepod.application.ports.notifications import NOTICE_KINDS, NoticeQueries, NoticeSink
+from pokepod.application.ports.notifications import NOTICE_KINDS, NoticeQueries, NoticeSink, local_path
 
 
 class NotificationLog(NoticeSink, NoticeQueries):
@@ -16,22 +16,24 @@ class NotificationLog(NoticeSink, NoticeQueries):
         self._clock = clock
 
     def raise_notice(self, kind: str, source: str, message: str, action: str = "", ticket: str = "",
-                     stage: str = "") -> None:
+                     stage: str = "", href: str = "", link_text: str = "") -> None:
         if kind not in NOTICE_KINDS:
             raise ValueError(f"a notice is one of {NOTICE_KINDS}, not {kind!r}")
+        if href and not local_path(href):
+            raise ValueError(f"a notice links to a page of this app, starting with /, not {href!r}")
         conn = connect(self._db)
         try:
             with conn:
-                conn.execute("insert into notification (created_at, kind, source, message, action, ticket, stage) "
-                             "values (?, ?, ?, ?, ?, ?, ?)",
-                             (int(self._clock()), kind, source, message, action, ticket, stage))
+                conn.execute("insert into notification (created_at, kind, source, message, action, ticket, stage, href, "
+                             "link_text) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (int(self._clock()), kind, source, message, action, ticket, stage, href, link_text))
         finally:
             conn.close()
 
     def open_notices(self) -> list[dict]:
         conn = connect(self._db)
         try:
-            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage from notification "
+            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage, href, link_text from notification "
                                 "where acknowledged_at is null order by id desc").fetchall()
             return [dict(r) for r in rows]
         finally:

@@ -16,7 +16,7 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
-from pokepod.entrypoints.web.viewmodels.prediction import ticket_card
+from pokepod.entrypoints.web.viewmodels.prediction import model_chip, ticket_card, ticket_tokens
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
@@ -151,6 +151,9 @@ class TicketViewModel(ViewModel):
     org_pr: bool = False  # a pull request exists on the org's repo
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
+    model: str = ""  # "Dev · claude-...": shown beside the chips
+    tokens: dict | None = None  # the Tokens section at the bottom of the page
+    sprint: dict | None = None  # {id, name} of the sprint the ticket is in, for the trail back; None in the backlog
 
     @classmethod
     def load(cls, container, key: str, notice: str = "", history: str = "", run: str = "",
@@ -160,6 +163,8 @@ class TicketViewModel(ViewModel):
             detail = s.queries.ticket_detail(key)
             if detail is None:
                 return None
+            sprint = next(({"id": x["id"], "name": x["name"]} for x in s.queries.sprint_rows()
+                           if any(r["key"] == key for r in x["tickets"])), None)
             runs = [dict(dataclasses.asdict(r), when=when(r.started_at, "%b %d %H:%M"))
                     for r in s.agent_runs.runs_for(key)]
             events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
@@ -223,6 +228,10 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
+                sprint=sprint,
+                model=model_chip(s, settings, key, None if t["flag_list"] else STAGE_ROLE.get(stage or ""),
+                                 running_on(activity.snapshot(), key) and status.get("role")),
+                tokens=ticket_tokens(s, key),
                 problems=run_problems(key, container.notices().open_notices(), runs,
                                       next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else ""),
                 outbox_items=s.outbox.for_ticket(key), runs=runs,

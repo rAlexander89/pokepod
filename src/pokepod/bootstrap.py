@@ -531,6 +531,13 @@ def _repo_for_plugins(r) -> dict:
     return {"name": r.name, "remote": remote, "forge": forge}
 
 
+def _ago(now: float, then: float | None) -> str:
+    if not then:
+        return ""
+    minutes = max(0, int((now - then) // 60))
+    return "just now" if not minutes else f"{minutes} min ago" if minutes < 60 else f"{minutes // 60} h ago"
+
+
 def _root_text(repo: str) -> Callable[[str], str]:
     """Reads a file at the repo's root, for finding its test command: "" when it cannot, and never more than 200 KB."""
     def read(name: str) -> str:
@@ -631,11 +638,13 @@ class Container:
         self.plugins.registry.store_factory = lambda identity: open_plugin_store(self.db_path, identity)
         from pokepod.adapters.persistence.sqlite.notifications import NotificationLog
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
+        self.merge_check: dict = {}  # when pull requests were last read, and why not if it failed
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
         self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
         self.plugins.registry.pause_reader = self._work_paused
         self.plugins.registry.completer = self._plugin_completion
+        self.plugins.registry.model_ready = lambda: self.config().model.claude_code_access and not self._work_paused()
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
@@ -772,6 +781,32 @@ class Container:
         new = [r for r in preset["rules"] if r["pattern"] not in known]
         self._set_commands(role, have + new)
         return len(new)
+
+    def check_merges(self) -> list[tuple[str, str]]:
+        """Read the tickets' pull requests and settle the merged and closed ones. Bookkeeping: no model is called, and it
+        runs whether or not work is paused. What happened, and when it was last looked at, is kept for the pages."""
+        s_ = self.settings()
+        if not s_.repos:
+            return []
+        try:
+            with self.session() as s:
+                publish = s.publish(s_)
+                found = publish.settle() + publish.discover()
+        except (RuntimeError, OSError, ValueError) as e:
+            self.merge_check = {"at": self.merge_check.get("at"), "error": str(e)[:200], "tried": self.clock()}
+            raise
+        self.merge_check = {"at": self.clock(), "error": "", "tried": self.clock()}
+        return found
+
+    def freshness(self) -> dict:
+        """How old the Jira and GitHub data on the pages is, in words, and whether that is too old."""
+        c, now = self.config(), self.clock()
+        with self.session() as s:
+            last = s.queries.last_sync()
+        synced = (last or {}).get("finished_at") or (last or {}).get("started_at")
+        limit = max(1, c.agents.stale_after_hours) * 3600
+        return {"jira": _ago(now, synced), "jira_stale": bool(synced) and now - synced > limit,
+                "github": _ago(now, self.merge_check.get("at")), "github_error": self.merge_check.get("error", "")}
 
     def settings(self) -> Settings:
         c = self.config()
@@ -913,6 +948,11 @@ class Container:
     @staticmethod
     def check_repo(link):
         return integrations.check_repo(link)
+
+    def check_board(self, link, reader):
+        """The one board check: `pokepod check` and the Links page both ask here."""
+        return integrations.check_board_link(link, reader,
+                                             lambda: integrations.atlassian_connection(self.claude_bin()))
 
     def trigger_pipeline(self, fetch_changelog: Callable[[str], dict],
                          search_keys: Callable[[], list[str]]) -> TriggerPipeline:

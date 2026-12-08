@@ -83,7 +83,7 @@ def test_the_view_model_shows_an_old_auto_run_config_as_every_step(tmp_path):
 
 def test_a_ticket_in_refinement_waits_for_you_to_start_research(tmp_path):
     client, _ = app(tmp_path, "autopilot", "in_refinement")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Waiting for you to start research" in page and ">Start research</button>" in page and "Autopilot: on" in page
     board = client.get("/agents").text
     assert "Autopilot paused: needs you on" in board and ">Start research</button>" in board
@@ -91,17 +91,17 @@ def test_a_ticket_in_refinement_waits_for_you_to_start_research(tmp_path):
 
 def test_manual_says_what_it_said_before(tmp_path):
     client, _ = app(tmp_path, stage="in_refinement")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "(next pass)" in page and "Autopilot: on" not in page and "Start research" not in page
 
 
 def test_a_ticket_started_outside_says_so_and_can_be_adopted(tmp_path):
     client, _ = app(tmp_path, "autopilot", "pr_open")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert OUTSIDE in page and ">Adopt</button>" in page
-    r = client.post("/board/ticket/ABC-1/adopt", follow_redirects=False)
+    r = client.post("/sprints/ticket/ABC-1/adopt", follow_redirects=False)
     assert r.status_code == 303
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert OUTSIDE not in page and "(starts automatically)" in page
 
 
@@ -109,7 +109,7 @@ def test_a_run_the_loop_started_is_labelled_in_the_history(tmp_path):
     client, _ = app(tmp_path, "autopilot", "pr_open")
     with board_over(tmp_path / "pokepod.sqlite") as b:
         b.tickets.record_note("ABC-1", "harness", "auto_start", "dev-1000")
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Dev agent run started automatically" in page
 
 

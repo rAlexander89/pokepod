@@ -5,7 +5,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import redirect, render
@@ -19,6 +19,11 @@ from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
 
 def mount_board(app: FastAPI, container: Container) -> None:
+    @app.api_route("/board/ticket/{rest:path}", methods=["GET", "POST"], include_in_schema=False)
+    def moved_ticket(rest: str, request: Request):
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(f"/sprints/ticket/{quote(rest)}{query}", status_code=307)
+
     @app.get("/board", response_class=HTMLResponse)
     def board_page(request: Request):
         return render(request, BoardViewModel.load(container))
@@ -41,21 +46,21 @@ def mount_board(app: FastAPI, container: Container) -> None:
         vm = ItemViewModel.load(container, key)
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
 
-    @app.get("/board/ticket/{key}", response_class=HTMLResponse)
+    @app.get("/sprints/ticket/{key}", response_class=HTMLResponse)
     def ticket_page(request: Request, key: str, notice: str = "", history: str = "", run: str = ""):
         vm = TicketViewModel.load(container, key, notice, history if history in ("pokepod", "jira", "github") else "", run)
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
 
-    @app.get("/board/ticket/{key}/output", response_class=HTMLResponse)
+    @app.get("/sprints/ticket/{key}/output", response_class=HTMLResponse)
     def output_panel(request: Request, key: str, run: str = ""):
         return render(request, RunOutputViewModel.load(container, key, run))
 
-    @app.get("/board/ticket/{key}/output/{run_id}")
+    @app.get("/sprints/ticket/{key}/output/{run_id}")
     def output_events(key: str, run_id: str, after: int | None = None, before: int | None = None):
         chunk = RunEventsViewModel.chunk(container, key, run_id, after, before)
         return PlainTextResponse("No such run.", status_code=404) if chunk is None else JSONResponse(chunk)
 
-    @app.get("/board/ticket/{key}/output/{run_id}/raw/{name}")
+    @app.get("/sprints/ticket/{key}/output/{run_id}/raw/{name}")
     def output_raw(key: str, run_id: str, name: str, tail: bool = False):
         lines = raw_lines(container, key, run_id, name, tail)
         if lines is None:
@@ -66,14 +71,14 @@ def mount_board(app: FastAPI, container: Container) -> None:
     # A browser check's screenshots may show the app's data: they are served from this machine only, never uploaded.
     safe = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 
-    @app.get("/board/ticket/{key}/browser/{run_id}/file/{name}")
+    @app.get("/sprints/ticket/{key}/browser/{run_id}/file/{name}")
     def browser_check_file(key: str, run_id: str, name: str):
         found = browser_file(container, key, run_id, name)
         if found is None:
             return PlainTextResponse("No such file.", status_code=404)
         return FileResponse(found[0], media_type=found[1], headers=safe)
 
-    @app.get("/board/ticket/{key}/browser/{run_id}/bundle.zip")
+    @app.get("/sprints/ticket/{key}/browser/{run_id}/bundle.zip")
     def browser_check_bundle(key: str, run_id: str):
         data = browser_bundle(container, key, run_id)
         if data is None:
@@ -81,51 +86,51 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return Response(data, media_type="application/zip", headers={
             **safe, "Content-Disposition": f'attachment; filename="browser-check-{key}-{run_id}.zip"'})
 
-    @app.post("/board/ticket/{key}/send-back")
+    @app.post("/sprints/ticket/{key}/send-back")
     def send_back(key: str, to: str = Form(...), reason: str = Form(...)):
         TicketViewModel.send_back(container, key, to, reason)
-        return redirect(f"/board/ticket/{key}")
+        return redirect(f"/sprints/ticket/{key}")
 
-    @app.post("/board/ticket/{key}/plan/approve")
+    @app.post("/sprints/ticket/{key}/plan/approve")
     def approve_plan(key: str, note: str = Form(""), confirm: str = Form(""), dev_model: str = Form("")):
         notice = TicketViewModel.approve_plan(container, key, note, confirm, dev_model)
-        return redirect(f"/board/ticket/{key}?notice={quote(notice)}")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(notice)}")
 
-    @app.post("/board/ticket/{key}/plan/changes")
+    @app.post("/sprints/ticket/{key}/plan/changes")
     def plan_changes(key: str, text: str = Form("")):
-        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.request_plan_changes(container, key, text))}")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.request_plan_changes(container, key, text))}")
 
-    @app.post("/board/ticket/{key}/pokerun/approve")
+    @app.post("/sprints/ticket/{key}/pokerun/approve")
     def approve_pokerun(key: str, seen: str = Form(""), confirm: str = Form("")):
-        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.approve_pokerun(container, key, seen, confirm))}")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.approve_pokerun(container, key, seen, confirm))}")
 
-    @app.post("/board/ticket/{key}/pokerun/edit")
+    @app.post("/sprints/ticket/{key}/pokerun/edit")
     def edit_pokerun(key: str, commands: str = Form(""), timeout: str = Form(""), layer: list[str] = Form([]),
                      offered: list[str] = Form([]), browser: str = Form(""), has_browser: str = Form("")):
         left_out = [k for k in offered if k not in layer]
         notice = TicketViewModel.edit_pokerun(container, key, commands, left_out, timeout,
                                               browser if has_browser else None)
-        return redirect(f"/board/ticket/{key}?notice={quote(notice[:600])}#pokerun")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(notice[:600])}#pokerun")
 
-    @app.post("/board/ticket/{key}/pokerun/send-back")
+    @app.post("/sprints/ticket/{key}/pokerun/send-back")
     def send_back_pokerun(key: str, reason: str = Form("")):
-        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.send_back_pokerun(container, key, reason))}")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.send_back_pokerun(container, key, reason))}")
 
-    @app.post("/board/ticket/{key}/answer")
+    @app.post("/sprints/ticket/{key}/answer")
     def answer_flag(key: str, answer: str = Form("")):
         TicketViewModel.answer(container, key, answer)
-        return redirect(f"/board/ticket/{key}")
+        return redirect(f"/sprints/ticket/{key}")
 
-    @app.post("/board/ticket/{key}/flag/rerun-pokerun")
+    @app.post("/sprints/ticket/{key}/flag/rerun-pokerun")
     def rerun_pokerun(key: str):
         commands = PipelineCommands(container)
         TicketViewModel.clear_flags(container, key)
         return redirect(commands.ticket_url(key, commands.pokerun(key)))
 
-    @app.post("/board/ticket/{key}/flag/clear")
+    @app.post("/sprints/ticket/{key}/flag/clear")
     def clear_flag(key: str, flag: str = Form(...)):
         TicketViewModel.clear_flag(container, key, flag)
-        return redirect(f"/board/ticket/{key}")
+        return redirect(f"/sprints/ticket/{key}")
 
     @app.get("/board/outbox", response_class=HTMLResponse)
     def outbox_page(request: Request):

@@ -42,7 +42,7 @@ def _bar(adds: int, dels: int) -> list[str]:
 def _href(key: str, mode: str, show: list[int], extra: int | None = None) -> str:
     ids = sorted({*show, *([extra] if extra is not None else [])})
     query = [("view", mode)] + [("show", i) for i in ids]
-    return f"/board/ticket/{key}/diff?{urlencode(query)}"
+    return f"/sprints/ticket/{key}/diff?{urlencode(query)}"
 
 
 @dataclass
@@ -88,13 +88,13 @@ class DiffViewModel(ViewModel):
             files=views, file_count=len(views), adds=parsed.adds, dels=parsed.dels,
             held=sum(1 for v in views if v.show_href),
             unified_href=_href(key, "unified", show), split_href=_href(key, "split", show),
-            text_href=f"/board/ticket/{key}/diff?format=text", patch_href=f"/board/ticket/{key}/diff.patch")
+            text_href=f"/sprints/ticket/{key}/diff?format=text", patch_href=f"/sprints/ticket/{key}/diff.patch")
 
     @classmethod
     def load(cls, container, key: str, mode: str = "unified", show: list[int] | None = None) -> "DiffViewModel":
         settings = container.settings()
         if not settings.repos:
-            return cls(key=key, empty="No repo linked.", mode="unified", text_href=f"/board/ticket/{key}/diff?format=text")
+            return cls(key=key, empty="No repo linked.", mode="unified", text_href=f"/sprints/ticket/{key}/diff?format=text")
         with container.session() as s:
             workspace = s.workspace(settings)
             head = workspace.branch_head(key)

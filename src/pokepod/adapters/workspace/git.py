@@ -219,6 +219,13 @@ class GitWorkspace:
     def diff_text(self, key: str) -> str:
         return run_git(["git", "diff", self.diff_range(key)], self._repo).stdout
 
+    def unpushed(self, key: str) -> list[str]:
+        """"hash subject" of the branch's commits that its copy on origin does not have, newest first."""
+        pushed = f"refs/remotes/origin/{branch_for(key)}"
+        known = run_git(["git", "rev-parse", "--verify", "--quiet", pushed], self._repo).returncode == 0
+        log = run_git(["git", "log", "--format=%h %s", f"{pushed if known else self._main_ref()}..{branch_for(key)}"], self._repo)
+        return log.stdout.splitlines() if log.returncode == 0 else []
+
     def branch_head(self, key: str) -> str | None:
         proc = self._run(["git", "rev-parse", "--verify", "--quiet", branch_for(key)], self._repo)
         return proc.stdout.strip() if proc.returncode == 0 else None

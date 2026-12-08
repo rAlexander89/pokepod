@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 
 from pokepod.bootstrap import Container
+from pokepod.entrypoints.web.notice_links import with_link
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -20,4 +21,4 @@ class NotificationsViewModel(ViewModel):
         rows = container.notices().open_notices()
         for row in rows:
             row["when"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(row["created_at"]))
-        return cls(notices=rows)
+        return cls(notices=[with_link(row) for row in rows])

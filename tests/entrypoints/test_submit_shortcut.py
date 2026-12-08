@@ -181,12 +181,12 @@ def test_the_hint_names_the_platform_key(page):
 def test_answering_a_flag_by_keyboard_posts_once_and_clears_it(page, combo):
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
-    page.goto(page.url.replace("/runs", "/board/ticket/ABC-1"))
+    page.goto(page.url.replace("/runs", "/sprints/ticket/ABC-1"))
     page.fill('textarea[name="answer"]', "the v2 one")
     with page.expect_navigation():
         page.press('textarea[name="answer"]', combo)
     page.wait_for_load_state()
-    assert len([u for u in posts if u.endswith("/board/ticket/ABC-1/answer")]) == 1
+    assert len([u for u in posts if u.endswith("/sprints/ticket/ABC-1/answer")]) == 1
     assert page.locator('textarea[name="answer"]').count() == 0
 
 

@@ -29,7 +29,7 @@
 // where it last stopped. It follows the end unless the person has scrolled up.
 (function () {
   var panel = document.getElementById('live-output'); if (!panel) return;
-  var base = '/board/ticket/' + encodeURIComponent(panel.dataset.key) + '/output';
+  var base = '/sprints/ticket/' + encodeURIComponent(panel.dataset.key) + '/output';
   var KEEP = 4000, busy = false, again = false, follow = true;
   function el(s) { return panel.querySelector(s); }
   function state() { return el('.ro-in').dataset; }
@@ -87,12 +87,12 @@
   document.addEventListener('click', function (e) {
     if (!e.target.closest('.statusline a[href="#live-output"]') || state().pinned !== '1') return;
     e.preventDefault();
-    location.assign('/board/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
+    location.assign('/sprints/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
   });
   panel.addEventListener('change', function (e) {
     if (e.target.name !== 'run') return;
     var f = e.target.form;
-    if (e.target.selectedIndex === 0) location.assign('/board/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
+    if (e.target.selectedIndex === 0) location.assign('/sprints/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
     else f.submit();
   });
   panel.addEventListener('click', function (e) {

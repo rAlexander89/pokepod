@@ -20,6 +20,7 @@ from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.domain.tracker import jira_webhook
 from pokepod.entrypoints.web import activity, auto_loop
 from pokepod.entrypoints.web.rendering import badge_counts, redirect, render, render_to_string, templates  # noqa: F401
+from pokepod.entrypoints.web.viewmodels.proposed_pr import ProposedPrViewModel
 from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
@@ -78,7 +79,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     def pokerun(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.pokerun(key)), status_code=303)
 
-    @app.post("/board/ticket/{key}/adopt")
+    @app.post("/sprints/ticket/{key}/adopt")
     def adopt(key: str):
         notice = commands.adopt(key)
         _wake.set()
@@ -94,15 +95,15 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.refresh(key, confirm)
         return redirect("/agents")
 
-    @app.post("/board/ticket/{key}/predict")
+    @app.post("/sprints/ticket/{key}/predict")
     def predict(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.predict(key)), status_code=303)
 
-    @app.post("/board/ticket/{key}/plan/run")
+    @app.post("/sprints/ticket/{key}/plan/run")
     def run_planning(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.run_planning(key)), status_code=303)
 
-    @app.post("/board/ticket/{key}/pr-reply")
+    @app.post("/sprints/ticket/{key}/pr-reply")
     def pr_reply(key: str, item: str = Form(...), body: str = Form(""), action: str = Form("post"), confirm: str = Form("")):
         notice = commands.reply_to_reviewer(key, item, body, action, confirm)
         return RedirectResponse(commands.ticket_url(key, notice), status_code=303)
@@ -136,25 +137,33 @@ def mount_agents(app: FastAPI, container: Container) -> None:
 
     # --- the ticket's pull request -------------------------------------------------------
 
-    @app.get("/board/ticket/{key}/pr-card", response_class=HTMLResponse)
+    @app.get("/sprints/ticket/{key}/pr-card", response_class=HTMLResponse)
     def pr_card(request: Request, key: str):
         vm = PrCardViewModel.load(container, key)
         return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
 
-    @app.get("/board/ticket/{key}/org-pr", response_class=HTMLResponse)
+    @app.get("/sprints/ticket/{key}/org-pr", response_class=HTMLResponse)
     def org_pr_card(request: Request, key: str):
         from pokepod.entrypoints.web.viewmodels.org_pr import OrgPrViewModel
         vm = OrgPrViewModel.load(container, key)
         return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
 
-    @app.get("/board/ticket/{key}/diff", response_class=HTMLResponse)
+    @app.get("/sprints/ticket/{key}/proposed-pr", response_class=HTMLResponse)
+    def proposed_pr(request: Request, key: str, notice: str = ""):
+        return render(request, ProposedPrViewModel.open(container, key, notice[:300]))
+
+    @app.post("/sprints/ticket/{key}/proposed-pr/edit")
+    def edit_proposed_pr(key: str, title: str = Form(""), words: str = Form("")):
+        return RedirectResponse(commands.ticket_url(key, ProposedPrViewModel.edit(container, key, title, words)), status_code=303)
+
+    @app.get("/sprints/ticket/{key}/diff", response_class=HTMLResponse)
     def diff(request: Request, key: str, format: str = "", view: str = "unified", show: list[int] = Query(default=[])):
         """The readable page; `?format=text` is the raw diff the agents and scripts read."""
         if format == "text":
             return PlainTextResponse(PrCardViewModel.diff(container, key))
         return render(request, DiffViewModel.load(container, key, view, show))
 
-    @app.get("/board/ticket/{key}/diff.patch", response_class=PlainTextResponse)
+    @app.get("/sprints/ticket/{key}/diff.patch", response_class=PlainTextResponse)
     def diff_patch(key: str):
         return PlainTextResponse(PrCardViewModel.diff(container, key))
 

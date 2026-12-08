@@ -16,6 +16,7 @@ STYLE = """<style>
 .prr details{margin:0 0 12px}.prr summary{cursor:pointer;font-weight:600}
 .prr .choose label{display:flex;align-items:center;gap:8px;margin:0 0 8px}
 .prr .choose input{margin:0}
+.plugin-page .prr form.inline{display:inline;background:none;border:0;box-shadow:none;padding:0;margin-left:12px}
 .plugin-page .prr .finding textarea{min-height:0}
 </style>"""
 
@@ -24,7 +25,8 @@ def _page(title: str, body: str) -> str:
     return f"<title>{escape(title)}</title><main><div class='prr'>{STYLE}{body}</div></main>"
 
 
-def list_page(drafts: list[dict], *, status: str, problem: str, message: str) -> str:
+def list_page(drafts: list[dict], *, status: str, problem: str, message: str, off: bool = False,
+              tell_cost: bool = False) -> str:
     def row(d: dict) -> str:
         return (f"<li><a href='/pr-reviews/{d['id']}'>{escape(d['repo'])}#{d['number']}: {escape(d['title'])}</a>"
                 f"<br><span class='muted'>by {escape(d['author'])} · {escape(rules.REASONS.get(d['reason'], d['reason']))}"
@@ -35,6 +37,13 @@ def list_page(drafts: list[dict], *, status: str, problem: str, message: str) ->
     body = (f"<div class='page-head'><div><h1>Pull request reviews</h1><p class='muted'>{escape(status)}</p></div></div>"
             + (f"<div class='callout' role='status'>{escape(message)}</div>" if message else "")
             + (f"<div class='callout'>{escape(problem)}</div>" if problem else "")
+            + ("<div class='callout'>Turn reviews on to have drafts waiting here when you get to them. "
+               "<a href='/settings#pull-request-reviews'>Turn them on</a></div>" if off else "")
+            + ("<div class='callout'>Each draft spends your tokens and sends the pull request's diff, title and description "
+               "to Claude. Nothing is posted until you press Post review. "
+               "<a href='/settings#pull-request-reviews'>Turn reviews off</a>"
+               "<form method='post' action='/pr-reviews/cost-seen' class='inline'><button>Got it</button></form></div>"
+               if tell_cost else "")
             + "<form method='post' action='/pr-reviews/check'><button>Check now</button></form>"
             + "<h2>Waiting for you</h2>" + (f"<ul>{''.join(map(row, waiting))}</ul>" if waiting else "<p>Nothing yet.</p>")
             + (f"<h2>Earlier</h2><ul>{''.join(map(row, others))}</ul>" if others else ""))

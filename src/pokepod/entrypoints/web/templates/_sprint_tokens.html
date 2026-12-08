@@ -1,0 +1,15 @@
+{# tokens: sprint_tokens. Predicted against used for each ticket of a sprint. #}
+<details class="panel" id="tokens" style="margin-top:16px">
+  <summary><b>Tokens</b> <span class="muted">{{ "{:,}".format(tokens.all_used) }} used{% if tokens.over or tokens.under %}; finished tickets: {{ tokens.over }} over, {{ tokens.under }} under{% endif %}{% if tokens.open %}; {{ tokens.open }} in progress{% endif %}</span></summary>
+  <div class="table-scroll"><table>
+    <tr><th>Ticket</th><th>Title</th><th>In Pokepod</th><th>Model(s)</th><th>Predicted</th><th>Used</th><th>Difference</th><th></th></tr>
+    {% for r in tokens.rows %}
+    <tr><td><a href="/sprints/ticket/{{ r.key }}#tokens">{{ r.key }}</a></td><td>{{ r.summary }}</td><td>{{ r.stage }}</td><td>{{ r.models|join(', ') or '—' }}</td>
+      <td>{{ "{:,}".format(r.predicted) if r.predicted is not none else '—' }}</td><td>{{ "{:,}".format(r.used) }}</td>
+      <td>{{ "{:+.1f}%".format(r.percent) if r.percent is not none else '—' }}</td>
+      <td><span class="{{ 'bad' if r.state == 'over' else 'ok' if r.state == 'under' else 'muted' }}">{{ r.state }}</span></td></tr>
+    {% endfor %}
+    {% if tokens.over or tokens.under %}<tr><td><b>Finished</b></td><td></td><td></td><td></td><td><b>{{ "{:,}".format(tokens.predicted) }}</b></td><td><b>{{ "{:,}".format(tokens.used) }}</b></td>
+      <td><b>{{ "{:+,}".format(tokens.difference) }}{% if tokens.percent is not none %} ({{ "{:+.1f}%".format(tokens.percent) }}){% endif %}</b></td><td></td></tr>{% endif %}
+  </table></div>
+</details>

@@ -208,6 +208,15 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
 
 
 def for_ticket(s, settings, key: str) -> dict:
+    """The status line, and for a ticket ready to dispatch, what dispatching would send."""
+    from pokepod.entrypoints.web.viewmodels.proposed_pr import confirm_words, proposal_card
+    line = _for_ticket(s, settings, key)
+    if proposal := proposal_card(s, settings, key):
+        line["proposal"], line["confirm"] = proposal, confirm_words(proposal)
+    return line
+
+
+def _for_ticket(s, settings, key: str) -> dict:
     """The status line of one ticket, from a board session: its stage, flags, what is running now, who works next."""
     from pokepod.entrypoints.web import activity
     from pokepod.entrypoints.web.viewmodels.pipeline import pokerun_review, review_text
