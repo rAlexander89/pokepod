@@ -1,0 +1,18 @@
+{
+  "name": "pokepod-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "test": "node --test test/*.test.ts",
+    "dev": "astro build && wrangler d1 migrations apply pokepod-telemetry --local && wrangler dev",
+    "deploy": "npm test && astro build && wrangler d1 migrations apply pokepod-telemetry --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "astro": "^7.4.14",
+    "hono": "^5.0.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.1"
+  }
+}
