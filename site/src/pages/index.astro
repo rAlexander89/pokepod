@@ -3,6 +3,7 @@ import { Image } from "astro:assets";
 import board from "../assets/board.png";
 import InstallCode from "../components/InstallCode.astro";
 import pipeline from "../assets/pipeline.png";
+import review from "../assets/review.png";
 import sprint from "../assets/sprint.png";
 import sample from "../data/sample.json";
 import Base from "../layouts/Base.astro";
@@ -118,6 +119,30 @@ const path = [
     </figure>
   </section>
 
+  <section class="wrap" id="reviews">
+    <h2>Keep your team's pull requests moving</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">A pull request waiting on you holds up your whole team. Turn on <b>Reviews</b> and Pokepod has a draft
+          ready before you get to it.</p>
+        <ul>
+          <li><b>It watches for you.</b> Every 7 minutes from 7AM to 6PM, while it is running, it looks for pull requests that
+            ask for your review, ask again, or have none yet.</li>
+          <li><b>It drafts the review.</b> Each comment sits on the line of the diff it is about.</li>
+          <li><b>You decide.</b> Edit or drop any comment, then approve, request changes, or comment without blocking.</li>
+          <li><b>Nothing is posted without you.</b> It reaches GitHub when you press <b>Post review</b>.</li>
+        </ul>
+        <p class="honest">The reviewer reads the diff, title and description, which are sent to Claude. It does not see the
+          rest of the code or run it.</p>
+      </div>
+      <figure>
+        <a href={review.src}><Image src={review} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="A drafted review: two comments placed on lines of a diff, then the choice to approve, request changes or comment, and a Post review button." /></a>
+        <figcaption>A made-up pull request.</figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section class="wrap" id="path">
     <h2>From ticket to pull request</h2>
     <ol class="path">
@@ -221,7 +246,9 @@ const path = [
   .path li.team { background: var(--sage); border-color: var(--sage); }
   .path li.team p, .path li.team .who { color: var(--sage-ink); }
 
-  #pod, #board, #path, #telemetry { margin-top: 112px; }
+  #pod, #board, #reviews, #path, #telemetry { margin-top: 112px; }
+  .reviews { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; margin-top: 28px; }
+  .reviews ul { list-style: none; margin: 24px 0; padding: 0; display: grid; gap: 16px; }
   .shots figure { margin: 28px 0 36px; }
 
   /* your team's statuses are plain; the one filled block is the stretch pokepod works */
@@ -283,7 +310,7 @@ const path = [
   }
 
   @media (max-width: 860px) {
-    .path li, .compare, .install, .systems, .lane { grid-template-columns: minmax(0, 1fr); }
+    .path li, .compare, .install, .systems, .lane, .reviews { grid-template-columns: minmax(0, 1fr); }
     .facts { gap: 12px; }
   }
 </style>
