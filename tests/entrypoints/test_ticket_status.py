@@ -24,8 +24,8 @@ def line(**kw):
 
 def test_a_ticket_waiting_for_its_agent_says_so_and_offers_to_run_it_named_for_the_role():
     s = line()
-    assert s["kind"] == "agent" and s["text"] == "Waiting for the dev agent (next pass)" and s["role"] == "dev"
-    assert s["run"] == {"label": "Run dev agent", "enabled": True, "why_not": "", "href": "", "link": ""}
+    assert s["kind"] == "agent" and s["text"] == "Waiting for the Dev agent (next pass)" and s["role"] == "dev"
+    assert s["run"] == {"label": "Run Dev agent", "enabled": True, "why_not": "", "href": "", "link": ""}
 
 
 def test_a_running_agent_is_named_with_its_start_time_and_what_is_next_and_nothing_to_press():
@@ -36,11 +36,11 @@ def test_a_running_agent_is_named_with_its_start_time_and_what_is_next_and_nothi
 
 
 @pytest.mark.parametrize("role, kw, says", [
-    ("product", {}, "Next: staff, when this finishes"),
+    ("product", {}, "Next: Staff, when this finishes"),
     ("staff", {}, "Next: you approve the plan, once product and staff agree"),
-    ("staff", {"plan_approval": False}, "Next: dev, once product and staff agree"),
+    ("staff", {"plan_approval": False}, "Next: Dev, once product and staff agree"),
     ("dev", {}, "Next: PR review, when this finishes"),
-    ("pr_review", {}, "Next: performance review, when this finishes"),
+    ("pr_review", {}, "Next: Performance review, when this finishes"),
     ("perf_review", {}, "Next: QA, when this finishes"),
     ("pr_agent", {"stage": "ready_to_dispatch"}, "Next: you dispatch the pull request"),
     ("pr_agent", {"stage": "dispatched"}, "Next: the org reviews"),
@@ -125,17 +125,19 @@ def test_a_stage_no_agent_works_says_nothing_to_do():
 # --- the Sprints page's Now column -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("kw, cell", [
-    (dict(stage="in_dev", flags=[], running_role="dev"), "dev running"),
-    (dict(stage="ready_for_dev", flags=[], running_role=None, next_role="dev"), "next: dev"),
-    (dict(stage="ready_for_dev", flags=[], running_role=None, next_role="dev", access=False), "next: dev (agents off)"),
-    (dict(stage="in_dev", flags=["needs-human"], running_role=None, next_role="dev"), "you"),
-    (dict(stage="plan_review", flags=[], running_role=None), "you"),
-    (dict(stage="ready_to_dispatch", flags=[], running_role=None), "you"),
-    (dict(stage="dispatched", flags=[], running_role=None), "org"),
-    (dict(stage="done", flags=[], running_role=None), ""),
+    (dict(stage="in_dev", flags=[], running_role="dev"), ("Running · Dev", "active")),
+    (dict(stage="pr_open", flags=[], running_role="pr_review"), ("Running · PR review", "active")),
+    (dict(stage="pr_open", flags=[], running_role=None, next_role="pr_review"), ("Next · PR review", "neutral")),
+    (dict(stage="ready_for_dev", flags=[], running_role=None, next_role="dev", access=False), ("Next · Dev", "warn")),
+    (dict(stage="in_dev", flags=["needs-human"], running_role=None, next_role="dev"), ("You · clear flag", "warn")),
+    (dict(stage="plan_review", flags=[], running_role=None), ("You · approve plan", "warn")),
+    (dict(stage="ready_to_dispatch", flags=[], running_role=None), ("You · dispatch PR", "warn")),
+    (dict(stage="dispatched", flags=[], running_role=None), ("Org · review", "neutral")),
+    (dict(stage="done", flags=[], running_role=None), None),
 ])
 def test_the_now_column(kw, cell):
-    assert now_cell(**kw) == cell
+    got = now_cell(**kw)
+    assert got is None if cell is None else (got["text"], got["state"]) == cell
 
 
 # --- whose is it: Pokepod, Jira, GitHub -------------------------------------------------------------------------------------
@@ -203,9 +205,9 @@ def nothing_running(monkeypatch):
 def test_the_ticket_page_has_one_status_line_and_a_run_button_named_for_the_role(tmp_path):
     client, db, cfg = build(tmp_path)
     page = client.get("/board/ticket/ABC-1").text
-    assert page.count('class="statusline') == 1 and "Waiting for the dev agent (next pass)" in page
-    assert 'action="/agents/run/ABC-1"' in page and ">Run dev agent</button>" in page
-    assert "Run dev agent</button>" in page and "disabled" not in page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
+    assert page.count('class="statusline') == 1 and "Waiting for the Dev agent (next pass)" in page
+    assert 'action="/agents/run/ABC-1"' in page and ">Run Dev agent</button>" in page
+    assert "Run Dev agent</button>" in page and "disabled" not in page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
 
 
 def test_while_a_run_is_going_the_page_has_no_run_button_and_says_what_is_next(tmp_path, monkeypatch):
@@ -213,7 +215,7 @@ def test_while_a_run_is_going_the_page_has_no_run_button_and_says_what_is_next(t
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     monkeypatch.setitem(activity._state, "started_at", 1_700_000_000)
     page = client.get("/board/ticket/ABC-1").text
-    assert "Running now: dev agent, started" in page and "live output" in page and 'href="/agents#activity"' in page
+    assert "Running now: Dev agent, started" in page and "live output" in page and 'href="/agents#activity"' in page
     assert "Next: PR review, when this finishes" in page and 'class="sl-spin"' in page
     assert 'action="/agents/run/ABC-1"' not in page and "Cannot run" not in page
     monkeypatch.setitem(activity._state, "running", None)
@@ -238,7 +240,7 @@ def test_the_ticket_page_shows_how_the_last_run_ended(tmp_path):
         s.agent_runs.record(AgentRunRecord("ABC-1", "ready_for_dev", "dev", 1_700_000_040, 1, False,
                                            "/r/dev-1700000000/output.jsonl"))
     page = client.get("/board/ticket/ABC-1").text
-    assert "Failed: dev agent (exit 1)" in page and 'href="/board/ticket/ABC-1?run=last#failures"' in page and 'id="failures"' in page
+    assert "Failed: Dev agent (exit 1)" in page and 'href="/board/ticket/ABC-1?run=last#failures"' in page and 'id="failures"' in page
 
 
 def test_the_run_button_posts_to_the_one_run_handler_the_agents_page_uses(tmp_path):
@@ -260,7 +262,8 @@ def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):
     page = client.get("/board/ticket/ABC-1").text
     assert "Jira: In review" in page and "Pokepod: Internal review" in page
     assert ">Stage" not in page and "Stage: In Progress" not in page and "Stage: Dispatch" not in page
-    assert 'class="chip world-external"' in page and 'class="chip world-pokepod"' in page
+    assert 'class="chip" data-owner="jira"' in page and 'class="chip" data-owner="pokepod"' in page
+    assert '<b class="chip-own">Jira</b>' in page and '<b class="chip-own">Pod</b>' in page          # standalone: labelled
 
 
 def test_the_mapping_between_the_pokepod_stage_and_the_jira_status_is_shown_and_flags_a_disagreement(tmp_path):
@@ -340,12 +343,14 @@ def test_the_sprints_page_splits_the_stage_into_pokepod_and_jira_and_says_what_i
     client, db, cfg = build(tmp_path)
     page = client.get("/board/sprints/101").text
     assert "<th>Pokepod</th><th>Jira</th><th>Now</th>" in page and "Stage</th>" not in page
-    assert "Pokepod: Ready for dev" in page and "Jira: Ready for dev" in page and "next: dev" in page
+    assert 'title="Pokepod: Ready for dev"' in page and 'title="Jira: Ready for dev"' in page and "Next · Dev" in page
+    assert 'class="chip-own"' not in page          # the column headers name the owner
+    assert '<span class="muted">—</span>' in page and ">none<" not in page
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
-    assert "dev running" in client.get("/board/sprints/101").text
+    assert "Running · Dev" in client.get("/board/sprints/101").text
     monkeypatch.setitem(activity._state, "running", "ABC-2 dev")
     page = client.get("/board/sprints/101").text
-    assert "dev running" not in page and "next: dev" in page          # another ticket's run says nothing here
+    assert "Running · Dev" not in page and "Next · Dev" in page          # another ticket's run says nothing here
 
 
 def test_the_board_card_and_column_name_the_world(tmp_path):
@@ -396,4 +401,4 @@ def test_the_agent_runs_panel_lists_planning_runs_too(tmp_path):
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "product", 10, 0, False, "/o"))
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "staff", 20, 0, False, "/o"))
     page = client.get("/board/ticket/ABC-1").text
-    assert "<b>product</b> <span class=\"muted\">on in_refinement</span>" in page and "<b>staff</b>" in page
+    assert "<b>Product</b> <span class=\"muted\">on In refinement</span>" in page and "<b>Staff</b>" in page

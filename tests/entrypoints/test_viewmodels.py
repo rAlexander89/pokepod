@@ -61,7 +61,7 @@ def test_group_by_stage_puts_unmapped_tickets_last():
 def test_the_backlog_shows_initials_and_a_stage_label(seeded):
     vm = BacklogViewModel.load(seeded, sent=True)
     assert vm.sent is True and [t["key"] for t in vm.tickets] == ["ABC-9"]
-    assert vm.tickets[0]["initials"] == "PT" and vm.tickets[0]["stage_label"] == "Pokepod: To do" and vm.tickets[0]["world"] == "pokepod"
+    assert vm.tickets[0]["initials"] == "PT" and vm.tickets[0]["stage_label"] == "To do" and vm.tickets[0]["stage_title"] == "Pokepod: To do" and vm.tickets[0]["world"] == "pokepod"
     assert vm.active_sprint["id"] == "101"
 
 
@@ -248,18 +248,18 @@ def test_now_never_says_idle_while_a_pass_or_the_pr_agent_runs():
 def test_now_idle_says_what_the_next_pass_picks_up():
     actions = [{"key": "ABC-9", "role": "dev", "skipped": "dev is busy"}, {"key": "ABC-2", "role": "qa", "skipped": None}]
     vm = NowViewModel.build(jobs=[], now=1, actions=actions)
-    assert vm.note == "Idle. Next pass picks up:" and vm.upcoming == [{"key": "ABC-2", "role": "QA"}]
+    assert vm.note == "Next pass picks up:" and vm.note_label == "Idle" and vm.upcoming == [{"key": "ABC-2", "role": "QA"}]
     assert vm.headline == "Auto-run is on" and vm.crew_status == "idle" and vm.crew_note == "Nothing is blocked."
     assert "Run a pass would pick up" in NowViewModel.build(jobs=[], now=1, actions=actions, auto_run=False).note
 
 
 @pytest.mark.parametrize("kw, note", [
-    (dict(actions=[]), "Idle. Nothing to do: no ticket is waiting for an agent."),
-    (dict(actions=[], needs=2), "Idle. Nothing to do: 2 tickets wait for you."),
+    (dict(actions=[]), "Nothing to do: no ticket is waiting for an agent."),
+    (dict(actions=[], needs=2), "Nothing to do: 2 tickets wait for you."),
     (dict(actions=[{"key": "ABC-1", "role": "qa", "skipped": "waiting for ABC-2 to be finished"}]),
-     "Idle. Nothing to do: ABC-1: waiting for ABC-2 to be finished"),
-    (dict(access=False), "Idle. Nothing will run: Claude Code access is off. Turn it on in Settings."),
-    (dict(has_repo=False), "Idle. Nothing will run: no repo is linked. Add one under Settings."),
+     "Nothing to do: ABC-1: waiting for ABC-2 to be finished"),
+    (dict(access=False), "Nothing will run: Claude Code access is off. Turn it on in Settings."),
+    (dict(has_repo=False), "Nothing will run: no repo is linked. Add one under Settings."),
 ])
 def test_now_idle_with_nothing_says_why(kw, note):
     vm = NowViewModel.build(jobs=[], now=1, **kw)
@@ -268,10 +268,10 @@ def test_now_idle_with_nothing_says_why(kw, note):
 
 def test_now_says_when_work_is_paused_even_while_a_run_finishes():
     vm = NowViewModel.build(jobs=[], now=1, paused_since=1_700_000_000, actions=[])
-    assert vm.note.startswith("Paused since ") and vm.headline.startswith("Paused since ") and vm.crew_status == "paused"
+    assert vm.note.startswith("Since ") and vm.note_label == "Paused" and vm.headline.startswith("Paused since ") and vm.crew_status == "paused"
     assert vm.crew_note == "Work is paused: nothing new starts."
     vm = NowViewModel.build(jobs=[_job("ABC-1", "dev")], now=1_700_000_000, paused_since=1_700_000_000)
-    assert vm.headline.endswith("1 agent still working") and vm.note.startswith("Paused since ") and vm.crew_status == "1 working"
+    assert vm.headline.endswith("1 agent still working") and vm.note.startswith("Since ") and vm.crew_status == "1 working"
 
 
 def test_the_dashboard_marks_the_running_card_and_puts_it_first(seeded, monkeypatch):

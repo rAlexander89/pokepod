@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from pokepod.domain.delivery import review
 from pokepod.domain.delivery.branches import branch_for
+from pokepod.entrypoints.web.pipeline import pr_state
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -17,6 +18,7 @@ class OrgPrViewModel(ViewModel):
     url: str = ""
     number: str = ""
     state: str = ""            # open, merged or closed
+    tone: str = "neutral"      # the chip's state for it
     checks: str = ""           # passed, failed, pending, none
     review: str = ""           # the review state in words
     ready: bool | None = None  # meets the repo's merge requirements (GitHub's verdict); None when not read yet
@@ -47,7 +49,7 @@ class OrgPrViewModel(ViewModel):
             head = s.workspace(settings).branch_head(key) if settings.repos else None
             number = re.search(r"/pull/(\d+)", url)
             return cls(
-                key=key, branch=branch_for(key), head=head or "", url=url, number=number.group(1) if number else "", state=word, checks=gh.get("checks", "") or "none",
+                key=key, branch=branch_for(key), head=head or "", url=url, number=number.group(1) if number else "", state=word, tone=pr_state(word if word != "open" else review.status_line(state), state.get("decision")), checks=gh.get("checks", "") or "none",
                 review=review.status_line(state), ready=state.get("ready"), blockers=list(state.get("blockers") or []),
                 policy=", ".join(rules),
                 waiting=len(review.pending(s.tickets.last_note(key, review.ITEMS), s.tickets.last_note(key, review.HANDLED))),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from pokepod.domain.board import stages as mapping
 from pokepod.domain.delivery.roles import STAGE_ROLE
 
@@ -39,8 +41,76 @@ def world_tone(stage: str | None) -> str:
 
 def stage_chip(stage: str | None) -> str:
     """A stage's name with whose it is: "Pokepod: Dev", or "GitHub: With the org (GitHub review)". Never just "Stage"."""
-    label = STAGE_INFO.get(stage or "", (str(stage or "unmapped").replace("_", " ").capitalize(), ""))[0]
-    return f"{'GitHub' if world_of(stage) == 'external' else 'Pokepod'}: {label}"
+    return f"{'GitHub' if world_of(stage) == 'external' else 'Pokepod'}: {stage_name(stage)}"
+
+
+def owner_of(stage: str | None) -> str:
+    """Whose stage it is, as a chip's owner."""
+    return "github" if world_of(stage) == "external" else "pokepod"
+
+
+SHORT_STAGE = {"dispatched": "With the org"}  # chips are one line: the full name is in the tooltip
+
+
+def stage_short(stage: str | None) -> str:
+    return SHORT_STAGE.get(stage or "") or stage_name(stage)
+
+
+def stage_name(stage: str | None) -> str:
+    """A stage as a person reads it, never its id."""
+    return STAGE_INFO.get(stage or "", (str(stage or "unmapped").replace("_", " ").capitalize(), ""))[0]
+
+
+# The one mapping from role ids (and the bot actors) to the names people read.
+ROLE_NAMES = {"product": "Product", "staff": "Staff", "dev": "Dev", "oncall": "On-call", "pr_review": "PR review",
+              "perf_review": "Performance review", "qa": "QA", "performance": "Performance", "triage": "Triage",
+              "pr_agent": "PR agent", "merge_bot": "Merge bot"}
+_ID_IN_TEXT = re.compile(r"(?<![\w/.-])(pr_review|perf_review|pr_agent|merge_bot)(?![\w@/.-])")
+
+
+def role_name(role: str | None) -> str:
+    return ROLE_NAMES.get(str(role or ""), str(role or ""))
+
+
+def agent_name(role: str | None) -> str:
+    """"Dev agent", "PR agent": the role's name, saying "agent" once."""
+    name = role_name(role)
+    return name if name.endswith("agent") else f"{name} agent"
+
+
+def role_words(text: str | None) -> str:
+    """A line Pokepod wrote ("ABC-1 pr_review: done"), with each role id in it said as its name. Only the ids that are
+    not also ordinary words are replaced."""
+    return _ID_IN_TEXT.sub(lambda m: ROLE_NAMES[m.group(1)], str(text or ""))
+
+
+# A chip's state: neutral (waiting), active (running now), good, warn (needs you), bad (failed).
+def stage_state(stage: str | None, *, running: bool = False, flagged: bool = False, failed: bool = False) -> str:
+    if running:
+        return "active"
+    if failed:
+        return "bad"
+    if stage == "done":
+        return "good"
+    if flagged or stage in ("plan_review", "ready_to_dispatch"):
+        return "warn"
+    return "neutral"
+
+
+def jira_state(status: str | None) -> str:
+    word = (status or "").lower()
+    if word in ("done", "closed", "resolved", "released"):
+        return "good"
+    return "bad" if "block" in word else "neutral"
+
+
+def pr_state(words: str | None, decision: str | None = "") -> str:
+    """The tone of a pull request from the words that describe it and the reviewers' decision."""
+    said = (words or "").lower()
+    if decision == "CHANGES_REQUESTED" or said.startswith("closed") or any(w in said for w in ("changes requested", "fail", "conflict")):
+        return "bad"
+    good = said.startswith(("merged", "ready to merge", "approved")) or (decision == "APPROVED" and not said.startswith("not mergeable"))
+    return "good" if good else "neutral"
 
 
 def ordered_stages() -> list[dict]:

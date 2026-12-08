@@ -1,3 +1,4 @@
-<div class="row between"><b>Agents</b><span class="muted">{{ crew_status }}</span></div>
+{% from "_macros.html" import chip %}
+<div class="row between"><b>Agents</b>{{ chip(crew_status, state='warn' if crew_status == 'paused' else 'neutral' if crew_status == 'idle' else 'active') }}</div>
 <div class="faces">{% for a in crew %}{% if a['keys'] %}<span class="working"><a href="/agents-admin" class="face {{ a.tone }} busy" title="{{ a.name }} (running)">{{ a.initials }}</a><span>{% for k in a['keys'] %}<a href="/board/ticket/{{ k }}">{{ k }}</a>{% endfor %}</span></span>{% else %}<a href="/agents-admin" class="face {{ a.tone }}" title="{{ a.name }}">{{ a.initials }}</a>{% endif %}{% endfor %}</div>
 <p>{{ crew_note }}</p>

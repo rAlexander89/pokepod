@@ -6,7 +6,7 @@
 <ul class="list">
   {% for i in items %}
   <li{% if i.status == 'superseded' %} class="muted"{% endif %}>
-    <span><a href="/board/ticket/{{ i.ticket_key }}">{{ i.ticket_key }}</a> → {{ i.target_stage|replace('_', ' ') }}
+    <span><a href="/board/ticket/{{ i.ticket_key }}">{{ i.ticket_key }}</a> → {{ i.target_stage|stage_name }}
       <span class="muted">{{ i.status }}{% if i.attempts %} · attempts {{ i.attempts }}{% endif %}</span></span>
     <span class="muted">{{ i.detail or '' }}</span>
     {% if i.status in retryable %}

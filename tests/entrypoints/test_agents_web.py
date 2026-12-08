@@ -44,7 +44,7 @@ def test_state_partial_renders(client):
 def test_ticket_timeline_shows_stages_and_next_role(client):
     r = client.get("/board/ticket/ABC-1")
     assert r.status_code == 200
-    assert "Ready for dev" in r.text and "Run dev agent" in r.text and "Waiting for the dev agent" in r.text
+    assert "Ready for dev" in r.text and "Run Dev agent" in r.text and "Waiting for the Dev agent" in r.text
 
 
 def test_pause_button_pauses_and_resume_restores(client):

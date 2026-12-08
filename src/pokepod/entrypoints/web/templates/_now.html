@@ -1,9 +1,10 @@
+{% from "_macros.html" import chip %}
 <ul class="list nowstrip" aria-label="Now">
   {% for l in lines %}
   <li>
-    <span class="now-who">{% if l.key %}<i class="face {{ l.tone }} busy" aria-hidden="true">{{ l.initials }}</i><span><b>{{ l.who }}</b> is working on <a href="/board/ticket/{{ l.key }}">{{ l.key }}</a></span>{% else %}<b>{{ l.who }}</b>{% endif %}</span>
+    <span class="now-who">{{ chip('Running', state='active') }}{% if l.key %}<span><b>{{ l.who }}</b> is working on <a href="/board/ticket/{{ l.key }}">{{ l.key }}</a></span>{% else %}<b>{{ l.who }}</b>{% endif %}</span>
     <span class="muted">{{ l.since }}</span>
   </li>
   {% endfor %}
-  {% if note %}<li class="muted"><span>{{ note }}{% for n in upcoming %}{% if not loop.first %},{% endif %} <a href="/board/ticket/{{ n.key }}">{{ n.key }}</a> ({{ n.role }}){% endfor %}{% if more %} and {{ more }} more{% endif %}</span></li>{% endif %}
+  {% if note %}<li class="muted"><span class="now-who">{{ chip(note_label, state='warn' if note_label == 'Paused' else 'neutral') }}<span>{{ note }}{% for n in upcoming %}{% if not loop.first %},{% endif %} <a href="/board/ticket/{{ n.key }}">{{ n.key }}</a> ({{ n.role }}){% endfor %}{% if more %} and {{ more }} more{% endif %}</span></span></li>{% endif %}
 </ul>

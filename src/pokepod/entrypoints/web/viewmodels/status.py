@@ -12,33 +12,17 @@ from pathlib import Path
 
 from pokepod.domain.delivery.plan_gate import PLAN_FIRST
 from pokepod.domain.shared.ticket_key import TicketKey
+from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words
 
 # The words for who a ticket is waiting on. "you" is a person, "org" is the organization's reviewers.
 KINDS = ("running", "agent", "you", "org", "idle", "done")
 
 
-# A role as a person reads it, in the middle of a sentence: "the <name> agent".
-ROLE_NAMES = {"product": "product", "staff": "staff", "dev": "dev", "pr_review": "PR review",
-              "perf_review": "performance review", "qa": "QA", "performance": "performance", "pr_agent": "PR",
-              "triage": "triage"}
-
-
-def role_name(role) -> str:
-    return ROLE_NAMES.get(str(role), str(role).replace("_", " "))
-
-
-def role_title(role) -> str:
-    """The same at the start of a line: "Dev", "PR review", "PR agent"."""
-    if str(role) == "pr_agent":
-        return "PR agent"
-    name = role_name(role)
-    return name[:1].upper() + name[1:]
-
-
-def humanize(text: str) -> str:
-    """A reason written by the rules, with role ids replaced by names. A setting's name (agents.x.qa) is left alone."""
-    return re.sub(r"(?<![.\w])(pr_review|perf_review|pr_agent|qa)(?![.\w])",
-                  lambda m: "PR agent" if m[1] == "pr_agent" else role_name(m[1]), text)
+def said_why(why: str, role=None) -> str:
+    """A reason the rules wrote, with role ids said as names."""
+    if role:
+        why = why.replace(f"The {role} agent", f"The {agent_name(role)}")
+    return role_words(why)
 
 
 def started_text(epoch: float | int | None) -> str:
@@ -92,12 +76,13 @@ def next_step(role: str | None, *, stage: str | None, flagged: bool = False, pau
     if paused:
         return "Next: nothing new starts until you resume work"
     if role == "staff":
-        who = "you approve the plan" if plan_approval else "dev"
+        who = "you approve the plan" if plan_approval else role_name("dev")
         return f"Next: {who}, once product and staff agree"
     if role == "pr_agent":
         return "Next: the org reviews" if stage == "dispatched" else "Next: you dispatch the pull request"
-    after = {"product": "staff", "dev": "PR review", "pr_review": "performance review", "perf_review": "QA",
-             "qa": "Dispatch", "triage": "whatever triage decides"}.get(role or "", "the ticket's next step")
+    follows = {"product": "staff", "dev": "pr_review", "pr_review": "perf_review", "perf_review": "qa"}.get(role or "")
+    after = (role_name(follows) if follows else
+             {"qa": "Dispatch", "triage": "whatever triage decides"}.get(role or "", "the ticket's next step"))
     return f"Next: {after}, when this finishes"
 
 
@@ -107,7 +92,7 @@ def last_result(runs: list) -> dict | None:
     if not runs:
         return None
     run = runs[0]
-    who = f"{role_name(run.role)} agent"
+    who = agent_name(run.role)
     if not run.failed:
         start = Path(run.output_path).parent.name.rsplit("-", 1)[-1]
         took = f" (took {duration_text(run.started_at - int(start))})" if start.isdigit() and run.started_at >= int(start) else ""
@@ -126,7 +111,13 @@ def _blocked_by(why: str) -> str:
     waiting = re.match(r"Waiting for (.+) to be finished first\.", why)
     if waiting:
         return f"{waiting[1]} is not finished. It can run once that is."
-    return humanize(why)
+    return said_why(why)
+
+
+def running_on(snapshot: dict, key: str) -> bool:
+    """Whether any job in flight is on this ticket: the activity snapshot lists one job, or several in `jobs`."""
+    labels = [j["label"] for j in snapshot.get("jobs") or []] or [snapshot.get("running")]
+    return any(str(label or "").startswith(key + " ") for label in labels)
 
 
 def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = "", next_role: str | None,
@@ -139,7 +130,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     `run` is the Run button, labelled with the role that would run. It is None while a run is going and when there is
     nothing to run. When something stops a run it is disabled, and `why_not` says what and how to fix it."""
     role = next_role
-    label = f"Run {role_name(role)} agent" if role else "Run"
+    label = f"Run {agent_name(role)}" if role else "Run"
+    waiting = f"Waiting for the {agent_name(role)}"
     now = time.time() if now is None else now
 
     mine = bool(running and running.startswith(key + " "))
@@ -147,7 +139,7 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         who = role_of_running(running, key)
         since = since_text(started_at, now)
         return {"kind": "running", "role": who, "run": None, "result": None,
-                "text": f"Running now: {role_name(who) + ' agent' if who else 'an action'}{', ' + since if since else ''}",
+                "text": f"Running now: {agent_name(who) if who else 'an action'}{', ' + since if since else ''}",
                 "next": next_step(who, stage=stage, flagged=bool(flags), paused=paused, plan_approval=plan_approval)}
 
     def out(kind: str, text: str, enabled: bool = False, why_not: str = "", href: str = "", link: str = "") -> dict:
@@ -171,22 +163,22 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         return out("idle", "Nothing is running: work is paused.",
                    why_not="work is paused. Press Resume work on the Board." if role else "", href="/agents", link="Open the Board")
     if role and not access:
-        return out("agent", f"Waiting for the {role_name(role)} agent, but agents are off.",
+        return out("agent", f"{waiting}, but agents are off.",
                    why_not="Claude Code access is off. Turn it on in Settings.", href="/settings#claude-code-access",
                    link="Open Settings")
     if other_running and role:
-        busy = role_of_running(other_running, other_running.split()[0])
-        what = f"the {role_name(busy)} agent on {other_running.split()[0]}" if busy in ROLE_NAMES else other_running
-        return out("agent", f"Waiting for the {role_name(role)} agent: {what} is running first.",
-                   why_not=f"{what} is running. It can start when that finishes.")
+        key_of = other_running.split()[0]
+        busy = role_of_running(other_running, key_of) if TicketKey.is_valid(key_of) else None
+        what = f"the {agent_name(busy)} on {key_of}" if busy else role_words(other_running)
+        return out("agent", f"{waiting}: {what} is running first.", why_not=f"{what} is running. It can start when that finishes.")
     if role and not idle:
         verb = "to answer the reviewers" if stage == "dispatched" else "to write the pull request" if stage == "ready_to_dispatch" else "(next pass)"
-        return out("agent", f"Waiting for the {role_name(role)} agent {verb}", enabled=True)
+        return out("agent", f"{waiting} {verb}", enabled=True)
     if stage == "dispatched" or (pr_url and stage not in ("backlog", "in_refinement")):
         tail = f" {review}." if review else ""
         return out("org", f"Waiting for the org (pull request open).{tail}")
     if idle:
-        why = humanize(idle["why"])
+        why = said_why(idle["why"], role)
         said = why if why.startswith("Waiting for") else f"Nothing to do: {why}"
         can = bool(idle.get("can_run"))
         return out("idle", said, enabled=can, why_not="" if can or not role else _blocked_by(idle["why"]))
@@ -236,16 +228,25 @@ def comment_source(comment: dict) -> str:
     return "Pokepod"
 
 
-def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True) -> str:
-    """The Sprints page's "Now" column for one ticket: the role running, "next: <role>", "you", or "org"."""
+def now_cell(*, stage: str | None, flags: list, running_role: str | None, next_role: str | None = None, access: bool = True) -> dict | None:
+    """The Sprints page's "Now" marker for one ticket, as a chip {text, state, title}: the role running, the role next,
+    what waits for you, or the org. None when there is nothing to do."""
+    def chip(text: str, state: str = "neutral", title: str = "") -> dict:
+        return {"text": text, "state": state, "title": title or text}
+
     if running_role:
-        return f"{running_role} running"
+        return chip(f"Running · {role_name(running_role)}", "active")
     if stage == "done":
-        return ""
-    if flags or stage in ("plan_review", "ready_to_dispatch"):
-        return "you"
+        return None
+    if flags:
+        return chip("You · clear flag", "warn", f"You · clear flag ({', '.join(flags)})")
+    if stage == "plan_review":
+        return chip("You · approve plan", "warn")
+    if stage == "ready_to_dispatch":
+        return chip("You · dispatch PR", "warn")
     if stage == "dispatched":
-        return "org"
+        return chip("Org · review")
     if next_role:
-        return f"next: {next_role}" if access else f"next: {next_role} (agents off)"
-    return ""
+        text = f"Next · {role_name(next_role)}"
+        return chip(text) if access else chip(text, "warn", f"{text} (agents are off: Claude Code access is not enabled)")
+    return None

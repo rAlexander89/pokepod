@@ -11,4 +11,4 @@
   {% if not status.run.enabled %}<span class="muted sl-why">Cannot run: {{ status.run.why_not }}{% if status.run.href %} <a href="{{ status.run.href }}">{{ status.run.link }}</a>{% endif %}</span>{% endif %}
   {% endif %}
 </div>
-{% if other %}<div class="muted" style="margin:8px 0">Another action is running: {{ other }}.</div>{% endif %}
+{% if other %}<div class="muted" style="margin:8px 0">Another action is running: {{ other|role_words }}.</div>{% endif %}
