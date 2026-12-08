@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import time
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
-from pokepod.entrypoints.web.viewmodels.prediction import TelemetryViewModel
+from pokepod.entrypoints.web.viewmodels.prediction import PredictionsViewModel, TelemetryViewModel, export_records
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
 
@@ -35,6 +37,16 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         container.set_token_prediction(on, form.get("rotate") == "yes")
         msg = "Saved. Each finished plan gets a token prediction." if on else "Saved. No token predictions are made."
         return RedirectResponse(f"/settings?msg={quote(msg)}#prediction", status_code=303)
+
+    @app.get("/settings/predictions", response_class=HTMLResponse)
+    def predictions_page(request: Request):
+        return render(request, PredictionsViewModel.load(container))
+
+    @app.get("/settings/predictions.json")
+    def download_predictions():
+        body = json.dumps({"exported_at": int(time.time()), "records": export_records(container)}, indent=2)
+        return Response(body, media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="pokepod-predictions.json"'})
 
     @app.get("/telemetry", response_class=HTMLResponse)
     def telemetry_page(request: Request, msg: str = ""):
