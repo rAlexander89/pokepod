@@ -207,6 +207,8 @@ POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json \
   python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
 ```
 
+Only the app's own pages can change anything; requests from other websites are refused. If you open it under a domain name of your own, set `POKEPOD_ALLOWED_HOSTS=your.name`.
+
 Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
 Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
 same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), then connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.

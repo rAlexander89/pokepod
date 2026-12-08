@@ -16,6 +16,7 @@ from pokepod.application.plugins.registry import RegistrationError
 from pokepod.application.ports.tracker import IssueReader, TrackerError
 from pokepod.bootstrap import Container
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
+from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.rendering import go, redirect, render
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
@@ -42,6 +43,7 @@ def create_app(
     token = webhook_token if webhook_token is not None else os.environ.get("POKEPOD_WEBHOOK_TOKEN", "")
 
     app = FastAPI(title="pokepod")
+    guard.install(app)  # registered first, so the tunnel rule added later answers before it
 
     @app.get("/")
     def root():
