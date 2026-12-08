@@ -5,13 +5,14 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import redirect, render
 from pokepod.entrypoints.web.viewmodels.board import (
     BacklogViewModel, BoardViewModel, ItemViewModel, OutboxViewModel, SprintsViewModel, SprintViewModel,
 )
+from pokepod.entrypoints.web.viewmodels.run_output import RunEventsViewModel, RunOutputViewModel, raw_lines
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
 
@@ -39,9 +40,26 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
 
     @app.get("/board/ticket/{key}", response_class=HTMLResponse)
-    def ticket_page(request: Request, key: str, notice: str = "", history: str = ""):
-        vm = TicketViewModel.load(container, key, notice, history if history in ("pokepod", "jira", "github") else "")
+    def ticket_page(request: Request, key: str, notice: str = "", history: str = "", run: str = ""):
+        vm = TicketViewModel.load(container, key, notice, history if history in ("pokepod", "jira", "github") else "", run)
         return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
+
+    @app.get("/board/ticket/{key}/output", response_class=HTMLResponse)
+    def output_panel(request: Request, key: str, run: str = ""):
+        return render(request, RunOutputViewModel.load(container, key, run))
+
+    @app.get("/board/ticket/{key}/output/{run_id}")
+    def output_events(key: str, run_id: str, after: int | None = None, before: int | None = None):
+        chunk = RunEventsViewModel.chunk(container, key, run_id, after, before)
+        return PlainTextResponse("No such run.", status_code=404) if chunk is None else JSONResponse(chunk)
+
+    @app.get("/board/ticket/{key}/output/{run_id}/raw/{name}")
+    def output_raw(key: str, run_id: str, name: str, tail: bool = False):
+        lines = raw_lines(container, key, run_id, name, tail)
+        if lines is None:
+            return PlainTextResponse("No such file.", status_code=404)
+        return StreamingResponse(lines, media_type="text/plain; charset=utf-8",
+                                 headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @app.post("/board/ticket/{key}/send-back")
     def send_back(key: str, to: str = Form(...), reason: str = Form(...)):

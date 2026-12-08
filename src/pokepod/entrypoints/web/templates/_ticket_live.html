@@ -1,9 +1,9 @@
 <div class="statusline {{ status.kind }}" role="status">
-  {% if status.result %}<span class="sl-result {{ 'ok' if status.result.ok else 'bad' }}">{{ status.result.text }} <a href="/board/ticket/{{ ticket.key }}?run=last{{ status.result.href }}">output</a></span>{% endif %}
+  {% if status.result %}<span class="sl-result {{ 'ok' if status.result.ok else 'bad' }}">{{ status.result.text }} <a href="{{ status.result.href }}">output</a></span>{% endif %}
   {% if status.kind == 'running' %}<span class="sl-spin" aria-hidden="true"></span>{% endif %}
   <span class="sl-text">{{ status.text }}</span>
   {% if status.next %}<span class="sl-next">{{ status.next }}</span>{% endif %}
-  {% if status.kind == 'running' %}<a href="/agents#activity">live output</a>{% endif %}
+  {% if status.kind == 'running' %}<a href="#live-output">live output</a>{% endif %}
   {% if status.run %}
   <form method="post" action="/agents/run/{{ ticket.key }}" class="sl-run">
     <button {% if status.run.enabled %}class="primary"{% else %}disabled aria-disabled="true"{% endif %}>{{ status.run.label }}</button>

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from pokepod.entrypoints.web.pipeline import ROLE_NAMES
+
 # A Jira key on its own: not inside another word (abcABC-1, ABC-1x) and not glued to more digits.
 TICKET_KEY = re.compile(r"(?<![A-Za-z0-9_-])[A-Z][A-Z0-9]+-\d+(?![A-Za-z0-9_])")
 METADATA_LINE = re.compile(r"^[a-z][a-z0-9_]*:(\s|$)")  # `agent: pr_review`, `outcome: approved`
@@ -23,6 +25,24 @@ def key_parts(text: str | None) -> list[tuple[str, bool]]:
     if at < len(text):
         parts.append((text[at:], False))
     return parts
+
+
+# A line names a role by its id ("ABC-1: dev on in_dev") or as its agent ("ABC-1: Dev agent started").
+_ROLE_SAID = {**{role: role for role in ROLE_NAMES},
+              **{name if name.endswith("agent") else f"{name} agent": role for role, name in ROLE_NAMES.items()}}
+_ROLE = re.compile(r"(?<![A-Za-z0-9_-])(" + "|".join(sorted(map(re.escape, _ROLE_SAID), key=len, reverse=True))
+                   + r")(?![A-Za-z0-9_-])")
+
+
+def log_entry(line: str) -> dict:
+    """One line of the activity log: its time, its words, and the ticket and role it is about, for the chip and the
+    filter. A role is only read from a line that names a ticket, so "dev" in an ordinary sentence is not a chip."""
+    time, sep, text = line.partition("  ")
+    if not sep:
+        time, text = "", line
+    key = TICKET_KEY.search(text)
+    role = _ROLE.search(text) if key else None
+    return {"time": time, "text": text, "ticket": key.group() if key else "", "role": _ROLE_SAID[role.group()] if role else ""}
 
 
 def preview(body: str | None, limit: int = PREVIEW_LIMIT) -> dict:

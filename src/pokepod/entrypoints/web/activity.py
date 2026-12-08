@@ -10,6 +10,8 @@ import time
 import traceback
 
 from pokepod.application.harness.inflight import RUNS
+from pokepod.entrypoints.web.pipeline import agent_name
+from pokepod.entrypoints.web.text import log_entry
 
 _lock = threading.Lock()
 # "running", "ticket", "role" and "started_at" describe the oldest job still going: the pages that show one job read them.
@@ -61,7 +63,8 @@ def try_start(label: str, fn, ticket: str = "", role: str = "", limit: int = 1) 
 
     `limit` is how many agent runs may be in flight (the person's setting). Runs on different tickets go side by side up
     to it; a Jira sync or a publish runs alone. `ticket` and `role` say what the job is for (the job tile links to the
-    ticket); the last job keeps them after it ends."""
+    ticket); the last job keeps them after it ends. An agent run is one line when it starts and one when it ends, which
+    carries the string `fn` returned, if any."""
     with _lock:
         why = refusal(label, ticket, limit)
         if why:
@@ -70,18 +73,21 @@ def try_start(label: str, fn, ticket: str = "", role: str = "", limit: int = 1) 
         _jobs.append(job)
         _state["limit"] = limit
         _show_oldest()
-    log(f"started: {label}")
+    log(f"{ticket}: {agent_name(role)} started" if ticket else f"started: {label}")
 
     def work():
         try:
-            fn()
+            said = fn()
             with _lock:
                 _state["last"] = f"{label}: done"
-            log(f"finished: {label}")
+            if ticket:
+                log(f"{ticket}: {agent_name(role)} finished {said or ''}".rstrip())
+            else:
+                log(f"finished: {label}")
         except Exception as e:  # shown on the page; the thread must not die silently
             with _lock:
                 _state["last"] = f"{label}: failed: {e}"
-            log(f"failed: {label}: {e}")
+            log(f"{ticket}: {agent_name(role)} failed: {e}" if ticket else f"failed: {label}: {e}")
             log(traceback.format_exc(limit=2).strip().splitlines()[-1])
         finally:
             with _lock:
@@ -130,6 +136,7 @@ def snapshot(limit: int | None = None) -> dict:
         limit = _state["limit"] if limit is None else limit
         runs = len([j for j in flight if j["kind"] == "run"])
         return {"running": _state["running"], "last": _state["last"], "log": list(_state["log"]),
+                "entries": [log_entry(line) for line in _state["log"]],
                 "finished_at": _state["finished_at"], "ticket": _state["ticket"], "role": _state["role"],
                 "started_at": _state["started_at"] if _state["running"] else 0,
                 "jobs": flight, "in_flight": runs, "limit": limit,

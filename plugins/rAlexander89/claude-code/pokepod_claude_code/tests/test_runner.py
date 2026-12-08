@@ -272,3 +272,34 @@ def test_the_same_skill_listed_twice_is_named_once(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(_skill_home(tmp_path, "pr-review")))
     argv = _argv_of(tmp_path, monkeypatch, skills=("pr-review", "pr-review"))
     assert argv[argv.index("--append-system-prompt") + 1].count("pr-review") == 1
+
+
+# --- the output is on disk while the run is still going, so the ticket page can follow it --------------------------
+
+def test_the_default_runner_writes_stdout_to_the_file_as_the_process_runs(tmp_path):
+    import sys
+    from pokepod_claude_code import runner as r
+    out = tmp_path / "output.jsonl"
+    seen = tmp_path / "seen"
+    code = ("import sys, time, pathlib\n"
+            "print('first', flush=True)\n"
+            f"pathlib.Path({str(seen)!r}).write_text(pathlib.Path({str(out)!r}).read_text())\n"
+            "print('second'); sys.stderr.write('oops')")
+    proc = r.default_runner([sys.executable, "-c", code], tmp_path, 30, stdout_path=out)
+    assert seen.read_text() == "first\n"  # readable before the process ended
+    assert proc.stdout == "first\nsecond\n" and proc.stderr == "oops" and out.read_text() == proc.stdout
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+def test_a_timed_out_streaming_run_keeps_what_it_wrote(tmp_path, monkeypatch):
+    import sys
+    from pokepod_claude_code import runner as r
+    real = r.default_runner
+
+    def slow(argv, cwd, timeout, stdout_path=None):
+        return real([sys.executable, "-c", "import time; print('so far', flush=True); time.sleep(30)"], cwd, 1,
+                    stdout_path=stdout_path)
+
+    slow.streams = True
+    result = _runner(slow).run(_request(tmp_path))
+    assert result.status == "timed_out" and Path(result.output_path).read_text() == "so far\n"

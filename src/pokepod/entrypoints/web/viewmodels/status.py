@@ -96,10 +96,9 @@ def last_result(runs: list) -> dict | None:
     if not run.failed:
         start = Path(run.output_path).parent.name.rsplit("-", 1)[-1]
         took = f" (took {duration_text(run.started_at - int(start))})" if start.isdigit() and run.started_at >= int(start) else ""
-        return {"ok": True, "text": f"Done: {who}, ok{took}", "href": "#agent-runs"}
+        return {"ok": True, "text": f"Done: {who}, ok{took}", "href": "#live-output"}
     how = " (timed out)" if run.timed_out else f" (exit {run.exit_code})" if run.exit_code is not None else ""
-    listed = run.timed_out or run.exit_code is not None  # the ticket page lists these under Failures, with their output
-    return {"ok": False, "text": f"Failed: {who}{how}", "href": "#failures" if listed else "#agent-runs"}
+    return {"ok": False, "text": f"Failed: {who}{how}", "href": "#live-output"}
 
 
 def _blocked_by(why: str) -> str:

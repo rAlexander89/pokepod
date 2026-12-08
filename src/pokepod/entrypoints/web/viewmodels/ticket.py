@@ -15,6 +15,7 @@ from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.viewmodels.board import when
+from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel
 from pokepod.entrypoints.web.viewmodels.status import running_on
 
 SEND_BACK_STAGES = ("in_dev", "pr_open", "ready_for_qa")
@@ -78,9 +79,11 @@ class TicketViewModel(ViewModel):
     history_sources: list = field(default_factory=list)  # [(source, count)]
     history_note: str = ""  # what to say when there is nothing to list
     org_pr: bool = False  # a pull request exists on the org's repo
+    output: RunOutputViewModel | None = None  # the panel with one run's timeline
 
     @classmethod
-    def load(cls, container, key: str, notice: str = "", history: str = "") -> "TicketViewModel | None":
+    def load(cls, container, key: str, notice: str = "", history: str = "", run: str = "",
+             with_output: bool = True) -> "TicketViewModel | None":
         settings = container.settings()
         with container.session() as s:
             detail = s.queries.ticket_detail(key)
@@ -131,6 +134,7 @@ class TicketViewModel(ViewModel):
                 if history:
                     fallback = f"No {history} events."
             return cls(
+                output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
@@ -211,5 +215,5 @@ class TicketFlowViewModel(ViewModel):
 
     @classmethod
     def load(cls, container, key: str) -> "TicketFlowViewModel | None":
-        vm = TicketViewModel.load(container, key)
+        vm = TicketViewModel.load(container, key, with_output=False)  # asked for every second: the files stay closed
         return None if vm is None else cls(flow=vm.flow)
