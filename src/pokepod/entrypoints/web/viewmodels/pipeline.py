@@ -375,7 +375,7 @@ class PipelineCommands:
         def work():
             with self.c.session() as s:
                 code = s.run_ticket(settings).execute(plan)
-            self.log(f"{key}: {plan.role} finished (exit {code})")
+            return f"(exit {code})"  # the activity log's "finished" line says it
 
         why = activity.try_start(f"{key} {plan.role}", work, ticket=key, role=plan.role,
                                  limit=settings.limits.total)
@@ -383,8 +383,7 @@ class PipelineCommands:
             notice = f"Not started: {why}."
             self.log(f"{key}: {notice}")
         else:
-            notice = f"Started the {stage_view.agent_name(plan.role)}. Watching it here."
-            self.log(f"{key}: started the {stage_view.agent_name(plan.role)}")
+            notice = f"Started the {stage_view.agent_name(plan.role)}. Watching it here."  # try_start logged the start
         return notice
 
     def adopt(self, key: str) -> str:

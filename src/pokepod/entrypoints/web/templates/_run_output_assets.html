@@ -1,0 +1,118 @@
+<style>
+  .ro { margin:14px 0; border-radius:14px; scroll-margin-top:12px; }
+  .ro .ro-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 16px; }
+  .ro-title { display:flex; align-items:center; gap:8px; font-size:15px; }
+  .ro-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; font-size:12px; }
+  .ro-tools select { font-size:12px; max-width:100%; }
+  .ro-file { display:inline-flex; align-items:center; gap:7px; } .ro-file button, .ro-earlier, .ro-jump { font-size:12px; padding:3px 10px; }
+  .ro-note { margin:8px 0 0; }
+  .ro-earlier { margin-top:10px; }
+  .ro-scroll { max-height:340px; overflow:auto; margin-top:10px; border-top:1px solid var(--line); }
+  .ro-list { list-style:none; margin:0; padding:0; }
+  .ro .ev { padding:7px 2px; border-bottom:1px solid var(--line); font-size:13px; overflow-wrap:anywhere; }
+  .ro .ev:last-child { border-bottom:0; }
+  .ro .ev code { white-space:pre-wrap; }
+  .ro .ev-say { white-space:pre-wrap; }
+  .ro .ev-name { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:7px; background:var(--lav); color:var(--lav-ink); }
+  .ro .ev-result { padding-left:20px; } .ro .ev-result summary { list-style:none; font-size:12px; } .ro .ev-result summary::-webkit-details-marker { display:none; }
+  .ro .ev-show { color:var(--link); text-decoration:underline; white-space:nowrap; }
+  .ro .ev pre { margin:6px 0 0; }
+  .ro .ev-error { background:var(--bad-bg); border-radius:8px; padding-right:8px; }
+  .ro .ev-final { background:var(--sage); border-radius:10px; padding:10px 12px; margin-top:6px; }
+  .ro .ev-final.ev-error { background:var(--bad-bg); }
+  .ro .ev-head { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline; margin-bottom:4px; }
+  .ro-jump { display:block; margin:8px auto 0; } .ro [hidden] { display:none; }
+  .ro-stderr { margin-top:10px; } .ro-stderr pre { margin:6px 0 0; }
+</style>
+<script>
+// The output panel. The page's one live stream says when a run's output changed; the panel then reads the file from
+// where it last stopped. It follows the end unless the person has scrolled up.
+(function () {
+  var panel = document.getElementById('live-output'); if (!panel) return;
+  var base = '/board/ticket/' + encodeURIComponent(panel.dataset.key) + '/output';
+  var KEEP = 4000, busy = false, again = false, follow = true;
+  function el(s) { return panel.querySelector(s); }
+  function state() { return el('.ro-in').dataset; }
+  function end() { var b = el('.ro-scroll'); if (b) b.scrollTop = b.scrollHeight; }
+  function atEnd(b) { return b.scrollHeight - b.scrollTop - b.clientHeight < 24; }
+  function jump() { var j = el('.ro-jump'); if (j) j.hidden = follow; }
+  function wire() {
+    var box = el('.ro-scroll'); if (!box) return;
+    follow = true; end(); jump();
+    box.addEventListener('scroll', function () { follow = atEnd(box); jump(); });
+    // opening a result to read it counts as scrolling up, if it leaves the end out of view
+    box.addEventListener('toggle', function () { follow = atEnd(box); jump(); }, true);
+  }
+  function get(url) { return fetch(url, {headers: {'Accept': 'application/json'}}).then(function (r) { if (!r.ok) throw r.status; return r; }); }
+  function whole() {  // a newer run, or the first one: swap the panel's contents
+    return get(base).then(function (r) { return r.text(); }).then(function (html) {
+      var t = document.createElement('template'); t.innerHTML = html.trim();
+      var next = t.content.querySelector('.ro-in'), now = state();
+      // swap only for a real change, so an opened result and the scroll position survive the checks
+      if (next && ['run', 'live', 'expecting'].some(function (k) { return next.dataset[k] !== now[k]; })) { el('.ro-in').replaceWith(next); wire(); }
+    });
+  }
+  function trim(list) {
+    var cut = false;
+    while (list.children.length > KEEP) { list.firstElementChild.remove(); cut = true; }
+    if (cut) { state().start = list.firstElementChild.dataset.at; el('.ro-earlier').hidden = false; }
+  }
+  function add() {
+    var s = state(), run = s.run;
+    return get(base + '/' + encodeURIComponent(run) + '?after=' + s.end).then(function (r) { return r.json(); }).then(function (m) {
+      if (state().run !== run) return;
+      var list = el('.ro-list');
+      if (m.html) {
+        list.insertAdjacentHTML('beforeend', m.html);
+        var none = el('.ro-empty'); if (none) none.remove();
+        if (follow) { trim(list); end(); }
+      }
+      s.end = m.end;
+      if (s.pinned !== '1' && (m.expecting ? '1' : '0') !== s.expecting) return whole();
+      var ended = s.live === '1' && !m.live;
+      s.live = m.live ? '1' : '0';
+      if (ended && !m.more) { el('.ro-head').innerHTML = m.head; el('.ro-foot').innerHTML = m.foot; }
+      if (m.more) { if (ended) s.live = '1'; return add(); }
+      if (m.latest !== run && s.pinned !== '1') return whole();
+    });
+  }
+  function refresh() {
+    if (busy) { again = true; return; }
+    busy = true;
+    var next = state().run ? add() : whole();
+    next.catch(function () {}).then(function () { busy = false; if (again) { again = false; refresh(); } });
+  }
+  document.addEventListener('pokepod:output', refresh);
+  // The status line's "output" links mean the newest run: leave an earlier one that was picked.
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.statusline a[href="#live-output"]') || state().pinned !== '1') return;
+    e.preventDefault();
+    location.assign('/board/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
+  });
+  panel.addEventListener('change', function (e) {
+    if (e.target.name !== 'run') return;
+    var f = e.target.form;
+    if (e.target.selectedIndex === 0) location.assign('/board/ticket/' + encodeURIComponent(panel.dataset.key) + '#live-output');
+    else f.submit();
+  });
+  panel.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('ro-jump')) { follow = true; end(); jump(); }
+    if (b.classList.contains('ro-earlier')) {
+      var s = state(), box = el('.ro-scroll');
+      get(base + '/' + encodeURIComponent(s.run) + '?before=' + s.start).then(function (r) { return r.json(); }).then(function (m) {
+        var from = box.scrollHeight - box.scrollTop;
+        el('.ro-list').insertAdjacentHTML('afterbegin', m.html);
+        box.scrollTop = box.scrollHeight - from;
+        s.start = m.start; b.hidden = !m.start;
+      }).catch(function () {});
+    }
+    if (b.dataset.copy) {
+      get(b.dataset.copy).then(function (r) { return r.text(); }).then(function (t) { return navigator.clipboard.writeText(t); })
+        .then(function () { b.textContent = 'Copied'; }, function () { b.textContent = 'Could not copy'; })
+        .then(function () { setTimeout(function () { b.textContent = 'Copy'; }, 1500); });
+    }
+  });
+  wire();
+})();
+</script>

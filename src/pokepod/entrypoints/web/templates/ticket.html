@@ -84,6 +84,8 @@ history.replaceState(null, '', location.pathname);
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 </section>
 
+{% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}
+
 {% if plan %}
 <section class="callout warn-callout" id="plan">
   <b>Approve the plan</b> <span class="muted">Product and staff agree. Nothing is built until you approve it.</span>

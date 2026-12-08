@@ -1,10 +1,10 @@
-{% from "_macros.html" import linked %}
+{% from "_macros.html" import linked, chip %}
 <div id="agents-state" data-running="{{ state.running|role_words if state.running else '' }}" data-last="{{ state.last|role_words if state.last else '' }}" data-finished="{{ state.finished_at or 0 }}" data-ticket="{{ state.ticket or '' }}" data-role="{{ state.role or '' }}">
   <div class="row between">
     <span>{% if state.jobs %}<span class="warn">● Running</span> {% for j in state.jobs %}{% if not loop.first %}, {% endif %}{{ linked(j.label|role_words) }}{% endfor %}{% if state.limit > 1 or state.in_flight > 1 %} <span class="muted">({{ state.in_flight }} of {{ state.limit }} runs in flight)</span>{% endif %}{% elif state.running %}<span class="warn">● Running</span> {{ linked(state.running) }}{% else %}<span class="muted">Idle</span>{% endif %}</span>
     {% if state.last %}<span class="muted">{{ linked(state.last|role_words) }}</span>{% endif %}
   </div>
-  <pre>{% for line in state.log %}{{ linked(line|role_words) }}
-{% else %}Nothing yet.
-{% endfor %}</pre>
+  <ul class="loglines">{% for e in state.entries %}
+    <li data-ticket="{{ e.ticket }}"><span class="muted">{{ e.time }}</span>{% if e.role %} {{ chip(e.role|role_name, owner='pokepod', compact=true) }}{% endif %} <span>{{ linked(e.text|role_words) }}</span></li>
+  {% else %}<li class="muted">Nothing yet.</li>{% endfor %}</ul>
 </div>

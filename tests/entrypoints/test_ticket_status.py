@@ -87,8 +87,8 @@ def _run(role="qa", code=0, ended=1_700_000_040, timed_out=False, started=1_700_
 
 def test_a_finished_run_shows_its_result_and_where_the_output_is():
     ok = last_result([_run(), _run(code=1)])
-    assert ok == {"ok": True, "text": "Done: QA agent, ok (took 40 s)", "href": "#agent-runs"}
-    assert last_result([_run("pr_review", code=1)]) == {"ok": False, "text": "Failed: PR review agent (exit 1)", "href": "#failures"}
+    assert ok == {"ok": True, "text": "Done: QA agent, ok (took 40 s)", "href": "#live-output"}
+    assert last_result([_run("pr_review", code=1)]) == {"ok": False, "text": "Failed: PR review agent (exit 1)", "href": "#live-output"}
     assert last_result([_run(code=None, timed_out=True)])["text"] == "Failed: QA agent (timed out)"
     assert last_result([_run(ended=1_700_000_125)])["text"] == "Done: QA agent, ok (took 2 min 5 s)"
     assert last_result([AgentRunRecord("ABC-1", "x", "qa", 5, 0, False, "/o")])["text"] == "Done: QA agent, ok"
@@ -215,7 +215,7 @@ def test_while_a_run_is_going_the_page_has_no_run_button_and_says_what_is_next(t
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     monkeypatch.setitem(activity._state, "started_at", 1_700_000_000)
     page = client.get("/board/ticket/ABC-1").text
-    assert "Running now: Dev agent, started" in page and "live output" in page and 'href="/agents#activity"' in page
+    assert "Running now: Dev agent, started" in page and "live output" in page and 'href="#live-output"' in page and 'id="live-output"' in page
     assert "Next: PR review, when this finishes" in page and 'class="sl-spin"' in page
     assert 'action="/agents/run/ABC-1"' not in page and "Cannot run" not in page
     monkeypatch.setitem(activity._state, "running", None)
@@ -240,7 +240,7 @@ def test_the_ticket_page_shows_how_the_last_run_ended(tmp_path):
         s.agent_runs.record(AgentRunRecord("ABC-1", "ready_for_dev", "dev", 1_700_000_040, 1, False,
                                            "/r/dev-1700000000/output.jsonl"))
     page = client.get("/board/ticket/ABC-1").text
-    assert "Failed: Dev agent (exit 1)" in page and 'href="/board/ticket/ABC-1?run=last#failures"' in page and 'id="failures"' in page
+    assert "Failed: Dev agent (exit 1)" in page and '<a href="#live-output">output</a>' in page and 'id="live-output"' in page
 
 
 def test_the_run_button_posts_to_the_one_run_handler_the_agents_page_uses(tmp_path):

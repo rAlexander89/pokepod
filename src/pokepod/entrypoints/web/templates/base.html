@@ -307,6 +307,7 @@
     'card.remove': function (m) { Board.cardRemove(m); },
     'state': function (m) { Panels.state(m); },
     'live': function (m) { Panels.live(m); },
+    'output': function () { document.dispatchEvent(new Event('pokepod:output')); },
     'now': function (m) { Panels.now(m); },
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
   };
