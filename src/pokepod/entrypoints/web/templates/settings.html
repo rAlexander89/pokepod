@@ -62,6 +62,21 @@
   })();
 </script>
 {% endif %}
+{% if project is defined and project %}
+<div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Set these before the first run: they run on this machine, in a shell, as you.</p>
+  <form method="post" action="/settings/project" style="margin-top:12px">
+    <label for="test_cmd">Test command</label>
+    <input id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="npm test, pytest, make test">
+    <label for="app_cmd">Start the app (optional, for browser checks; {port} is replaced)</label>
+    <input id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="npm run dev -- --port {port}">
+    <label for="app_url">Or the address of an app you keep running (optional)</label>
+    <input id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
+    <button class="primary" style="margin-top:10px">Save</button> <span class="submit-hint" data-submit-hint></span>
+  </form>
+</div>
+{% endif %}
 {% if pokerun_explain is defined and pokerun_explain %}
 <div class="panel" id="pokerun" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>PokeRun</b><span class="muted" style="font-size:12px">core</span></div>

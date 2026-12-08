@@ -87,7 +87,7 @@ def test_the_cli_sets_the_same_values(tmp_path, capsys):
     a = agents(cfg)
     assert (a.max_concurrent_runs, a.max_concurrent, a.parallel_safe_repos, a.app_base_port) == (3, {"dev": 2}, ["app"], 4100)
     assert run("agents.max_concurrent.qa", "9") == 0 and "using 3" in capsys.readouterr().out
-    assert run("agents.test_cmd", "x") == 2 and run("agents.max_concurrent_runs", "0") == 0
+    assert run("agents.runs_dir", "x") == 2 and run("agents.max_concurrent_runs", "0") == 0
     assert agents(cfg).max_concurrent_runs == 1
 
 

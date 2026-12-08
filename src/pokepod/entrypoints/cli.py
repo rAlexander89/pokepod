@@ -339,8 +339,8 @@ def cmd_init(args) -> int:
         print("Claude Code access is on.")
     else:
         _offer_claude_code_access(container, interactive=interactive)
-    print("\nNext: in your Claude session, run the Jira sync (see docs/sync-format.md),")
-    print("then `pokepod sync payload.json` and `pokepod doctor`.")
+    print("\nNext: `pokepod upgrade`, start the app (see the README), then in Settings set your test command and connect Jira.")
+    print("Then press Sync from Jira on the Board. `pokepod doctor` checks this machine.")
     if interactive:
         c_ = container.config()
         if not c_.bots.enabled:
@@ -513,15 +513,19 @@ def cmd_model_set(args) -> int:
 
 
 CONFIG_KEYS = ("agents.max_concurrent_runs", "agents.max_concurrent.<role>", "agents.app_base_port",
-               "agents.parallel_safe_repos")
+               "agents.parallel_safe_repos", "agents.test_cmd", "agents.app_cmd", "agents.app_url")
 
 
 def cmd_config_set(args) -> int:
-    """Set one of the concurrency settings, the same call the Settings page makes. A role limit above the total is
+    """Set a test or app command, or a concurrency setting, the same call the Settings page makes. A role limit above the total is
     lowered to it, and the command says so."""
     container = _container(args)
     c = container.config()
     key, value = args.key, args.value
+    if key in ("agents.test_cmd", "agents.app_cmd", "agents.app_url"):
+        container.set_project_commands(**{key.removeprefix("agents."): value})
+        print(f"{key} = {value}")
+        return 0
     total, per_role = c.agents.max_concurrent_runs, dict(c.agents.max_concurrent)
     safe, port = None, None
     if key == "agents.max_concurrent_runs":

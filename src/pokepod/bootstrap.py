@@ -568,6 +568,16 @@ class Container:
         c.set_claude_code_access(enabled)
         self.save_config(c)
 
+    def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None) -> None:
+        """Save the test and app commands. The next run reads them, so no restart is needed."""
+        c = self.config()
+        c.set_project_commands(test_cmd, app_cmd, app_url)
+        self.save_config(c)
+
+    def project_commands(self) -> dict:
+        a = self.config().agents
+        return {"test_cmd": a.test_cmd, "app_cmd": a.app_cmd, "app_url": a.app_url}
+
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
         c = self.config()
