@@ -11,6 +11,7 @@ from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
+from pokepod.entrypoints.web.viewmodels.prediction import TelemetryViewModel
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
 
@@ -26,6 +27,28 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         container.set_claude_code_access(on)  # the same call `pokepod model set` makes
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
+
+    @app.post("/settings/prediction")
+    async def save_prediction(request: Request):
+        form = await request.form()
+        on = form.get("enabled") == "yes"
+        container.set_token_prediction(on, form.get("rotate") == "yes")
+        msg = "Saved. Each finished plan gets a token prediction." if on else "Saved. No token predictions are made."
+        return RedirectResponse(f"/settings?msg={quote(msg)}#prediction", status_code=303)
+
+    @app.get("/telemetry", response_class=HTMLResponse)
+    def telemetry_page(request: Request, msg: str = ""):
+        return render(request, TelemetryViewModel.load(container, msg[:200]))
+
+    @app.post("/telemetry")
+    async def answer_telemetry(request: Request):
+        answer = str((await request.form()).get("answer", ""))
+        if answer not in ("yes", "no"):
+            return RedirectResponse("/telemetry", status_code=303)
+        container.set_telemetry_consent(answer == "yes")
+        msg = ("Thank you. Records of tickets that finish from now on may be shared." if answer == "yes"
+               else "Nothing will be shared.")
+        return RedirectResponse(f"/telemetry?msg={quote(msg)}", status_code=303)
 
     @app.post("/settings/project")
     async def save_project_commands(request: Request):

@@ -18,13 +18,16 @@ from pokepod.domain.execution.prediction import PredictionError
 
 ROLE = "estimator"
 SWITCH = "model_switch"          # a note: {from, to, reason, prediction}
+PLAN_MODEL = "plan_model"        # a note: the model staff plans this round on
 EXPLAIN_TRIED = "estimate_explain"  # a note: the explanation run was started for this row, so it is not started again
 SET_UP_ROLES = ("product", "staff", "dev", "pr_review", "perf_review", "qa", "pr_agent", ROLE)
 
 
 class Predictions:
     def __init__(self, *, store, commands: TicketCommands, queries: BoardQueries, prompts, clock: Callable[[], float],
-                 default_model: str = "", enabled: bool = True, plan_approval: bool = True, guardrails: dict | None = None):
+                 default_model: str = "", enabled: bool = True, plan_approval: bool = True, guardrails: dict | None = None,
+                 rotate: bool = True):
+        self._rotate = rotate
         self._store = store
         self._commands = commands
         self._queries = queries
@@ -58,6 +61,8 @@ class Predictions:
         """The model a run of `role` on `key` starts with. Dev takes, in order: its last switch, the person's choice, the
         prediction agent's choice, then what every role takes: the agent's own model, else the workflow's."""
         default, checked = self._agent_models(role)
+        if str(role) == "staff" and self.enabled:
+            return self.planning_model(key)
         wanted = []
         if str(role) == "dev" and self.enabled:
             row = self._store.open_row(key)
@@ -65,6 +70,52 @@ class Predictions:
                 switches = self.switches(key, row["id"])
                 wanted = [switches[-1]["to"] if switches else "", row["chosen_model"], row["dev_model"]]
         return rules.pick_model(*wanted, default, allowed=checked, fallback=self._default)
+
+    def planning_model(self, key: str) -> str:
+        """The model staff plans on. It stays the same for a whole planning round, so a plan is one model's work. With
+        rotation on, each new round takes the next of opus, sonnet and haiku (of the ones checked for staff); with it off,
+        staff's own model, else opus."""
+        chosen = self._round_model(key)
+        if chosen:
+            return chosen
+        default, checked = self._agent_models("staff")
+        if not self._rotate:
+            return rules.pick_model(default, rules.PLAN_ROTATION[0], allowed=checked, fallback=self._default)
+        pool = [m for m in rules.PLAN_ROTATION if not checked or m in checked] or list(checked)
+        return pool[self._store.count_notes(PLAN_MODEL) % len(pool)]
+
+    def _round_model(self, key: str) -> str:
+        """The model this planning round already started on; "" once the plan left refinement."""
+        model = ""
+        for event in self._commands.history(key):  # oldest first
+            if event.kind == PLAN_MODEL:
+                model = event.detail
+            elif event.kind == "stage" and event.from_value == "in_refinement":
+                model = ""
+        return model
+
+    def starting(self, role: str, key: str) -> str:
+        """The model a run is about to start on. A planning round's model is written down the first time staff runs."""
+        model = self.model_for(role, key)
+        if str(role) == "staff" and self.enabled and not self._round_model(key):
+            self._commands.record_note(key, "harness", PLAN_MODEL, model)
+        return model
+
+    def _plan_model_of(self, key: str) -> str:
+        notes = self._commands.notes(key, PLAN_MODEL)  # newest first
+        return notes[0] if notes else ""
+
+    def _planning_used(self, key: str) -> dict:
+        """What product and staff used on this plan: their runs since the previous prediction."""
+        previous = self._store.latest(key)
+        totals: dict[str, dict] = {}
+        for run in self._store.runs_since(key, previous["from_run"] if previous else 0):
+            if run["role"] not in PLAN_ROLES or run["model"] is None:
+                continue
+            entry = totals.setdefault(run["model"], {"model": run["model"], **{k: 0 for k in rules.KINDS}})
+            for kind in rules.KINDS:
+                entry[kind] += run[kind] or 0
+        return {"tokens": list(totals.values())}
 
     def brief(self, role: str, key: str) -> str:
         """What the task says beyond the ticket: for the prediction agent, which job and with what; for dev, its model."""
@@ -82,6 +133,7 @@ class Predictions:
                  "difference_percent": row["difference_pct"], "model_switches": self.switches(key, row["id"])}))
         runs_on = {r: rules.label(self.model_for(r, key)) for r in SET_UP_ROLES if r not in ("product", "staff", "dev", ROLE)}
         return ("\n\nJob 1: predict this planned ticket, then call record_prediction.\n"
+                f"The plan was written on {rules.label(self._plan_model_of(key))}.\n"
                 f"Models you may choose for Dev: {', '.join(self.allowed('dev'))}.\n"
                 f"The other roles run on: {json.dumps(runs_on)}.")
 
@@ -158,10 +210,12 @@ class Predictions:
         if not str(reasoning).strip():
             raise PredictionError("say why: the reasoning is what a person reads before approving")
         cleaned = rules.clean_tokens(tokens)
+        planning, plan_model = self._planning_used(key), self._plan_model_of(key)  # before the old row is closed
         previous = self._store.open_row(key)
         if previous:
             self._close(previous, "replaced")
         self._store.add(key=key, nature=nature, area=area, dev_model=dev_model, setup=self.setup(),
+                        plan_model=plan_model, planning=planning,
                         prediction={"tokens": cleaned, "reasoning": str(reasoning).strip()[:rules.MAX_TEXT]},
                         plan_at=self._plan_at(key), at=int(self._clock()))
         row = self._store.latest(key)
@@ -184,6 +238,7 @@ class Predictions:
         rows = [r for r in self._store.newest(200) if r["outcome"] in ("merged", "closed", "abandoned")]
         rows.sort(key=lambda r: r["nature"] != nature)
         return [{"nature": r["nature"], "area": r["area"], "outcome": r["outcome"], "dev_model": r["dev_model"],
+                 "planned_on": r["plan_model"],
                  "predicted": r["prediction"].get("tokens"), "actual": r["result"].get("tokens"),
                  "difference_percent": r["difference_pct"], "sent_back": r["result"].get("sent_back"),
                  "model_switches": r["result"].get("switches"), "why": r["result"].get("explanation", "")}

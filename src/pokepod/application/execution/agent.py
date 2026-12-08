@@ -69,7 +69,7 @@ class AgentRunService:
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
         if self._predictions is not None:  # which model this agent runs on, and what the prediction agent is to do
-            model = self._predictions.model_for(role, key)
+            model = self._predictions.starting(role, key)
             task += self._predictions.brief(role, key)
         if str(role) == "triage":
             roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]

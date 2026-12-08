@@ -243,3 +243,41 @@ def test_only_https_leaves_the_machine():
 def test_the_model_lists_offered_and_published_are_the_same():
     from pokepod import plugin_api
     assert plugin_api.MODELS == rules.MODELS
+
+
+def test_staff_plans_on_the_next_model_each_round_and_stays_on_it_within_one(tmp_path):
+    w = World(tmp_path)
+    for round_of_changes in range(3):
+        w.run("product")
+        w.run("staff")
+        w.do(lambda s: s.plan_review().request_changes("ABC-1", "again"))
+    assert [m for r, m in w.agents.ran if r == "staff"] == [OPUS, SONNET, HAIKU]
+    assert [r["plan_model"] for r in w.rows()] == [OPUS, SONNET, HAIKU]
+    # what staff and product used for each plan is kept with that plan
+    assert all(rules.counted(r["planning"]["tokens"]) == 320 for r in w.rows())
+    # a second staff turn in the same round does not move on
+    first = w.predictions(lambda p: p.starting("staff", "ABC-1"))
+    assert w.predictions(lambda p: p.starting("staff", "ABC-1")) == first
+
+
+def test_with_rotation_off_staff_plans_on_opus_and_with_prediction_off_on_the_workflow_model(tmp_path):
+    w = World(tmp_path / "a", plan_model_rotation=False)
+    w.plan()
+    assert [m for r, m in w.agents.ran if r == "staff"] == [OPUS] and w.rows()[0]["plan_model"] == OPUS
+    other = World(tmp_path / "b", usage_prediction=False)
+    other.plan()
+    assert [m for r, m in other.agents.ran if r == "staff"] == [other.container.settings().model]
+
+
+def test_the_tokens_page_compares_planning_models_by_kind_of_ticket(tmp_path):
+    from pokepod.entrypoints.web.viewmodels.prediction import by_planning_model
+    w = World(tmp_path)
+    w.plan()
+    w.do(lambda s: s.plan_review().request_changes("ABC-1", "again"))
+    w.plan()
+    w.approve()
+    w.run("dev")
+    w.merge()
+    opus, sonnet = sorted(w.do(by_planning_model), key=lambda g: g["model"])
+    assert (opus["model"], opus["plans"], opus["merged"], opus["again"]) == (OPUS, 1, 0, 1)
+    assert (sonnet["model"], sonnet["merged"], sonnet["nature"], sonnet["dev_models"]) == (SONNET, 1, "Security fix", HAIKU)

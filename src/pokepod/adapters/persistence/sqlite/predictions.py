@@ -17,6 +17,8 @@ create table if not exists token_prediction (
     chosen_model       text not null default '', -- what the person chose instead, when they did
     prediction         text not null,            -- JSON: tokens per model and kind, reasoning
     setup              text not null,            -- JSON: the agent versions and models in force
+    plan_model         text not null default '', -- the model staff wrote this plan on
+    planning           text not null default '{}', -- JSON: what product and staff used to write it
     result             text not null default '{}',
     outcome            text not null default '', -- '' while open, else merged, closed, abandoned or replaced
     difference         integer,                  -- counted tokens used minus predicted
@@ -32,7 +34,7 @@ create table if not exists token_prediction (
 create index if not exists token_prediction_open on token_prediction (outcome, ticket_key);
 """
 
-_JSON = ("prediction", "setup", "result")
+_JSON = ("prediction", "setup", "planning", "result")
 _SENT_BACK_BY = ("pr_review", "perf_review", "qa", "performance", "pr_agent", "harness")
 
 
@@ -72,13 +74,14 @@ class SqlitePredictions:
         return self._all("order by id desc limit ?", (limit,))
 
     def add(self, *, key: str, nature: str, area: str, dev_model: str, prediction: dict, setup: dict, plan_at: int,
-            at: int) -> int:
+            at: int, plan_model: str = "", planning: dict | None = None) -> int:
         version = (self.latest(key) or {}).get("version", 0) + 1
         run, event = self.watermarks(key)
         cur = self._conn.execute(
             "insert into token_prediction (ticket_key, version, nature, area, dev_model, prediction, setup, plan_at, "
-            "from_run, from_event, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (key, version, nature, area, dev_model, json.dumps(prediction), json.dumps(setup), plan_at, run, event, at))
+            "from_run, from_event, created_at, plan_model, planning) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (key, version, nature, area, dev_model, json.dumps(prediction), json.dumps(setup), plan_at, run, event, at,
+             plan_model, json.dumps(planning or {})))
         self._conn.commit()
         return cur.lastrowid
 
@@ -104,6 +107,10 @@ class SqlitePredictions:
             "c.cache_write_tokens as cache_write, c.cache_read_tokens as cache_read "
             "from agent_run a left join llm_calls c on c.run_id = a.output_path and c.ticket = a.key "
             "where a.key = ? and a.id > ? order by a.id", (key, after))]
+
+    def count_notes(self, kind: str) -> int:
+        """How many notes of this kind the whole board has: the place in a rotation."""
+        return self._conn.execute("select count(*) from ticket_event where kind = ?", (kind,)).fetchone()[0]
 
     def sent_back_since(self, key: str, after: int) -> int:
         marks = ",".join("?" * len(_SENT_BACK_BY))

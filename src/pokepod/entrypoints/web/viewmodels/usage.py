@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from pokepod.domain.execution.usage import UsageTotal, rounds, summarize, total
 from pokepod.entrypoints.web.pipeline import role_name, stage_name
+from pokepod.entrypoints.web.viewmodels.prediction import by_planning_model, recent
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -37,12 +38,17 @@ class UsageViewModel(ViewModel):
     by_step: list = field(default_factory=list)
     by_ticket: list = field(default_factory=list)  # (total, number of rounds, totals by agent)
     by_sprint: list = field(default_factory=list)  # (sprint id, total)
+    planning_models: list = field(default_factory=list)  # by kind of ticket and planning model
+    predictions: list = field(default_factory=list)  # the newest token predictions against what was used
 
     @classmethod
     def load(cls, container) -> "UsageViewModel":
         ledger = container.usage_log()
         runs = ledger.run_usage()
+        with container.session() as s:
+            predictions, planning = recent(s), by_planning_model(s)
         return cls(
+            predictions=predictions, planning_models=planning,
             overall=total(runs),
             by_sprint=_by_sprint(runs, ledger.sprint_names()),
             by_agent=summarize(runs, lambda r: role_name(r.role)),

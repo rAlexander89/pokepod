@@ -98,14 +98,33 @@ history.replaceState(null, '', location.pathname);
     <div style="white-space:pre-wrap;margin-top:4px">{{ c.body }}</div></div>
   {% else %}<p class="muted">Neither product nor staff has written a plan on this ticket yet.</p>{% endfor %}
   {% if plan.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan.acceptance }}</div></div>{% endif %}
+  {% if prediction %}
+  <div class="panel" id="prediction" style="margin-top:14px">
+    <b>Token prediction</b>
+    {% if prediction.row %}{% with p = prediction.row %}{% include "_prediction.html" %}{% endwith %}
+    {% else %}<p class="muted" style="margin:8px 0">No prediction yet. You can approve without one; dev then uses its usual model.</p>{% endif %}
+    <form method="post" action="/board/ticket/{{ ticket.key }}/predict" style="margin-top:8px"><button>{{ 'Predict again' if prediction.row else 'Predict now' }}</button></form>
+  </div>
+  {% endif %}
   <form method="post" action="/board/ticket/{{ ticket.key }}/plan/approve" style="margin-top:14px;display:block" data-confirm-title="Approve the plan for {{ ticket.key }}?" data-confirm="The ticket goes to the dev agent, which edits code in its own worktree." data-confirm-label="Approve plan">
     <textarea name="note" rows="2" placeholder="Optional: add a note for the dev agent to read with the plan." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
+    {% if prediction and prediction.choices %}
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="dev_model">Model dev starts on</label>
+    <select id="dev_model" name="dev_model">{% for m in prediction.choices %}<option value="{{ m }}"{% if m == prediction.selected %} selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+    {% endif %}
     <button class="primary" style="margin-top:8px">Approve plan</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   <form method="post" action="/board/ticket/{{ ticket.key }}/plan/changes" style="margin-top:14px;display:block">
     <textarea name="text" rows="3" required placeholder="What should change? Product and staff read this on their next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
     <button style="margin-top:8px">Request changes</button> <span class="submit-hint" data-submit-hint></span>
   </form>
+</section>
+{% endif %}
+{% if prediction and not prediction.waiting and prediction.row %}
+<section class="panel" id="prediction" style="margin:0 0 14px">
+  <b>Token prediction</b> {{ chip(prediction.row.outcome) }}
+  {% with p = prediction.row %}{% include "_prediction.html" %}{% endwith %}
+  {% for s in prediction.switches %}<p class="muted" style="margin:6px 0 0">Dev changed from {{ s['from'] }} to {{ s['to'] }}: {{ s['reason'] }}</p>{% endfor %}
 </section>
 {% endif %}
 {% if plan_view %}

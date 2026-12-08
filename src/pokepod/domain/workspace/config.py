@@ -90,6 +90,7 @@ class AgentsConfig:
     # Empty (the default) means no agent has a shell. Only dev, performance and qa can have entries.
     commands: dict = field(default_factory=dict)
     command_timeout: int = 600  # seconds one run_command may take before its whole process group is killed
+    plan_model_rotation: bool = True  # staff plans on opus, sonnet and haiku in turn, to compare them (needs predictions)
     usage_prediction: bool = True  # after a plan, an agent predicts the tokens and picks dev's model
     # the browser check (README "Browser check")
     frontend_globs: list = field(default_factory=list)  # front-end paths beyond the usual extensions, e.g. "web/*"
@@ -180,8 +181,10 @@ class Config:
         given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url}
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
 
-    def set_token_prediction(self, enabled: bool) -> None:
+    def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))
+        if rotate_planning is not None:
+            self.agents = replace(self.agents, plan_model_rotation=bool(rotate_planning))
 
     def set_telemetry_consent(self, yes: bool, at: int) -> None:
         """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed."""

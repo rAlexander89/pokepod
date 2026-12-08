@@ -9,11 +9,13 @@ from pathlib import Path
 
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
+from pokepod.domain.execution.prediction import PredictionError
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import browser_report
 from pokepod.domain.shared import browser as browser_rules
+from pokepod.entrypoints.web.viewmodels.prediction import ticket_card
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
@@ -94,6 +96,7 @@ class TicketViewModel(ViewModel):
     plan_missing: bool = False  # before dev, and neither product nor staff has said anything: "No plan yet"
     plan: dict | None = None  # the plan to approve, while the ticket is in plan review
     approved: dict | None = None  # the last approval of a plan: who, when
+    prediction: dict | None = None  # the token prediction, and the model choice while the plan waits
     pokerun: dict | None = None  # the PokeRun plan and its result, from QA approved onwards
     browser: dict | None = None  # the last browser check: before and after, and the errors
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
@@ -154,6 +157,7 @@ class TicketViewModel(ViewModel):
             before_dev = t["stage"] in ("backlog", "in_refinement", "plan_review", "ready_for_dev")
             plan_view = everything if t["stage"] != "plan_review" and (everything["comments"] or before_dev) else None
             approved = s.plan_review().approval(key)
+            prediction = ticket_card(s, settings, key, t["stage"])
             pr_url = s.tickets.last_note(key, "pr")
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
@@ -179,7 +183,7 @@ class TicketViewModel(ViewModel):
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
                 notice_transient=started and bool(notice), stages=stage_view.progress(stage), title=key, failures=failures,
-                plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
+                plan=plan, approved=approved, prediction=prediction, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key, waits=bool(tried and tried["waits"])), org_pr=bool(pr_url),
                 pokerun=tried, browser=seen,
@@ -208,13 +212,14 @@ class TicketViewModel(ViewModel):
             pass
 
     @staticmethod
-    def approve_plan(container, key: str, note: str, confirm: str) -> str:
+    def approve_plan(container, key: str, note: str, confirm: str, dev_model: str = "") -> str:
         """Send the agreed plan to dev, with an optional note the dev agent reads. Returns what to tell the person."""
         try:
             with container.session() as s:
                 s.plan_review().approve(key, confirm=confirm == "yes", note=note)
+                s.predictions(container.settings()).choose(key, dev_model)
             return "Plan approved. Dev starts on the next pass."
-        except BoardError as e:
+        except (BoardError, PredictionError) as e:
             return str(e)
 
     @staticmethod

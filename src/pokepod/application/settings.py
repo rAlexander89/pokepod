@@ -34,6 +34,7 @@ class Settings:
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
+    plan_model_rotation: bool = True  # staff's planning model changes from ticket to ticket
     usage_prediction: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""  # "": not asked; "yes" or "no"
     telemetry_consented_at: int = 0

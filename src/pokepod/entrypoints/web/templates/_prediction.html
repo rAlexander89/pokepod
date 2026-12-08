@@ -1,0 +1,10 @@
+{# One prediction: what was expected and, once the ticket ended, what happened. `p` is a row from viewmodels/prediction.py #}
+<div style="margin-top:6px">{{ chip(p.nature) }} {{ chip(p.area) }} {{ chip('Dev on ' ~ p.model) }}{% if p.planned_by %} {{ chip('Planned on ' ~ p.planned_by) }}{% endif %}{% if p.version > 1 %} {{ chip('version ' ~ p.version) }}{% endif %}</div>
+{% if p.reasoning %}<p style="margin:8px 0">{{ p.reasoning }}</p>{% endif %}
+<table style="margin-top:6px">
+  <tr><th></th><th>Model</th><th>New input</th><th>Output</th><th>Cache write</th><th>Cache read</th></tr>
+  {% for t in p.predicted %}<tr><td>{% if loop.first %}<b>Predicted</b>{% endif %}</td><td>{{ t.model }}</td><td>{{ t.new_input }}</td><td>{{ t.output }}</td><td>{{ t.cache_write }}</td><td>{{ t.cache_read }}</td></tr>{% endfor %}
+  {% for t in p.actual %}<tr><td>{% if loop.first %}<b>{{ 'Used' if p.done else 'Used so far' }}</b>{% endif %}</td><td>{{ t.model }}</td><td>{{ t.new_input }}</td><td>{{ t.output }}</td><td>{{ t.cache_write }}</td><td>{{ t.cache_read }}</td></tr>{% endfor %}
+</table>
+<p class="muted" style="margin:6px 0 0">Predicted {{ p.predicted_total }} tokens{% if p.done %}, used {{ p.actual_total }}: <b>{{ p.difference }}{% if p.percent %} ({{ p.percent }}){% endif %}</b>. Sent back {{ p.sent_back }} time(s); model changed {{ p.switches }} time(s){% endif %}. The total counts new input, output and cache writes, not cache reads.{% if p.unmeasured %} {{ p.unmeasured }} run(s) reported no count.{% endif %}</p>
+{% if p.why %}<p style="margin:8px 0 0"><b>Why:</b> {{ p.why }}</p>{% endif %}

@@ -86,8 +86,9 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return redirect(f"/board/ticket/{key}")
 
     @app.post("/board/ticket/{key}/plan/approve")
-    def approve_plan(key: str, note: str = Form(""), confirm: str = Form("")):
-        return redirect(f"/board/ticket/{key}?notice={quote(TicketViewModel.approve_plan(container, key, note, confirm))}")
+    def approve_plan(key: str, note: str = Form(""), confirm: str = Form(""), dev_model: str = Form("")):
+        notice = TicketViewModel.approve_plan(container, key, note, confirm, dev_model)
+        return redirect(f"/board/ticket/{key}?notice={quote(notice)}")
 
     @app.post("/board/ticket/{key}/plan/changes")
     def plan_changes(key: str, text: str = Form("")):

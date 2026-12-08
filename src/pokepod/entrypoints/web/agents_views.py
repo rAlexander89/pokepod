@@ -94,6 +94,10 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         commands.refresh(key, confirm)
         return redirect("/agents")
 
+    @app.post("/board/ticket/{key}/predict")
+    def predict(key: str):
+        return RedirectResponse(commands.ticket_url(key, commands.predict(key)), status_code=303)
+
     @app.post("/board/ticket/{key}/plan/run")
     def run_planning(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.run_planning(key)), status_code=303)

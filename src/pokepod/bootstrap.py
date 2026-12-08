@@ -391,9 +391,10 @@ class Session:
         """Token predictions: the model each run gets, and the grading."""
         return Predictions(store=self.prediction_store, commands=self.tickets, queries=self.queries,
                            prompts=self.prompt_library(), clock=self._c.clock, default_model=s.model,
-                           enabled=s.usage_prediction, plan_approval=s.plan_approval,
+                           enabled=s.usage_prediction, plan_approval=s.plan_approval, rotate=s.plan_model_rotation,
                            guardrails={"plan_approval": s.plan_approval, "pokerun_approval": s.pokerun_approval,
-                                       "plan_for_ready_tickets": s.plan_for_ready_tickets})
+                                       "plan_for_ready_tickets": s.plan_for_ready_tickets,
+                                       "plan_model_rotation": s.plan_model_rotation})
 
     def send_telemetry(self, s: Settings) -> int:
         return send_pending(store=self.prediction_store, consent=s.telemetry_consent,
@@ -622,10 +623,13 @@ class Container:
         a = self.config().agents
         return {"test_cmd": a.test_cmd, "app_cmd": a.app_cmd, "app_url": a.app_url}
 
-    def set_token_prediction(self, enabled: bool) -> None:
+    def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
-        c.set_token_prediction(enabled)
+        c.set_token_prediction(enabled, rotate_planning)
         self.save_config(c)
+
+    def telemetry_unanswered(self) -> bool:
+        return not self.config().telemetry.consent
 
     def set_telemetry_consent(self, yes: bool) -> None:
         c = self.config()
@@ -703,7 +707,7 @@ class Container:
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
-            usage_prediction=c.agents.usage_prediction is True, telemetry_consent=c.telemetry.consent,
+            usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
             telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,

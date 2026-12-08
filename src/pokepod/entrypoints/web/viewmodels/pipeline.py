@@ -497,6 +497,20 @@ class PipelineCommands:
         if not activity.start(f"publish {key}", work):
             self.log("another action is already running")
 
+    def predict(self, key: str) -> str:
+        """Start the token prediction agent on a planned ticket."""
+        settings = self.c.settings()
+        if not settings.claude_code_access:
+            return "Not started: Claude Code access is off. Turn it on in Settings."
+
+        def work():
+            with self.c.session() as s:
+                s.passes(settings).run_agent("estimator", key)
+
+        if not activity.start(f"token prediction for {key}", work):
+            return "Not started: another action is already running."
+        return "Started the token prediction. It shows here when it is done."
+
     def jira_sync(self) -> None:
         if not activity.start("jira sync", self.c.background_work(self.c.settings()).jira_sync):
             self.log("another action is already running")

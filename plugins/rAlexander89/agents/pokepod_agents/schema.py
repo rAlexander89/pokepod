@@ -352,6 +352,34 @@ def _dev_may_change_model(conn: sqlite3.Connection) -> None:
              int(time.time()), skills, allowed))
 
 
+PLAN_MARKER = "**Plan so that a cheaper model can build it.**"
+PLAN_PARAGRAPH = (
+    '**Plan so that a cheaper model can build it.** Every token Dev spends guessing is one your plan coul'
+    'd have saved. Do the thinking here: name the files and functions to change and what each change is; '
+    'give the existing pattern to follow, with a path; list the edge cases and the tests that prove each '
+    'acceptance criterion; and say what must not change. Settle open questions instead of leaving them to'
+    ' Dev. Be economical too: read only what the plan needs, and keep the plan as short as the ticket all'
+    'ows. A one-line fix needs three lines, not three paragraphs. Put the whole plan in one comment.'
+)
+
+
+def _staff_plans_for_a_cheaper_dev(conn: sqlite3.Connection) -> None:
+    """A new version of each Staff agent that says to plan so dev need not guess, keeping its own edits."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'staff' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if PLAN_MARKER in prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.rstrip() + "\n\n" + PLAN_PARAGRAPH, personality, template, model,
+             grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -368,4 +396,5 @@ STEPS = (
     (13, "each agent lists the models it may use", _add_allowed_models),
     (14, "the token prediction agent joins the standard agents", _add_estimator),
     (15, "dev may change model when it is stuck", _dev_may_change_model),
+    (16, "staff plans so that a cheaper model can build it", _staff_plans_for_a_cheaper_dev),
 )

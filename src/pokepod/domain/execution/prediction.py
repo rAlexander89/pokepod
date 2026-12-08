@@ -10,6 +10,9 @@ this file, so ticket text, code, file names, ticket keys and repository names ha
 from __future__ import annotations
 
 MODELS = ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+# Planning: staff takes these in turn when rotation is on. With it off, staff plans on the strongest of them, so that dev
+# can build from the plan on a cheaper one.
+PLAN_ROTATION = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 
 NATURES = {
     "bug_fix": "Bug fix", "security_fix": "Security fix", "feature": "New feature", "new_endpoint": "New endpoint",
@@ -114,6 +117,8 @@ def telemetry_payload(row: dict) -> dict:
     percent = row.get("difference_pct")
     return {
         "schema": TELEMETRY_SCHEMA,
+        "planned_by": _public(str(row.get("plan_model", ""))),
+        "planning_tokens": _public_tokens((row.get("planning") or {}).get("tokens")),
         "nature": _word(row.get("nature"), NATURES),
         "area": _word(row.get("area"), AREAS),
         "outcome": _word(row.get("outcome"), OUTCOMES),
@@ -133,7 +138,9 @@ SAMPLE_TICKET = ("Remove the hard-coded admin email from the access check in the
                  "as a header gets past sign-in. Verify the signed token's role claim instead.")
 SAMPLE_ROW = {
     "ticket_key": "ACME-412", "nature": "security_fix", "area": "middleware", "outcome": "merged",
-    "dev_model": "claude-sonnet-5-5",
+    "dev_model": "claude-sonnet-5-5", "plan_model": "claude-opus-5-5",
+    "planning": {"tokens": [{"model": "claude-opus-5-5", "new_input": 21000, "output": 4000, "cache_write": 18000,
+                             "cache_read": 160000}]},
     "prediction": {"reasoning": "One check to replace, plus tests for the header bypass.",
                    "tokens": [{"model": "claude-sonnet-5-5", "new_input": 40000, "output": 18000,
                                "cache_write": 60000, "cache_read": 900000}]},
