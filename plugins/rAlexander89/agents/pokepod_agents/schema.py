@@ -331,6 +331,8 @@ def _add_intake(conn: sqlite3.Connection) -> None:
             "values (?, 1, ?, ?, ?, '', ?, 'claude-haiku-5-5', '[]', '', ?, '[]', '[]')",
             (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
              int(time.time())))
+    # a new database was seeded with it a moment ago, with no model of its own
+    conn.execute(f"update {TABLE} set model = 'claude-haiku-5-5' where agent_id = 'intake' and version = 1 and model = ''")
 
 
 PERF_MARKER = "**Performance review.**"
