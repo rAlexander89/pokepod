@@ -98,6 +98,7 @@ from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
 from pokepod.domain.execution import command_policy
+from pokepod.domain.execution import find_tests
 from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 from pokepod.application.tracker.handlers import on_ticket_moved
 from pokepod.application.tracker.intake import Intake
@@ -516,12 +517,37 @@ class Session:
             predictions=self.predictions(s), send_telemetry=lambda: self._c.send_telemetry_in_background(s))
 
 
+def _root_text(repo: str) -> Callable[[str], str]:
+    """Reads a file at the repo's root, for finding its test command: "" when it cannot, and never more than 200 KB."""
+    def read(name: str) -> str:
+        try:
+            with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as f:
+                return f.read(200_000)
+        except OSError:
+            return ""
+    return read
+
+
+def _test_command(c) -> str:
+    """The command that runs the tests: the person's, or the one found in the repo agents work on (the first linked)."""
+    if c.agents.test_cmd.strip() not in find_tests.UNSET:
+        return c.agents.test_cmd
+    return _found_test_command(c) or c.agents.test_cmd
+
+
+def _found_test_command(c) -> str:
+    if not c.repos:
+        return ""
+    repo = os.path.expanduser(c.repos[0].path)
+    return find_tests.find(repo_file_names(repo), _root_text(repo))
+
+
 def _limits(c) -> Limits:
     """How many runs may be in flight, from the config. A hand-edited number that cannot work is made usable here too."""
     total, per_role, _ = concurrency.vet(c.agents.max_concurrent_runs, c.agents.max_concurrent)
     marked = bool(c.repos) and all(r.name in set(c.agents.parallel_safe_repos) for r in c.repos)
     # no test command, no app to start and no allowed commands (run_command can run tests too): nothing to collide on
-    nothing_shared = not (c.agents.test_cmd or c.agents.app_cmd or c.agents.commands)
+    nothing_shared = not (_test_command(c) or c.agents.app_cmd or c.agents.commands)
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
@@ -627,8 +653,11 @@ class Container:
         self.save_config(c)
 
     def project_commands(self) -> dict:
-        a = self.config().agents
-        return {"test_cmd": a.test_cmd, "app_cmd": a.app_cmd, "app_url": a.app_url}
+        """For Settings: the test command the person typed, the one found in the repo, and the one that runs."""
+        c = self.config()
+        a = c.agents
+        typed = "" if a.test_cmd.strip() in find_tests.UNSET else a.test_cmd
+        return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
@@ -708,7 +737,7 @@ class Container:
         c = self.config()
         return Settings(
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
-            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=c.agents.test_cmd,
+            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c),
             app_cmd=c.agents.app_cmd, app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,

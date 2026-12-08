@@ -290,7 +290,7 @@ Only the app's own pages can change anything; requests from other websites are r
 
 Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
 Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
-same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), set your repo's test command under **Tests and app** (or `pokepod config set agents.test_cmd "npm test"`), then connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
+same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), check the test command under **Tests and app**, then connect Jira. Pokepod finds it in your first linked repo (a `test` target in a Makefile, a `test` script in `package.json`, pytest, Go, Rust, Elixir, Gradle, Maven or RSpec); type your own there, or run `pokepod config set agents.test_cmd "npm test"`, if it should be something else. Then use **Sync from Jira** and **Run a pass** on the Board.
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
