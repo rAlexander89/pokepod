@@ -177,7 +177,7 @@ def compose_system_prompt(base: str, bot_email: str = "", credentials_path: str 
 def gateway_env(*, role: str, key: str, db_path: str, worktree: Path, test_cmd: str, app_cmd: str, app_url: str,
                 bot_email: str, credentials_path: str, regression_url: str, on_dev: bool,
                 runner_secret: str = "", tools: tuple[str, ...] = (), commands: tuple = (), command_timeout: float = 0,
-                command_home: str = "", app_port: int = 0) -> dict[str, str]:
+                command_home: str = "", app_port: int = 0, run_dir: str = "", browser: str = "") -> dict[str, str]:
     """The scope the gateway gets from the environment: who the agent is, and what it may reach.
 
     The runner secret goes to the dev deploy's hostname only. Prod is never configured here. The granted tools go
@@ -188,6 +188,9 @@ def gateway_env(*, role: str, key: str, db_path: str, worktree: Path, test_cmd: 
         "POKEPOD_TEST_CMD": test_cmd, "POKEPOD_APP_CMD": app_cmd, "POKEPOD_APP_URL": app_url,
         "POKEPOD_BOT_EMAIL": bot_email, "POKEPOD_BOT_CREDENTIALS": credentials_path,
     }
+    if browser and role in ("dev", "qa"):  # where this run's browser checks go, and the project's thresholds
+        env["POKEPOD_BROWSER"] = browser
+        env["POKEPOD_RUN_DIR"] = run_dir
     if app_port:
         env["POKEPOD_APP_PORT"] = str(app_port)  # this run's slot on the base port: its app is started on it
     if tools:

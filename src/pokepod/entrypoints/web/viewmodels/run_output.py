@@ -34,6 +34,7 @@ class _Run:
     when: str
     state: str  # "running", "ok", "failed", "timed out" or "no result recorded"
     size: int = 0
+    browser: bool = False  # the run made a browser check
 
     @property
     def tone(self) -> str:
@@ -67,7 +68,8 @@ def _runs(container, key: str, files) -> list[_Run]:
             state = "running" if folder is folders[0] and quiet < QUIET_LIMIT and not _has_result(files, key, folder.run_id) \
                 else "no result recorded"
         out.append(_Run(folder.run_id, folder.role, record.stage if record else "",
-                        time.strftime("%b %d %H:%M", time.localtime(folder.started_at)), state, folder.size))
+                        time.strftime("%b %d %H:%M", time.localtime(folder.started_at)), state, folder.size,
+                        files.browser_file(key, folder.run_id, "report.json") is not None))
     return out
 
 

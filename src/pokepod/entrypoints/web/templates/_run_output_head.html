@@ -11,6 +11,9 @@
     </select>
     <noscript><button>Show</button></noscript>
   </form>
+  {% if output.run.browser %}<span class="ro-file"><span class="muted">Browser check</span>
+    <a href="/board/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/file/report.json" target="_blank" rel="noopener">Report</a>
+    <a href="/board/ticket/{{ output.key }}/browser/{{ output.run.run_id }}/bundle.zip">Download</a></span>{% endif %}
   {% for name in ('output.jsonl', 'stderr.log') %}
   <span class="ro-file"><span class="muted">{{ name }}</span>
     <a href="/board/ticket/{{ output.key }}/output/{{ output.run.run_id }}/raw/{{ name }}" target="_blank" rel="noopener">Open raw</a>

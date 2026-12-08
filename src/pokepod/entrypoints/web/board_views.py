@@ -5,13 +5,14 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import redirect, render
 from pokepod.entrypoints.web.viewmodels.board import (
     BacklogViewModel, BoardViewModel, ItemViewModel, OutboxViewModel, SprintsViewModel, SprintViewModel,
 )
+from pokepod.entrypoints.web.viewmodels.browser import browser_bundle, browser_file
 from pokepod.entrypoints.web.viewmodels.run_output import RunEventsViewModel, RunOutputViewModel, raw_lines
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
@@ -61,6 +62,24 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return StreamingResponse(lines, media_type="text/plain; charset=utf-8",
                                  headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
+    # A browser check's screenshots may show the app's data: they are served from this machine only, never uploaded.
+    safe = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+
+    @app.get("/board/ticket/{key}/browser/{run_id}/file/{name}")
+    def browser_check_file(key: str, run_id: str, name: str):
+        found = browser_file(container, key, run_id, name)
+        if found is None:
+            return PlainTextResponse("No such file.", status_code=404)
+        return FileResponse(found[0], media_type=found[1], headers=safe)
+
+    @app.get("/board/ticket/{key}/browser/{run_id}/bundle.zip")
+    def browser_check_bundle(key: str, run_id: str):
+        data = browser_bundle(container, key, run_id)
+        if data is None:
+            return PlainTextResponse("No such check.", status_code=404)
+        return Response(data, media_type="application/zip", headers={
+            **safe, "Content-Disposition": f'attachment; filename="browser-check-{key}-{run_id}.zip"'})
+
     @app.post("/board/ticket/{key}/send-back")
     def send_back(key: str, to: str = Form(...), reason: str = Form(...)):
         TicketViewModel.send_back(container, key, to, reason)
@@ -80,9 +99,10 @@ def mount_board(app: FastAPI, container: Container) -> None:
 
     @app.post("/board/ticket/{key}/pokerun/edit")
     def edit_pokerun(key: str, commands: str = Form(""), timeout: str = Form(""), layer: list[str] = Form([]),
-                     offered: list[str] = Form([])):
+                     offered: list[str] = Form([]), browser: str = Form(""), has_browser: str = Form("")):
         left_out = [k for k in offered if k not in layer]
-        notice = TicketViewModel.edit_pokerun(container, key, commands, left_out, timeout)
+        notice = TicketViewModel.edit_pokerun(container, key, commands, left_out, timeout,
+                                              browser if has_browser else None)
         return redirect(f"/board/ticket/{key}?notice={quote(notice[:600])}#pokerun")
 
     @app.post("/board/ticket/{key}/pokerun/send-back")

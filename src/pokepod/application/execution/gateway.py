@@ -6,17 +6,36 @@ worktree through the Toolbox, and the app through the AppSession.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.execution import AppSession, Toolbox
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.execution import agent_run, command_policy, gateway_rules
+from pokepod.domain.delivery.branches import branch_for
+from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
+from pokepod.domain.shared import browser as browser_rules
+
+BROWSER_ROLES = ("dev", "qa")  # who may run a browser check; reviewers may not
+MAX_ERRORS_TOLD = 30  # of a check's errors, in the tool's answer; the report has them all
+
+
+@dataclass(frozen=True)
+class BrowserScope:
+    """Where this run's browser checks go and what counts, fixed by the core when the run starts."""
+    run_dir: str = ""  # the run's folder; a check's files go in its browser/ folder
+    base_root: str = ""  # where the throwaway base worktrees are made
+    app_configured: bool = False  # the app can be started and the tool is granted: a front-end change must be checked
+    globs: tuple[str, ...] = ()  # the repo's own front-end paths, added to the usual extensions
+    threshold: float | None = None
+    large: float | None = None
 
 
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
                  toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None,
-                 grant: command_policy.Grant | None = None):
+                 grant: command_policy.Grant | None = None, browser: BrowserScope | None = None):
+        self._browser = browser or BrowserScope()
         self._plan_approval = plan_approval  # a person approves the plan before dev: staff's finish waits in plan_review
         self._notify = notify or (lambda message, stage: None)  # tells the person something needs them
         self._grant = grant or command_policy.Grant()  # what run_command may run; empty means it refuses everything
@@ -56,6 +75,8 @@ class RunTools:
             # Staff's plan is not final: a person approves it first. An old prompt that says ready_for_dev lands here too.
             stage, out = "plan_review", {"note": "plan approval is on: the ticket waits in plan_review for a person to "
                                                  "approve the plan before dev starts"}
+        if str(self.role) == "qa" and stage == "qa_approved":
+            self._require_browser_check()
         self._commands.move_stage(self.key, stage, self.role, reason)
         if stage == "plan_review":
             self._notify(f"{self.key}: the plan is ready for you to approve", "plan_review")
@@ -115,6 +136,8 @@ class RunTools:
                     raise PermissionError(
                         f"not approving: the branch would also add commits that are not {self.key}, "
                         f"starting with {stray[0][:70]!r}. Use request_changes and say which commits to remove.")
+        if str(self.role) == "qa":
+            self._require_browser_check()
         head = self._toolbox.head()
         self._commands.record_approval(self.key, self.role, head)
         stage = self._commands.get(self.key).stage
@@ -252,6 +275,66 @@ class RunTools:
 
     def stop_app(self) -> dict:
         return self._app.stop_app()
+
+    # --- the browser check ------------------------------------------------------------------
+
+    def _require_browser_check(self) -> None:
+        """QA may not approve over new errors or a large visual change it has not explained, nor approve a front-end
+        change it never looked at in a browser."""
+        try:
+            head = self._toolbox.head()
+        except ValueError:
+            return  # a run with no worktree has no commit to check
+        checks = [n for e in self._commands.history(self.key)
+                  if e.kind == browser_rules.NOTE and e.actor == "qa"
+                  and (n := browser_report.read_note(e.detail)) and n["head"] == head]
+        required = self._browser.app_configured and browser_rules.touches_front_end(
+            self._toolbox.changed_files(), self._browser.globs)
+        detail = self._queries.ticket_detail(self.key) or {}
+        comments = [c["body"] or "" for c in detail.get("comments", []) if c["author"] == "qa"]
+        why = browser_report.refusal(checks, comments, required=required)
+        if why:
+            raise PermissionError(why)
+
+    def browser_check(self, targets, viewports=None) -> dict:
+        if str(self.role) not in BROWSER_ROLES:
+            raise PermissionError("only the dev and QA agents run the browser check")
+        wanted = browser_rules.targets(targets)
+        for t in wanted:
+            for path in [t["path"], *[s["path"] for s in t["steps"] if s["action"] == "goto"]]:
+                if gateway_rules.is_signup_path(path):
+                    raise ValueError("sign-up pages are not part of QA; the bot only signs in with bot_login")
+        names = browser_rules.viewports(viewports)
+        approved = [e.to_value or e.detail for e in self._commands.history(self.key)
+                    if e.kind == "approve" and e.actor == "qa"]
+        base = self._toolbox.compare_base(approved[-1] if approved else "")
+        label = branch_for(self.key) + (" plus uncommitted changes" if self._toolbox.uncommitted() else "")
+        scope = self._browser
+        report = self._app.browser_check(
+            key=self.key, targets=wanted, viewports=names, base=base, head=(label, self._toolbox.head()),
+            out_dir=f"{scope.run_dir}/browser" if scope.run_dir else "", base_root=scope.base_root,
+            threshold=scope.threshold, large=scope.large)
+        run_id = scope.run_dir.rstrip("/").rsplit("/", 1)[-1] if scope.run_dir else ""
+        self._commands.record_note(self.key, self.role, browser_rules.NOTE, browser_report.note(report, run_id))
+        return self._told(report)
+
+    def _told(self, report: dict) -> dict:
+        """The report as the agent reads it: the verdict first, then what is new, then where the images are."""
+        errors = [{k: e[k] for k in ("state", "category", "kind", "message", "target", "step", "status", "method", "source")
+                   if e.get(k)} for e in report["errors"]]
+        out = {"id": report["id"], "status": report["status"], "summary": report["summary"], "message": report["message"],
+               "compared": f"{report['base']['ref']} {report['base']['commit'][:8]} with {report['after']['ref']} "
+                           f"{report['after']['commit'][:8]}",
+               "comment_line": f"Browser check {report['id']}: {report['summary']}",
+               "errors": errors[:MAX_ERRORS_TOLD], "errors_omitted": max(0, len(errors) - MAX_ERRORS_TOLD),
+               "screenshots": [{"target": t["label"], "shot": s["shot"], "viewport": s["viewport"], "changed_pct": s["pct"],
+                                **({k: f"{report['dir']}/{s[k]}" for k in ("before", "after", "diff") if s[k]}
+                                   if s["changed"] or report["status"] == "no_base" else {"changed": False})}
+                               for t in report["targets"] for s in t["shots"]]}
+        if str(self.role) == "qa":
+            out["next"] = ("Put comment_line in your comment. New errors or a large change block approve_ticket until "
+                           f"fixed, or explained in a comment line starting '{browser_report.marker(report['id'])}'.")
+        return out
 
     def bot_login(self) -> dict:
         return self._app.bot_login()

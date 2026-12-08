@@ -59,8 +59,14 @@
   <details style="margin-top:12px"><summary>Edit plan</summary>
     <form method="post" action="/board/ticket/{{ ticket.key }}/pokerun/edit" style="display:block">
       <label style="display:block;font-weight:600;font-size:13px;margin:0 0 4px">Commands, one a line</label>
-      <textarea name="commands" rows="{{ [pokerun.rows|length + 2, 4]|max }}" required style="font-family:monospace;font-size:13px">{{ pokerun.text }}</textarea>
+      <textarea name="commands" rows="{{ [pokerun.rows|length + 2, 4]|max }}"{% if not pokerun.can_browse %} required{% endif %} style="font-family:monospace;font-size:13px">{{ pokerun.text }}</textarea>
       <div class="muted" style="font-size:12px;margin-top:4px">Put <code>[network]</code> in front of a command that needs the network. Pipes, redirects, pushes and paths outside the checkout are refused.</div>
+      {% if pokerun.can_browse %}
+      <label style="display:block;font-weight:600;font-size:13px;margin:10px 0 4px">Browser check pages, one a line</label>
+      <input type="hidden" name="has_browser" value="1">
+      <textarea name="browser" rows="3" placeholder="/search&#10;/search | click #filters | wait_for .panel | screenshot filters" style="font-family:monospace;font-size:13px">{{ pokerun.browser }}</textarea>
+      <div class="muted" style="font-size:12px;margin-top:4px">A path on your app, then steps after <code>|</code>: <code>click</code>, <code>fill sel = text</code>, <code>press Enter</code>, <code>wait_for</code>, <code>goto</code>, <code>screenshot</code>. Empty removes the browser check.</div>
+      {% endif %}
       {% for x in pokerun.layered %}
       <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 0">
         <input type="hidden" name="offered" value="{{ x.key }}"><input type="checkbox" name="layer" value="{{ x.key }}" {% if x.included %}checked{% endif %}>Merge {{ x.key }} in</label>

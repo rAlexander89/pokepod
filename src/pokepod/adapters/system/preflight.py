@@ -39,6 +39,17 @@ def _auth_status(claude_bin: str, env: dict[str, str]) -> dict:
         return {}
 
 
+def _browser_problem() -> str:
+    """"" when the headless browser starts, else what to do about it."""
+    from pokepod.adapters.browser.check import NoBrowser, launch_chromium
+    try:
+        _, close = launch_chromium()
+    except NoBrowser as e:
+        return str(e)
+    close()
+    return ""
+
+
 def run_checks(
     *,
     system: str | None = None,
@@ -48,6 +59,7 @@ def run_checks(
     auth_status: Callable[[str, dict[str, str]], dict] = _auth_status,
     environ: dict[str, str] | None = None,
     claude_code_access: bool = False,
+    browser_problem: Callable[[], str] = _browser_problem,
 ) -> list[Check]:
     system = system or sys.platform
     machine = machine or platform.machine()
@@ -86,6 +98,10 @@ def run_checks(
                                 f"login uses an API key ({method}); sign in with your subscription instead"))
         else:
             checks.append(Check("claude login", "ok", f"signed in ({method})"))
+
+    problem = browser_problem()  # a warning: only the browser check and QA's screenshots need it
+    checks.append(Check("playwright browser", "warn" if problem else "ok",
+                        problem or "headless Chromium starts, so the browser check and screenshots work"))
 
     checks.append(Check("claude code access", "ok" if claude_code_access else "fail",
                         "enabled" if claude_code_access else

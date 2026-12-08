@@ -169,6 +169,36 @@ The rules behind it:
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
+## Browser check
+
+When a change touches the browser, the **dev** and **QA** agents (no other role) can run `browser_check`. It starts your
+app twice, one after the other and on the same port, with `agents.app_cmd`: on the base (where the branch left main, or
+the commit QA last approved, in a throwaway worktree under the runs folder) and on the ticket's worktree. The same pages
+and short flows (`goto`, `click`, `fill`, `press`, `wait_for`, `screenshot`) run headless against both at desktop, tablet,
+mobile and narrow widths, with motion off and the clock fixed. The base worktree and both apps are removed afterwards.
+
+The ticket page's **Browser check** section shows before and after side by side, under a slider, and as a difference image
+with the changed percentage ("No visual change" where there is none), then console errors and warnings, uncaught
+exceptions, failed requests and app log errors, each marked **new**, **fixed** or **unchanged**, with a zip to download.
+A QA run on a front-end change cannot approve without a check, and not over new errors or a large visual change unless its
+comment explains them. With `agents.pokerun_approval` on, the PokeRun plan lists the pages QA checked; you can edit or
+remove them, and the PokeRun then fails on errors main does not show. With approval off, no browser check runs in a PokeRun.
+
+What to know:
+
+- **The browser reaches your app only.** Everything else is refused, including scripts, styles and fonts from a CDN, so a
+  page that loads them looks unstyled in both images and lists them as blocked requests. An app with a fixed address
+  (`agents.app_url`) may use other ports on the same host.
+- **Your app command runs the branch's code**, as `start_app` does. The base is a fresh checkout, so a command that needs
+  installed dependencies must work from one (or the result says the base could not run).
+- **Screenshots stay on this machine** under the run's folder. Nothing is uploaded to Jira or GitHub. Tokens, cookies and
+  `Authorization` values are removed from the report and logs; a screenshot shows whatever your page shows.
+- **Settings** (in `workflow.json`, under `agents`): `frontend_globs` adds front-end paths beyond the usual extensions;
+  `browser_threshold` (default `0.01`) is the percentage of a page that must differ to count as changed;
+  `browser_large_change` (default `10`) is the percentage QA has to explain.
+- Without the browser, the check says how to install it (`python -m playwright install chromium`) and `pokepod doctor`
+  warns.
+
 ## Requirements
 
 - A Mac (what it is built and tested on). Linux should work. Windows is not supported yet: some of the code uses Unix-only calls, so try WSL.
@@ -188,7 +218,7 @@ cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"     # pokepod and its four plugins (Jira, GitHub, Claude Code, agents), all on
-python -m playwright install chromium   # only QA's screenshots need this
+python -m playwright install chromium   # the browser check and QA's screenshots need this
 python -m pytest                        # optional: check your machine
 ```
 

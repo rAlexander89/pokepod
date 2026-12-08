@@ -19,7 +19,7 @@ def _by_name(checks):
 
 def _ready(**kw):
     args = dict(system="darwin", machine="arm64", python_version=(3, 14), which=FOUND,
-                auth_status=lambda b, e: GOOD_LOGIN, environ={}, claude_code_access=True)
+                auth_status=lambda b, e: GOOD_LOGIN, environ={}, claude_code_access=True, browser_problem=lambda: "")
     args.update(kw)
     return _by_name(preflight.run_checks(**args))
 
@@ -99,3 +99,10 @@ def test_doctor_exit_code_follows_required_checks(tmp_path, monkeypatch, capsys)
                         lambda **kw: [preflight.Check("claude cli", "ok", "/x"),
                                       preflight.Check("api key variables", "warn", "set")])
     assert cli.main(["--config", str(path), "doctor"]) == 0
+
+
+def test_a_missing_browser_is_a_warning_that_says_how_to_install_it():
+    say = "the headless browser could not start; install it with: python -m playwright install chromium"
+    check = _ready(browser_problem=lambda: say)["playwright browser"]
+    assert check.status == "warn" and "playwright install chromium" in check.detail and not check.failed
+    assert _ready()["playwright browser"].status == "ok"

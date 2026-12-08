@@ -90,6 +90,10 @@ class AgentsConfig:
     # Empty (the default) means no agent has a shell. Only dev, performance and qa can have entries.
     commands: dict = field(default_factory=dict)
     command_timeout: int = 600  # seconds one run_command may take before its whole process group is killed
+    # the browser check (README "Browser check")
+    frontend_globs: list = field(default_factory=list)  # front-end paths beyond the usual extensions, e.g. "web/*"
+    browser_threshold: float = 0.01  # percent of a page that must differ before it counts as changed
+    browser_large_change: float = 10.0  # percent at which QA has to explain the change
 
 
 BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")

@@ -12,12 +12,15 @@ from pokepod.application.delivery.plan import limitations
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
+from pokepod.domain.execution import browser_report
+from pokepod.domain.shared import browser as browser_rules
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.viewmodels.board import when
+from pokepod.entrypoints.web.viewmodels.browser import browser_card
 from pokepod.entrypoints.web.viewmodels.pipeline import PipelineCommands
 from pokepod.entrypoints.web.viewmodels.pokerun import pokerun_card
 from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel
@@ -92,6 +95,7 @@ class TicketViewModel(ViewModel):
     plan: dict | None = None  # the plan to approve, while the ticket is in plan review
     approved: dict | None = None  # the last approval of a plan: who, when
     pokerun: dict | None = None  # the PokeRun plan and its result, from QA approved onwards
+    browser: dict | None = None  # the last browser check: before and after, and the errors
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
     other: str | None = None
     chips: list = field(default_factory=list)  # [{text, world, href?}]: each says whose status it is
@@ -113,6 +117,7 @@ class TicketViewModel(ViewModel):
             runs = [dict(dataclasses.asdict(r), when=when(r.started_at, "%b %d %H:%M"))
                     for r in s.agent_runs.runs_for(key)]
             events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
+            seen = browser_card(container.run_output(), key, detail["events"])
             started_by_loop = {e["detail"] for e in events if e["kind"] == "auto_start"}
             for r in runs:
                 r["auto"] = Path(r["output_path"]).parent.name in started_by_loop
@@ -122,6 +127,9 @@ class TicketViewModel(ViewModel):
                     e["detail"] = ("PokeRun" if e["detail"] == "pp-dev" else f"{stage_view.agent_name(who)} run") + " started automatically"
                 elif e["kind"] in POKERUN_KINDS:
                     e["detail"] = pokerun_words(e)
+                elif e["kind"] == browser_rules.NOTE:
+                    checked = browser_report.read_note(e["detail"])
+                    e["detail"] = checked["summary"] if checked else "Checked"
             noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
                      or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
@@ -174,7 +182,7 @@ class TicketViewModel(ViewModel):
                 plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key, waits=bool(tried and tried["waits"])), org_pr=bool(pr_url),
-                pokerun=tried,
+                pokerun=tried, browser=seen,
                 mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
                          "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},
                 history_filter=history.lower(), history_sources=[(n, c) for n, c in counts.items()], history_note=fallback,
@@ -231,11 +239,12 @@ class TicketViewModel(ViewModel):
         return started if started.startswith("Started") else f"PokeRun plan approved. {started}"
 
     @staticmethod
-    def edit_pokerun(container, key: str, commands: str, left_out: list, timeout: str) -> str:
+    def edit_pokerun(container, key: str, commands: str, left_out: list, timeout: str, browser: str | None = None) -> str:
         settings = container.settings()
         try:
             with container.session() as s:
-                s.integration(settings).edit(key, settings.test_cmd, text=commands, left_out=left_out, timeout=timeout)
+                s.integration(settings).edit(key, settings.test_cmd, text=commands, left_out=left_out, timeout=timeout,
+                                             browser=browser)
         except (BoardError, RuntimeError) as e:
             return str(e)
         return "PokeRun plan saved. It runs once you approve it."
