@@ -53,6 +53,7 @@ from pokepod.adapters import model as models
 from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from pokepod.adapters.contracts.models import PluginModel
 from pokepod.adapters.model.recording import record_call
+from pokepod.domain.execution.usage import UsageRecord
 from pokepod.adapters.browser.pokerun import PokeRunBrowser
 from pokepod.adapters.runner.output_files import RunOutputFiles
 from pokepod.adapters.runner.usage_logs import backfill
@@ -523,6 +524,10 @@ class Container:
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
+        self.plugins.registry.repo_reader = lambda: [
+            {"name": r.name, "remote": r.remote, "forge": r.forge} for r in self.config().repos]
+        self.plugins.registry.pause_reader = self._work_paused
+        self.plugins.registry.completer = self._plugin_completion
         # refuses an out-of-date or newer database, including the enabled plugins' tables; never changes it
         require_current(self.db_path, plugin_namespaces(self.plugins))
         self.events = build_event_bus()
@@ -725,6 +730,27 @@ class Container:
         except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
             return NoAgentRunner(e.message)
         return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+
+    def _work_paused(self) -> bool:
+        with self.session() as s:
+            return s.pause.is_paused()
+
+    def _plugin_completion(self, agent: str, request: "_plugin_api.ModelRequest") -> "_plugin_api.ModelResponse":
+        """A plugin's model call: no tools, only with the user's Claude Code access, never while paused, and counted."""
+        if not self.config().model.claude_code_access:
+            raise _plugin_api.ContractError(CLAUDE_CODE_NOT_ENABLED)
+        if self._work_paused():
+            raise _plugin_api.ContractError("work is paused", retryable=True)
+        try:
+            factory = self.plugins.registry.provider("ModelRunner", CLAUDE_CODE)
+        except RegistrationError:
+            raise _plugin_api.ContractError(f"the {CLAUDE_CODE} plugin is not installed or not enabled") from None
+        response = factory(claude_bin=self.claude_bin()).complete(request)
+        if response.usage is not None:
+            u = response.usage
+            self.usage_log().record(UsageRecord(agent, u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens,
+                                                u.cache_write_tokens))
+        return response
 
     def runs(self) -> SqliteRunRegistry:
         return SqliteRunRegistry(self.db_path)

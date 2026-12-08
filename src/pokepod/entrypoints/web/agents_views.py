@@ -19,7 +19,7 @@ from pokepod.bootstrap import Container
 from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.domain.tracker import jira_webhook
 from pokepod.entrypoints.web import activity, auto_loop
-from pokepod.entrypoints.web.rendering import redirect, render, render_to_string, templates  # noqa: F401
+from pokepod.entrypoints.web.rendering import badge_counts, redirect, render, render_to_string, templates  # noqa: F401
 from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
@@ -172,6 +172,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_flow = None
             prev_output = None
             prev_now = None
+            prev_badges = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -215,6 +216,10 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                                     msgs.append({"type": "flow", "html": flow})
                                     prev_flow = flow
                     prev_cards, prev_cols = cards, cols
+                    badges = badge_counts(request.app)
+                    if badges != prev_badges:
+                        msgs.append({"type": "badges", "counts": badges})
+                        prev_badges = badges
                 except Exception as e:  # keep the stream alive; the next pass tries again
                     msgs.append({"type": "error", "message": str(e)})
                 for m in msgs:

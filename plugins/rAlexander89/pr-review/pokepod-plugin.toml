@@ -1,0 +1,13 @@
+name = "pr-review"
+version = "0.1.0"
+api = ">=0.1,<0.2"            # the plugin API range it was written against
+provides = []
+capabilities = ["network", "subprocess"]  # declared for the consent prompt; not enforced in v1
+display_name = "Pull request reviews"
+description = "Watches your organization's pull requests, drafts reviews, and posts one only when you approve it."
+source = "https://github.com/rAlexander89/pokepod"
+
+[author]
+slug = "rAlexander89"
+source_control = "github"
+source_control_username = "rAlexander89"

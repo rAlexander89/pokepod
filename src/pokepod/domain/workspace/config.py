@@ -96,7 +96,7 @@ class AgentsConfig:
     browser_large_change: float = 10.0  # percent at which QA has to explain the change
 
 
-BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira")
+BUNDLED_PLUGINS = ("rAlexander89/agents", "rAlexander89/claude-code", "rAlexander89/github", "rAlexander89/jira", "rAlexander89/pr-review")
 
 
 def bundled_plugins() -> dict:

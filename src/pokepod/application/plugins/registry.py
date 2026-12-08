@@ -47,6 +47,7 @@ class Screen:
     handler: Callable[..., Any]
     tab: str
     plugin: str
+    badge: Callable[[], int] | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,9 @@ class Registry:
     wake_handler: Callable[[], None] = lambda: None  # set by the web app to the auto loop's signal
     notifier: Callable[..., None] = lambda kind, source, message, action="": None  # set by the composition root
     command_reader: Callable[[], dict] = lambda: {}  # role -> the run_command patterns a person allowed; set by the composition root
+    repo_reader: Callable[[], list] = lambda: []  # the linked repos; set by the composition root
+    pause_reader: Callable[[], bool] = lambda: True  # set by the composition root; until then nothing starts
+    completer: Callable[[str, Any], Any] | None = None  # set by the composition root: one completion, no tools
     screens: list[Screen] = field(default_factory=list)
     settings_boxes: list[SettingsBox] = field(default_factory=list)
     store_factory: Callable[[str], Any] | None = None  # set by the composition root: opens a store for a plugin
@@ -144,6 +148,17 @@ class PluginHost:
     def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
         self._registry.cycle_steps.append(Hook(int(priority), self._plugin, step))
 
+    def repos(self) -> list[dict]:
+        return [dict(r) for r in self._registry.repo_reader()]
+
+    def paused(self) -> bool:
+        return self._registry.pause_reader()
+
+    def complete(self, agent: str, request: Any) -> Any:
+        if self._registry.completer is None:
+            raise RegistrationError(f"{self._plugin}: no model is available to plugins here")
+        return self._registry.completer(agent, request)
+
     def wake(self) -> None:
         self._registry.wake_handler()
 
@@ -155,12 +170,13 @@ class PluginHost:
             raise RegistrationError(f"{self._plugin}: a notice is error, warning, info, or success, not {kind!r}")
         self._registry.notifier(kind, self._plugin, message, action)
 
-    def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
+    def screen(self, path: str, handler: Callable[..., Any], tab: str,
+               badge: Callable[[], int] | None = None) -> None:
         if not path.startswith("/"):
             raise RegistrationError(f"{self._plugin}: a screen path starts with /, got {path!r}")
         if any(s.path == path for s in self._registry.screens):
             raise RegistrationError(f"{self._plugin} cannot serve the screen {path}: it is taken")
-        self._registry.screens.append(Screen(path, handler, tab, self._plugin))
+        self._registry.screens.append(Screen(path, handler, tab, self._plugin, badge))
 
     def settings_box(self, id: str, title: str, fields: Sequence[Any], save: Callable[[Any], "str | None"], *,
                      values: Callable[[], Any] | None = None, status: Callable[[], str] | None = None,

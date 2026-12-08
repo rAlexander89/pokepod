@@ -1,0 +1,126 @@
+"""Reviews of your organization's pull requests, as a pokepod plugin. It imports only pokepod.plugin_api and FastAPI.
+
+While you turn it on, and between the hours you set, it looks every few minutes at the open pull requests of your linked
+GitHub repos. For each one that wants your review it drafts one, with a model that has no tools. You read the draft on
+the diff, edit it, choose the verdict and post it. It never posts by itself.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from urllib.parse import quote
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from pokepod import plugin_api as api
+
+from . import pages
+from .github import GitHub
+from .service import Reviewer
+from .store import STEPS, Store
+
+IDENTITY = "rAlexander89/pr-review"
+
+
+def _number(values, name: str, label: str, low: int, high: int) -> str:
+    try:
+        number = int(values.get(name, "").strip())
+    except ValueError:
+        raise api.ContractError(f"{label} must be a whole number") from None
+    if not low <= number <= high:
+        raise api.ContractError(f"{label} must be from {low} to {high}")
+    return str(number)
+
+
+class Plugin:
+    manifest = api.Manifest(name=IDENTITY, version="0.1.0", api=">=0.1,<0.2",
+                            source="https://github.com/rAlexander89/pokepod", settings_version=1)
+
+    def __init__(self, github=None):
+        self._github = github or GitHub()
+        self.reviewer: Reviewer | None = None
+
+    def register(self, host: api.Host) -> None:
+        store = Store(host.store)
+        reviewer = self.reviewer = Reviewer(host=host, store=store, github=self._github)
+
+        def status() -> str:
+            s = store.settings()
+            if not s["watch"]:
+                return "Off. Turn it on in Settings."
+            checked = (datetime.fromtimestamp(reviewer.last_check).strftime("%H:%M") if reviewer.last_check else "not yet")
+            running = " Reviewing now." if reviewer.busy() else ""
+            paused = " Work is paused." if host.paused() else ""
+            return (f"Checks every {s['minutes']} minutes from {s['start_hour']}:00 to {s['end_hour']}:00 while the app "
+                    f"is running. Last check: {checked}.{running}{paused}")
+
+        def save(values) -> str:
+            start = _number(values, "start_hour", "Start hour", 0, 23)
+            end = _number(values, "end_hour", "End hour", 1, 24)
+            if int(start) >= int(end):
+                raise api.ContractError("the start hour must be before the end hour")
+            model = values.get("model", "").strip()
+            if not model:
+                raise api.ContractError("name a model")
+            store.save_settings({"watch": "on" if values.get("watch") else "", "start_hour": start, "end_hour": end,
+                                 "minutes": _number(values, "minutes", "Minutes between checks", 1, 120), "model": model})
+            return "Saved."
+
+        def back(path: str, message: str = "") -> RedirectResponse:
+            return RedirectResponse(f"{path}?msg={quote(message)}" if message else path, status_code=303)
+
+        def list_screen(request: Request) -> str:
+            return pages.list_page(store.newest(), status=status(), problem=reviewer.problem,
+                                   message=request.query_params.get("msg", ""))
+
+        def draft_screen(draft_id: int, msg: str = "") -> HTMLResponse:
+            draft = store.get(draft_id)
+            if draft is None:
+                return HTMLResponse("no such review", status_code=404)
+            return HTMLResponse(pages.draft_page(draft, msg))
+
+        def check_now():
+            if host.paused():
+                return back("/pr-reviews", "Work is paused.")
+            started = reviewer.start(by_hand=True)
+            return back("/pr-reviews", "Checking. Reload in a minute." if started else "A check is already running.")
+
+        async def decide(draft_id: int, request: Request):
+            form = await request.form()
+            draft = store.get(draft_id)
+            if draft is None:
+                return HTMLResponse("no such review", status_code=404)
+            if form.get("action") == "discard":
+                reviewer.discard(draft_id)
+                return back("/pr-reviews", "Discarded. Nothing was posted.")
+            if form.get("action") != "post":
+                return back(f"/pr-reviews/{draft_id}")
+            kept = [{**f, "body": str(form.get(f"body_{i}", "")).strip(), "blocking": form.get(f"level_{i}") == "blocking"}
+                    for i, f in enumerate(draft["findings"]) if form.get(f"keep_{i}")]
+            try:
+                reviewer.publish(draft_id, verdict=str(form.get("verdict", "")), summary=str(form.get("summary", "")),
+                                 findings=[f for f in kept if f["body"]])
+            except ValueError as e:
+                return back(f"/pr-reviews/{draft_id}", str(e))
+            return back("/pr-reviews", "Posted to GitHub.")
+
+        host.migrations(IDENTITY, STEPS)
+        host.screen("/pr-reviews", list_screen, tab="Reviews", badge=lambda: len(store.with_status("pending")))
+        host.route("/pr-reviews/check", check_now, methods=("POST",))
+        host.route("/pr-reviews/{draft_id}", draft_screen, methods=("GET",))
+        host.route("/pr-reviews/{draft_id}", decide, methods=("POST",))
+        host.settings_box(
+            "watch", "Pull request reviews",
+            [api.SettingField("watch", "Watch for pull requests to review", "checkbox",
+                              help="Drafting a review spends your tokens and sends the pull request's diff to Claude."),
+             api.SettingField("start_hour", "From (hour, 0 to 23)", "number"),
+             api.SettingField("end_hour", "To (hour, 1 to 24)", "number"),
+             api.SettingField("minutes", "Minutes between checks", "number"),
+             api.SettingField("model", "Model", "text")],
+            save=save, values=store.settings, status=status,
+            help="Drafts wait on the Reviews tab. Nothing is posted until you post it.")
+        host.cycle_step(reviewer.tick)
+
+
+__all__ = ["Plugin"]

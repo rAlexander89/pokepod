@@ -34,6 +34,7 @@
     .nav a:hover { background:rgba(255,255,255,.55); }
     .nav a.on { background:#fff; color:var(--fg); font-weight:650; box-shadow:var(--shadow); }
     .nav .count { margin-left:auto; background:var(--lav); color:var(--lav-ink); }
+    .nav .count[hidden] { display:none; }
     .side .foot { margin-top:auto; }
     .ico { width:17px; height:17px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
     .work { min-width:0; overflow-y:auto; }
@@ -196,7 +197,7 @@
         <a href="/board/backlog" class="{% if sec == 'backlog' %}on{% endif %}">{{ icon('backlog') }}Backlog</a>
         <a href="/board/sprints" class="{% if sec == 'sprints' %}on{% endif %}">{{ icon('sprints') }}Sprints</a>
         <a href="/usage" class="{% if path.startswith('/usage') %}on{% endif %}">{{ icon('tokens') }}Tokens</a>
-        {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}" class="{% if path.startswith(href) %}on{% endif %}">{{ icon('agents') if label == 'Agents' else icon('link') }}{{ label }}</a>
+        {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}" class="{% if path.startswith(href) %}on{% endif %}">{{ icon('agents') if label == 'Agents' else icon('link') }}{{ label }}{% if href in (tab_badges or {}) %}<b class="count" data-badge="{{ href }}"{% if not tab_badges[href] %} hidden{% endif %}>{{ tab_badges[href] }}</b>{% endif %}</a>
         {% endfor %}
         <a href="/runs" class="{% if sec == 'activity' and not path.startswith('/usage') %}on{% endif %}">{{ icon('activity') }}Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
       </nav>
@@ -310,6 +311,12 @@
     'output': function () { document.dispatchEvent(new Event('pokepod:output')); },
     'now': function (m) { Panels.now(m); },
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
+    'badges': function (m) {  // the counts on plugin tabs
+      document.querySelectorAll('[data-badge]').forEach(function (el) {
+        var n = m.counts[el.dataset.badge] || 0;
+        el.textContent = n; el.hidden = !n;
+      });
+    },
   };
   var ticketEl = document.getElementById('ticket-live');
   // A browser allows about six connections to one address, and a stream holds one for as long as it is open. So only
