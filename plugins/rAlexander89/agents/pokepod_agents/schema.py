@@ -251,6 +251,24 @@ def _staff_and_dev_know_the_history_tools(conn: sqlite3.Connection) -> None:
             (agent_id, version + 1, name, role, new, personality, template, model, json.dumps(tools), bot_email, int(time.time()), skills))
 
 
+def _dev_and_qa_may_run_the_browser_check(conn: sqlite3.Connection) -> None:
+    """A dev or QA agent that was granted an explicit tool list including start_app gets browser_check added to it, as a new
+    version. It starts the same app the agent may already start. No grants already means every tool of the role."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills from {TABLE} d where role in ('dev', 'qa') "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills in (tuple(r) for r in rows):
+        tools = json.loads(grants)
+        if "start_app" not in tools or "browser_check" in tools:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt, personality, template, model, json.dumps(tools + ["browser_check"]),
+             bot_email, int(time.time()), skills))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -262,4 +280,5 @@ STEPS = (
     (8, "product and staff read the ticket's comments first", _planners_read_comments_first),
     (9, "dev knows the commit tool adds the key, and can reword and squash its own commits", _dev_knows_its_commit_tools),
     (10, "staff and dev know the read-only git history tools", _staff_and_dev_know_the_history_tools),
+    (11, "dev and QA with an explicit tool list may run the browser check", _dev_and_qa_may_run_the_browser_check),
 )

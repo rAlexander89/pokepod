@@ -38,7 +38,7 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
             "get_ticket", "move_ticket", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
-            "squash_branch", "post_comment", "start_app", "fetch_local", "stop_app", "request_perf_check"),
+            "squash_branch", "post_comment", "start_app", "fetch_local", "stop_app", "browser_check", "request_perf_check"),
     },
     "perf_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
@@ -54,7 +54,8 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
             "get_ticket", "get_diff", "move_ticket", "flag_ticket", "run_tests", "run_command", "approve_ticket",
-            "post_comment", "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app"),
+            "post_comment", "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app",
+            "browser_check"),
     },
     "product": {
         "builtin_tools": ["Read", "Glob", "Grep"],

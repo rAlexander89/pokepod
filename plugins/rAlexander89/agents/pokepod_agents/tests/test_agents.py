@@ -358,3 +358,19 @@ def test_running_the_history_step_twice_adds_nothing(db):
     step(db)
     step(db)
     assert db.execute(f"select count(*) from {TABLE}").fetchone() == before
+
+
+# --- the browser check ------------------------------------------------------------------------------------------------------
+
+def test_an_explicit_dev_or_qa_tool_list_with_start_app_gains_the_browser_check_once(db):
+    from pokepod_agents.schema import _dev_and_qa_may_run_the_browser_check as step
+    repo = AgentRepository(db)
+    repo.update("qa", tool_grants=("get_ticket", "start_app"))
+    repo.update("dev", tool_grants=("get_ticket", "commit"))
+    before = {a: repo.current(a) for a in ("dev", "qa", "pr_review")}
+    step(db)
+    step(db)
+    qa = repo.current("qa")
+    assert qa.tool_grants == ("get_ticket", "start_app", "browser_check") and qa.version == before["qa"].version + 1
+    assert qa.system_prompt == before["qa"].system_prompt and qa.skills == before["qa"].skills
+    assert all(repo.current(a).version == before[a].version for a in ("dev", "pr_review"))

@@ -93,3 +93,11 @@ class PullRequests(Protocol):
     def status(self, url: str) -> dict:
         """ok, merged, state, checks, commit_subjects, head (and error when not ok)."""
         ...
+
+
+class BrowserRunner(Protocol):
+    """A PokeRun plan's browser check, on the PokeRun checkout."""
+
+    def run(self, key: str, targets: list[dict], base: tuple[str, str]) -> tuple[dict, str]:
+        """(the report, the id of the run folder holding its files)."""
+        ...

@@ -2,13 +2,17 @@
 
 A run's output can be tens of megabytes and still growing, so only a bounded window is ever loaded. The key and the run
 id come from a URL: each is matched against its shape, and the file they lead to must resolve to exactly that place, so
-neither a ".." nor a symlink can leave the runs directory. Only the output and the error log can be read; the folder also
-holds the gateway's config, which carries the run's secrets.
+neither a ".." nor a symlink can leave the runs directory. Only the output, the error log and the browser check's own
+files (its report, screenshots and log excerpts in `browser/`) can be read; the folder also holds the gateway's config,
+which carries the run's secrets.
 """
 
 from __future__ import annotations
 
+import io
+import json
 import re
+import zipfile
 from pathlib import Path
 
 from pokepod.application.ports.execution import OutputPage, RunFolder
@@ -16,6 +20,7 @@ from pokepod.domain.shared.ticket_key import TicketKey
 
 FILES = ("output.jsonl", "stderr.log")
 RUN_ID = re.compile(r"([a-z][a-z0-9_]{0,40})-([0-9]{1,12})")
+BROWSER_FILE = re.compile(r"report\.json|server-(?:before|after)\.log|(?:before|after|diff)-t[0-9]{1,2}-[a-z0-9_-]{1,40}\.png")
 MAX_BYTES = 1_000_000  # one window
 MAX_LINES = 2000
 _BLOCK = 65_536
@@ -37,7 +42,7 @@ class RunOutputFiles:
         found = []
         for entry in (self._root / key).iterdir():
             folder = self._folder(key, entry.name)
-            if folder is None:
+            if folder is None or entry.name.startswith("pokerun-"):  # a PokeRun's browser files, not an agent run
                 continue
             output = folder / "output.jsonl"
             role, started = RUN_ID.fullmatch(entry.name).groups()
@@ -52,6 +57,34 @@ class RunOutputFiles:
             return None
         file = folder / name
         return file if file.is_file() and file.resolve() == folder.resolve() / name else None
+
+    def browser_file(self, key: str, run_id: str, name: str) -> Path | None:
+        """One file of the run's browser check, or None for any other name or a link that leads elsewhere."""
+        folder = self._folder(key, run_id)
+        if folder is None or not BROWSER_FILE.fullmatch(name):
+            return None
+        file = folder / "browser" / name
+        return file if file.is_file() and file.resolve() == folder.resolve() / "browser" / name else None
+
+    def browser_report(self, key: str, run_id: str) -> dict | None:
+        file = self.browser_file(key, run_id, "report.json")
+        try:
+            return None if file is None else json.loads(file.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def browser_bundle(self, key: str, run_id: str) -> bytes | None:
+        """The whole browser check as a zip."""
+        folder = self._folder(key, run_id)
+        if folder is None or self.browser_file(key, run_id, "report.json") is None:
+            return None
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for entry in sorted((folder / "browser").iterdir()):
+                file = self.browser_file(key, run_id, entry.name)
+                if file is not None:
+                    bundle.write(file, entry.name)
+        return out.getvalue()
 
     def read(self, key: str, run_id: str, *, name: str = "output.jsonl", after: int | None = None,
              before: int | None = None, finished: bool = False, max_bytes: int = MAX_BYTES,

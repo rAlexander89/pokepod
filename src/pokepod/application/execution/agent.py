@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -45,7 +46,7 @@ class AgentRunService:
     def run(self, role: str, key: str, *, access: bool, model: str, test_cmd: str = "", app_cmd: str = "",
             app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
             runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
-            app_port: int = 0, auto: bool = False) -> AgentResult:
+            app_port: int = 0, auto: bool = False, browser: dict | None = None) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -89,20 +90,27 @@ class AgentRunService:
         tools = tuple(self._prompts.tool_grants(role) or ())
         if commands and tools and "run_command" not in tools:
             tools += ("run_command",)  # a person allowed commands for this role in settings: that is the grant
+        if app_cmd and str(role) in ("dev", "qa") and (not tools or "browser_check" in tools):
+            task += ("\n\nbrowser_check shows what this branch changes in the browser, before and after, with new errors. "
+                     + ("Run it before approving a change that touches the front end: approve_ticket is refused without it."
+                        if str(role) == "qa" else "Run it on a front-end change before you hand off."))
         skills = tuple(self._prompts.skills(role))
         if auto:  # the history says which runs the loop started; the run's folder name ties it to the run
             self._commands.record_note(key, "harness", "auto_start", f"{role}-{now}")
+        run_dir = self._runs_dir / "runs" / key / f"{role}-{now}"
+        browser_scope = json.dumps({**(browser or {}), "base_root": str(self._runs_dir / "browser-base")})
         result = self._runner.run(AgentRunRequest(
             worktree=worktree, prompt=task,
             system_prompt=self.system_prompt(role, bot_email, cred_path), model=model,
-            run_dir=self._runs_dir / "runs" / key / f"{role}-{now}", role=role, access=access, timeout=timeout,
+            run_dir=run_dir, role=role, access=access, timeout=timeout,
             tools=tools, skills=skills,
             gateway_env=agent_run.gateway_env(
                 role=role, key=key, db_path=self._queries.database_path(), worktree=worktree, test_cmd=test_cmd,
                 app_cmd=app_cmd, app_url=app_url, bot_email=bot_email, credentials_path=cred_path,
                 regression_url="", on_dev=False, runner_secret=runner_secret, tools=tools,
                 commands=tuple(commands), command_timeout=command_timeout,
-                command_home=str(self._runs_dir / "home" / key), app_port=app_port)))
+                command_home=str(self._runs_dir / "home" / key), app_port=app_port,
+                run_dir=str(run_dir), browser=browser_scope)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
         u = result.usage

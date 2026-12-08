@@ -1,0 +1,103 @@
+{% from "_macros.html" import chip %}
+<section class="panel bc" id="browser-check" style="margin:0 0 14px">
+  <style>
+    .bc-meta { font-size:12px; margin:4px 0 0; }
+    .bc-target { margin-top:14px; }
+    .bc-shot { border-top:1px solid var(--line); padding:8px 0 4px; }
+    .bc-shot > summary { font-size:13px; color:var(--fg); }
+    .bc-shot .filters { margin:2px 0 8px; }
+    .bc-pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; }
+    .bc figure { margin:0; min-width:0; }
+    .bc figcaption { font-size:12px; color:var(--muted); margin-bottom:4px; overflow-wrap:anywhere; }
+    .bc-frame { max-height:440px; overflow:auto; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+    .bc-frame img { display:block; width:100%; height:auto; cursor:zoom-in; }
+    .bc-stack { position:relative; }
+    .bc-stack img + img { position:absolute; top:0; left:0; clip-path:inset(0 0 0 var(--cut, 50%)); }
+    .bc-stack .bc-edge { position:absolute; top:0; bottom:0; left:var(--cut, 50%); width:2px; margin-left:-1px; background:var(--accent); pointer-events:none; }
+    .bc-range { width:100%; margin:6px 0 0; }
+    .bc [data-view][hidden] { display:none; }
+    .bc table { box-shadow:none; border-radius:8px; font-size:13px; }
+    .bc th, .bc td { padding:7px 10px; vertical-align:top; }
+    .bc td.bc-what { overflow-wrap:anywhere; width:60%; }
+    .bc-big { border:1px solid var(--line); border-radius:12px; padding:12px; max-width:min(1300px, calc(100% - 32px)); max-height:calc(100% - 32px); background:var(--panel); }
+    .bc-big::backdrop { background:rgba(22,22,23,.35); }
+    .bc-big img { display:block; max-width:100%; height:auto; margin-top:8px; }
+    @media (max-width:760px) { .bc-pair { grid-template-columns:minmax(0,1fr); } }
+  </style>
+  <b>Browser check</b>
+  {% if browser.new_words %}{% for w in browser.new_words %}{{ chip(w, state='bad') }} {% endfor %}
+  {% else %}{{ chip(browser.verdict[0], state=browser.verdict[1]) }}{% endif %}
+  <div class="muted bc-meta">{{ browser.who }} · {{ browser.when }} · check {{ browser.id }}{% if browser.before %} · {{ browser.before }} and {{ browser.after }}{% endif %}
+    {% if browser.run_url %} · <a href="{{ browser.run_url }}">Run output</a>{% endif %}
+    {% if browser.bundle %} · <a href="{{ browser.bundle }}">Download</a>{% endif %}</div>
+  {% if browser.message %}<div class="callout warn-callout">{{ browser.message }}</div>{% endif %}
+  {% if not browser.has_report %}<p style="margin:8px 0 0">{{ browser.summary }}. Its screenshots are no longer on this machine.</p>{% endif %}
+
+  {% for t in browser.targets %}
+  <div class="bc-target"><code>{{ t.label }}</code>
+    {% if t.same %}<div class="muted" style="font-size:13px">No visual change: {{ t.same }}.</div>{% endif %}
+    {% for s in t.shots %}
+    <details class="bc-shot"{% if s.open %} open{% endif %}>
+      <summary><b>{{ s.title }}</b> {{ chip(s.pct, state='warn' if s.large else 'neutral') }}</summary>
+      {% if s.before and s.after %}
+      <div class="filters" role="group" aria-label="How to compare">
+        <button type="button" class="on" data-mode="side">Side by side</button><button type="button" data-mode="slide">Slider</button><button type="button" data-mode="diff">Difference</button>
+      </div>
+      {% endif %}
+      <div data-view="side" class="bc-pair">
+        {% for src, label in ((s.before, browser.before), (s.after, browser.after)) %}
+        <figure style="max-width:{{ s.width }}px"><figcaption>{{ label }}</figcaption>
+          {% if src %}<div class="bc-frame"><img src="{{ src }}" alt="{{ label }}, {{ t.label }}, {{ s.title }}" loading="lazy"></div>
+          {% else %}<div class="muted" style="font-size:13px">No image on this side.</div>{% endif %}</figure>
+        {% endfor %}
+      </div>
+      {% if s.before and s.after %}
+      <figure data-view="slide" hidden style="max-width:{{ s.width }}px"><figcaption>Left of the line: before. Right of it: after.</figcaption>
+        <div class="bc-frame"><div class="bc-stack"><img src="{{ s.before }}" alt="Before" loading="lazy"><img src="{{ s.after }}" alt="After" loading="lazy"><i class="bc-edge"></i></div></div>
+        <input type="range" class="bc-range" min="0" max="100" value="50" aria-label="How much of the after image shows">
+      </figure>
+      <figure data-view="diff" hidden style="max-width:{{ s.width }}px"><figcaption>Changed pixels are marked in pink.</figcaption>
+        <div class="bc-frame"><img src="{{ s.diff }}" alt="Difference, {{ t.label }}, {{ s.title }}" loading="lazy"></div></figure>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  {% for t in browser.tables %}
+  <div style="margin-top:14px"><b>{{ t.title }}</b> <span class="muted">{{ t.new }} new, {{ t.rows|length - t.new }} other</span>
+    <div class="table-scroll" style="margin-top:6px"><table>
+      <thead><tr><th>Compared</th><th>What</th><th>Where</th></tr></thead>
+      <tbody>{% for r in t.rows %}
+        <tr><td>{{ chip(r.state, state=r.tone) }}</td>
+          <td class="bc-what"><code>{{ r.what }}</code>{% if r.count > 1 %} <span class="muted">×{{ r.count }}</span>{% endif %}
+            {% if r.source %}<div class="muted" style="font-size:12px">{{ r.source }}</div>{% endif %}
+            {% if r.detail %}<details><summary>Stack</summary><pre style="margin:0">{{ r.detail }}</pre></details>{% endif %}</td>
+          <td class="muted" style="font-size:12px">{{ r.where }}</td></tr>{% endfor %}
+      </tbody></table></div>
+  </div>
+  {% endfor %}
+  {% if browser.has_report and not browser.tables and browser.targets %}<div class="muted" style="margin-top:12px;font-size:13px">No console, network or server errors.</div>{% endif %}
+
+  <dialog class="bc-big"><form method="dialog" style="display:block;text-align:right"><button>Close</button></form><img alt=""></dialog>
+</section>
+<script>
+(function () {
+  var box = document.getElementById('browser-check'); if (!box) return;
+  box.addEventListener('click', function (e) {
+    var mode = e.target.dataset && e.target.dataset.mode;
+    if (mode) {
+      var shot = e.target.closest('.bc-shot');
+      shot.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('on', b === e.target); });
+      shot.querySelectorAll('[data-view]').forEach(function (v) { v.hidden = v.dataset.view !== mode; });
+    } else if (e.target.tagName === 'IMG' && e.target.closest('.bc-frame')) {
+      var big = box.querySelector('.bc-big');
+      big.querySelector('img').src = e.target.src; big.querySelector('img').alt = e.target.alt;
+      if (big.showModal) big.showModal(); else window.open(e.target.src);
+    }
+  });
+  box.addEventListener('input', function (e) {
+    if (e.target.classList.contains('bc-range')) e.target.closest('figure').querySelector('.bc-stack').style.setProperty('--cut', e.target.value + '%');
+  });
+})();
+</script>
