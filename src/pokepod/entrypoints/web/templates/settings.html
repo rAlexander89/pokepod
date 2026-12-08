@@ -73,12 +73,28 @@
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="install_cmd">Install dependencies</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="install_cmd" name="install_cmd" value="{{ project.install_cmd }}" placeholder="{{ project.install_found or 'nothing to install' }}">
     <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.install_cmd == 'none' %}Nothing is installed.{% elif project.install_cmd %}Your command runs before tests and the app, in each fresh copy.{% elif project.install_found %}<code>{{ project.install_found }}</code> runs before tests and the app, in each fresh copy. Type <code>none</code> to stop it.{% else %}Nothing found to install. Type a command if your tests need one.{% endif %}</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="build_cmd">Build (optional, one command a line)</label>
+    <textarea style="display:block;width:100%;box-sizing:border-box;min-height:0;font-family:monospace;font-size:13px" rows="2" id="build_cmd" name="build_cmd" placeholder="pnpm build">{{ project.build_cmd }}</textarea>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.build_cmd %}QA builds when a change calls for it, and the PokeRun always builds.{% else %}None set. Add one if your tests alone do not prove the project still builds.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app ({port} is replaced)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="{{ project.app_found or 'npm run dev -- --port {port}' }}">
     <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
     <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
+  </form>
+</div>
+{% endif %}
+{% if intake_on is defined %}
+<div class="panel" id="intake" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Intake</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">Before any planning, an agent reads each new ticket and decides whether it needs Product,
+    Staff, both or neither, and whether it needs a performance review. With neither planner, it writes a short plan for you to approve.
+    Each ticket costs one short run.</p>
+  <form method="post" action="/settings/intake" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="enabled" value="yes" {% if intake_on %}checked{% endif %}>Sort each new ticket before planning</label>
+    <button class="primary">Save</button>
   </form>
 </div>
 {% endif %}

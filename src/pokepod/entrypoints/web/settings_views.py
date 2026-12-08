@@ -30,6 +30,13 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/intake")
+    async def save_intake(request: Request):
+        on = (await request.form()).get("enabled") == "yes"
+        container.set_intake(on)
+        msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
+        return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
+
     @app.post("/settings/prediction")
     async def save_prediction(request: Request):
         form = await request.form()
@@ -67,9 +74,9 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     @app.post("/settings/project")
     async def save_project_commands(request: Request):
         form = await request.form()
-        install = form.get("install_cmd")  # a form without the field leaves it as it is
+        install, build = form.get("install_cmd"), form.get("build_cmd")  # a form without a field leaves it as it is
         container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")),
-                                       None if install is None else str(install))
+                                       None if install is None else str(install), None if build is None else str(build))
         return RedirectResponse(f"/settings?msg={quote('Saved. The next run uses these commands.')}#project", status_code=303)
 
     @app.post("/settings/pokerun")

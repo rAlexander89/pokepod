@@ -80,6 +80,11 @@ PROFILES: dict[str, dict[str, list[str]]] = {
             "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
             "post_comment", "flag_ticket"),
     },
+    # Intake reads a new ticket and records which planners and reviews it needs. It changes nothing else.
+    "intake": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "record_intake"),
+    },
     # The token prediction agent reads and records numbers. It cannot move, comment on or change anything else.
     "estimator": {
         "builtin_tools": ["Read", "Glob", "Grep"],
@@ -95,10 +100,13 @@ PROFILES: dict[str, dict[str, list[str]]] = {
 }
 
 PROFILES["dev"]["allowed_tools"] += _tools("switch_model")
+for _role in ("qa", "dev", "perf_review"):
+    PROFILES[_role]["allowed_tools"] += _tools("run_build")
+PROFILES["staff"]["allowed_tools"] += _tools("set_performance_review")
 
 # Read-only git history (log, blame, show, the branch's commits) for every role but product.
 for _role, _spec in PROFILES.items():
-    if _role not in ("product", "estimator"):  # the prediction agent reads the plan and the code, nothing more
+    if _role not in ("product", "estimator", "intake"):  # the prediction agent reads the plan and the code, nothing more
         _spec["allowed_tools"] += _tools("git_log", "git_blame", "git_show", "git_branch_commits")
 
 # Every role may sign in to the local app as its own bot account and sign out again.

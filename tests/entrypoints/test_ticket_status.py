@@ -190,6 +190,7 @@ def build(tmp_path, stage="ready_for_dev", access=True, jira_status="Ready for d
     c = cfgmod.Config()
     c.set_claude_code_access(access)
     c.agents.plan_for_ready_tickets = plan_first   # most of these pages are about what a ticket that is ready for dev shows
+    c.agents.intake = False  # and likewise past step 0: see test_intake.py
     cfgmod.save(c, cfg)
     return TestClient(create_app(config_path=cfg, db_path=db, webhook_token="t")), db, cfg
 

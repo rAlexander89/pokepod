@@ -15,6 +15,7 @@ from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.execution import AgentRunner, PromptLibrary
 from pokepod.application.delivery import workflow
 from pokepod.application.ports.persistence import AgentRunRepository, UsageLog
+from pokepod.domain.delivery import intake
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import stack_parent
 from pokepod.domain.execution import agent_run
@@ -68,6 +69,7 @@ class AgentRunService:
             self._commands.set_flag(key, "blocked", "harness", str(e))
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
+        task += intake.brief(str(role), intake.route(self._commands.history(key)))
         if self._predictions is not None:  # which model this agent runs on, and what the prediction agent is to do
             try:
                 chosen, extra = self._predictions.starting(role, key), self._predictions.brief(role, key)

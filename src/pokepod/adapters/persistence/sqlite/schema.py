@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -302,6 +303,18 @@ def _step_14(conn: sqlite3.Connection) -> None:
         conn.execute("alter table token_prediction add column telemetry_token text not null default ''")
 
 
+def _step_15(conn: sqlite3.Connection) -> None:
+    """Opening a notice marks it seen. Review alerts raised before notices had links are given one from their words."""
+    if "seen_at" not in [r[1] for r in conn.execute("pragma table_info(notification)")]:
+        conn.execute("alter table notification add column seen_at integer")
+    rows = conn.execute("select id, message from notification where source = 'rAlexander89/pr-review' and href = ''").fetchall()
+    for notice_id, message in (tuple(r) for r in rows):
+        found = re.match(r"A review of ([\w.-]+/[\w.-]+)#(\d+) is ready", message)
+        if found:
+            conn.execute("update notification set href = ?, link_text = 'Open review' where id = ?",
+                         (f"/pr-reviews/for?repo={found[1]}&number={found[2]}", notice_id))
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -317,6 +330,7 @@ CORE = Namespace("core", (
     Step(12, "token_prediction table", _step_12),
     Step(13, "a notice can carry a link", _step_13),
     Step(14, "a prediction holds the token its record is shared with", _step_14),
+    Step(15, "a notice can be seen, and old review alerts get their link", _step_15),
 ))
 
 

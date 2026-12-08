@@ -7,6 +7,7 @@ from enum import StrEnum
 
 class Role(StrEnum):
     """An agent role. Each role has a prompt, a set of tools, and the stages it owns."""
+    INTAKE = "intake"  # step 0: decides which planners a new ticket needs
     PRODUCT = "product"
     STAFF = "staff"
     DEV = "dev"

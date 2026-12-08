@@ -14,6 +14,7 @@ PASS_LABELS = ("one pass", "auto pass")
 _FACE = {role: (initials, tone) for role, initials, _, tone in AGENTS}
 _FACE["pr_agent"] = ("PA", "blue")
 _FACE["estimator"] = ("TP", "blue")
+_FACE["intake"] = ("IN", "sage")
 SHOWN_NEXT = 3
 
 

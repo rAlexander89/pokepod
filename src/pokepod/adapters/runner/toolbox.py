@@ -36,7 +36,8 @@ def _has_conflict_markers(path: Path) -> bool:
 
 class WorktreeToolbox:
     def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = "", home: Path | None = None,
-                 protected: tuple[str, ...] = (), install_cmd: str = ""):
+                 protected: tuple[str, ...] = (), install_cmd: str = "", build_cmd: tuple[str, ...] = ()):
+        self._build_cmd = tuple(build_cmd)
         self._install_cmd = install_cmd
         self._worktree = worktree
         self._key = key
@@ -132,6 +133,28 @@ class WorktreeToolbox:
         if self._worktree is None:
             raise ValueError("no worktree for this run")
         return GitWorkspace(self._worktree).checked_out_change(path)
+
+    def run_build(self) -> dict:
+        """Run the build commands the person set, in order, stopping at the first that fails. The agent chooses none."""
+        if not self._build_cmd:
+            return {"configured": False, "note": "no build command is set (Settings, Tests and app)"}
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        try:
+            deps.ensure(self._worktree, self._install_cmd)
+        except deps.InstallFailed as e:
+            return {"configured": True, "exit_code": 1, "command": "install", "output_tail": str(e)[-4000:]}
+        output = ""
+        for command in self._build_cmd:
+            try:
+                proc = subprocess.run(shlex.split(command), cwd=self._worktree, capture_output=True, text=True,
+                                      timeout=900, check=False)
+                code, output = proc.returncode, (proc.stdout + proc.stderr)[-4000:]
+            except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+                code, output = 1, str(e)[-4000:]
+            if code != 0:
+                return {"configured": True, "exit_code": code, "command": command, "output_tail": output}
+        return {"configured": True, "exit_code": 0, "command": " && ".join(self._build_cmd), "output_tail": output}
 
     def run_tests(self) -> dict:
         if not self._test_cmd or self._worktree is None:

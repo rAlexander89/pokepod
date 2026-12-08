@@ -10,7 +10,7 @@ import json
 from typing import Callable
 
 from pokepod.application.board.tickets import TicketCommands
-from pokepod.application.delivery.plan import PLAN_ROLES
+from pokepod.application.delivery.plan import PLAN_ROLES, plan_authors
 from pokepod.application.ports.board import BoardQueries
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import prediction as rules
@@ -174,7 +174,8 @@ class Predictions:
 
     def _plan_at(self, key: str) -> int:
         detail = self._queries.ticket_detail(key) or {"comments": []}
-        return max((c.get("created_at") or 0 for c in detail["comments"] if c.get("author") in PLAN_ROLES), default=0)
+        authors = plan_authors(detail["comments"])
+        return max((c.get("created_at") or 0 for c in detail["comments"] if c.get("author") in authors), default=0)
 
     def needs_prediction(self, key: str) -> bool:
         """A finished plan with no prediction for it: waiting for approval, or on its way to dev when nobody approves."""

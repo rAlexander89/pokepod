@@ -50,6 +50,11 @@ def list_page(drafts: list[dict], *, status: str, problem: str, message: str, of
     return _page("Pull request reviews", body)
 
 
+def gone() -> str:
+    return _page("Review not here", "<div class='page-head'><div><h1>This review is not here any more</h1>"
+                 "<p class='muted'>The draft was removed. <a href='/pr-reviews'>See the reviews that are waiting</a></p></div></div>")
+
+
 def _finding(i: int, f: dict, editable: bool) -> str:
     if not editable:
         return f"<div class='finding'><b>{'Blocking' if f['blocking'] else 'Non-blocking'}</b> {escape(f['body'])}</div>"

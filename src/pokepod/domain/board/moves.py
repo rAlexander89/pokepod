@@ -23,6 +23,13 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Actor.HARNESS, Stage.READY_FOR_DEV, Stage.PLAN_REVIEW),  # product and staff already looked: a person approves the plan
     (Role.STAFF, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # product and staff agree: a person approves the plan
     (Role.STAFF, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # only when plan approval is switched off (see RunTools)
+    (Role.PRODUCT, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # only when intake skipped staff (see RunTools)
+    (Role.PRODUCT, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # the same, with plan approval off
+    (Role.PR_REVIEW, Stage.PR_OPEN, Stage.READY_FOR_QA),  # no performance review on this ticket
+    (Role.PR_REVIEW, Stage.PR_IN_REVIEW, Stage.READY_FOR_QA),
+    (Actor.HARNESS, Stage.PR_OPEN, Stage.READY_FOR_QA),
+    (Actor.HARNESS, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # intake skipped both planners: its note is the plan
+    (Actor.HARNESS, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # the same, with plan approval off
     (Actor.HARNESS, Stage.BACKLOG, Stage.IN_REFINEMENT),
     (Actor.HARNESS, Stage.IN_DEV, Stage.READY_FOR_DEV),
     (Actor.HARNESS, Stage.PR_OPEN, Stage.READY_FOR_DEV),

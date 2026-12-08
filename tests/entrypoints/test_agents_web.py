@@ -12,7 +12,9 @@ def client(tmp_path):
     with board_over(db) as b:
         sync(b.conn, payload(tickets=[ticket("ABC-1", status="Ready for dev")]))
     cfg = tmp_path / "workflow.json"
-    cfgmod.save(cfgmod.Config(), cfg)
+    config = cfgmod.Config()
+    config.agents.intake = False  # these pages are about the steps after step 0: see test_intake.py
+    cfgmod.save(config, cfg)
     app = create_app(config_path=cfg, db_path=db, webhook_token="t")
     return TestClient(app)
 

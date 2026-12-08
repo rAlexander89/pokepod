@@ -23,6 +23,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -303,7 +304,8 @@ class Session:
         registry = container.plugins.registry
         self.tickets = TicketCommands(
             lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events,
-            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish)
+            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish,
+            on_flag=container.announce_flag)
         self.queries = SqliteBoardQueries(conn)
         self.pause = SqlitePauseState(conn)
         self.agent_runs = SqliteAgentRuns(conn)
@@ -362,6 +364,7 @@ class Session:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
                                runs=self.agent_runs, workspace=self._workspace(s),
                                plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval,
+                               intake=s.intake,
                                automation=s.automation)
 
     def forge_for_url(self, url: str) -> Forge:
@@ -433,6 +436,7 @@ class Session:
         protected = (str(self._c.db_path), str(self._c.config_path))
         return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
                                   tests=ShellTestRunner(s.runs_dir, protected), notices=self._c._notice_log, install_cmd=s.install_cmd,
+                                  build_cmd=s.build_cmd,
                                   approval=s.pokerun_approval, clock=self._c.clock, browser=self._pokerun_browser(s))
 
     def _pokerun_browser(self, s: Settings) -> PokeRunBrowser | None:
@@ -598,7 +602,7 @@ def _limits(c) -> Limits:
     total, per_role, _ = concurrency.vet(c.agents.max_concurrent_runs, c.agents.max_concurrent)
     marked = bool(c.repos) and all(r.name in set(c.agents.parallel_safe_repos) for r in c.repos)
     # no test command, no app to start and no allowed commands (run_command can run tests too): nothing to collide on
-    nothing_shared = not (_test_command(c) or _app_command(c) or c.agents.commands)
+    nothing_shared = not (_test_command(c) or c.agents.build_cmd or _app_command(c) or c.agents.commands)
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
@@ -699,10 +703,10 @@ class Container:
         self.save_config(c)
 
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
-                             install_cmd: str | None = None) -> None:
+                             install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
         """Save the test and app commands. The next run reads them, so no restart is needed."""
         c = self.config()
-        c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd)
+        c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd, build_cmd)
         self.save_config(c)
 
     def project_commands(self) -> dict:
@@ -711,8 +715,14 @@ class Container:
         a = c.agents
         typed = "" if a.test_cmd.strip() in find_tests.UNSET else a.test_cmd
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
+                "build_cmd": "\n".join(build_commands(a.build_cmd)),
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
                 "app_found": _found(c, find_tests.app), "app_cmd": a.app_cmd, "app_url": a.app_url}
+
+    def set_intake(self, enabled: bool) -> None:
+        c = self.config()
+        c.set_intake(enabled)
+        self.save_config(c)
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
@@ -794,6 +804,20 @@ class Container:
         self._set_commands(role, have + new)
         return len(new)
 
+    def announce_flag(self, key: str, flag: str, actor: str, reason: str) -> None:
+        """Tell the person a ticket needs them; take the alert away once it no longer does. A flag they set themselves
+        is no news to them."""
+        if flag != "needs-human":
+            return
+        try:
+            if not reason:
+                self._notice_log.resolve_ticket_run("needs you", key)
+            elif actor != "user":
+                self._notice_log.raise_notice("error", "needs you", f"{key} needs your input: {reason.strip()[:300]}",
+                                              ticket=key)
+        except Exception:
+            pass  # an alert never stops the work that raised it
+
     def check_merges(self) -> list[tuple[str, str]]:
         """Read the tickets' pull requests and settle the merged and closed ones. Bookkeeping: no model is called, and it
         runs whether or not work is paused. What happened, and when it was last looked at, is kept for the pages."""
@@ -824,10 +848,11 @@ class Container:
         c = self.config()
         return Settings(
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
-            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c),
+            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
+            intake=c.agents.intake is True,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
             usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
@@ -889,9 +914,9 @@ class Container:
 
     @staticmethod
     def run_toolbox(*, worktree, key: str, test_cmd: str = "", home=None, protected: tuple[str, ...] = (),
-                    install_cmd: str = "") -> WorktreeToolbox:
+                    install_cmd: str = "", build_cmd: tuple = ()) -> WorktreeToolbox:
         return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd, home=home, protected=protected,
-                               install_cmd=install_cmd)
+                               install_cmd=install_cmd, build_cmd=build_cmd)
 
     @staticmethod
     def app_session(**settings) -> LocalAppSession:
@@ -1028,5 +1053,9 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_agent("estimator", key)
 
+        def intake(key: str) -> None:
+            with self.session() as session:
+                session.passes(s).run_agent("intake", key)
+
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, pokerun=pokerun, explain=explain)
+                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake)

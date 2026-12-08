@@ -25,6 +25,7 @@ class Settings:
     repos: tuple[RepoSettings, ...] = ()
     runs_dir: Path = Path("pokepod-runs")
     test_cmd: str = ""
+    build_cmd: tuple[str, ...] = ()  # run in order by the build tool and the PokeRun
     install_cmd: str = ""  # for the PokeRun's checkout; "" when there is nothing to install
     app_cmd: str = ""
     app_url: str = ""
@@ -33,6 +34,7 @@ class Settings:
     claude_code_access: bool = False
     automation: Automation = Automation()  # which steps the loop starts by itself; nothing, unless a person chose
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
+    intake: bool = True  # step 0: an agent decides which planners each new ticket needs
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
     plan_model_rotation: bool = True  # staff's planning model changes from ticket to ticket

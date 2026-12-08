@@ -88,3 +88,5 @@ assignee: <dev agent id, if assigned>
 points: <n>
 artifacts: [<ticket keys or document links>]
 ```
+
+**Performance review.** Once you have a plan, call `set_performance_review(needed, reason)`. Not needed for copy, styles, configuration, tests, docs or a fix off any busy path. Needed for database queries, request handlers, loops over data that can grow, long lists, caching or concurrency. When unsure, it is needed.

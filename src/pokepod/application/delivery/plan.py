@@ -16,6 +16,11 @@ from pokepod.domain.board.errors import BoardError
 
 PLAN_APPROVED = "plan_approved"   # a note: who approved, when, and which plan (the time of its newest comment)
 PLAN_ROLES = ("product", "staff")
+
+
+def plan_authors(comments) -> tuple[str, ...]:
+    """Whose comments make up the plan: the planners', or intake's when it skipped them both."""
+    return PLAN_ROLES if any(c.get("author") in PLAN_ROLES for c in comments) else ("intake",)
 # What an agent says when it could not check something. A plan with one of these is incomplete, and the person is told.
 LIMITATION = re.compile(r"could not (?:open|read|access|check|verify|find|load)|couldn'?t (?:open|read|access|check)|"
                         r"cannot (?:open|read|access)|unable to (?:open|read|access)|not checked|unchecked|"
@@ -45,11 +50,12 @@ class PlanReview:
         if detail is None:
             raise PlanBlocked(f"no ticket {key}")
         newest = {}
+        authors = plan_authors(detail["comments"])
         for c in detail["comments"]:  # oldest first
-            if c.get("author") in PLAN_ROLES and (c.get("body") or "").strip():
+            if c.get("author") in authors and (c.get("body") or "").strip():
                 newest[c["author"]] = c
         comments = [{"role": r, "body": newest[r]["body"], "at": newest[r].get("created_at") or newest[r].get("at") or 0,
-                     "limitations": limitations(newest[r]["body"])} for r in PLAN_ROLES if r in newest]
+                     "limitations": limitations(newest[r]["body"])} for r in authors if r in newest]
         return {"key": key, "comments": comments, "acceptance": detail["ticket"].get("acceptance") or "",
                 "limitations": [(c["role"], s) for c in comments for s in c["limitations"]],
                 "plan_at": max((c["at"] for c in comments), default=0)}

@@ -6,12 +6,16 @@ worktree through the Toolbox, and the app through the AppSession.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.execution import AppSession, Toolbox
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
+from pokepod.domain.board.events import BUILD_NOTE
+from pokepod.domain.delivery import intake
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
@@ -71,7 +75,11 @@ class RunTools:
                 raise ValueError(f"triage has already sent this ticket back {used} times (the limit is "
                                  f"{agent_run.MAX_TRIAGE_MOVES}); leave your diagnosis and flag it needs-human")
         out = {}
-        if str(self.role) == "staff" and stage == "ready_for_dev" and self._plan_approval:
+        if str(self.role) == "product" and stage in ("plan_review", "ready_for_dev"):
+            planned = intake.route(self._commands.history(self.key))
+            if not planned or planned["staff"]:
+                raise PermissionError("Staff reviews this ticket: leave your criteria for Staff instead of moving it")
+        if str(self.role) in ("staff", "product") and stage == "ready_for_dev" and self._plan_approval:
             # Staff's plan is not final: a person approves it first. An old prompt that says ready_for_dev lands here too.
             stage, out = "plan_review", {"note": "plan approval is on: the ticket waits in plan_review for a person to "
                                                  "approve the plan before dev starts"}
@@ -83,6 +91,41 @@ class RunTools:
         if stage == "plan_review":
             self._notify(f"{self.key}: the plan is ready for you to approve", "plan_review")
         return {"moved_to": stage, **out}
+
+    def set_performance_review(self, needed: bool, reason: str) -> dict:
+        """Staff, having planned the work, says whether it gets a performance review."""
+        if str(self.role) != "staff":
+            raise PermissionError("only Staff may do that after intake")
+        if not str(reason).strip():
+            raise ValueError("say why")
+        self._commands.record_note(self.key, self.role, PERF_NOTE, "yes" if needed else "no")
+        self._commands.add_comment(self.key, self.role,
+                                   f"Performance review {'needed' if needed else 'not needed'}: {str(reason).strip()[:600]}")
+        return {"performance_review": bool(needed)}
+
+    def record_intake(self, product: bool, staff: bool, note: str, performance_review: bool = True) -> dict:
+        """Intake's decision. With both planners skipped its note is the plan, and the ticket goes to be approved."""
+        if str(self.role) != "intake":
+            raise PermissionError("only the intake agent may do that")
+        if not str(note).strip():
+            raise ValueError("say why, or with both planners skipped, write the plan")
+        if any(e.kind == intake.NOTE for e in self._commands.history(self.key)):
+            raise ValueError("this ticket has already been through intake")
+        self._commands.record_note(self.key, "intake", intake.NOTE, intake.encode(product, staff, str(note)))
+        self._commands.record_note(self.key, "intake", PERF_NOTE, "yes" if performance_review else "no")
+        if product or staff:
+            return {"planners": [n for n, needed in (("product", product), ("staff", staff)) if needed]}
+        self._commands.add_comment(self.key, "intake", str(note).strip())
+        stage = str(self._commands.get(self.key).stage)
+        if stage == "backlog":
+            self._commands.move_stage(self.key, "in_refinement", "harness", "in the active sprint")
+            stage = "in_refinement"
+        to = "plan_review" if self._plan_approval else "ready_for_dev"
+        if stage != to:
+            self._commands.move_stage(self.key, to, "harness", "intake: no planning needed")
+        if to == "plan_review":
+            self._notify(f"{self.key}: no planning needed. Approve the plan to start Dev.", "plan_review")
+        return {"planners": [], "moved_to": to}
 
     def link_blocking(self, prerequisite: str, reason: str) -> dict:
         self._commands.add_block(prerequisite, self.key, self.role, reason)
@@ -163,7 +206,11 @@ class RunTools:
         head = self._toolbox.head()
         self._commands.record_approval(self.key, self.role, head)
         stage = self._commands.get(self.key).stage
-        if self.role == "pr_review" and stage in ("pr_open", "pr_in_review"):
+        if self.role == "pr_review" and stage in ("pr_open", "pr_in_review") and not perf_review_needed(
+                self._commands.history(self.key)):
+            self._commands.move_stage(self.key, "ready_for_qa", self.role,
+                                      f"PR review approved at {head[:8]}; no performance review for this ticket")
+        elif self.role == "pr_review" and stage in ("pr_open", "pr_in_review"):
             self._commands.move_stage(self.key, "ready_for_perf_review", self.role,
                                       f"PR review approved at {head[:8]}")
         if self.role == "perf_review" and stage == "ready_for_perf_review":
@@ -214,6 +261,20 @@ class RunTools:
 
     def run_tests(self) -> dict:
         return self._toolbox.run_tests()
+
+    def run_build(self) -> dict:
+        """Build the project, and write down on the ticket that it was built, and whether it worked."""
+        if str(self.role) not in ("qa", "dev", "perf_review"):
+            raise PermissionError("only QA, Dev and the performance review build the project")
+        ran = self._toolbox.run_build()
+        if ran["configured"]:
+            try:
+                head = self._toolbox.head()
+            except ValueError:
+                head = ""
+            self._commands.record_note(self.key, self.role, BUILD_NOTE, json.dumps(
+                {"ok": ran["exit_code"] == 0, "command": ran["command"], "head": head}))
+        return ran
 
     def commit(self, message: str) -> dict:
         return {"commit": self._toolbox.commit(message)}

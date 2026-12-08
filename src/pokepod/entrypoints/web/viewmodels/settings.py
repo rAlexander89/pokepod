@@ -26,6 +26,7 @@ class SettingsViewModel(ViewModel):
     project: dict = field(default_factory=dict)  # how to test and start the repo: test_cmd, app_cmd, app_url
     pokerun_approval: bool = False  # each PokeRun plan waits for a person
     rotation_on: bool = True  # staff's planning model changes from ticket to ticket
+    intake_on: bool = True
     prediction_on: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""
     pokerun_explain: str = ""
@@ -66,6 +67,7 @@ class SettingsViewModel(ViewModel):
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container), automation=_automation(container),
                    project=container.project_commands(),
+                   intake_on=container.settings().intake,
                    prediction_on=container.settings().usage_prediction,
                    rotation_on=container.settings().plan_model_rotation,
                    telemetry_consent=container.settings().telemetry_consent,

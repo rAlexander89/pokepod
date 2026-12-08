@@ -14,9 +14,10 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.delivery import pipeline as rules, intake
 from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
+from pokepod.domain.board.events import perf_review_needed
 from pokepod.domain.delivery import plan_gate, review
 from pokepod.domain.execution import run_history
 from pokepod.domain.delivery.roles import (
@@ -28,9 +29,10 @@ HARNESS = "harness"
 
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
-                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True,
+                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True, intake: bool = False,
                  plan_approval: bool = True, automation: Automation | None = None):
         self._automation = automation  # only to explain why a ticket waits; a pass is planned with what it is given
+        self._intake = intake
         self._plan_first = plan_for_ready_tickets  # a ticket Jira marks Ready for Dev is planned here before dev
         self._plan_approval = plan_approval
         self._commands = commands
@@ -109,7 +111,8 @@ class PipelineService:
         head = self._workspace.branch_head(key)
         if head is None:
             return rules.AdvanceFacts(stage)
-        return rules.AdvanceFacts(stage, head=head, approved_at_head=frozenset(self._commands.approvals_at(key, head)))
+        return rules.AdvanceFacts(stage, head=head, approved_at_head=frozenset(self._commands.approvals_at(key, head)),
+                                  perf_review=perf_review_needed(self._commands.history(key)))
 
     # --- one pass ---------------------------------------------------------------------------
 
@@ -252,11 +255,45 @@ class PipelineService:
             awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
         )
 
+    # --- intake: step 0 -----------------------------------------------------------------------
+
+    def awaiting_intake(self, key: str, stage: str | None = None) -> bool:
+        """A ticket nobody has worked on yet, which intake has not decided about: no planner starts before it has. After
+        three runs without a decision it steps aside."""
+        if not self._intake:
+            return False
+        if stage is None:
+            row = self._queries.pipeline_row(key)
+            stage = row["stage"] if row else None
+        if stage not in intake.STAGES or self._ended(key):
+            return False
+        history = self._commands.history(key)
+        if any(e.kind in (intake.NOTE, "plan_approved", "pr") for e in history):
+            return False
+        runs = self._runs.runs_for(key)
+        if any(str(r.role) != "intake" for r in runs) or len(runs) >= 3:
+            return False
+        detail = self._queries.ticket_detail(key) or {"comments": []}
+        return not any(c.get("author") in ("product", "staff") for c in detail["comments"])
+
+    def next_intake(self) -> str | None:
+        """The ticket intake should look at now: new, in the active sprint and not flagged. One at a time."""
+        if not self._intake or self._pause.is_paused():
+            return None
+        return next((r["key"] for r in self._queries.pipeline_rows()
+                     if r["sprint_state"] == "active" and not r["flags"] and self.awaiting_intake(r["key"], r["stage"])), None)
+
+    def planners(self, key: str) -> dict | None:
+        """What intake decided for this ticket, or None."""
+        return intake.route(self._commands.history(key))
+
     def refinement_role(self, key: str) -> str:
         """Whose turn it is in refinement: product goes first, then staff, and so on. A run that failed said nothing, so it
         is still that role's turn (the limit on failures in a row stops a run that keeps failing)."""
+        if self.awaiting_intake(key):
+            return "intake"
         done = [r for r in self._work_runs(key) if not r.failed]
-        return next_refinement_role(run_history.last_role_at(done, "in_refinement"))
+        return intake.turn(self.planners(key), str(next_refinement_role(run_history.last_role_at(done, "in_refinement"))))
 
     def _finished_and_unchanged(self, key: str, stage: str) -> bool:
         """True when the last run in this stage succeeded and nothing has happened to the ticket since.
@@ -276,6 +313,8 @@ class PipelineService:
         if row is None or row["stage"] is None:
             return None
         stage = row["stage"]
+        if self.awaiting_intake(key, stage):
+            return "intake"
         if stage in REFINEMENT_STAGES:
             return self.refinement_role(key)
         if stage in PR_AGENT_STAGES:

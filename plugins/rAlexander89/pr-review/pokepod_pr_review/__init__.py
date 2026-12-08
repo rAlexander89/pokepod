@@ -85,8 +85,12 @@ class Plugin:
         def draft_screen(draft_id: int, msg: str = "") -> HTMLResponse:
             draft = store.get(draft_id)
             if draft is None:
-                return HTMLResponse("no such review", status_code=404)
+                return HTMLResponse(pages.gone(), status_code=404)
             return HTMLResponse(pages.draft_page(draft, msg))
+
+        def draft_for(repo: str = "", number: int = 0):  # where an alert from before alerts had links leads
+            draft = store.latest(repo, number)
+            return back(f"/pr-reviews/{draft['id']}") if draft else HTMLResponse(pages.gone(), status_code=404)
 
         def check_now():
             if host.paused():
@@ -122,6 +126,7 @@ class Plugin:
         host.screen("/pr-reviews", list_screen, tab="Reviews", badge=lambda: len(store.with_status("pending")))
         host.route("/pr-reviews/check", check_now, methods=("POST",))
         host.route("/pr-reviews/cost-seen", cost_seen, methods=("POST",))
+        host.route("/pr-reviews/for", draft_for, methods=("GET",))
         host.route("/pr-reviews/{draft_id}", draft_screen, methods=("GET",))
         host.route("/pr-reviews/{draft_id}", decide, methods=("POST",))
         host.settings_box(
