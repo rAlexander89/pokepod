@@ -14,7 +14,9 @@ STYLE = """<style>
 .prr .finding{border:1px solid #cfc6e6;border-radius:10px;padding:10px;margin:6px 0;background:#fff;font:13px/1.5 system-ui}
 .prr textarea{width:100%;box-sizing:border-box;font:13px/1.5 system-ui;padding:8px}
 .prr details{margin:0 0 12px}.prr summary{cursor:pointer;font-weight:600}
-.prr .choose label{margin-right:18px}
+.prr .choose label{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.prr .choose input{margin:0}
+.plugin-page .prr .finding textarea{min-height:0}
 </style>"""
 
 

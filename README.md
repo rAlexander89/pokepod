@@ -197,8 +197,9 @@ code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address,
 The `pr-review` plugin drafts reviews of other people's pull requests in your linked GitHub repos, so you can review
 faster. It is off until you turn it on in **Settings, Pull request reviews**.
 
-While the app is running, between 7:00 and 18:00 (this machine's time, every day), it checks every 7 minutes for open
-pull requests where:
+While the app is running, it checks for open pull requests during the hours you set. It starts at every 7 minutes
+between 7:00 and 18:00 (this machine's time, every day); change the hours and the minutes in the same settings box. It
+looks for pull requests where:
 
 - your review was requested, directly or through a team;
 - your review was requested again after you reviewed; or
@@ -289,7 +290,7 @@ Only the app's own pages can change anything; requests from other websites are r
 
 Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
 Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
-same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), set your repo's test command under **Tests and app** (or `pokepod config set agents.test_cmd "npm test"`), then connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
+same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), check the test command under **Tests and app**, then connect Jira. Pokepod finds it in your first linked repo (a `test` target in a Makefile, a `test` script in `package.json`, pytest, Go, Rust, Elixir, Gradle, Maven or RSpec); type your own there, or run `pokepod config set agents.test_cmd "npm test"`, if it should be something else. Then use **Sync from Jira** and **Run a pass** on the Board.
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
@@ -392,11 +393,12 @@ and which plugins are on. Credentials are never written to it.
 
 ## Automation: what runs by itself
 
-By default nothing does: you press **Run** or **Run a pass**. **Settings, Automation** chooses, per step, what the loop may
+A new install starts on **Autopilot between my decisions**. **Settings, Automation** chooses, per step, what the loop may
 start on its own. Every automatic run spends your tokens.
 
-- **Manual** (the default): nothing starts by itself.
-- **Autopilot between my decisions**: you start research, approve the plan and press Dispatch. Dev, the PR and performance
+- **Manual**: nothing starts by itself; you press **Run** or **Run a pass**. An install from before autopilot was the
+  default stays on what it had.
+- **Autopilot between my decisions** (the default): you start research, approve the plan and press Dispatch. Dev, the PR and performance
   reviews, QA, the PokeRun, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
   start research, product and staff take their turns until the plan is ready. Triage stays manual, so a flag stays yours.
 - **Custom**: tick each step.

@@ -119,6 +119,22 @@ def test_off_until_turned_on_then_every_seven_minutes_between_seven_and_six(tmp_
         assert w.github.looked == expected, (hour, minute)
 
 
+def test_the_checks_follow_the_hours_and_minutes_you_set(tmp_path):
+    w = World(tmp_path)
+    w.watch(start_hour="9", end_hour="17", minutes="15")
+    for hour, expected in ((8, 0), (9, 1), (16, 2), (17, 2)):
+        w.now = datetime(2026, 12, 7, hour, 0).timestamp()
+        w.reviewer.last_check = 0
+        w.tick()
+        assert w.github.looked == expected, hour
+    for minute, expected in ((0, 3), (14, 3), (15, 4)):
+        w.now = datetime(2026, 12, 8, 10, minute).timestamp()
+        if minute == 0:
+            w.reviewer.last_check = 0
+        w.tick()
+        assert w.github.looked == expected, minute
+
+
 def test_nothing_starts_while_work_is_paused(tmp_path):
     w = World(tmp_path)
     w.watch()
