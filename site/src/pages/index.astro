@@ -19,22 +19,22 @@ pokepod init --root ~/code`;
 
 // who holds the ticket at each step: "you" steps are the two the whole page is about
 const path = [
-  { who: "agents", title: "Plan", text: "Two agents read the ticket and every comment, then agree on a plan." },
-  { who: "you", title: "Call one: approve the plan", text: "No code until you say yes. Not right? Send it back with a note." },
-  { who: "agents", title: "Build", text: "Dev writes the code on its own branch. Your checkout stays as you left it." },
-  { who: "agents", title: "Review", text: "Code review, performance review and QA each check it, and send it back until it passes." },
-  { who: "agents", title: "Catch clashes early", text: "A ticket can pass on its own and still break another. Pokepod combines your finished tickets on a local branch, never pushed, and runs your tests on the result." },
-  { who: "you", title: "Call two: dispatch the pull request", text: "Press Dispatch. This is when your code reaches your team." },
-  { who: "team", title: "Your team merges", text: "A normal pull request, reviewed the usual way." },
+  { who: "agents", title: "Plan", text: "Two agents read the ticket and agree on a plan." },
+  { who: "you", title: "Call one: approve the plan", text: "No code until you say yes." },
+  { who: "agents", title: "Build", text: "Dev codes on a pp- branch. Your checkout stays untouched." },
+  { who: "agents", title: "Review", text: "Code review, performance review and QA, until it passes." },
+  { who: "agents", title: "Catch clashes early", text: "Finished tickets are combined locally and your tests run on the result." },
+  { who: "you", title: "Call two: dispatch the PR", text: "Only now does your code reach your team." },
+  { who: "team", title: "Your team merges", text: "Pokepod never merges or deploys." },
 ];
 ---
 <Base title="Pocket Pod: approve the plan and let the agents rip"
-  description="Works between Jira's Ready for dev and In review, without changing how your team works. Agents on your machine plan, build, review and test your tickets. Open source.">
+  description="A technical pod on your machine that takes your tickets from Ready for dev to In review. Open source.">
   <section class="hero">
     <div class="wrap">
       <h1>Approve the plan and let the agents rip!</h1>
-      <p class="lead">Pokepod is a technical pod on your machine. They work your tickets in their own space, so your
-        team's work isn't touched. You approve the plan and the PR, and answer their questions.</p>
+      <p class="lead">Pokepod is a technical pod on your machine. They work your tickets in your space, not your
+        team's. You approve the plan and the PR, and answer their questions.</p>
       <div class="actions">
         <a class="button" href="#install">Install it</a>
         <a class="button quiet" href={repo}>Get it on GitHub</a>
@@ -59,55 +59,41 @@ const path = [
       <li class="status edge">In review</li>
       <li class="status">Done</li>
     </ol>
-    <p class="keeps">Same board. Same code review. Same release process. Your team gets an ordinary pull request from you.</p>
-  </section>
-
-  <section class="wrap" id="what">
-    <h2>A full team, just for your tickets</h2>
-    <div class="facts">
-      <div><h3>The agents do the work</h3><p>Plan, code, review, test, write the pull request. Each job has its own agent.</p></div>
-      <div><h3>You make two calls</h3><p><b>Approve the plan</b> before any code is written. <b>Dispatch the pull request</b> before anything reaches your team. Got a question for you? The ticket says so and waits.</p></div>
-      <div><h3>It runs on your machine</h3><p>An open-source command line tool with a board in your browser. Your data is a file on your disk.</p></div>
-    </div>
   </section>
 
   <section class="wrap" id="pod">
-    <h2>Why a pod? The work gets its own space.</h2>
-    <p>Your tickets go in. A pull request comes out, when you say so. That is Pocket Pod, pokepod for short.</p>
+    <h2>Inside the pod</h2>
+    <p>Pocket Pod, pokepod for short, has its own Jira-style board and its own pull request review.</p>
     <div class="flow">
-      <div class="outside"><b>Your team's board</b><span>Pokepod pulls in the tickets assigned to you, and only those</span></div>
+      <div class="outside"><b>Your team's board</b><span>Your assigned tickets, nothing else</span></div>
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
       <div class="pod">
         <b>Your pod, on your machine</b>
-        <p>The agents have their own Jira-style board and their own pull request review. They plan, sort and review the
-          work in there, so the back and forth stays with you instead of spilling into your team's tools.</p>
         <div class="systems">
           <div>
             <h3>Its own board</h3>
             <ul>
-              <li>Each ticket is copied here from your team's board, comments and all</li>
-              <li>Agents plan it and discuss it in their own comments</li>
-              <li>They move it from stage to stage, or send it back</li>
-              <li>Anything that needs you is flagged and waits</li>
+              <li>Tickets are copied in, comments and all</li>
+              <li>Agents plan, discuss and move them</li>
+              <li>What needs you gets flagged</li>
             </ul>
           </div>
           <div>
             <h3>Its own pull request review</h3>
             <ul>
-              <li>Bot reviewers read the diff of every branch</li>
-              <li>They approve it, or send it back with reasons</li>
-              <li>All of them pass the same commit before you can dispatch it</li>
+              <li>Bots read every diff</li>
+              <li>They approve it or send it back</li>
+              <li>All must pass the same commit</li>
             </ul>
           </div>
         </div>
-        <p class="ground">Their comments and reviews are never posted to your team's Jira. The code sits on local{" "}
-          <code>pp-&lt;KEY&gt;</code> branches, in worktrees outside your checkout, until you dispatch it.</p>
+        <p class="ground">None of their discussion is posted to your team's Jira.</p>
       </div>
       <svg class="arrow" viewBox="0 0 40 16" aria-hidden="true"><path d="M1 8h36M30 2l7 6-7 6" /></svg>
-      <div class="outside"><b>Your team's repository</b><span>One pull request, when you press Dispatch</span></div>
+      <div class="outside"><b>Your team's repository</b><span>One pull request, when you dispatch it</span></div>
     </div>
-    <p class="honest">A pod, not a vault. Branches and folders keep the work apart; it is not a container or a virtual
-      machine, and agents and tests run as you. What the agents read is sent to Claude. Pocket Pod never merges or deploys.</p>
+    <p class="honest">A pod, not a vault: this is separation by branch and folder, not a container. Agents and tests run
+      as you, and what the agents read is sent to Claude.</p>
   </section>
 
   <section class="wrap" id="path">
@@ -125,8 +111,7 @@ const path = [
 
   <section class="wrap" id="telemetry">
     <h2>Make the agents better. Keep your code.</h2>
-    <p>Say yes, and each finished ticket sends a few facts: the kind of work, the models used, the tokens spent. We use
-      them to improve the harness and the agents. Sharing is optional, and off until you turn it on.</p>
+    <p>Optional, and off until you say yes: each finished ticket sends us the kind of work, the models and the tokens.</p>
     <div class="compare">
       <div class="mine">
         <h3>Stays with you</h3>
@@ -141,16 +126,15 @@ const path = [
         <pre tabindex="0" aria-label="Example telemetry record"><code>{record}</code></pre>
       </div>
     </div>
-    <p class="note">The issue and the commit are real, from Pocket Pod's own repository. The models and token counts are an
-      example. <a href="/privacy">Everything about sharing and what the server keeps</a>.</p>
+    <p class="note">Real issue and commit from this project; example numbers. <a href="/privacy">What we send and keep</a>.</p>
   </section>
 
   <section class="wrap install" id="install">
     <div>
       <h2>Run it today</h2>
-      <p>You need Python 3.11 or newer, git 2.38 or newer, <a href="https://claude.com/claude-code">Claude Code</a> signed
-        in, and the Atlassian MCP connected, to read your tickets.</p>
-      <p><a href={`${repo}#run-it`}>Then run it and open the board.</a> Rather not use git? <a href={zip}>Download the ZIP</a>.</p>
+      <p>A command line tool with a board in your browser. You need Python 3.11+, git 2.38+,{" "}
+        <a href="https://claude.com/claude-code">Claude Code</a> signed in, and the Atlassian MCP.</p>
+      <p><a href={`${repo}#run-it`}>How to start it</a> · <a href={zip}>Download the ZIP</a></p>
     </div>
     <div class="code">
       <pre tabindex="0" aria-label="Install commands"><code>{install}</code></pre>
@@ -163,7 +147,6 @@ const path = [
     <p>Stars help other developers find Pocket Pod.</p>
     <div class="actions">
       <a class="button" href={repo}>Star on GitHub</a>
-      <a class="button quiet" href={zip}>Download the ZIP</a>
     </div>
   </section>
 </Base>
@@ -210,7 +193,7 @@ const path = [
   .path li.team { background: var(--sage); border-color: var(--sage); }
   .path li.team p, .path li.team .who { color: var(--sage-ink); }
 
-  #what, #pod, #path, #telemetry { margin-top: 112px; }
+  #pod, #path, #telemetry { margin-top: 112px; }
 
   /* your team's statuses are plain; the one filled block is the stretch pokepod works */
   .lane { list-style: none; margin: 36px 0 18px; padding: 0; display: grid; gap: 8px; align-items: stretch;
@@ -222,11 +205,8 @@ const path = [
   .lane .inside b { font-size: 1.5rem; letter-spacing: -.02em; line-height: 1.2; }
   .lane .inside span { margin-top: 4px; }
   .lane .inside small { color: #cfc9e8; font-size: .82rem; margin-top: 2px; }
-  .keeps { font-weight: 600; }
+
   .sub { font-size: 1.15rem; }
-  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px; margin-top: 32px; }
-  .facts h3 { margin-bottom: 8px; }
-  .facts p { color: var(--muted); }
 
   /* the pod is the one rounded shape with a skin: everything outside it is plain */
   .flow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: center; margin: 36px 0 22px; }
@@ -271,7 +251,7 @@ const path = [
   .code button:hover { background: #2b3150; }
 
   @media (max-width: 860px) {
-    .path li, .facts, .compare, .install, .systems, .lane { grid-template-columns: minmax(0, 1fr); }
+    .path li, .compare, .install, .systems, .lane { grid-template-columns: minmax(0, 1fr); }
     .facts { gap: 12px; }
   }
 </style>
