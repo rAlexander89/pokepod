@@ -26,6 +26,8 @@ def _run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False, timeout=60)
 
 
+_listings: dict[tuple, tuple[str, list[dict]]] = {}  # (runner, repo) -> (ETag, what it answered)
+
 WORKFLOWS_TTL = 60.0  # seconds; a repo's workflows change rarely, and listing them takes one `gh` call per workflow
 _workflows: dict[tuple, tuple[float, list[dict]]] = {}
 
@@ -51,13 +53,23 @@ class GitHub:
         }
 
     def recent_prs(self, repo: str) -> list[dict]:
-        """The repo's pull requests changed most recently, in one request."""
-        proc = self.runner(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "200", "--search", "sort:updated-desc",
-                            "--json", "url,state,mergedAt,headRefName,baseRefName,title"], Path("."))
+        """The repo's pull requests changed most recently, in one request. It carries the last answer's tag, so GitHub
+        answers "unchanged" without spending any of the rate limit."""
+        tag, kept = _listings.get((self.runner, repo), ("", []))
+        argv = ["gh", "api", "-i", f"repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=100"]
+        proc = self.runner(argv + (["-H", f"If-None-Match: {tag}"] if tag else []), Path("."))
+        head, _, body = (proc.stdout or "").replace("\r\n", "\n").partition("\n\n")
+        status = head.split("\n", 1)[0].split()
+        if tag and ((len(status) > 1 and status[1] == "304") or "HTTP 304" in (proc.stderr or "")):
+            return kept  # gh calls "not modified" an error; it is the answer we hoped for
         if proc.returncode != 0:
             raise RuntimeError((proc.stderr or "gh failed").strip()[-200:])
-        return [{"url": p["url"], "state": p["state"], "merged": bool(p.get("mergedAt")), "branch": p.get("headRefName", ""),
-                 "base": p.get("baseRefName", ""), "title": p.get("title", "")} for p in json.loads(proc.stdout or "[]")]
+        found = [{"url": p["html_url"], "state": "OPEN" if p["state"] == "open" else "CLOSED", "merged": bool(p.get("merged_at")),
+                  "branch": (p.get("head") or {}).get("ref", ""), "base": (p.get("base") or {}).get("ref", ""),
+                  "title": p.get("title", "")} for p in json.loads(body or "[]")]
+        fresh = next((line.split(":", 1)[1].strip() for line in head.split("\n") if line.lower().startswith("etag:")), "")
+        _listings[(self.runner, repo)] = (fresh, found)
+        return found
 
     def open_pr(self, repo: str, branch: str, title: str, body: str, base: str = "main") -> str:
         proc = self.runner(["gh", "pr", "create", "--repo", repo, "--base", base, "--head", branch,

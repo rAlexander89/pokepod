@@ -142,6 +142,7 @@ class SprintViewModel(ViewModel):
         from pokepod.entrypoints.web.viewmodels.status import now_cell, role_of_running
         from pokepod.entrypoints.web.viewmodels.prediction import sprint_tokens
         settings = container.settings()
+        container.refresh_stale_jira()  # opening an out-of-date sprint reads Jira again, when no model is needed
         labels = [j["label"] for j in activity.snapshot()["jobs"]]
         with container.session() as s:
             row = next((r for r in s.queries.sprint_rows() if r["id"] == sprint_id), None)

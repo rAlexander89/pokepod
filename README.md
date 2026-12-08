@@ -169,6 +169,18 @@ The rules behind it:
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
+## Polling: what is checked in the background
+
+**Settings, Polling** lists each check with its minutes, an on/off switch, when it last ran and any error. None of them
+calls a model, and they carry on while work is paused.
+
+- **Dispatched pull requests** (every 2 minutes) and **other tickets' pull requests** (every 5): merged ones move their
+  ticket to done, closed ones are flagged, including pull requests you opened yourself. A ticket in review that Jira shows
+  as Released or Done is done too.
+- **Refresh from Jira** (every 30) and **Send queued moves to Jira** (off until you turn it on) need a Jira API token.
+  Without one, Jira is read through Claude when you press **Sync from Jira**.
+- **Pull requests to review**, from the review plugin. Plugins add their own with `Host.poller`.
+
 ## Intake: step 0
 
 Before any planning, the **intake** agent reads each new ticket in the active sprint and decides which planners it needs:

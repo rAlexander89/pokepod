@@ -77,6 +77,8 @@ from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.execution.prediction import Predictions
+from pokepod.application.polling import Poller, Scheduler
+from pokepod.domain.board.stages import STAGES
 from pokepod.application.execution.telemetry import send_pending
 from pokepod.application.delivery.integration import IntegrationService
 from pokepod.application.delivery.pickup import PickupService, RoleGateway
@@ -649,6 +651,7 @@ class Container:
         from pokepod.adapters.persistence.sqlite.notifications import NotificationLog
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.merge_check: dict = {}  # when pull requests were last read, and why not if it failed
+        self._scheduler: Scheduler | None = None
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
         self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
@@ -818,21 +821,108 @@ class Container:
         except Exception:
             pass  # an alert never stops the work that raised it
 
-    def check_merges(self) -> list[tuple[str, str]]:
-        """Read the tickets' pull requests and settle the merged and closed ones. Bookkeeping: no model is called, and it
-        runs whether or not work is paused. What happened, and when it was last looked at, is kept for the pages."""
+    def check_merges(self, tier: str = "") -> list[tuple[str, str]]:
+        """Read the tickets' pull requests and settle the merged and closed ones. `tier` is "dispatched" (pull requests
+        pokepod opened and is waiting on), "others", or "" for both. Bookkeeping: no model is called, and it runs whether
+        or not work is paused. What happened, and when it was last looked at, is kept for the pages."""
         s_ = self.settings()
         if not s_.repos:
             return []
         try:
             with self.session() as s:
                 publish = s.publish(s_)
-                found = publish.settle() + publish.discover()
+                listing, found = publish.listing(), []
+                if tier in ("", "dispatched"):
+                    found += publish.settle(("dispatched",), listing)
+                    for key in s.review_desk().observe():  # new reviewer comments wake the PR agent
+                        self.log.log(f"{key}: new review comments on its pull request")
+                if tier in ("", "others"):
+                    others = tuple(stage for stage in STAGES if stage not in ("dispatched", "done", "backlog"))
+                    found += publish.settle(others, listing) + publish.discover(listing) + publish.settle_released()
         except (RuntimeError, OSError, ValueError) as e:
-            self.merge_check = {"at": self.merge_check.get("at"), "error": str(e)[:200], "tried": self.clock()}
+            self.merge_check = {"at": self.merge_check.get("at"), "error": str(e)[:200]}
             raise
-        self.merge_check = {"at": self.clock(), "error": "", "tried": self.clock()}
+        self.merge_check = {"at": self.clock(), "error": ""}
+        for key, outcome in found:
+            self.log.log({"merged": f"{key}: its pull request was merged: done",
+                          "closed": f"{key}: its pull request was closed without merging: flagged for you",
+                          "surprise": f"{key}: merged outside Pokepod: flagged for you",
+                          "released": f"{key}: Jira shows it released: done",
+                          "reopened": f"{key}: its pull request was reopened"}[outcome])
         return found
+
+    def scheduler(self) -> Scheduler:
+        """Everything checked in the background, built once: the core's checks and what plugins registered."""
+        if self._scheduler is None:
+            built = Scheduler(clock=self.clock)
+            for poller in self._core_pollers():
+                built.add(poller)
+            for p in self.plugins.registry.pollers:
+                built.add(Poller(priority=5, group="github" if "pr-review" in p["name"] else "", **p))
+            self._scheduler = built
+        return self._scheduler
+
+    def _core_pollers(self) -> list[Poller]:
+        def poller(name, label, run, minutes, priority, group="", on=True, unavailable=lambda: ""):
+            def kept(field, otherwise):
+                return (self.config().agents.polling.get(name) or {}).get(field, otherwise)
+
+            def change(**what):
+                c = self.config()
+                c.set_poller(name, **what)
+                self.save_config(c)
+
+            return Poller(name=name, label=label, run=run, priority=priority, group=group, unavailable=unavailable,
+                          minutes=lambda: kept("minutes", minutes() if callable(minutes) else minutes),
+                          set_minutes=lambda value: change(minutes=value),
+                          enabled=lambda: kept("on", on), set_enabled=lambda value: change(on=value))
+
+        def merges(tier):
+            def run() -> str:
+                found = self.check_merges(tier)
+                return f"{len(found)} ticket(s) settled" if found else "nothing new"
+            return run
+
+        def no_repo() -> str:
+            return "" if self.config().repos else "no repo is linked"
+
+        def no_token() -> str:
+            with self.session() as s:
+                client = s.tracker_client()
+            if self.overrides.tracker is not None or (client is not None and client.configured()):
+                return ""
+            return "needs a Jira API token (Settings); without one, Jira is read through Claude when you press Sync"
+
+        def jira_sync() -> str:
+            with self.session() as s:
+                s.jira(self.settings()).sync()
+                released = s.publish(self.settings()).settle_released() if self.config().repos else []
+            return f"synced, {len(released)} released" if released else "synced"
+
+        def jira_send() -> str:
+            with self.session() as s:
+                waiting = len(s.outbox.pending())
+                if waiting:
+                    s.jira(self.settings()).send_queued()
+            return f"sent {waiting} move(s)" if waiting else "nothing waiting"
+
+        return [
+            poller("pr-dispatched", "Dispatched pull requests", merges("dispatched"),
+                   lambda: self.config().agents.github_check_minutes, 0, group="github", unavailable=no_repo),
+            poller("pr-others", "Other tickets' pull requests", merges("others"), 5, 1, group="github", unavailable=no_repo),
+            # writing to the team's Jira on a timer is the person's call: off until they turn it on
+            poller("jira-outbox", "Send queued moves to Jira", jira_send, 5, 2, on=False, unavailable=no_token),
+            poller("jira-sync", "Refresh from Jira", jira_sync, 30, 3, unavailable=no_token),
+        ]
+
+    def set_stale_after(self, hours: int) -> None:
+        c = self.config()
+        c.set_stale_after(hours)
+        self.save_config(c)
+
+    def refresh_stale_jira(self) -> bool:
+        """Someone is looking at old Jira data: read it again, if that needs no model."""
+        return self.freshness()["jira_stale"] and self.scheduler().run_now("jira-sync")
 
     def freshness(self) -> dict:
         """How old the Jira and GitHub data on the pages is, in words, and whether that is too old."""

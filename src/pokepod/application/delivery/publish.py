@@ -253,24 +253,36 @@ class PublishService:
 
     # --- the pull request ended ------------------------------------------------------------------------
 
-    def settle(self) -> list[tuple[str, str]]:
+    def listing(self) -> list[dict]:
+        """The repo's recent pull requests in one request, or [] when this source control cannot list them."""
+        read = getattr(self._target.forge, "recent_prs", None)
+        return read(self._target.project) if read and self._target.hosted and self._target.project else []
+
+    def settle(self, stages: tuple[str, ...] | None = None, listing: list[dict] | None = None) -> list[tuple[str, str]]:
         """Look at every ticket that has a pull request and deal with one that ended, whatever stage the ticket is in:
 
         - merged by the org: work stops at once and the ticket is done; anything in progress is dropped.
         - closed without merging: work stops at once and the ticket is flagged for a person.
         - reopened after a close: the ticket says so; a person clears the flag and it carries on.
 
-        Returns [(key, "merged" | "closed" | "reopened")]. Read-only on the forge."""
+        `stages` limits it to tickets there. A pull request in `listing` is judged from it; others are asked about one by
+        one. Returns [(key, "merged" | "closed" | "reopened")]. Read-only on the forge."""
         with _SETTLING:
-            return self._settle()
+            return self._settle(stages, {p["url"]: p for p in listing or []})
 
-    def _settle(self) -> list[tuple[str, str]]:
+    def _settle(self, stages, listed: dict) -> list[tuple[str, str]]:
         out: list[tuple[str, str]] = []
         for key, stage in sorted(self._queries.stage_by_key().items()):
             url = self._commands.last_note(key, "pr")
-            if not url or stage in ("done", "backlog"):
+            if not url or stage in ("done", "backlog") or (stages is not None and stage not in stages):
                 continue
-            status = getattr(self._prs, "status_now", self._prs.status)(url)  # not a cached answer: a merge stops work now
+            if url in listed:
+                status = {"ok": True, **listed[url]}
+                if status["merged"] and status["base"] != self._workspace.base_branch():
+                    self._merged_elsewhere(key, url, status["base"])
+                    continue
+            else:  # not a cached answer: a merge stops work now
+                status = getattr(self._prs, "status_now", self._prs.status)(url)
             if not status.get("ok"):
                 continue
             was = self._commands.last_note(key, review.ENDED)
@@ -288,21 +300,43 @@ class PublishService:
             out.append((key, outcome))
         return out
 
-    def discover(self) -> list[tuple[str, str]]:
+    def _merged_elsewhere(self, key: str, url: str, base: str) -> None:
+        """Merged, but into another ticket's branch: it has not shipped. Say so once and leave the ticket where it is."""
+        if self._commands.last_note(key, "merged_into") != base:
+            self._commands.record_note(key, HARNESS, "merged_into", base)
+            self._commands.add_comment(key, HARNESS, f"The pull request {url} was merged into {base}, not into "
+                                                     f"{self._workspace.base_branch()}. It is not done until that ships.")
+
+    def settle_released(self) -> list[tuple[str, str]]:
+        """A ticket in review whose Jira status already says Released or Done is done, whether or not its merge has been
+        seen yet. Anywhere earlier it is left alone: Jira may be ahead of work that is still going."""
+        out = []
+        with _SETTLING:
+            for key, stage in sorted(self._queries.stage_by_key().items()):
+                if stage not in hand_opened.SETTLES:
+                    continue
+                status = str(((self._queries.ticket_detail(key) or {}).get("ticket") or {}).get("jira_status") or "")
+                if status.strip().lower() not in ("released", "done"):
+                    continue
+                self._stop_runs(key)
+                self._commands.move_stage(key, "done", HARNESS, f"Jira shows it as {status}")
+                self._commands.add_comment(key, HARNESS, f"Jira shows this ticket as {status}. It is done.")
+                out.append((key, "released"))
+        return out
+
+    def discover(self, listing: list[dict] | None = None) -> list[tuple[str, str]]:
         """Settle tickets whose pull requests a person opened, which `settle` never sees: one list request for the repo.
         Returns [(key, "merged" | "closed" | "surprise")]. Raises RuntimeError when the forge cannot be read."""
         with _SETTLING:
-            return self._discover()
+            return self._discover(listing)
 
-    def _discover(self) -> list[tuple[str, str]]:
-        listing = getattr(self._target.forge, "recent_prs", None)
-        if listing is None or not self._target.hosted or not self._target.project:
-            return []
+    def _discover(self, listing: list[dict] | None) -> list[tuple[str, str]]:
         waiting = {key: stage for key, stage in self._queries.stage_by_key().items()
                    if stage not in ("done", "backlog") and not self._commands.last_note(key, "pr")}
         if not waiting:
             return []
-        prs, main, out = listing(self._target.project), self._workspace.base_branch(), []
+        prs = self.listing() if listing is None else listing
+        main, out = self._workspace.base_branch(), []
         for key, stage in sorted(waiting.items()):
             outcome, url = hand_opened.verdict(key, prs, main)
             if not outcome or self._commands.last_note(key, review.ENDED) in ("merged", "closed"):

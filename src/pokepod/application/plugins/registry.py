@@ -84,6 +84,7 @@ class Registry:
     command_reader: Callable[[], dict] = lambda: {}  # role -> the run_command patterns a person allowed; set by the composition root
     repo_reader: Callable[[], list] = lambda: []  # the linked repos; set by the composition root
     pause_reader: Callable[[], bool] = lambda: True  # set by the composition root; until then nothing starts
+    pollers: list[dict] = field(default_factory=list)  # what each plugin asked the scheduler to run
     completer: Callable[[str, Any], Any] | None = None  # set by the composition root: one completion, no tools
     model_ready: Callable[[], bool] = lambda: False  # set by the composition root: would a completion be answered
     screens: list[Screen] = field(default_factory=list)
@@ -150,6 +151,10 @@ class PluginHost:
 
     def cycle_step(self, step: Callable[[], None], priority: int = 0) -> None:
         self._registry.cycle_steps.append(Hook(int(priority), self._plugin, step))
+
+    def poller(self, id: str, label: str, run: Callable[[], Any], *, minutes, set_minutes, enabled, set_enabled) -> None:
+        self._registry.pollers.append({"name": f"{self._plugin}#{id}", "label": label, "run": run, "minutes": minutes,
+                                       "set_minutes": set_minutes, "enabled": enabled, "set_enabled": set_enabled})
 
     def repos(self) -> list[dict]:
         return [dict(r) for r in self._registry.repo_reader()]
