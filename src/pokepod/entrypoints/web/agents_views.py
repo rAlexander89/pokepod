@@ -85,9 +85,9 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         return RedirectResponse(commands.ticket_url(key, notice), status_code=303)
 
     @app.post("/agents/publish/{key}")
-    def publish_ticket(key: str, confirm: str = Form("")):
+    def publish_ticket(key: str, confirm: str = Form(""), back: str = Form("")):
         commands.publish(key, confirm)
-        return redirect("/agents")
+        return redirect(commands.ticket_url(key, "") if back == "ticket" else "/agents")
 
     @app.post("/agents/refresh/{key}")
     def refresh_ticket(key: str, confirm: str = Form("")):

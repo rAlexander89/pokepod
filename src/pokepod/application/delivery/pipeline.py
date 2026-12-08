@@ -13,6 +13,7 @@ from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
+from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import pipeline as rules
 from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
@@ -226,7 +227,10 @@ class PipelineService:
             work = bool(review.pending(self._commands.last_note(key, review.ITEMS),
                                        self._commands.last_note(key, review.HANDLED)))
         elif stage == "ready_to_dispatch" and not self._commands.last_note(key, "pr"):
-            head = self._workspace.branch_head(key)
+            try:
+                head = self._workspace.branch_head(key)
+            except BoardError:  # no repo linked: there is no branch to write up, and the page must still open
+                head = None
             work = head is not None and review.draft_for(self._commands.last_note(key, review.DRAFT), head) is None
         else:
             work = False

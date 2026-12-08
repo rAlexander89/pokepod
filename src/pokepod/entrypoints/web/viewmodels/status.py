@@ -168,7 +168,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     if (idle or {}).get("wait") == "approval":
         return out("you", idle["why"])
     if stage == "ready_to_dispatch" and not role:
-        return out("you", "Waiting for you: dispatch the pull request." if not pr_url else "Waiting for you: update the pull request.")
+        line = out("you", "Waiting for you: dispatch the pull request." if not pr_url else "Waiting for you: update the pull request.")
+        return {**line, "dispatch": "Update PR" if pr_url else "Dispatch PR"}
     if paused:
         return out("idle", "Nothing is running: work is paused.",
                    why_not="work is paused. Press Resume work on the Board." if role else "", href="/agents", link="Open the Board")
