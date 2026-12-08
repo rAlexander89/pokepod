@@ -19,3 +19,11 @@ create table telemetry (
     payload             text not null
 );
 create index telemetry_by_kind on telemetry (nature, plan_model);
+-- the same record sent again the same day is kept once
+create unique index telemetry_once on telemetry (received_day, payload);
+
+-- how many records were taken each day, to cap what a flood can write
+create table telemetry_day (
+    day      text primary key,
+    accepted integer not null
+);

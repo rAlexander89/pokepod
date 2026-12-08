@@ -9,6 +9,9 @@ interface Env {
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
+// Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
+export const DAILY_CAP = 5000;
+
 const app = new Hono<{ Bindings: Env }>();
 
 app.post(
@@ -24,8 +27,14 @@ app.post(
   async (c) => {
     const body: unknown = await c.req.json().catch(() => null);
     if (!isPayload(body)) return c.json({ error: "not a Pocket Pod telemetry record" }, 400);
+    const today = await c.env.DB.prepare(
+      "insert into telemetry_day (day, accepted) values (date('now'), 1) "
+      + "on conflict (day) do update set accepted = accepted + 1 returning accepted",
+    ).first<{ accepted: number }>();
+    if (!today || today.accepted > DAILY_CAP) return c.json({ error: "try again tomorrow" }, 429);
+    // every value is bound to a placeholder: nothing a sender writes is ever part of the SQL
     await c.env.DB.prepare(
-      "insert into telemetry (received_day, schema_version, nature, area, outcome, plan_model, plan_version, "
+      "insert or ignore into telemetry (received_day, schema_version, nature, area, outcome, plan_model, plan_version, "
       + "plan_length, predicted_dev_model, actual_dev_model, model_switches, sent_back, unmeasured_runs, "
       + "difference_tokens, difference_percent, payload) values (date('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(body.schema, body.nature, body.area, body.outcome, body.plan.model, body.plan.version,

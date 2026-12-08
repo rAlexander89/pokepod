@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import app from "../worker/index.ts";
+import app, { DAILY_CAP } from "../worker/index.ts";
 
 const sample = JSON.parse(readFileSync(new URL("../src/data/sample.json", import.meta.url), "utf8"));
 
-function database() {
+function database(accepted = 0) {
   const rows: unknown[][] = [];
-  return { rows, DB: { prepare: () => ({ bind: (...values: unknown[]) => ({ run: async () => { rows.push(values); } }) }) } };
+  const statements: string[] = [];
+  let today = accepted;
+  const prepare = (sql: string) => {
+    statements.push(sql);
+    return { first: async () => ({ accepted: ++today }), bind: (...values: unknown[]) => ({ run: async () => { rows.push(values); } }) };
+  };
+  return { rows, statements, DB: { prepare } };
 }
 
 const send = (env: object, body: unknown, type = "application/json") =>
@@ -43,4 +49,30 @@ test("only small JSON posts, within the rate limit, and nothing can be read", as
   assert.equal((await send({ ...db, LIMITER: { limit: async () => ({ success: false }) } }, sample.payload)).status, 429);
   assert.equal((await app.request("/v1/telemetry", {}, db)).status, 404);
   assert.equal(db.rows.length, 0);
+});
+
+test("numbers that do not add up are refused", async () => {
+  const db = database();
+  const p = sample.payload;
+  for (const body of [
+    { ...p, difference_tokens: p.difference_tokens + 1 },
+    { ...p, difference_percent: 5000 },
+    { ...p, difference_tokens: null, difference_percent: null },
+    { ...p, predicted: { ...p.predicted, tokens: [] } },
+  ]) assert.equal((await send(db, body)).status, 400);
+  assert.equal(db.rows.length, 0);
+});
+
+test("past the day's cap nothing more is written, and the sender is told to try later", async () => {
+  const db = database(DAILY_CAP);
+  assert.equal((await send(db, sample.payload)).status, 429);
+  assert.equal(db.rows.length, 0);
+});
+
+test("the SQL never changes with what is sent", async () => {
+  const first = database();
+  const second = database();
+  await send(first, sample.payload);
+  await send(second, sample.example.payload);
+  assert.deepEqual(first.statements, second.statements);
 });

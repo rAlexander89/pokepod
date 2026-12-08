@@ -35,4 +35,15 @@ npx wrangler d1 execute pokepod-telemetry --remote --command \
 `src/data/sample.json` is that function's own output: the tests post it, and the privacy page shows it. Change both
 together.
 
-The endpoint takes no key, so anyone can post records that fit the shape. Treat the numbers as estimates, not proof.
+## What protects the endpoint
+
+- **Injection:** only exact fields with fixed words and bounded numbers are accepted, and every value is bound to a
+  placeholder.
+- **Junk:** the differences must match the token counts; bodies over 8 KB are refused.
+- **Spam:** 30 posts a minute per address (approximate, counted per Cloudflare location), identical records kept once a
+  day, and at most `DAILY_CAP` accepted a day.
+- **After deploying,** add the one rate limiting rule the free plan allows (Security, WAF, Rate limiting rules) on the
+  path `/v1/telemetry`.
+
+The endpoint takes no key, because an open-source client cannot keep one. Someone patient can still post believable fake
+records, so treat the numbers as estimates, not proof.

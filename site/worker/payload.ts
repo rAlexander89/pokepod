@@ -58,4 +58,18 @@ const payload = exactly({
   difference_percent: orNull(finite),
 });
 
-export const isPayload = (value: unknown): value is Payload => payload(value);
+// what the over/under is counted in: cache reads are left out, as in the app
+const counted = (rows: Tokens[]) =>
+  rows.reduce((sum, r) => sum + Number(r.new_input) + Number(r.output) + Number(r.cache_write), 0);
+
+/** The numbers have to agree with each other, which junk with the right shape usually does not. */
+function addsUp(p: Payload): boolean {
+  const predicted = counted(p.predicted.tokens);
+  if (predicted <= 0) return false;
+  if (p.outcome === "replaced") return p.difference_tokens === null && p.difference_percent === null;
+  const difference = counted(p.actual.tokens) - predicted;
+  return p.difference_tokens === difference && p.difference_percent !== null
+    && Math.abs(p.difference_percent - (difference * 100) / predicted) <= 0.051;
+}
+
+export const isPayload = (value: unknown): value is Payload => payload(value) && addsUp(value as Payload);
