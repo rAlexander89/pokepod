@@ -34,8 +34,11 @@
   .jarrow { display:none; }
   .mapline { font-size:12px; margin-top:6px; }
   .statusline { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:10px 14px; margin:0 0 10px; border-radius:10px; border:1px solid var(--line); background:var(--panel); font-size:14px; }
-  .statusline.running { border-color:var(--ok); background:var(--ok-bg); } .statusline.you { border-color:var(--warn); background:var(--warn-bg); }
-  .statusline .sl-text { font-weight:600; } .statusline .sl-run { margin:0 0 0 auto; display:flex; align-items:center; gap:8px; } .statusline .sl-why { font-size:12px; }
+  .statusline.running { border-color:var(--chip-pokepod-active-bg); background:var(--chip-pokepod-neutral-bg); } .statusline.you { border-color:var(--warn); background:var(--warn-bg); }
+  .statusline .sl-text { font-weight:600; } .statusline .sl-run { margin:0 0 0 auto; display:flex; align-items:center; gap:8px; } .statusline .sl-why { font-size:12px; flex:0 0 100%; text-align:right; }
+  .statusline .sl-result { flex:0 0 100%; font-size:13px; font-weight:600; } .statusline .sl-next { color:var(--muted); }
+  .sl-spin { width:12px; height:12px; border:2px solid var(--accent-line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .sl-spin { animation:none; } }
   .step.next { box-shadow:0 0 0 1px var(--accent); color:var(--fg); }
   .callout { border:1px solid var(--bad); background:var(--bad-bg); border-radius:10px; padding:12px 14px; margin-top:12px; }
   .callout b { color:var(--bad); }
@@ -49,7 +52,12 @@
   @media (max-width:760px) { .cols { grid-template-columns:minmax(0,1fr); } }
 </style>
 
-{% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel)">{{ notice }}</div>{% endif %}
+{% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel);margin:0 0 10px"{% if notice_transient %} data-transient{% endif %}>{{ notice }}</div>{% endif %}
+{% if notice_transient %}<script>
+// The "Started" banner goes after a few seconds, and a reload of this address does not bring it back.
+setTimeout(function () { var n = document.querySelector('[data-transient]'); if (n) n.remove(); }, 4000);
+history.replaceState(null, '', location.pathname);
+</script>{% endif %}
 <div id="ticket-live" data-key="{{ ticket.key }}">{% include "_ticket_live.html" %}</div>
 <section class="thero">
 <div class="head">
@@ -149,20 +157,20 @@
 
 <div class="cols">
   <div>
-    <h2>Internal pull request <span class="src Pokepod">Pokepod</span></h2>
+    <h2>Internal pull request {{ chip('Pokepod', 'pokepod', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The branch on this machine that Pokepod's own agents review. Nothing here is on GitHub.</p>
     <div hx-get="/board/ticket/{{ ticket.key }}/pr-card" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>
     </div>
     {% if org_pr %}
-    <h2>Organization pull request <span class="src GitHub">GitHub</span></h2>
+    <h2>Organization pull request {{ chip('GitHub', 'github', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The real pull request on the org's repo, with its checks, review state and merge readiness.</p>
     <div hx-get="/board/ticket/{{ ticket.key }}/org-pr" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>
     </div>
     {% endif %}
 
-    <h2>Agent runs</h2>
+    <h2 id="agent-runs">Agent runs</h2>
     <div class="panel">
       {% if runs %}
       {% set failed_runs = runs | rejectattr('exit_code', 'equalto', 0) | list %}
@@ -217,7 +225,7 @@
 
   <div>
     {% if failures %}
-    <h2>Failures</h2>
+    <h2 id="failures">Failures</h2>
     <div class="panel">
       {% for f in failures %}
       <div class="item">

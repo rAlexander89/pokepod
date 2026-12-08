@@ -32,9 +32,9 @@ def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLRespo
     return templates.TemplateResponse(request, vm.template, vm.bindings(), status_code=status_code)
 
 
-def render_to_string(vm: ViewModel) -> str:
-    """The same, as text: for the live stream, which sends fragments."""
-    return templates.get_template(vm.template).render(**vm.bindings())
+def render_to_string(vm: ViewModel, template: str = "") -> str:
+    """The same, as text: for the live stream, which sends fragments. `template` picks another fragment of the model."""
+    return templates.get_template(template or vm.template).render(**vm.bindings())
 
 
 def redirect(url: str) -> RedirectResponse:

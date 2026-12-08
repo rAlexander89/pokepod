@@ -52,12 +52,13 @@ def test_pause_button_pauses_and_resume_restores(client):
     r = client.post("/agents/pause", follow_redirects=False)
     assert r.status_code == 303
     page = client.get("/agents").text
-    assert "Work is paused" in page and "Resume work" in page
+    assert "Paused since" in page and "Resume work" in page
     assert "work paused" in client.get("/agents/state").text
 
     client.post("/agents/resume", follow_redirects=False)
     page = client.get("/agents").text
-    assert "Work is running" in page and "Pause work" in page
+    assert "Auto-run is off" in page or "Claude Code access is off" in page
+    assert "Paused since" not in page and "Pause work" in page
 
 
 def test_a_paused_pass_starts_nothing(client):

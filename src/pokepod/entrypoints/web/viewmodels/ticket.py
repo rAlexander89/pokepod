@@ -61,6 +61,7 @@ class TicketViewModel(ViewModel):
     runs: list = field(default_factory=list)
     next_role: str | None = None
     notice: str = ""
+    notice_transient: bool = False  # a "Started ..." banner: the status line takes over from it
     stages: list = field(default_factory=list)
     title: str = ""
     failures: list = field(default_factory=list)
@@ -116,6 +117,9 @@ class TicketViewModel(ViewModel):
             gh = s.pull_requests.status(pr_url) if pr_url else {}
             stage = t["stage"]
             status = status_for_ticket(s, settings, key)
+            started = notice.startswith("Started the ")
+            if started and status["kind"] != "running":
+                notice = ""  # the run is over: the status line says how it went
             expected = s.tickets.status_for(t["project_key"], stage) if stage else None
             fallback = ""
             if not shown:
@@ -131,7 +135,7 @@ class TicketViewModel(ViewModel):
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
-                stages=stage_view.progress(stage), title=key, failures=failures,
+                notice_transient=started and bool(notice), stages=stage_view.progress(stage), title=key, failures=failures,
                 plan=plan, approved=approved, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key), org_pr=bool(pr_url),

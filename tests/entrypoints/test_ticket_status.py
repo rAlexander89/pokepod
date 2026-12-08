@@ -7,10 +7,11 @@ from fastapi.testclient import TestClient
 from tests.builders import board_over, migrated, payload, set_stage, sync, ticket
 from pokepod.adapters.config import workspace as cfgmod
 from pokepod.bootstrap import Container
+from pokepod.domain.execution.run_history import AgentRunRecord
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web import pipeline as p
 from pokepod.entrypoints.web.app import create_app
-from pokepod.entrypoints.web.viewmodels.status import comment_source, event_source, now_cell, role_of_running, status_line
+from pokepod.entrypoints.web.viewmodels.status import comment_source, event_source, last_result, now_cell, role_of_running, status_line
 
 
 def line(**kw):
@@ -24,32 +25,77 @@ def line(**kw):
 def test_a_ticket_waiting_for_its_agent_says_so_and_offers_to_run_it_named_for_the_role():
     s = line()
     assert s["kind"] == "agent" and s["text"] == "Waiting for the Dev agent (next pass)" and s["role"] == "dev"
-    assert s["run"] == {"label": "Run Dev agent", "enabled": True, "why_not": ""}
+    assert s["run"] == {"label": "Run Dev agent", "enabled": True, "why_not": "", "href": "", "link": ""}
 
 
-def test_a_running_agent_is_named_with_its_start_time_and_the_run_is_disabled():
-    s = line(running="ABC-1 staff", started_at=1_700_000_000)
-    assert s["kind"] == "running" and s["text"].startswith("Running now: Staff agent, started ") and s["role"] == "staff"
-    assert s["run"]["enabled"] is False and "already running" in s["run"]["why_not"]
+def test_a_running_agent_is_named_with_its_start_time_and_what_is_next_and_nothing_to_press():
+    s = line(running="ABC-1 qa", started_at=1_700_000_000, now=1_700_000_130)
+    assert s["kind"] == "running" and s["role"] == "qa" and s["run"] is None and s["result"] is None
+    assert s["text"].startswith("Running now: QA agent, started ") and s["text"].endswith("(2m ago)")
+    assert s["next"] == "Next: Dispatch, when this finishes"
+
+
+@pytest.mark.parametrize("role, kw, says", [
+    ("product", {}, "Next: Staff, when this finishes"),
+    ("staff", {}, "Next: you approve the plan, once product and staff agree"),
+    ("staff", {"plan_approval": False}, "Next: Dev, once product and staff agree"),
+    ("dev", {}, "Next: PR review, when this finishes"),
+    ("pr_review", {}, "Next: Performance review, when this finishes"),
+    ("perf_review", {}, "Next: QA, when this finishes"),
+    ("pr_agent", {"stage": "ready_to_dispatch"}, "Next: you dispatch the pull request"),
+    ("pr_agent", {"stage": "dispatched"}, "Next: the org reviews"),
+    ("dev", {"flags": ["needs-human"]}, "Next: you answer the flag"),
+    ("dev", {"paused": True}, "Next: nothing new starts until you resume work"),
+])
+def test_what_is_next_while_an_agent_runs(role, kw, says):
+    s = line(running=f"ABC-1 {role}", **kw)
+    assert s["next"] == says and s["run"] is None and "_" not in s["text"] + s["next"]
 
 
 def test_the_running_job_of_another_ticket_is_not_this_tickets_run():
     assert role_of_running("ABC-10 dev", "ABC-1") is None and role_of_running("jira sync", "ABC-1") is None
-    s = line(running=None, other_running="ABC-2 dev")
-    assert s["kind"] == "agent" and s["run"]["enabled"] is False and "ABC-2 dev" in s["run"]["why_not"]
+    s = line(running=None, other_running="ABC-2 pr_review")
+    assert s["kind"] == "agent" and s["run"]["enabled"] is False
+    assert s["run"]["why_not"] == "the PR review agent on ABC-2 is running. It can start when that finishes."
+    assert line(other_running="jira sync")["run"]["why_not"].startswith("jira sync is running.")
 
 
 @pytest.mark.parametrize("kw, text, why", [
-    (dict(paused=True), "work is paused", "work is paused"),
-    (dict(flags=["needs-human"], flag_reason="scope unclear"), "Waiting for you: scope unclear", "waits for a person"),
-    (dict(access=False), "agents are off", "Claude Code access is off"),
-    (dict(stage="ready_to_dispatch", next_role=None), "Waiting for you: dispatch the pull request", "dispatch"),
-    (dict(next_role=None, idle={"why": "Not in an active sprint, so no agent picks it up.", "can_run": False}),
-     "Nothing to do: Not in an active sprint", "Not in an active sprint"),
+    (dict(paused=True), "work is paused", "work is paused. Press Resume work"),
+    (dict(flags=["needs-human"], flag_reason="scope unclear"), "Waiting for you: scope unclear",
+     "the ticket is flagged. Answer the flag first."),
+    (dict(access=False), "agents are off", "Claude Code access is off. Turn it on in Settings."),
+    (dict(idle={"why": "Not in an active sprint, so no agent picks it up.", "can_run": False}),
+     "Nothing to do: Not in an active sprint", "Move it into the sprint"),
+    (dict(idle={"why": "Waiting for ABC-2 to be finished first.", "can_run": False}),
+     "Waiting for ABC-2", "ABC-2 is not finished"),
 ])
-def test_the_run_button_is_disabled_and_says_why(kw, text, why):
+def test_a_blocked_run_says_why_and_what_to_do(kw, text, why):
     s = line(**kw)
     assert text in s["text"] and s["run"]["enabled"] is False and why in s["run"]["why_not"]
+
+
+def test_nothing_to_run_is_not_called_cannot_run():
+    for kw in (dict(stage="ready_to_dispatch", next_role=None), dict(stage="backlog", next_role=None),
+               dict(stage="dispatched", next_role=None, pr_url="https://h/p/1")):
+        assert line(**kw)["run"] is None
+
+
+def _run(role="qa", code=0, ended=1_700_000_040, timed_out=False, started=1_700_000_000):
+    return AgentRunRecord("ABC-1", "ready_for_qa", role, ended, code, timed_out, f"/r/runs/ABC-1/{role}-{started}/output.jsonl")
+
+
+def test_a_finished_run_shows_its_result_and_where_the_output_is():
+    ok = last_result([_run(), _run(code=1)])
+    assert ok == {"ok": True, "text": "Done: QA agent, ok (took 40 s)", "href": "#agent-runs"}
+    assert last_result([_run("pr_review", code=1)]) == {"ok": False, "text": "Failed: PR review agent (exit 1)", "href": "#failures"}
+    assert last_result([_run(code=None, timed_out=True)])["text"] == "Failed: QA agent (timed out)"
+    assert last_result([_run(ended=1_700_000_125)])["text"] == "Done: QA agent, ok (took 2 min 5 s)"
+    assert last_result([AgentRunRecord("ABC-1", "x", "qa", 5, 0, False, "/o")])["text"] == "Done: QA agent, ok"
+    assert last_result([]) is None
+    assert line(result=ok)["result"] == ok and line(result=ok)["run"]["enabled"] is True
+    assert line(result=ok, running="ABC-1 dev")["result"] is None
+    assert line(result=ok, stage="done", next_role=None)["result"] is None
 
 
 def test_a_finished_run_with_nothing_changed_says_so_and_can_be_run_by_hand():
@@ -68,12 +114,12 @@ def test_a_dispatched_ticket_waits_for_the_org_and_gives_its_review_state():
     s = line(stage="dispatched", next_role=None, pr_url="https://h/p/1", review="changes requested, 1 approval")
     assert s["kind"] == "org" and s["text"] == "Waiting for the org (pull request open). changes requested, 1 approval."
     again = line(stage="dispatched", next_role="pr_agent", pr_url="https://h/p/1")
-    assert again["kind"] == "agent" and "Waiting for the PR agent to answer the reviewers" in again["text"]
+    assert again["kind"] == "agent" and "Waiting for the PR agent to answer the reviewers" == again["text"]
 
 
 def test_a_stage_no_agent_works_says_nothing_to_do():
     s = line(stage="backlog", next_role=None)
-    assert s["kind"] == "idle" and "no agent works on this stage" in s["text"] and s["run"]["enabled"] is False
+    assert s["kind"] == "idle" and "no agent works on this stage" in s["text"] and s["run"] is None
 
 
 # --- the Sprints page's Now column -------------------------------------------------------------------------------------
@@ -164,18 +210,37 @@ def test_the_ticket_page_has_one_status_line_and_a_run_button_named_for_the_role
     assert "Run Dev agent</button>" in page and "disabled" not in page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
 
 
-def test_the_run_button_is_disabled_with_its_reason_while_a_run_is_active_or_work_is_paused(tmp_path, monkeypatch):
+def test_while_a_run_is_going_the_page_has_no_run_button_and_says_what_is_next(tmp_path, monkeypatch):
     client, db, cfg = build(tmp_path)
     monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
     monkeypatch.setitem(activity._state, "started_at", 1_700_000_000)
     page = client.get("/board/ticket/ABC-1").text
     assert "Running now: Dev agent, started" in page and "live output" in page and 'href="/agents#activity"' in page
-    form = page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
-    assert "disabled" in form and "already running on this ticket" in form
+    assert "Next: PR review, when this finishes" in page and 'class="sl-spin"' in page
+    assert 'action="/agents/run/ABC-1"' not in page and "Cannot run" not in page
     monkeypatch.setitem(activity._state, "running", None)
     client.post("/agents/pause", follow_redirects=False)
-    form = client.get("/board/ticket/ABC-1").text.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
-    assert "disabled" in form and "work is paused" in form
+    page = client.get("/board/ticket/ABC-1").text
+    form = page.split('action="/agents/run/ABC-1"')[1].split("</form>")[0]
+    assert "disabled" in form and "Cannot run: work is paused" in page
+
+
+def test_the_started_banner_shows_only_while_the_run_does_and_goes_by_itself(tmp_path, monkeypatch):
+    client, db, cfg = build(tmp_path)
+    url = "/board/ticket/ABC-1?notice=Started the dev agent. Watching it here."
+    assert "Watching it here" not in client.get(url).text            # nothing is running any more
+    monkeypatch.setitem(activity._state, "running", "ABC-1 dev")
+    page = client.get(url).text
+    assert "Watching it here" in page and "data-transient" in page and "appears below" not in page
+
+
+def test_the_ticket_page_shows_how_the_last_run_ended(tmp_path):
+    client, db, cfg = build(tmp_path)
+    with Container(db, cfg).session() as s:
+        s.agent_runs.record(AgentRunRecord("ABC-1", "ready_for_dev", "dev", 1_700_000_040, 1, False,
+                                           "/r/dev-1700000000/output.jsonl"))
+    page = client.get("/board/ticket/ABC-1").text
+    assert "Failed: Dev agent (exit 1)" in page and 'href="/board/ticket/ABC-1?run=last#failures"' in page and 'id="failures"' in page
 
 
 def test_the_run_button_posts_to_the_one_run_handler_the_agents_page_uses(tmp_path):
@@ -189,7 +254,7 @@ def test_a_flagged_ticket_says_it_waits_for_you_and_the_run_button_says_why_it_i
     with Container(db, cfg).session() as s:
         s.tickets.set_flag("ABC-1", "needs-human", "dev", "scope unclear")
     page = client.get("/board/ticket/ABC-1").text
-    assert "Waiting for you: scope unclear" in page and "waits for a person" in page
+    assert "Waiting for you: scope unclear" in page and "Cannot run: the ticket is flagged. Answer the flag first." in page
 
 
 def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):
@@ -239,7 +304,7 @@ def test_each_event_and_comment_has_a_source_and_the_history_can_be_filtered(tmp
         s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
         s.tickets.add_comment("ABC-1", "dev", "Started the work.")
     page = client.get("/board/ticket/ABC-1").text
-    assert 'class="src Pokepod"' in page and 'class="src GitHub"' in page
+    assert 'data-owner="pokepod"' in page and 'data-owner="github"' in page
     assert "All</a>" in page and "Pokepod (" in page and "GitHub (1)" in page
     only = client.get("/board/ticket/ABC-1?history=github").text
     history = only.split('id="ticket-history"')[1]
@@ -332,7 +397,6 @@ def test_a_ticket_past_dev_with_no_planning_shows_no_plan_section_at_all(tmp_pat
 
 def test_the_agent_runs_panel_lists_planning_runs_too(tmp_path):
     client, db, cfg = build(tmp_path, stage="plan_review")
-    from pokepod.domain.execution.run_history import AgentRunRecord
     with Container(db, cfg).session() as s:
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "product", 10, 0, False, "/o"))
         s.agent_runs.record(AgentRunRecord("ABC-1", "in_refinement", "staff", 20, 0, False, "/o"))
