@@ -407,7 +407,3 @@ def test_a_model_outside_the_checked_ones_cannot_be_the_starting_model(db):
         repo.update("dev", allowed_models=("--dangerous",))
     saved = repo.update("dev", model="claude-opus-5-5", allowed_models=("claude-opus-5-5", "claude-haiku-5-5"))
     assert saved.allowed_models == ("claude-opus-5-5", "claude-haiku-5-5")
-
-
-def test_intake_starts_on_the_small_model(db):
-    assert AgentRepository(db).current("intake").model == "claude-haiku-5-5"

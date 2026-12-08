@@ -321,18 +321,17 @@ def _add_estimator(conn: sqlite3.Connection) -> None:
 
 
 def _add_intake(conn: sqlite3.Connection) -> None:
-    """The intake agent joins the standard agents, on a small model: it only sorts. A database that has it is left alone."""
+    """The intake agent joins the standard agents. A database that already has it is left alone. It has no model of its
+    own: a small one was tried and sent simple tickets to both planners, which wastes what intake is there to save."""
     for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
         if seed["agent_id"] != "intake":
             continue
         conn.execute(
             f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
             "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
-            "values (?, 1, ?, ?, ?, '', ?, 'claude-haiku-5-5', '[]', '', ?, '[]', '[]')",
+            "values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]', '[]')",
             (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
              int(time.time())))
-    # a new database was seeded with it a moment ago, with no model of its own
-    conn.execute(f"update {TABLE} set model = 'claude-haiku-5-5' where agent_id = 'intake' and version = 1 and model = ''")
 
 
 PERF_MARKER = "**Performance review.**"

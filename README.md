@@ -180,7 +180,7 @@ It also says whether the ticket needs a **performance review**, which Staff can 
   say yes.
 - The ticket shows what was decided. **Plan with Product and Staff** overrules intake, and so does asking for changes to a
   plan. **Skip it** / **Require it** set the performance review.
-- It runs on Haiku, whether or not anything else is automatic. Turn it off under **Settings, Intake**.
+- It runs on your usual agent model, whether or not anything else is automatic. Turn it off under **Settings, Intake**.
 
 ## Token predictions
 
