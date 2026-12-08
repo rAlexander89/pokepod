@@ -34,3 +34,6 @@ def _no_real_telemetry(monkeypatch):
         raise AssertionError("tests may not send telemetry")
 
     monkeypatch.setattr(bootstrap, "post_json", refuse)
+    monkeypatch.setattr(bootstrap, "fetch_token", refuse)
+    monkeypatch.setattr(bootstrap, "register", refuse)
+    monkeypatch.setattr(bootstrap, "deactivate", refuse)

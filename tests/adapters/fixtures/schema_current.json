@@ -360,6 +360,7 @@
    "(19, 'closed_at', 'INTEGER', 0, None, 0)",
    "(2, 'version', 'INTEGER', 1, None, 0)",
    "(20, 'telemetry_sent_at', 'INTEGER', 0, None, 0)",
+   "(21, 'telemetry_token', 'TEXT', 1, \"''\", 0)",
    "(3, 'nature', 'TEXT', 1, None, 0)",
    "(4, 'area', 'TEXT', 1, None, 0)",
    "(5, 'dev_model', 'TEXT', 1, None, 0)",

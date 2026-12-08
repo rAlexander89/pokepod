@@ -71,7 +71,7 @@ from pokepod.adapters.system import claude_cli
 from pokepod.adapters.system.preflight import MacMachineChecks
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
-from pokepod.adapters.system.telemetry import post_json
+from pokepod.adapters.system.telemetry import deactivate, fetch_token, post_json, register
 from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
@@ -140,7 +140,10 @@ class Overrides:
     pull_requests: PullRequests | None = None  # reads a pull request's state
     tracker: Tracker | None = None  # Jira, through the user's session
     git_runner: Callable | None = None  # runs git and gh commands: (argv, cwd) -> CompletedProcess
-    telemetry_post: Callable | None = None  # delivers a telemetry payload: (endpoint, payload)
+    telemetry_post: Callable | None = None  # delivers a telemetry payload: (endpoint, payload, token, instance)
+    telemetry_token: Callable | None = None  # asks the server for a token: (endpoint, instance) -> token
+    telemetry_register: Callable | None = None  # asks the server for this copy's id: (endpoint) -> id
+    telemetry_deactivate: Callable | None = None  # tells the server an id is ended: (endpoint, id)
 
 
 class NullLog:
@@ -404,7 +407,10 @@ class Session:
     def send_telemetry(self, s: Settings) -> int:
         return send_pending(store=self.prediction_store, consent=s.telemetry_consent,
                             consented_at=s.telemetry_consented_at, endpoint=s.telemetry_endpoint,
-                            post=self._c.overrides.telemetry_post or post_json, now=self._c.clock)
+                            post=self._c.overrides.telemetry_post or post_json, now=self._c.clock,
+                            get_token=self._c.overrides.telemetry_token or fetch_token,
+                            register=self._c.overrides.telemetry_register or register,
+                            deactivate=self._c.overrides.telemetry_deactivate or deactivate)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager
@@ -719,7 +725,13 @@ class Container:
     def set_telemetry_consent(self, yes: bool) -> None:
         c = self.config()
         c.set_telemetry_consent(yes, int(self.clock()))
-        self.save_config(c)
+        self.save_config(c)  # the person's answer first: nothing after it may stop "off" from being off
+        if not yes:
+            try:
+                with self.session() as s:
+                    s.prediction_store.retire_instance()
+            except Exception:
+                pass  # silent, as all of sharing is; with sharing off the id is not used
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""

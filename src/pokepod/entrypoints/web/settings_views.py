@@ -58,6 +58,8 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         if answer not in ("yes", "no"):
             return RedirectResponse("/telemetry", status_code=303)
         container.set_telemetry_consent(answer == "yes")
+        # in the background and silent: get this copy's id, or end it, without making the person wait
+        container.send_telemetry_in_background(container.settings())
         msg = ("Thank you. Records of tickets that finish from now on may be shared." if answer == "yes"
                else "Nothing will be shared.")
         return RedirectResponse(f"/telemetry?msg={quote(msg)}", status_code=303)
