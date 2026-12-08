@@ -56,14 +56,17 @@ class Health
   field message: str = ''
 protocol Host
   def command(self, name: 'str', add_parser: 'Callable[[Any], None]', run: 'Callable[[Any], int]') -> 'None'
+  def complete(self, agent: 'str', request: "'ModelRequest'") -> "'ModelResponse'"
   def cycle_step(self, step: 'Callable[[], None]', priority: 'int' = 0) -> 'None'
   def migrations(self, namespace: 'str', steps: 'Sequence[tuple[int, str, Callable[[Any], None]]]') -> 'None'
   def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
   def notify(self, kind: 'str', message: 'str', action: 'str' = '') -> 'None'
+  def paused(self) -> 'bool'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
+  def repos(self) -> 'Sequence[Mapping[str, str]]'
   def route(self, path: 'str', handler: 'Callable[..., Any]', methods: 'Sequence[str]' = ('GET',)) -> 'None'
   def run_command_grants(self) -> 'Mapping[str, Sequence[Mapping[str, Any]]]'
-  def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str') -> 'None'
+  def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str', badge: 'Callable[[], int] | None' = None) -> 'None'
   def settings_box(self, id: 'str', title: 'str', fields: "Sequence['SettingField']", save: 'Callable[[Mapping[str, str]], str | None]', *, values: 'Callable[[], Mapping[str, str]] | None' = None, status: 'Callable[[], str] | None' = None, help: 'str' = '') -> 'None'
   def store(self) -> 'Any'
   def subscribe(self, event_name: 'str', handler: 'Callable[[Any], None]', priority: 'int' = 0) -> 'None'

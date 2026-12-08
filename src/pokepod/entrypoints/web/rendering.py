@@ -13,12 +13,25 @@ from pokepod.entrypoints.web.text import key_parts, preview
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 HERE = Path(__file__).parent
+
+
+def badge_counts(app) -> dict[str, int]:
+    """The number each plugin tab shows, by path. A plugin that cannot count shows none; the page still loads."""
+    counts = {}
+    for path, count in getattr(app.state, "tab_badges", {}).items():
+        try:
+            counts[path] = int(count())
+        except Exception:
+            counts[path] = 0
+    return counts
+
+
 def _shared_context(request: Request) -> dict:
     """What every page shows: the open notices, from the notice port the app was built with, for the toast."""
     notices = getattr(request.app.state, "notices", None)
     open_now = notices.open_notices() if notices is not None else []
     unanswered = getattr(request.app.state, "telemetry_unanswered", None)
-    return {"open_notice_count": len(open_now), "toast_notices": open_now,
+    return {"open_notice_count": len(open_now), "toast_notices": open_now, "tab_badges": badge_counts(request.app),
             "ask_telemetry": bool(unanswered and unanswered())}
 
 

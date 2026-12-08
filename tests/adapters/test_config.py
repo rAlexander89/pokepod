@@ -38,7 +38,7 @@ def test_save_and_load_roundtrip(tmp_path):
     c.save(cfg, path)
     loaded = c.load(path)
     assert {**loaded.to_dict(), "plugins": {}} == cfg.to_dict()  # the bundled plugins are added on load
-    assert all(p.enabled for p in loaded.plugins.values()) and len(loaded.plugins) == 4
+    assert all(p.enabled for p in loaded.plugins.values()) and len(loaded.plugins) == 5
 
 
 def test_load_missing_file_is_empty(tmp_path):

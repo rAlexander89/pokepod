@@ -192,6 +192,31 @@ can turn it off or on under Settings. The payload is built in one function, `tel
 `src/pokepod/domain/execution/prediction.py`. Once you say yes, records go to `https://pokepod.ai/v1/telemetry`, whose
 code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address, and an empty one sends nothing.
 
+## Reviewing your team's pull requests
+
+The `pr-review` plugin drafts reviews of other people's pull requests in your linked GitHub repos, so you can review
+faster. It is off until you turn it on in **Settings, Pull request reviews**.
+
+While the app is running, between 7:00 and 18:00 (this machine's time, every day), it checks every 7 minutes for open
+pull requests where:
+
+- your review was requested, directly or through a team;
+- your review was requested again after you reviewed; or
+- nobody has reviewed yet.
+
+Drafts of pull requests you opened, and draft pull requests, are skipped. Each draft waits on the **Reviews** tab, which shows
+how many are waiting, with its comments shown on the lines of the diff. Edit or drop any comment, choose **Approve**, **Request changes** or
+**Comment, without blocking**, and press **Post review**. Nothing is posted any other way. If new commits arrived in
+the meantime, nothing is posted and a fresh draft is written.
+
+What to know:
+
+- Each draft spends your tokens and sends the diff to Claude. At 10 drafts waiting it stops until you clear some.
+- The reviewer sees the diff, title and description only, not the rest of the code, and it does not run anything.
+- It has no tools, so text in a pull request cannot make it act on your machine. Still read each comment before posting.
+- Very large diffs are partly skipped, and the draft says which files.
+- **Pause work** stops it.
+
 ## Browser check
 
 When a change touches the browser, the **dev** and **QA** agents (no other role) can run `browser_check`. It starts your
@@ -240,7 +265,7 @@ git clone https://github.com/rAlexander89/pokepod
 cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"     # pokepod and its four plugins (Jira, GitHub, Claude Code, agents), all on
+pip install -e ".[dev]"     # pokepod and its five plugins (Jira, GitHub, Claude Code, agents, PR review), all on
 python -m playwright install chromium   # the browser check and QA's screenshots need this
 python -m pytest                        # optional: check your machine
 ```
