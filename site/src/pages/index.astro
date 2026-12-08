@@ -1,6 +1,8 @@
 ---
 import { Image } from "astro:assets";
 import board from "../assets/board.png";
+import pipeline from "../assets/pipeline.png";
+import sprint from "../assets/sprint.png";
 import sample from "../data/sample.json";
 import Base from "../layouts/Base.astro";
 
@@ -41,7 +43,7 @@ const path = [
       <p class="note-line">Alpha. Free and open source. Built on macOS, powered by Claude Code.</p>
       <figure>
         <Image src={board} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw" loading="eager"
-          alt="The Pocket Pod board: two tickets that need you, and a pipeline of tickets in Plan, Build and Check." />
+          alt="The Pocket Pod board: two tickets that need you, one pull request review waiting, and tickets in Plan, Build and Check." />
         <figcaption>The board, shown with sample tickets.</figcaption>
       </figure>
     </div>
@@ -93,6 +95,23 @@ const path = [
     </div>
     <p class="honest">Branches and folders keep the work apart, but this is no container: everything runs under your
       account, and what the agents read goes to Claude.</p>
+  </section>
+
+  <section class="wrap shots" id="board">
+    <h2>See where every ticket stands</h2>
+    <p>The sprint board moves each ticket through <b>Plan</b>, <b>Build</b>, <b>Check</b> and <b>Dispatch</b>. A{" "}
+      <b>Pod</b> label means it is still on your machine; a <b>GitHub</b> label means your team has it. The count on{" "}
+      <b>Reviews</b> is your team's pull requests with a drafted review waiting for you.</p>
+    <figure>
+      <a href={pipeline.src}><Image src={pipeline} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw"
+        alt="A sample sprint board with a ticket at every step, from In refinement to Done, and one review waiting on the Reviews tab." /></a>
+      <figcaption>Sample tickets. Select the picture to see it full size.</figcaption>
+    </figure>
+    <p>Open the sprint to see each ticket's status in Pokepod beside its status in Jira.</p>
+    <figure>
+      <a href={sprint.src}><Image src={sprint} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw"
+        alt="The sprint page: a table of tickets with a Pokepod status column, a Jira status column and who acts next." /></a>
+    </figure>
   </section>
 
   <section class="wrap" id="path">
@@ -195,7 +214,8 @@ const path = [
   .path li.team { background: var(--sage); border-color: var(--sage); }
   .path li.team p, .path li.team .who { color: var(--sage-ink); }
 
-  #pod, #path, #telemetry { margin-top: 112px; }
+  #pod, #board, #path, #telemetry { margin-top: 112px; }
+  .shots figure { margin: 28px 0 36px; }
 
   /* your team's statuses are plain; the one filled block is the stretch pokepod works */
   .lane { list-style: none; margin: 36px 0 18px; padding: 0; display: grid; gap: 8px; align-items: stretch;
