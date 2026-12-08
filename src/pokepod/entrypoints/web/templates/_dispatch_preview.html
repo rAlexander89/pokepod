@@ -1,0 +1,33 @@
+{# p: proposal_card. What dispatching sends, exactly, before it is sent. #}
+<section class="panel" id="dispatch-preview" style="margin:0 0 14px">
+  <div class="row between" style="gap:10px;align-items:center;flex-wrap:wrap">
+    <b>{{ 'Ready to update the pull request' if p.url else 'Ready to dispatch' }}</b>
+    <span class="row" style="gap:8px">
+      <a class="btn" href="/sprints/ticket/{{ p.key }}/diff" target="_blank" rel="noopener">View the diff</a>
+      <a class="btn" href="/sprints/ticket/{{ p.key }}/proposed-pr" target="_blank" rel="noopener">View the proposed PR</a>
+    </span>
+  </div>
+  <p style="margin:8px 0">{% if p.url %}Updates <a href="{{ p.url }}" target="_blank" rel="noopener">the open pull request</a> and asks its reviewers to look again.
+    {% else %}Opens a new pull request in <b>{{ p.repo or 'this repo' }}</b>: <code>{{ p.branch }}</code> &rarr; <code>{{ p.base }}</code>{% endif %}</p>
+  {% if not p.hosted %}<p class="warn" style="margin:0 0 8px">This repo is local only: nothing is pushed.</p>{% endif %}
+  {% if p.waits_for %}<p class="warn" style="margin:0 0 8px">Stacked on {{ p.waits_for }}: dispatch that one first.</p>{% endif %}
+  {% if p.url %}
+  <div><b>Commits to push</b><ul style="margin:4px 0 0 18px">{% for c in p.commits %}<li><code>{{ c }}</code></li>{% else %}<li class="muted">None.</li>{% endfor %}</ul></div>
+  {% else %}
+  <div style="margin-top:8px"><span class="muted">Title</span><div style="font-weight:600">{{ p.title }}</div></div>
+  <div style="margin-top:8px"><span class="muted">Description, as it will be posted</span><pre style="white-space:pre-wrap;max-height:260px;overflow:auto;margin:2px 0 0;font:13px/1.5 inherit">{{ p.body }}</pre></div>
+  <details style="margin-top:6px"><summary>Edit the title or description</summary>
+    <form method="post" action="/sprints/ticket/{{ p.key }}/proposed-pr/edit" style="display:block;margin-top:8px">
+      <input name="title" value="{{ p.title }}" maxlength="200" required style="width:100%;box-sizing:border-box">
+      <textarea name="words" rows="8" maxlength="6000" required style="width:100%;margin-top:6px">{{ p.words }}</textarea>
+      <button style="margin-top:6px">Save the text</button> <span class="muted">Nothing is sent until you dispatch.</span>
+    </form>
+  </details>
+  {% endif %}
+  <div style="margin-top:10px"><span class="muted">Changes</span> {{ p.files|length }} file{{ '' if p.files|length == 1 else 's' }}, <span class="ok">+{{ p.adds }}</span> <span class="bad">-{{ p.dels }}</span>
+    <details><summary>Files</summary><ul style="margin:4px 0 0 18px">{% for f in p.files %}<li><code>{{ f.name }}</code> <span class="ok">+{{ f.adds }}</span> <span class="bad">-{{ f.dels }}</span></li>{% endfor %}</ul></details></div>
+  <div style="margin-top:8px"><span class="muted">Checks at {{ p.head[:8] }}</span>
+    {% for name, ok in p.checks %}<span class="{{ 'ok' if ok else 'bad' }}" style="margin-right:10px">{{ name }}: {{ 'passed' if ok else 'missing' }}</span>{% endfor %}</div>
+  {% if p.caveats %}<div class="callout warn-callout" style="margin-top:10px"><b>Heads up</b> <span class="muted">what the agents said they could not check</span>
+    <ul style="margin:4px 0 0 18px">{% for c in p.caveats %}<li>{{ c }}</li>{% endfor %}</ul></div>{% endif %}
+</section>

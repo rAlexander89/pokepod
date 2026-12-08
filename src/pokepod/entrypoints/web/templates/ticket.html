@@ -59,6 +59,7 @@ setTimeout(function () { var n = document.querySelector('[data-transient]'); if 
 history.replaceState(null, '', location.pathname);
 </script>{% endif %}
 <div id="ticket-live" data-key="{{ ticket.key }}">{% include "_ticket_live.html" %}</div>
+{% if status.get('proposal') %}{% with p = status.proposal %}{% include "_dispatch_preview.html" %}{% endwith %}{% endif %}
 <section class="thero">
 <div class="head">
   <div>

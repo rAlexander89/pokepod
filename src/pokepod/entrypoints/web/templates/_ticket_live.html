@@ -13,8 +13,14 @@
   </form>
   {% if not status.run.enabled %}<span class="muted sl-why">Cannot run: {{ status.run.why_not }}{% if status.run.href %} <a href="{{ status.run.href }}">{{ status.run.link }}</a>{% endif %}</span>{% endif %}
   {% endif %}
+  {% if status.get('proposal') %}
+  <span class="row" style="margin-left:auto;gap:8px">
+    <a class="btn" href="/sprints/ticket/{{ ticket.key }}/diff" target="_blank" rel="noopener">View the diff</a>
+    <a class="btn" href="/sprints/ticket/{{ ticket.key }}/proposed-pr" target="_blank" rel="noopener">View the proposed PR</a>
+  </span>
+  {% endif %}
   {% if status.get('dispatch') %}
-  <form method="post" action="/agents/publish/{{ ticket.key }}" class="sl-run" data-confirm-title="{{ status.dispatch }}: {{ ticket.key }}?" data-confirm="This pushes pp-{{ ticket.key }} to your organization's repo under your name, and opens its pull request or updates the one already open." data-confirm-label="{{ status.dispatch }}">
+  <form method="post" action="/agents/publish/{{ ticket.key }}" class="sl-run" data-confirm-title="{{ status.dispatch }}: {{ ticket.key }}?" data-confirm="{{ status.get('confirm') or 'This pushes pp-' ~ ticket.key ~ ' to your organization repo under your name, and opens its pull request or updates the one already open.' }}" data-confirm-label="{{ status.dispatch }}">
     <input type="hidden" name="back" value="ticket">
     <button class="primary">{{ status.dispatch }}</button>
   </form>

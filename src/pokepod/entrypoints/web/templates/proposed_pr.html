@@ -1,0 +1,7 @@
+{% extends "diff.html" %}
+{% block title %}Proposed PR {{ key }}{% endblock %}
+{% block above %}
+{% if notice %}<div class="callout">{{ notice }}</div>{% endif %}
+{% if proposal %}{% with p = proposal %}{% include "_dispatch_preview.html" %}{% endwith %}
+{% else %}<div class="panel muted" style="margin-bottom:14px">{{ key }} is not waiting to be dispatched.</div>{% endif %}
+{% endblock %}

@@ -18,6 +18,8 @@ class Integration:
 class Workspace(Protocol):
     """The repository the agents work in, with one branch per ticket."""
 
+    def unpushed(self, key: str) -> list[str]: ...
+
     def branch_head(self, key: str) -> str | None:
         """The commit the ticket's branch points at, or None if the branch does not exist."""
         ...

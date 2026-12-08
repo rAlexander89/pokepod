@@ -20,6 +20,7 @@ from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.domain.tracker import jira_webhook
 from pokepod.entrypoints.web import activity, auto_loop
 from pokepod.entrypoints.web.rendering import badge_counts, redirect, render, render_to_string, templates  # noqa: F401
+from pokepod.entrypoints.web.viewmodels.proposed_pr import ProposedPrViewModel
 from pokepod.entrypoints.web.viewmodels.pipeline import (
     ActivityViewModel, PipelineBoardViewModel, PipelineCommands, PipelineViewModel, TicketLiveViewModel, board_events,
 )
@@ -146,6 +147,14 @@ def mount_agents(app: FastAPI, container: Container) -> None:
         from pokepod.entrypoints.web.viewmodels.org_pr import OrgPrViewModel
         vm = OrgPrViewModel.load(container, key)
         return HTMLResponse("", status_code=404) if vm is None else render(request, vm)
+
+    @app.get("/sprints/ticket/{key}/proposed-pr", response_class=HTMLResponse)
+    def proposed_pr(request: Request, key: str, notice: str = ""):
+        return render(request, ProposedPrViewModel.open(container, key, notice[:300]))
+
+    @app.post("/sprints/ticket/{key}/proposed-pr/edit")
+    def edit_proposed_pr(key: str, title: str = Form(""), words: str = Form("")):
+        return RedirectResponse(commands.ticket_url(key, ProposedPrViewModel.edit(container, key, title, words)), status_code=303)
 
     @app.get("/sprints/ticket/{key}/diff", response_class=HTMLResponse)
     def diff(request: Request, key: str, format: str = "", view: str = "unified", show: list[int] = Query(default=[])):
