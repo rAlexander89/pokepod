@@ -25,6 +25,7 @@ class Settings:
     repos: tuple[RepoSettings, ...] = ()
     runs_dir: Path = Path("pokepod-runs")
     test_cmd: str = ""
+    build_cmd: tuple[str, ...] = ()  # run in order by the build tool and the PokeRun
     install_cmd: str = ""  # for the PokeRun's checkout; "" when there is nothing to install
     app_cmd: str = ""
     app_url: str = ""

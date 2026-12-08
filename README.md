@@ -316,7 +316,9 @@ Each agent works in a fresh copy, which has nothing git does not track. Pokepod 
   Poetry, Bundler, Mix). With npm, pnpm or yarn, `node_modules` must be in `.gitignore`.
 - **The app** is started with your `dev` or `start` script (or Django's `runserver`) on a free port, also passed as `PORT`.
 
-Type your own command under **Tests and app**, or `none` to turn one off. Two things are not set up for you: untracked
+Type your own command under **Tests and app**, or `none` to turn one off. You can also set **build** commands there
+(`pokepod config set agents.build_cmd "pnpm build && dotnet build"`): QA builds when a change calls for it, and the
+PokeRun always does. Two things are not set up for you: untracked
 files such as `.env`, and services your app needs, such as a database. A plain `pip` project needs an install command typed.
 
 ## Update

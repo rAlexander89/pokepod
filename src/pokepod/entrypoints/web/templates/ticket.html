@@ -85,6 +85,7 @@ history.replaceState(null, '', location.pathname);
     {% if planners.by != 'user' and (planners.product or planners.staff) %}<span class="muted">{{ planners.why }}</span>{% endif %}</span>
   {% if can_replan %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/intake/both" style="margin:0"><button>Plan with Product and Staff</button></form>{% endif %}
   {% endif %}
+  {% if build %}<span><b>Build:</b> <span class="{{ 'ok' if build.ok else 'bad' }}">{{ 'built OK' if build.ok else 'build failed' }}</span> <code>{{ build.command }}</code> <span class="muted">at {{ build.head[:8] }}</span></span>{% endif %}
   <span><b>Performance review:</b> {{ 'yes' if perf_needed else 'skipped for this ticket' }}</span>
   {% if can_set_perf %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/perf-review" style="margin:0">
     <input type="hidden" name="needed" value="{{ 'no' if perf_needed else 'yes' }}"><button>{{ 'Skip it' if perf_needed else 'Require it' }}</button></form>{% endif %}

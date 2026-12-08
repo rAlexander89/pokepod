@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.board.events import perf_review_needed
+from pokepod.domain.board.events import last_build, perf_review_needed
 from pokepod.entrypoints.web import diffview
 from pokepod.entrypoints.web.pipeline import role_name
 from pokepod.entrypoints.web.viewmodels.diff import DiffViewModel
@@ -42,6 +42,9 @@ def proposal_card(s, settings, key: str) -> dict | None:
     skipped = not perf_review_needed(s.tickets.history(key))
     checks = [(role_name(r), "skipped" if skipped and r == "perf_review" else "passed" if r in proposal["approved"] else "missing")
               for r in proposal["required"]] + [("PokeRun", "passed" if proposal["pokerun"] else "missing")]
+    built = last_build(s.tickets.history(key))
+    if built and built.get("head") == proposal["head"]:
+        checks.append(("Build", "passed" if built["ok"] else "missing"))
     return {**proposal, "files": [{"name": f.title, "adds": f.adds, "dels": f.dels} for f in changed.files],
             "adds": changed.adds, "dels": changed.dels, "checks": checks, "caveats": caveats[:8]}
 

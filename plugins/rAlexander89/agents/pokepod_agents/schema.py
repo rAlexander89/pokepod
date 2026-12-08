@@ -418,6 +418,30 @@ def _staff_decides_performance_review(conn: sqlite3.Connection) -> None:
              grants, bot_email, int(time.time()), skills, allowed))
 
 
+BUILD_MARKER = "**Does it need a build?**"
+BUILD_PARAGRAPH = '**Does it need a build?** Look at what the diff touched: project files, lock files, dependency versions, anything compiled or bundled. If the tests alone do not prove the change works, call `run_build` and report its result. If you do not build, say why in one line of your report. If a build is needed and `run_build` says no build command is set, say so and flag the ticket `needs-human`; do not write that it is not verified and move on.'
+
+
+def _qa_decides_whether_to_build(conn: sqlite3.Connection) -> None:
+    """A new version of each QA agent that decides whether a change needs a build, keeping its own edits."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'qa' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if BUILD_MARKER in prompt:
+            continue
+        granted = json.loads(grants or "[]")
+        if granted and "run_build" not in granted:  # an explicit tool list: without this the tool would be refused
+            grants = json.dumps([*granted, "run_build"])
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.rstrip() + "\n\n" + BUILD_PARAGRAPH, personality, template, model,
+             grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -437,4 +461,5 @@ STEPS = (
     (16, "staff plans so that a cheaper model can build it", _staff_plans_for_a_cheaper_dev),
     (17, "the intake agent joins the standard agents", _add_intake),
     (18, "staff says whether a ticket gets a performance review", _staff_decides_performance_review),
+    (19, "QA decides whether a change needs a build", _qa_decides_whether_to_build),
 )

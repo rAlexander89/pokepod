@@ -100,6 +100,8 @@ PROFILES: dict[str, dict[str, list[str]]] = {
 }
 
 PROFILES["dev"]["allowed_tools"] += _tools("switch_model")
+for _role in ("qa", "dev", "perf_review"):
+    PROFILES[_role]["allowed_tools"] += _tools("run_build")
 PROFILES["staff"]["allowed_tools"] += _tools("set_performance_review")
 
 # Read-only git history (log, blame, show, the branch's commits) for every role but product.

@@ -30,6 +30,7 @@ from typing import Any
 
 from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, RunTools
 from pokepod.bootstrap import Container
+from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
 from pokepod.domain.execution import prediction as prediction_rules
@@ -63,6 +64,9 @@ TOOLS: list[dict[str, Any]] = [
                      "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
                                     "reason": {"type": "string"}}}},
     {"name": "run_tests", "description": "Run the project's test command in this run's worktree.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "run_build", "description": "Build the project in this run's worktree with the build commands the person set. "
+     "You cannot choose the command. Says so when none is set.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "run_command", "description": "Run one command in this ticket's worktree, if a person allowed it for your role in "
      "pokepod's settings. No shell: give the program and its arguments; only && may join commands, each allowed on its own. "
@@ -245,9 +249,11 @@ class Gateway:
         self._container = Container(scope.db, Path(os.environ.get("POKEPOD_CONFIG", "workflow.json")))
         protected = (str(scope.db), str(Path(scope.config).resolve()))  # no command may read the board or the config
         self._grant = command_policy.Grant(scope.commands, scope.command_timeout, protected)
-        install_cmd = self._container.config().agents.install_cmd
+        agents = self._container.config().agents
+        install_cmd = agents.install_cmd
         self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd,
-                                                    home=scope.command_home, protected=protected, install_cmd=install_cmd)
+                                                    home=scope.command_home, protected=protected, install_cmd=install_cmd,
+                                                    build_cmd=tuple(build_commands(agents.build_cmd)))
         self._app = self._container.app_session(
             role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url, app_port=scope.app_port,
             install_cmd=install_cmd,
@@ -295,6 +301,9 @@ class Gateway:
 
     def flag_ticket(self, args: dict) -> dict:
         return self._run(lambda t: t.flag_ticket(args["flag"], args["reason"]))
+
+    def run_build(self, _args: dict) -> dict:
+        return self._run(lambda t: t.run_build())  # whatever was passed is ignored: the command is the person's
 
     def run_tests(self, _args: dict) -> dict:
         return self._run(lambda t: t.run_tests())

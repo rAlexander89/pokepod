@@ -23,6 +23,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -435,6 +436,7 @@ class Session:
         protected = (str(self._c.db_path), str(self._c.config_path))
         return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
                                   tests=ShellTestRunner(s.runs_dir, protected), notices=self._c._notice_log, install_cmd=s.install_cmd,
+                                  build_cmd=s.build_cmd,
                                   approval=s.pokerun_approval, clock=self._c.clock, browser=self._pokerun_browser(s))
 
     def _pokerun_browser(self, s: Settings) -> PokeRunBrowser | None:
@@ -600,7 +602,7 @@ def _limits(c) -> Limits:
     total, per_role, _ = concurrency.vet(c.agents.max_concurrent_runs, c.agents.max_concurrent)
     marked = bool(c.repos) and all(r.name in set(c.agents.parallel_safe_repos) for r in c.repos)
     # no test command, no app to start and no allowed commands (run_command can run tests too): nothing to collide on
-    nothing_shared = not (_test_command(c) or _app_command(c) or c.agents.commands)
+    nothing_shared = not (_test_command(c) or c.agents.build_cmd or _app_command(c) or c.agents.commands)
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
@@ -701,10 +703,10 @@ class Container:
         self.save_config(c)
 
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
-                             install_cmd: str | None = None) -> None:
+                             install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
         """Save the test and app commands. The next run reads them, so no restart is needed."""
         c = self.config()
-        c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd)
+        c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd, build_cmd)
         self.save_config(c)
 
     def project_commands(self) -> dict:
@@ -713,6 +715,7 @@ class Container:
         a = c.agents
         typed = "" if a.test_cmd.strip() in find_tests.UNSET else a.test_cmd
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
+                "build_cmd": "\n".join(build_commands(a.build_cmd)),
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
                 "app_found": _found(c, find_tests.app), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
@@ -845,7 +848,7 @@ class Container:
         c = self.config()
         return Settings(
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
-            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c),
+            runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
@@ -911,9 +914,9 @@ class Container:
 
     @staticmethod
     def run_toolbox(*, worktree, key: str, test_cmd: str = "", home=None, protected: tuple[str, ...] = (),
-                    install_cmd: str = "") -> WorktreeToolbox:
+                    install_cmd: str = "", build_cmd: tuple = ()) -> WorktreeToolbox:
         return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd, home=home, protected=protected,
-                               install_cmd=install_cmd)
+                               install_cmd=install_cmd, build_cmd=build_cmd)
 
     @staticmethod
     def app_session(**settings) -> LocalAppSession:

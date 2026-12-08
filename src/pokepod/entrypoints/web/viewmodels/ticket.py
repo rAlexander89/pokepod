@@ -11,7 +11,7 @@ from pathlib import Path
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.execution.prediction import PredictionError
-from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
+from pokepod.domain.board.events import PERF_NOTE, last_build, perf_review_needed
 from pokepod.domain.delivery import intake
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
@@ -155,6 +155,7 @@ class TicketViewModel(ViewModel):
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
     planners: dict | None = None  # what intake decided: {product, staff, why, by}
     can_replan: bool = False  # intake skipped a planner and nothing is built yet: the person may ask for both
+    build: dict | None = None  # the last build an agent ran: {ok, command, head}
     perf_needed: bool = True
     can_set_perf: bool = False  # not yet at the performance review: the person may still turn it on or off
     model: str = ""  # "Dev · claude-...": shown beside the chips
@@ -238,6 +239,7 @@ class TicketViewModel(ViewModel):
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
                                 and stage in ("backlog", "in_refinement", "plan_review")),
+                build=last_build(s.tickets.history(key)),
                 perf_needed=perf_review_needed(s.tickets.history(key)),
                 can_set_perf=stage in ("backlog", "in_refinement", "plan_review", "ready_for_dev", "in_dev", "pr_open", "pr_in_review"),
                 model=model_chip(s, settings, key, None if t["flag_list"] else STAGE_ROLE.get(stage or ""),

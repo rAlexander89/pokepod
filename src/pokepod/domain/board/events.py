@@ -6,6 +6,7 @@ history, and the application publishes the event so other parts of the system ca
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 
@@ -115,6 +116,20 @@ class SentToJira(DomainEvent):
 
 
 # --- questions about a ticket's history --------------------------------------------------------
+
+BUILD_NOTE = "build"  # a build an agent ran: {"ok", "command", "head"}
+
+
+def last_build(history: list[TicketEvent]) -> dict | None:
+    """The newest build run on the ticket, or None."""
+    for event in reversed(history):
+        if event.kind == BUILD_NOTE:
+            try:
+                return json.loads(event.detail or "")
+            except ValueError:
+                return None
+    return None
+
 
 PERF_NOTE = "perf_review_needed"  # "yes" or "no": the latest says whether this ticket gets a performance review
 

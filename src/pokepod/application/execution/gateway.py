@@ -6,6 +6,7 @@ worktree through the Toolbox, and the app through the AppSession.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from pokepod.application.board.tickets import TicketCommands
@@ -13,6 +14,7 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.execution import AppSession, Toolbox
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
+from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
@@ -259,6 +261,20 @@ class RunTools:
 
     def run_tests(self) -> dict:
         return self._toolbox.run_tests()
+
+    def run_build(self) -> dict:
+        """Build the project, and write down on the ticket that it was built, and whether it worked."""
+        if str(self.role) not in ("qa", "dev", "perf_review"):
+            raise PermissionError("only QA, Dev and the performance review build the project")
+        ran = self._toolbox.run_build()
+        if ran["configured"]:
+            try:
+                head = self._toolbox.head()
+            except ValueError:
+                head = ""
+            self._commands.record_note(self.key, self.role, BUILD_NOTE, json.dumps(
+                {"ok": ran["exit_code"] == 0, "command": ran["command"], "head": head}))
+        return ran
 
     def commit(self, message: str) -> dict:
         return {"commit": self._toolbox.commit(message)}

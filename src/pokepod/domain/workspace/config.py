@@ -74,6 +74,7 @@ class AgentsConfig:
     intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
     github_check_minutes: int = 2  # how often pull requests are read for merges, apart from the agent loop
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
+    build_cmd: list = field(default_factory=list)  # commands that build the project, run in order. Empty: none
     install_cmd: str = ""  # fetches dependencies into a fresh checkout. Empty: found in the repo. "none": never
     model: str = "claude-sonnet-5-5"  # Claude model for agent runs
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)
@@ -116,6 +117,12 @@ class BotsConfig:
     domain: str = ""  # the bot accounts are <role>@<domain>
     roles: list = field(default_factory=list)
     credentials_file: str = ""  # outside the repos; holds the passwords, owner-only
+
+
+def build_commands(given) -> list:
+    """The build commands in what a person typed or a file holds: one a line, or joined with &&."""
+    lines = given if isinstance(given, (list, tuple)) else re.split(r"\n|&&", str(given or ""))
+    return [str(line).strip() for line in lines if str(line).strip()]
 
 
 @dataclass
@@ -181,10 +188,12 @@ class Config:
         self.model = replace(self.model, claude_code_access=bool(enabled))
 
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
-                             install_cmd: str | None = None) -> None:
+                             install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
         """How to test and start the repo being worked on. None leaves a value as it is; an empty text clears it."""
         given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url, "install_cmd": install_cmd}
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
+        if build_cmd is not None:
+            self.agents = replace(self.agents, build_cmd=build_commands(build_cmd))
 
     def set_intake(self, enabled: bool) -> None:
         self.agents = replace(self.agents, intake=bool(enabled))

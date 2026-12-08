@@ -89,3 +89,5 @@ checks: {acceptance_criteria: <n>, passing: <n>, regression_tests_added: <n>}
 out_of_scope_flags: [<path>]
 artifacts: [<PR reference>]
 ```
+
+**Does it need a build?** Look at what the diff touched: project files, lock files, dependency versions, anything compiled or bundled. If the tests alone do not prove the change works, call `run_build` and report its result. If you do not build, say why in one line of your report. If a build is needed and `run_build` says no build command is set, say so and flag the ticket `needs-human`; do not write that it is not verified and move on.
