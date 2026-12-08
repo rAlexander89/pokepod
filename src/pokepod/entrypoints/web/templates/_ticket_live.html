@@ -12,6 +12,12 @@
   </form>
   {% if not status.run.enabled %}<span class="muted sl-why">Cannot run: {{ status.run.why_not }}{% if status.run.href %} <a href="{{ status.run.href }}">{{ status.run.link }}</a>{% endif %}</span>{% endif %}
   {% endif %}
+  {% if status.get('dispatch') %}
+  <form method="post" action="/agents/publish/{{ ticket.key }}" class="sl-run" data-confirm-title="{{ status.dispatch }}: {{ ticket.key }}?" data-confirm="This pushes pp-{{ ticket.key }} to your organization's repo under your name, and opens its pull request or updates the one already open." data-confirm-label="{{ status.dispatch }}">
+    <input type="hidden" name="back" value="ticket">
+    <button class="primary">{{ status.dispatch }}</button>
+  </form>
+  {% endif %}
   {% if status.adopt %}
   <form method="post" action="/board/ticket/{{ ticket.key }}/adopt" style="margin:0" data-confirm-title="Adopt {{ ticket.key }}?" data-confirm="The loop may then start agents on it by itself, on Pokepod's own branch pp-{{ ticket.key }}, as your automation settings say. That spends tokens." data-confirm-label="Adopt">
     <button>Adopt</button>

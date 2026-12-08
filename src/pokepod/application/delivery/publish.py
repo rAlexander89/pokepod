@@ -63,7 +63,7 @@ class PublishService:
         if existing:  # the pull request is already open: this is a follow-up for the reviewers, not a second one
             return self._push_update(key, existing)
         parent = self.stacked_on(key)
-        base, stack_line = "main", ""
+        base, stack_line = self._workspace.base_branch(), ""
         if parent:  # stacked: the pull request goes underneath the parent's, so that one has to exist first
             parent_pr = self._commands.last_note(parent, "pr")
             if not parent_pr:
@@ -203,10 +203,11 @@ class PublishService:
         if not self.needs_retarget(key):
             raise PublishBlocked(f"{key} has nothing to retarget")
         url = self._commands.last_note(key, "pr")
-        if not self._target.forge.retarget_pr(url, "main"):
-            raise PublishBlocked(f"could not retarget {url} to main")
+        base = self._workspace.base_branch()
+        if not self._target.forge.retarget_pr(url, base):
+            raise PublishBlocked(f"could not retarget {url} to {base}")
         self._commands.record_note(key, HARNESS, "retargeted", url)
-        self._commands.add_comment(key, HARNESS, f"pull request retargeted to main: {url}")
+        self._commands.add_comment(key, HARNESS, f"pull request retargeted to {base}: {url}")
 
     # --- the pull request ended ------------------------------------------------------------------------
 

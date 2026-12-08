@@ -90,7 +90,10 @@ class HarnessCycle:
         automation = s.automation
         if not (automation.on and s.repos and s.claude_code_access):
             return still_changed
-        self.observe()  # read-only on the forge: reads deploys even while an agent is busy
+        try:
+            self.observe()  # read-only on the forge: reads deploys even while an agent is busy
+        except Exception as e:  # GitHub being down or signed out must not stop the work that stays on this machine
+            self._log.log(f"could not read the pull requests: {e}")
         if self._tasks.busy():
             return still_changed
         untried = [k for k in self._integration.runnable(s.test_cmd) if self._passes.may_try(k, automation)] \

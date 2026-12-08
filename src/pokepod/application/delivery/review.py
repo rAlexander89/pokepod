@@ -24,7 +24,8 @@ MAX_REWORK_COMMENT = 3000
 
 class ReviewDesk:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, forge_for_url: Callable[[str], Forge],
-                 auto_reply: Callable[[], bool] = lambda: False):
+                 auto_reply: Callable[[], bool] = lambda: False, base_branch: Callable[[], str] = lambda: "main"):
+        self._base_branch = base_branch  # the repo's default branch
         self._auto_reply = auto_reply  # True: the PR agent's replies are posted as it writes them; False: they wait for the person
         self._commands = commands
         self._queries = queries
@@ -43,11 +44,15 @@ class ReviewDesk:
             url = self._commands.last_note(key, "pr")
             if not url or review.ended(self._commands.last_note(key, review.ENDED)):
                 continue
-            feedback = self._forge_for_url(url).pr_feedback(url)
+            try:
+                feedback = self._forge_for_url(url).pr_feedback(url)
+            except Exception as e:  # one pull request that cannot be read must not hide the others
+                self.problems.append(f"{key}: {e}")
+                continue
             if not feedback.get("ok"):
                 self.problems.append(f"{key}: {feedback.get('error') or 'could not be read'}")
                 continue
-            if feedback.get("base") and feedback["base"] != "main":
+            if feedback.get("base") and feedback["base"] != self._base_branch():
                 continue  # only pull requests that point straight at main are followed
             self._commands.record_note(key, HARNESS, review.STATE, review.encode({
                 k: feedback.get(k) for k in ("state", "decision", "approvals", "changes_requested", "ready", "blockers",

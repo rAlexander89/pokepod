@@ -13,6 +13,7 @@ from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
+from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import pipeline as rules
 from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
@@ -226,7 +227,10 @@ class PipelineService:
             work = bool(review.pending(self._commands.last_note(key, review.ITEMS),
                                        self._commands.last_note(key, review.HANDLED)))
         elif stage == "ready_to_dispatch" and not self._commands.last_note(key, "pr"):
-            head = self._workspace.branch_head(key)
+            try:
+                head = self._workspace.branch_head(key)
+            except BoardError:  # no repo linked: there is no branch to write up, and the page must still open
+                head = None
             work = head is not None and review.draft_for(self._commands.last_note(key, review.DRAFT), head) is None
         else:
             work = False
@@ -249,8 +253,10 @@ class PipelineService:
         )
 
     def refinement_role(self, key: str) -> str:
-        """Whose turn it is in refinement: product goes first, then staff, and so on."""
-        return next_refinement_role(run_history.last_role_at(self._work_runs(key), "in_refinement"))
+        """Whose turn it is in refinement: product goes first, then staff, and so on. A run that failed said nothing, so it
+        is still that role's turn (the limit on failures in a row stops a run that keeps failing)."""
+        done = [r for r in self._work_runs(key) if not r.failed]
+        return next_refinement_role(run_history.last_role_at(done, "in_refinement"))
 
     def _finished_and_unchanged(self, key: str, stage: str) -> bool:
         """True when the last run in this stage succeeded and nothing has happened to the ticket since.

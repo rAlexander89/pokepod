@@ -12,6 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from pokepod.adapters.workspace.git import default_branch
 from pokepod.domain.delivery.branches import branch_for
 
 
@@ -52,10 +53,11 @@ class BranchRewriter:
         return None
 
     def _base(self) -> str:
-        for ref in ("refs/remotes/origin/main", "refs/heads/main"):
+        name = default_branch(self._wt)
+        for ref in (f"refs/remotes/origin/{name}", f"refs/heads/{name}"):
             if self._exists(ref):
                 return self._git("merge-base", ref, "HEAD").stdout.strip()
-        raise CommitError("there is no main to compare this branch with")
+        raise CommitError(f"there is no {name} to compare this branch with")
 
     def guard(self) -> str:
         """Refuse unless this branch can be rewritten safely. Returns the commit the branch started from."""

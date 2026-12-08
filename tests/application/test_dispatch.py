@@ -39,6 +39,9 @@ def board_parts():
 
 
 class Workspace:
+    def base_branch(self):
+        return "main"
+
     def __init__(self, remote="git@h:o/r.git", push=(True, ""), conflicts=(), merged=True):
         self.remote, self.push, self.pushed, self.conflicts = remote, push, [], list(conflicts)
         self.merged = merged

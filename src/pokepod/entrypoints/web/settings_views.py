@@ -27,6 +27,12 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/project")
+    async def save_project_commands(request: Request):
+        form = await request.form()
+        container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")))
+        return RedirectResponse(f"/settings?msg={quote('Saved. The next run uses these commands.')}#project", status_code=303)
+
     @app.post("/settings/pokerun")
     async def save_pokerun_approval(request: Request):
         form = await request.form()

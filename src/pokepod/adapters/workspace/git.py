@@ -21,6 +21,34 @@ def run_git(argv: list[str], cwd: Path) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
 
 
+def default_branch(repo: Path) -> str:
+    """The branch the repo's work goes into, whatever it is called: the one origin's HEAD names, else main or master,
+    else (no remote) what the main checkout is on. Read from the repo or any of its worktrees."""
+    def out(*args: str) -> str:
+        proc = run_git(["git", *args], repo)
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+
+    def has(ref: str) -> bool:
+        return bool(out("rev-parse", "--verify", "--quiet", ref))
+
+    named = out("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
+    if named and has(f"refs/remotes/origin/{named}"):
+        return named
+    for name in ("main", "master"):
+        if has(f"refs/remotes/origin/{name}"):
+            return name
+    if out("remote", "get-url", "origin"):  # nothing fetched yet: ask the remote
+        for line in out("ls-remote", "--symref", "origin", "HEAD").splitlines():
+            if line.startswith("ref: refs/heads/"):
+                return line.split()[1].removeprefix("refs/heads/")
+    for name in ("main", "master"):
+        if has(f"refs/heads/{name}"):
+            return name
+    first = out("worktree", "list", "--porcelain").split("\n\n")[0]  # the main checkout is listed first
+    on = next((l.removeprefix("branch refs/heads/") for l in first.splitlines() if l.startswith("branch ")), "")
+    return on if on and not on.startswith(PREFIX) else "main"
+
+
 class GitWorkspace:
     def __init__(self, repo: Path, runs_dir: Path | None = None, runner: Runner = run_git,
                  worktrees: Path | None = None):
@@ -52,12 +80,15 @@ class GitWorkspace:
         elif parent and self._git("branch", "--list", branch_for(parent)):
             self._git("worktree", "add", "--no-track", "-b", branch, str(path), branch_for(parent))  # stacked
         else:
-            base = "main"  # a repo with no hosted remote: its local main is the main
+            base = self.base_branch()  # a repo with no hosted remote: its local branch is the one
             if self._has_origin():
                 self.fetch_main()  # a new ticket starts from the latest main, never an old copy
-                base = "origin/main"
+                base = f"origin/{base}"
             self._git("worktree", "add", "--no-track", "-b", branch, str(path), base)
         return path
+
+    def base_branch(self) -> str:
+        return default_branch(self._repo)
 
     def _has_origin(self) -> bool:
         return run_git(["git", "remote", "get-url", "origin"], self._repo).returncode == 0
@@ -65,9 +96,10 @@ class GitWorkspace:
     def fetch_main(self) -> None:
         """Fetch the org's main. Called when a branch is created, when a pull request is dispatched, and when an open pull
         request is behind main or conflicts with it."""
-        fetch = self._run(["git", "fetch", "-q", "origin", "main"], self._repo)
+        name = self.base_branch()
+        fetch = self._run(["git", "fetch", "-q", "origin", name], self._repo)
         if fetch.returncode != 0:
-            raise RuntimeError(f"could not fetch the latest main: {fetch.stderr.strip()[-200:]}")
+            raise RuntimeError(f"could not fetch the latest {name}: {fetch.stderr.strip()[-200:]}")
 
     def bring_up_to_date(self, key: str) -> list[str]:
         """Check the ticket's branch against the latest main. [] when it still applies cleanly, and nothing changes.
@@ -78,13 +110,13 @@ class GitWorkspace:
         if not self._has_origin():
             return []
         self.fetch_main()
-        check = self._run(["git", "merge-tree", "--write-tree", "origin/main", branch_for(key)], self._repo)
+        check = self._run(["git", "merge-tree", "--write-tree", f"origin/{self.base_branch()}", branch_for(key)], self._repo)
         if check.returncode == 0:
             return []
         if check.returncode != 1:
             raise RuntimeError(f"could not check {branch_for(key)} against main: {check.stderr.strip()[-200:]}")
         worktree = self.ensure_worktree(key)
-        merge = run_git(["git", "merge", "--no-ff", "origin/main", "-m", f"{key}: merge main"], worktree)
+        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", f"{key}: merge {self.base_branch()}"], worktree)
         files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
         if not files:
             run_git(["git", "merge", "--abort"], worktree)
@@ -101,7 +133,7 @@ class GitWorkspace:
         self.fetch_main()
         worktree = self.ensure_worktree(key)
         before = run_git(["git", "rev-parse", "HEAD"], worktree).stdout.strip()
-        merge = run_git(["git", "merge", "--no-ff", "origin/main", "-m", f"{key}: merge main"], worktree)
+        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", f"{key}: merge {self.base_branch()}"], worktree)
         files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
         if files:
             return True, files
@@ -159,8 +191,9 @@ class GitWorkspace:
 
     def _main_ref(self) -> str:
         """The org's main as last fetched, when there is one: the local main can lag it by many commits."""
-        has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
-        return "origin/main" if has_origin else "main"
+        name = self.base_branch()
+        has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", f"origin/{name}"], self._repo).returncode == 0
+        return f"origin/{name}" if has_origin else name
 
     def diff_range(self, key: str) -> str:
         main = self._main_ref()
@@ -175,8 +208,7 @@ class GitWorkspace:
 
     def checked_out_change(self, path: str = "") -> tuple[str, str]:
         """What the commits checked out here add to main: (the per-file summary, the unified diff). No fetch."""
-        has_origin = run_git(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode == 0
-        span = f"{'origin/main' if has_origin else 'main'}...HEAD"
+        span = f"{self._main_ref()}...HEAD"
         only = ["--", path] if path else []
         stat = self._git("diff", "--stat=200", span, *only)
         return stat, self._git("diff", span, *only)
@@ -208,9 +240,10 @@ class GitWorkspace:
         return proc.returncode == 0, proc.stderr.strip()[-300:]
 
     def stray_commits(self, key: str) -> tuple[bool, list[str]]:
-        if self._run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], self._repo).returncode != 0:
-            return False, ["could not compare with GitHub's main: no origin/main to compare against"]
-        log = self._run(["git", "log", "--format=%s", f"origin/main..{branch_for(key)}"], self._repo)
+        upstream = f"origin/{self.base_branch()}"
+        if self._run(["git", "rev-parse", "--verify", "--quiet", upstream], self._repo).returncode != 0:
+            return False, [f"could not compare with GitHub: no {upstream} to compare against"]
+        log = self._run(["git", "log", "--format=%s", f"{upstream}..{branch_for(key)}"], self._repo)
         if log.returncode != 0:
             return False, ["could not read the branch's commits"]
         stray = [line for line in log.stdout.splitlines() if line.strip() and key not in line]

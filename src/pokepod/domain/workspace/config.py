@@ -166,6 +166,11 @@ class Config:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
 
+    def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None) -> None:
+        """How to test and start the repo being worked on. None leaves a value as it is; an empty text clears it."""
+        given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url}
+        self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
+
     def set_pokerun_approval(self, enabled: bool) -> None:
         self.agents = replace(self.agents, pokerun_approval=bool(enabled))
 

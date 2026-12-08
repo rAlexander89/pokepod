@@ -23,6 +23,7 @@ class SettingsViewModel(ViewModel):
     claude_access: bool = False  # Claude Code access, which a person turns on here or with `pokepod model set`
     claude_allows: str = ""
     claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
+    project: dict = field(default_factory=dict)  # how to test and start the repo: test_cmd, app_cmd, app_url
     pokerun_approval: bool = False  # each PokeRun plan waits for a person
     pokerun_explain: str = ""
     automation: dict = field(default_factory=dict)  # the Automation box: the preset, a row per step, what is saved
@@ -61,6 +62,7 @@ class SettingsViewModel(ViewModel):
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container), automation=_automation(container),
+                   project=container.project_commands(),
                    pokerun_approval=container.settings().pokerun_approval, pokerun_explain=EXPLAIN)
 
 

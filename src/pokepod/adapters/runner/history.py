@@ -13,6 +13,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pokepod.adapters.workspace.git import default_branch
 from pokepod.domain.delivery.branches import branch_for
 
 HEX_ID = re.compile(r"^[0-9a-f]{4,40}$")
@@ -66,18 +67,19 @@ class GitHistory:
         return rel.as_posix()
 
     def _commit(self, commit: str) -> str:
-        """A hex id that is a commit here, `HEAD`, `origin/main`, or a ticket branch (`pp-*`, with or without refs/heads/)."""
+        """A hex id that is a commit here, `HEAD`, the default branch on origin, or a ticket branch (`pp-*`, with or without refs/heads/)."""
         commit = str(commit).strip()
         if commit.startswith("-"):
             raise HistoryError("commit must not start with '-'")
-        if commit in ("HEAD", "origin/main"):
+        upstream = f"origin/{default_branch(self._wt)}"
+        if commit in ("HEAD", upstream):
             ref = commit
         elif HEX_ID.match(commit):
             ref = commit
         else:
             name = commit.removeprefix("refs/heads/")
             if not (name.startswith("pp-") and SAFE_REF.match(name) and ".." not in name and not name.endswith((".lock", "/", "."))):
-                raise HistoryError("commit must be a hex commit id, HEAD, origin/main, or a pp-* branch")
+                raise HistoryError(f"commit must be a hex commit id, HEAD, {upstream}, or a pp-* branch")
             ref = f"refs/heads/{name}"
         proc = self._git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}", check=False)
         if proc.returncode != 0:
@@ -187,8 +189,9 @@ class GitHistory:
 
     def branch_commits(self) -> dict:
         branch = branch_for(self._key)
-        if self._git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main", check=False).returncode != 0:
-            raise HistoryError("there is no origin/main to compare this branch with")
+        name = default_branch(self._wt)
+        if self._git("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}", check=False).returncode != 0:
+            raise HistoryError(f"there is no origin/{name} to compare this branch with")
         if self._git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False).returncode != 0:
             raise HistoryError(f"there is no branch {branch} here")
-        return self._list([f"refs/remotes/origin/main..refs/heads/{branch}"], self.MAX_COMMITS)
+        return self._list([f"refs/remotes/origin/{name}..refs/heads/{branch}"], self.MAX_COMMITS)
