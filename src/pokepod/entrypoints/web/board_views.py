@@ -8,7 +8,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
 from pokepod.bootstrap import Container
-from pokepod.entrypoints.web.rendering import redirect, render
+from pokepod.entrypoints.web.rendering import redirect, render, templates
 from pokepod.entrypoints.web.viewmodels.board import (
     BacklogViewModel, BoardViewModel, ItemViewModel, OutboxViewModel, SprintsViewModel, SprintViewModel,
 )
@@ -49,7 +49,10 @@ def mount_board(app: FastAPI, container: Container) -> None:
     @app.get("/sprints/ticket/{key}", response_class=HTMLResponse)
     def ticket_page(request: Request, key: str, notice: str = "", history: str = "", run: str = ""):
         vm = TicketViewModel.load(container, key, notice, history if history in ("pokepod", "jira", "github") else "", run)
-        return HTMLResponse("No such ticket.", status_code=404) if vm is None else render(request, vm)
+        if vm is None:
+            page = templates.get_template("gone.html").render(request=request, what=f"Ticket {key[:40]}")
+            return HTMLResponse(page, status_code=404)
+        return render(request, vm)
 
     @app.get("/sprints/ticket/{key}/output", response_class=HTMLResponse)
     def output_panel(request: Request, key: str, run: str = ""):

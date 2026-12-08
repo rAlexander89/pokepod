@@ -303,7 +303,8 @@ class Session:
         registry = container.plugins.registry
         self.tickets = TicketCommands(
             lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events,
-            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish)
+            guards=registry.transition_guards, publish_after_commit=EventDelivery(registry.subscribers).publish,
+            on_flag=container.announce_flag)
         self.queries = SqliteBoardQueries(conn)
         self.pause = SqlitePauseState(conn)
         self.agent_runs = SqliteAgentRuns(conn)
@@ -799,6 +800,20 @@ class Container:
         new = [r for r in preset["rules"] if r["pattern"] not in known]
         self._set_commands(role, have + new)
         return len(new)
+
+    def announce_flag(self, key: str, flag: str, actor: str, reason: str) -> None:
+        """Tell the person a ticket needs them; take the alert away once it no longer does. A flag they set themselves
+        is no news to them."""
+        if flag != "needs-human":
+            return
+        try:
+            if not reason:
+                self._notice_log.resolve_ticket_run("needs you", key)
+            elif actor != "user":
+                self._notice_log.raise_notice("error", "needs you", f"{key} needs your input: {reason.strip()[:300]}",
+                                              ticket=key)
+        except Exception:
+            pass  # an alert never stops the work that raised it
 
     def check_merges(self) -> list[tuple[str, str]]:
         """Read the tickets' pull requests and settle the merged and closed ones. Bookkeeping: no model is called, and it

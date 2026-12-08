@@ -121,7 +121,9 @@ def create_app(
             return redirect("/notifications")
         if notice["kind"] in READ_ON_OPEN:
             notices.acknowledge(notice_id)
-        return redirect(destination(notice) or "/notifications")
+        else:
+            notices.mark_seen(notice_id)
+        return redirect(destination(notice)[0] or "/notifications")
 
     @app.post("/notices/{notice_id}/dismiss")
     def dismiss_notice(notice_id: int, request: Request):

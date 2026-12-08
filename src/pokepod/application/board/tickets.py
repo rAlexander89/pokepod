@@ -23,7 +23,9 @@ class TicketCommands:
     def __init__(self, unit_of_work: Callable[[], BoardUnitOfWork], clock: Callable[[], float],
                  events: EventBus | None = None, *,
                  guards: Callable[[], Sequence[api.TransitionGuard]] = lambda: (),
-                 publish_after_commit: Callable[[api.Event], None] = lambda event: None):
+                 publish_after_commit: Callable[[api.Event], None] = lambda event: None,
+                 on_flag: Callable[[str, str, str, str], None] = lambda key, flag, actor, reason: None):
+        self._on_flag = on_flag  # told after the change is saved; reason is "" when a flag was cleared
         self._uow = unit_of_work
         self._clock = clock
         self._events = events or EventBus()
@@ -83,20 +85,26 @@ class TicketCommands:
             ticket = self._load(uow, key)
             return queue_transition(uow, key, ticket.project_key, stage, actor, self._now())
 
-    def set_flag(self, key: str, flag: str, actor: str, reason: str) -> None:
+    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True) -> None:
         check_flag(flag)
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            if ticket.flag(flag, actor, reason, self._now()):
+            changed = ticket.flag(flag, actor, reason, self._now())
+            if changed:
                 self._save(uow, ticket)
+        if changed and announce:  # False where the caller raises its own alert for this
+            self._on_flag(key, str(flag), actor, reason)
 
     def clear_flag(self, key: str, flag: str, actor: str) -> None:
         if actor not in ("user", "triage"):
             raise BoardError("only the user or the triage agent can clear a flag")
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            if ticket.clear_flag(flag, actor, self._now()):
+            changed = ticket.clear_flag(flag, actor, self._now())
+            if changed:
                 self._save(uow, ticket)
+        if changed:
+            self._on_flag(key, str(flag), actor, "")
 
     def add_comment(self, key: str, author: str, body: str, origin: str = "agent") -> int:
         check_comment(body)

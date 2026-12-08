@@ -316,7 +316,7 @@ class IntegrationService:
         return True
 
     def _tell(self, key: str, message: str) -> bool:
-        self._commands.set_flag(key, "needs-human", HARNESS, message)
+        self._commands.set_flag(key, "needs-human", HARNESS, message, announce=False)
         self._commands.add_comment(key, HARNESS, message)
         self._notices.raise_notice("warning", SOURCE, message, ticket=key, stage="qa_approved")
         return False

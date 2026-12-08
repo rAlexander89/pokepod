@@ -148,6 +148,7 @@
    "(0, 'id', 'INTEGER', 0, None, 1)",
    "(1, 'created_at', 'INTEGER', 1, None, 0)",
    "(10, 'link_text', 'TEXT', 1, \"''\", 0)",
+   "(11, 'seen_at', 'INTEGER', 0, None, 0)",
    "(2, 'kind', 'TEXT', 1, None, 0)",
    "(3, 'source', 'TEXT', 1, None, 0)",
    "(4, 'message', 'TEXT', 1, None, 0)",

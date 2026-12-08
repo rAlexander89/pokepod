@@ -412,7 +412,7 @@
   {% for n in toast_notices or [] if not (n.ticket and n.kind != 'info' and path == '/sprints/ticket/' ~ n.ticket) %}
   <div class="toast {{ n.kind }}">
     <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/sprints/ticket/{{ n.ticket }}{{ n.anchor }}">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
-    <div class="t-msg">{% if n.href %}<a href="{{ n.open.href }}">{{ n.message|role_words }}</a>{% else %}{{ linked(n.message|role_words, n.anchor) }}{% endif %}</div>
+    <div class="t-msg">{% if n.href and n.open %}<a href="{{ n.open.href }}">{{ n.message|role_words }}</a>{% else %}{{ linked(n.message|role_words, n.anchor) }}{% endif %}</div>
     <div class="t-actions">
       {% if n.open %}<a class="btn primary" href="{{ n.open.href }}">{{ n.open.text }}</a>{% endif %}
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}

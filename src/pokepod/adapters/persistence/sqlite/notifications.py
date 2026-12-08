@@ -33,7 +33,7 @@ class NotificationLog(NoticeSink, NoticeQueries):
     def open_notices(self) -> list[dict]:
         conn = connect(self._db)
         try:
-            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage, href, link_text from notification "
+            rows = conn.execute("select id, created_at, kind, source, message, action, ticket, stage, href, link_text, seen_at from notification "
                                 "where acknowledged_at is null order by id desc").fetchall()
             return [dict(r) for r in rows]
         finally:
@@ -56,6 +56,16 @@ class NotificationLog(NoticeSink, NoticeQueries):
                 cur = conn.execute("update notification set acknowledged_at = ? where acknowledged_at is null",
                                    (int(self._clock()),))
             return cur.rowcount
+        finally:
+            conn.close()
+
+    def mark_seen(self, notice_id: int) -> None:
+        """The person opened it: it stops popping up, and stays listed until it is dealt with."""
+        conn = connect(self._db)
+        try:
+            with conn:
+                conn.execute("update notification set seen_at = ? where id = ? and seen_at is null",
+                             (int(self._clock()), notice_id))
         finally:
             conn.close()
 

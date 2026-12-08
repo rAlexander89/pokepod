@@ -100,7 +100,7 @@ def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: s
     said = headline(role_words(flag_reason), 10_000).rstrip(".")
     found, sources = [], set()
     for n in notices:
-        if n["ticket"] != key or n["kind"] not in ("error", "warning"):
+        if n["ticket"] != key or n["kind"] not in ("error", "warning") or n["source"] == "needs you":  # the flag says it
             continue
         sources.add(n["source"])
         # an agent run's notice starts "KEY at stage (runs ...; can move to ...): ": the page already says where it is
