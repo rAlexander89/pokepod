@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from pokepod.domain.execution import command_policy
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
+from pokepod.domain.shared.automation import AUTOPILOT, PRESETS, STEPS
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
@@ -21,6 +22,7 @@ class SettingsViewModel(ViewModel):
     claude_access: bool = False  # Claude Code access, which a person turns on here or with `pokepod model set`
     claude_allows: str = ""
     claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
+    automation: dict = field(default_factory=dict)  # the Automation box: the preset, a row per step, what is saved
     concurrency: dict = field(default_factory=dict)  # the Concurrency box: total, a row per role, the repo switches
     command_roles: list = field(default_factory=list)  # run_command per role: [{role, on, text, entries}]
     command_presets: list = field(default_factory=list)  # ready-made entries this repo's files suggest
@@ -55,7 +57,24 @@ class SettingsViewModel(ViewModel):
         return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
-                   concurrency=_concurrency(container))
+                   concurrency=_concurrency(container), automation=_automation(container))
+
+
+def _automation(container) -> dict:
+    """The Automation box: which steps the loop starts by itself."""
+    settings = container.settings()
+    chosen = settings.automation
+    steps = [{"id": x.id, "name": x.name, "does": x.does, "locked": x.locked, "auto": chosen.runs(x.id)} for x in STEPS]
+    if not settings.plan_approval:  # say what the config really does
+        for row in steps:
+            if row["id"] == "plan_approval":
+                row["locked"] = "off in your config"
+                row["does"] = "agents.plan_approval is false, so a finished plan goes straight to Dev."
+    return {
+        "on": chosen.on, "legacy": chosen.legacy, "preset": chosen.preset, "steps": steps,
+        "shown": ",".join(x["id"] for x in steps if x["auto"]), "autopilot": ",".join(sorted(AUTOPILOT)),
+        "presets": [{"id": i, "name": n, "does": d} for i, n, d in PRESETS],
+    }
 
 
 def _concurrency(container) -> dict:

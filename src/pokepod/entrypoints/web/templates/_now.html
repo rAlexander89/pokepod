@@ -6,5 +6,5 @@
     <span class="muted">{{ l.since }}</span>
   </li>
   {% endfor %}
-  {% if note %}<li class="muted"><span class="now-who">{{ chip(note_label, state='warn' if note_label == 'Paused' else 'neutral') }}<span>{{ note }}{% for n in upcoming %}{% if not loop.first %},{% endif %} <a href="/board/ticket/{{ n.key }}">{{ n.key }}</a> ({{ n.role }}){% endfor %}{% if more %} and {{ more }} more{% endif %}</span></span></li>{% endif %}
+  {% if note %}<li class="muted"><span class="now-who">{{ chip(note_label, state='warn' if note_label == 'Paused' else 'neutral') }}<span>{{ note }}{% for n in upcoming %}{% if not loop.first %},{% endif %} <a href="/board/ticket/{{ n.key }}">{{ n.key }}</a>{% if n.role %} ({{ n.role }}){% endif %}{% endfor %}{% if more %} and {{ more }} more{% endif %}</span></span></li>{% endif %}
 </ul>

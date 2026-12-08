@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from pokepod.domain.board.errors import BoardError
+from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.execution.command_policy import DEFAULT_TIMEOUT, Rule, can_have_run_command
 
@@ -29,7 +30,7 @@ class Settings:
     regression_url: str = ""
     model: str = ""
     claude_code_access: bool = False
-    auto_run: bool = False
+    automation: Automation = Automation()  # which steps the loop starts by itself; nothing, unless a person chose
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
@@ -39,6 +40,11 @@ class Settings:
     app_base_port: int = 0  # 0: any free port; else the app command's {port} is this plus the run's slot number
     commands: dict = field(default_factory=dict)  # role -> the Rules a person allowed run_command; see commands_for
     command_timeout: int = DEFAULT_TIMEOUT
+
+    @property
+    def auto_run(self) -> bool:
+        """The loop starts something by itself."""
+        return self.automation.on
 
     def commands_for(self, role: str) -> tuple[Rule, ...]:
         """What run_command may run for this role. Empty for every role that may never have it, whatever the config says."""

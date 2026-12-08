@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.shared.automation import BY_ID, OUTSIDE, Automation, step_for
 from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.delivery.plan_gate import PLAN_FIRST
 from pokepod.domain.shared.sprint import SprintState
@@ -42,6 +43,34 @@ class AdvanceFacts:
     flagged: bool = False  # a person has to clear a flag before the harness moves the ticket
     head: str | None = None  # the branch's current commit, None if the branch does not exist
     approved_at_head: frozenset[str] = frozenset()
+
+
+# --- whose work a ticket is ---------------------------------------------------------------------
+
+# Before any code exists a ticket is Pokepod's to plan and build.
+OWNED_STAGES = ("backlog", "in_refinement", "plan_review", "ready_for_dev")
+
+
+def owned(stage: str, *, dispatched_here: bool = False, dev_worked: bool = False, plan_approved: bool = False,
+          adopted: bool = False) -> bool:
+    """Whether the loop may work on this ticket. Past planning, Pokepod must have done the work (its dev ran or moved
+    it, or it opened the pull request) or a person adopted it. A ticket that reached development or review elsewhere,
+    for example with a pull request someone opened by hand, is not the loop's to start. A branch alone proves nothing:
+    any run by hand creates one."""
+    if stage in OWNED_STAGES or adopted or dev_worked or dispatched_here:
+        return True
+    return stage == "in_dev" and plan_approved
+
+
+def research_started(history) -> bool:
+    """Whether a person started the round of planning the ticket is in. `history` is oldest first. Leaving refinement
+    ends the round."""
+    for e in reversed(history):
+        if e.kind == "research_started":
+            return True
+        if e.kind == "stage" and e.from_value == "in_refinement":
+            return False
+    return False
 
 
 def advance_move(f: AdvanceFacts) -> Move | None:
@@ -79,6 +108,9 @@ class TicketFacts:
     pr_work: bool = False  # in a PR agent stage: reviewers are waiting for an answer, or the pull request needs a draft
     awaiting_planning: bool = False  # at ready_for_dev with no plan made here: product and staff go first, not dev
     related: tuple[str, ...] = ()  # tickets on the same stack, or its prerequisites and dependents: never run together
+    owned: bool = True  # the loop may work on it: see `owned`
+    replanning: bool = False  # in refinement because of review feedback on its open pull request
+    research_started: bool = False  # a person started this round of planning
 
 
 @dataclass
@@ -141,7 +173,7 @@ def is_candidate(t: PassTicket) -> bool:
 
 
 def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: Limits | None = None,
-              running=()) -> list[PlannedAction]:
+              running=(), automation: Automation | None = None) -> list[PlannedAction]:
     """Which ticket gets which role this pass, and which are held back and why.
 
     `limits` say how many runs may be in flight (the default is one at a time) and `running` is the (role, key) pairs
@@ -149,11 +181,16 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
     related ticket (same stack, prerequisite). Dev is counted by tickets in development: a ticket in `in_dev` holds a
     dev slot, so a ready ticket starts only when a slot is free and its prerequisites are on dev. A ticket in
     refinement gets at most MAX_REFINEMENT_ROUNDS product rounds before a person is asked.
+
+    `automation` is given when the loop plans (None: a person asked for the pass, and every step runs). Then a step
+    that is not automatic, and a ticket the loop does not own, are held back with the reason.
     """
     limits = limits or Limits()
     running = list(running)
     busy: list[tuple[str, str]] = list(running)
-    in_dev = [t.key for t in work_order(tickets) if t.stage == Stage.IN_DEV and t.sprint_state == SprintState.ACTIVE]
+    in_dev = [t.key for t in work_order(tickets) if t.stage == Stage.IN_DEV and t.sprint_state == SprintState.ACTIVE
+              # work being done elsewhere does not hold one of the loop's dev slots
+              and (automation is None or t.key not in facts or facts[t.key].owned)]
     actions: list[PlannedAction] = []
     for t in work_order(tickets):
         if not is_candidate(t):
@@ -166,10 +203,18 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
         if t.stage not in REFINEMENT_STAGES and f.finished_and_unchanged:
             continue  # the last run here succeeded and nothing has changed since: wait for a change
         action = PlannedAction(t.key, t.stage, role)
+        if automation is not None and not f.owned:
+            action.skipped, action.extra["wait"] = OUTSIDE, "outside"
+            actions.append(action)
+            continue
         if t.stage in REFINEMENT_STAGES:
             if refinement_limit_reached(f.product_rounds):
                 action.skipped = f"{f.product_rounds} refinement rounds without agreement; needs a human"
                 action.flag_needs_human = True
+                actions.append(action)
+                continue
+            if automation is not None and run_limit_reached(f.failed_in_a_row):  # the loop does not retry for ever
+                action.skipped = "run limit reached for this stage; needs a human"
                 actions.append(action)
                 continue
         elif run_limit_reached(f.failed_in_a_row):
@@ -181,6 +226,10 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
                 action.skipped = PLAN_FIRST
                 actions.append(action)
                 continue
+            if automation is not None and not automation.runs("dev"):
+                action.skipped, action.extra["wait"] = BY_ID["dev"].waiting, "manual"
+                actions.append(action)
+                continue
             holders = list(dict.fromkeys(in_dev + [k for r, k in busy if r == "dev" and k != t.key]))
             if len(holders) >= limits.limit_for("dev"):
                 action.skipped = (f"dev is busy with {holders[0]}" if limits.limit_for("dev") == 1 else
@@ -190,6 +239,12 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
                 continue
             if f.unmet_blockers:
                 action.skipped = f"waiting for {', '.join(f.unmet_blockers)} to be finished"
+                actions.append(action)
+                continue
+        if automation is not None:
+            step = step_for(t.stage, str(role), replanning=f.replanning)
+            if not automation.allows(step, started=f.research_started):
+                action.skipped, action.extra["wait"] = BY_ID[step].waiting, "manual"
                 actions.append(action)
                 continue
         if t.stage == Stage.IN_DEV and in_dev.index(t.key) >= limits.limit_for("dev"):
@@ -225,6 +280,23 @@ class IdleFacts:
     finished_and_unchanged: bool = False
     pr_work: bool = False
     awaiting_planning: bool = False
+    automation: Automation | None = None  # None or nothing automatic: the loop is off, and nothing here changes
+    owned: bool = True
+    replanning: bool = False
+    research_started: bool = False
+
+
+def _loop_wait(f: IdleFacts) -> dict | None:
+    """Why the loop, which is on, will not start this ticket's next run."""
+    if f.automation is None or not f.automation.on:
+        return None
+    if f.stage in REFINEMENT_STAGES and run_limit_reached(f.failed_in_a_row):
+        return {"why": f"{MAX_RUNS_PER_STAGE} runs in a row failed here. A person has to look at the last run.",
+                "can_run": True}
+    step = step_for(f.stage, str(f.role), replanning=f.replanning)
+    if f.automation.allows(step, started=f.research_started):
+        return None
+    return {"why": f"{BY_ID[step].waiting}.", "can_run": True, "wait": "manual", "step": step}
 
 
 def idle_reason(f: IdleFacts) -> dict | None:
@@ -241,12 +313,15 @@ def idle_reason(f: IdleFacts) -> dict | None:
         return {"why": f"Flagged: {', '.join(f.flags)}. Clear the flag first.", "can_run": False}
     if f.role is None:
         return None  # nothing is expected to happen here (backlog, done): no notice
+    outside = f.automation is not None and f.automation.on and not f.owned
+    if outside and (f.stage not in PR_AGENT_STAGES and f.sprint_state == SprintState.ACTIVE or f.pr_work):
+        return {"why": f"{OUTSIDE}.", "can_run": True, "wait": "outside"}
     if f.stage in PR_AGENT_STAGES:
         if run_limit_reached(f.failed_in_a_row):
             return {"why": f"{MAX_RUNS_PER_STAGE} runs in a row failed here. A person has to look at the last run.",
                     "can_run": True}
         if f.pr_work:
-            return None
+            return _loop_wait(f)
         return {"why": ("Waiting for reviewers. The PR agent answers when they comment." if f.stage == "dispatched"
                         else "Waiting for you to dispatch the pull request."), "can_run": False}
     if f.sprint_state != SprintState.ACTIVE:
@@ -266,4 +341,4 @@ def idle_reason(f: IdleFacts) -> dict | None:
     elif f.finished_and_unchanged:
         return {"why": f"The {f.role} agent finished its last run here and nothing has changed since. "
                        "It won't run again until something changes or you run it.", "can_run": True}
-    return None
+    return _loop_wait(f)

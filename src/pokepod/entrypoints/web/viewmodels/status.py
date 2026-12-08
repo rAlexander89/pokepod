@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from pokepod.domain.delivery.plan_gate import PLAN_FIRST
+from pokepod.domain.shared.automation import BY_ID, OUTSIDE
 from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words
 
@@ -123,12 +124,16 @@ def running_on(snapshot: dict, key: str) -> bool:
 def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = "", next_role: str | None,
                 idle: dict | None, running: str | None, started_at: float | None, other_running: str | None = None,
                 paused: bool = False, access: bool = True, pr_url: str = "", review: str = "", pr_ended: str | None = None,
-                result: dict | None = None, plan_approval: bool = True, now: float | None = None) -> dict:
+                result: dict | None = None, plan_approval: bool = True, now: float | None = None,
+                autopilot: bool = False, held: str = "") -> dict:
     """{kind, text, role, next, result, run: {label, enabled, why_not, href, link} | None}. One line, whatever the ticket
     is waiting for.
 
     `run` is the Run button, labelled with the role that would run. It is None while a run is going and when there is
-    nothing to run. When something stops a run it is disabled, and `why_not` says what and how to fix it."""
+    nothing to run. When something stops a run it is disabled, and `why_not` says what and how to fix it.
+
+    `autopilot` says the loop is on; `held` is why it is not starting this ticket's next run yet (a limit). `idle` with a
+    `wait` is a step the loop leaves to a person ("manual"), or a ticket it does not own ("outside", with `adopt`)."""
     role = next_role
     label = f"Run {agent_name(role)}" if role else "Run"
     waiting = f"Waiting for the {agent_name(role)}"
@@ -138,13 +143,14 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
     if mine:
         who = role_of_running(running, key)
         since = since_text(started_at, now)
-        return {"kind": "running", "role": who, "run": None, "result": None,
+        return {"kind": "running", "role": who, "run": None, "result": None, "autopilot": autopilot, "adopt": False,
                 "text": f"Running now: {agent_name(who) if who else 'an action'}{', ' + since if since else ''}",
                 "next": next_step(who, stage=stage, flagged=bool(flags), paused=paused, plan_approval=plan_approval)}
 
     def out(kind: str, text: str, enabled: bool = False, why_not: str = "", href: str = "", link: str = "") -> dict:
         shown = bool(enabled or why_not)
         return {"kind": kind, "text": text, "role": role if kind == "agent" else None, "next": "",
+                "autopilot": autopilot and stage != "done", "adopt": False,
                 "result": None if stage == "done" else result,
                 "run": {"label": label, "enabled": enabled, "why_not": why_not, "href": href, "link": link} if shown else None}
 
@@ -166,13 +172,25 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         return out("agent", f"{waiting}, but agents are off.",
                    why_not="Claude Code access is off. Turn it on in Settings.", href="/settings#claude-code-access",
                    link="Open Settings")
+    wait = (idle or {}).get("wait")
+    if wait:
+        step = idle.get("step")
+        label = {"research": "Start research", "replanning": "Start re-planning", "pp_dev": "Run pp-dev check"}.get(step, label)
+        line = out("you" if wait == "manual" else "idle", idle["why"], enabled=not other_running,
+                   why_not=f"{role_words(other_running)} is running. It can start when that finishes." if other_running else "")
+        if step == "pp_dev":
+            line["run"]["action"] = f"/agents/pp-dev/{key}"
+        line["adopt"] = wait == "outside"
+        return line
     if other_running and role:
         key_of = other_running.split()[0]
         busy = role_of_running(other_running, key_of) if TicketKey.is_valid(key_of) else None
         what = f"the {agent_name(busy)} on {key_of}" if busy else role_words(other_running)
         return out("agent", f"{waiting}: {what} is running first.", why_not=f"{what} is running. It can start when that finishes.")
+    if role and not idle and held:
+        return out("agent", f"{waiting}: {role_words(held)}", enabled=True)
     if role and not idle:
-        verb = "to answer the reviewers" if stage == "dispatched" else "to write the pull request" if stage == "ready_to_dispatch" else "(next pass)"
+        verb = "to answer the reviewers" if stage == "dispatched" else "to write the pull request" if stage == "ready_to_dispatch" else "(starts automatically)" if autopilot else "(next pass)"
         return out("agent", f"{waiting} {verb}", enabled=True)
     if stage == "dispatched" or (pr_url and stage not in ("backlog", "in_refinement")):
         tail = f" {review}." if review else ""
@@ -196,9 +214,22 @@ def for_ticket(s, settings, key: str) -> dict:
     running = next((j for j in snap["jobs"] if j["label"].startswith(key + " ")), None)
     mine = running["label"] if running else None
     others = [j["label"] for j in snap["jobs"] if j["label"] != mine]
+    automation = settings.automation
+    idle = pipeline.idle_reason(key)
+    held = ""
+    if automation.on and row and not row["flags"]:
+        if row["stage"] == "qa_approved":  # the pp-dev check is a step with no agent: say what it waits for
+            if not pipeline.owned(key, row["stage"]):
+                idle = {"why": f"{OUTSIDE}.", "wait": "outside", "can_run": True}
+            elif not automation.runs("pp_dev"):
+                idle = {"why": f"{BY_ID['pp_dev'].waiting}.", "wait": "manual", "step": "pp_dev", "can_run": True}
+        elif idle is None and not mine:
+            planned = pipeline.plan_pass(settings.limits, [(r["role"], r["key"]) for r in agent_runs_now(snap["jobs"])], automation)
+            held = next((a.skipped for a in planned if a.key == key and a.skipped), "")
     return status_line(
+        autopilot=automation.on, held=held,
         key=key, stage=row["stage"] if row else None, flags=list(row["flags"]) if row else [],
-        flag_reason=s.tickets.last_note(key, "flag") or "", next_role=pipeline.next_role(key), idle=pipeline.idle_reason(key),
+        flag_reason=s.tickets.last_note(key, "flag") or "", next_role=pipeline.next_role(key), idle=idle,
         running=mine, started_at=running["started_at"] if running else None,
         other_running=(others[0] if others and snap["full"] and not mine else None),
         paused=s.pause.is_paused(), access=settings.claude_code_access, pr_url=s.tickets.last_note(key, "pr") or "",

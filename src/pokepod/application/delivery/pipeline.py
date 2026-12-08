@@ -14,6 +14,7 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.delivery import plan_gate, review
 from pokepod.domain.execution import run_history
@@ -27,7 +28,8 @@ HARNESS = "harness"
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
                  runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True,
-                 plan_approval: bool = True):
+                 plan_approval: bool = True, automation: Automation | None = None):
+        self._automation = automation  # only to explain why a ticket waits; a pass is planned with what it is given
         self._plan_first = plan_for_ready_tickets  # a ticket Jira marks Ready for Dev is planned here before dev
         self._plan_approval = plan_approval
         self._commands = commands
@@ -38,11 +40,12 @@ class PipelineService:
 
     # --- advancing --------------------------------------------------------------------------
 
-    def advance(self) -> list[str]:
+    def advance(self, automation: Automation | None = None) -> list[str]:
         """Move tickets along the steps that need no agent judgement. Returns the keys moved.
 
         Dispatching a pull request is a person's step; nothing here does it.
-        While work is paused, no ticket moves.
+        While work is paused, no ticket moves. When the loop calls it (`automation`), a ticket it does not own is not
+        sent back to dev behind a kicked-back prerequisite: that would hand someone else's work to the dev agent.
         """
         if self._pause.is_paused():
             return []
@@ -51,6 +54,8 @@ class PipelineService:
             self._move(key, rules.SPRINT_BACKLOG_MOVE)
             moved.append(key)
         for row in self._queries.kicked_back_dependents(PAUSABLE):
+            if automation is not None and not self.owned(row["key"]):
+                continue
             self._move(row["key"], rules.paused_move(row["blocker"]))
             moved.append(row["key"])
         for row in self._queries.keys_in_stages(("ready_for_dev",)):
@@ -107,7 +112,40 @@ class PipelineService:
 
     # --- one pass ---------------------------------------------------------------------------
 
-    def plan_pass(self, limits: Limits | None = None, running=()) -> list[rules.PlannedAction]:
+    # --- whose work it is ------------------------------------------------------------------
+
+    def paused(self) -> bool:
+        return self._pause.is_paused()
+
+    def owned(self, key: str, stage: str | None = None) -> bool:
+        """Whether the loop may work on this ticket: see `rules.owned`."""
+        if stage is None:
+            row = self._queries.pipeline_row(key)
+            if row is None:
+                return False
+            stage = row["stage"]
+        return rules.owned(
+            stage, dispatched_here=bool(self._commands.last_note(key, "pr")),
+            dev_worked=any(r.role == "dev" for r in self._runs.runs_for(key)) or any(
+                e.actor == "dev" and e.kind == "stage" for e in self._commands.history(key)),
+            plan_approved=self._commands.last_note(key, "plan_approved") is not None,
+            adopted=self._commands.last_note(key, "adopted") is not None)
+
+    def may_try(self, key: str, automation: Automation) -> bool:
+        """Whether the loop may try this ticket in pp-dev."""
+        row = self._queries.pipeline_row(key)
+        if row is None or row["flags"] or self._ended(key) or not self.owned(key, row["stage"]):
+            return False
+        return automation.legacy or row["sprint_state"] == "active"
+
+    def _replanning(self, key: str, stage: str) -> bool:
+        return stage in REFINEMENT_STAGES and bool(self._commands.last_note(key, "pr"))
+
+    def research_started(self, key: str) -> bool:
+        return rules.research_started(self._commands.history(key))
+
+    def plan_pass(self, limits: Limits | None = None, running=(),
+                  automation: Automation | None = None) -> list[rules.PlannedAction]:
         """Which ticket gets which role this pass, and which are held back and why. Empty while paused.
         `limits` and `running` (the (role, key) pairs in flight) decide how many may start; the default is one at a time."""
         if self._pause.is_paused():
@@ -118,8 +156,8 @@ class PipelineService:
                    for r in rows]
         related = self._related(rows)
         facts = {t.key: replace(self._ticket_facts(t.key, t.stage, stage_of), related=related.get(t.key, ()))
-                 for t in tickets if rules.is_candidate(t)}
-        return rules.plan_pass(tickets, facts, limits, running)
+                 for t in tickets if rules.is_candidate(t) or t.stage == "in_dev"}
+        return rules.plan_pass(tickets, facts, limits, running, automation)
 
     def _related(self, rows: list[dict]) -> dict[str, tuple[str, ...]]:
         """For each ticket, the tickets it never runs beside: its prerequisites, the tickets that wait for it, and those
@@ -142,16 +180,17 @@ class PipelineService:
     def _work_runs(self, key: str):
         return run_history.without_triage(self._runs.runs_for(key))
 
-    def plan_triage(self, now: int | None = None) -> list[rules.PlannedAction]:
+    def plan_triage(self, now: int | None = None, automation: Automation | None = None) -> list[rules.PlannedAction]:
         """The tickets triage should look at: flagged by an agent, or idle after a run that ended without a verdict.
         Empty while paused."""
         import time as _time
-        if self._pause.is_paused():
+        if self._pause.is_paused() or (automation is not None and not automation.runs("triage")):
             return []
         now = int(_time.time()) if now is None else now
         tickets, facts = [], {}
         for r in self._queries.pipeline_rows():
-            if r["stage"] not in rules.TRIAGE_STAGES or self._ended(r["key"]):
+            if r["stage"] not in rules.TRIAGE_STAGES or self._ended(r["key"]) or (
+                    automation is not None and not self.owned(r["key"], r["stage"])):
                 continue
             detail = self._queries.ticket_detail(r["key"])
             events = detail["events"] if detail else []
@@ -201,7 +240,9 @@ class PipelineService:
             finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
             else self._finished_and_unchanged(key, stage),
             product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
+            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            owned=self.owned(key, stage), replanning=self._replanning(key, stage),
+            research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
             if stage == "ready_for_dev" else (),
             awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
@@ -251,7 +292,9 @@ class PipelineService:
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,
             product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=0 if in_refinement else run_history.failed_in_a_row(self._work_runs(key), stage),
+            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            automation=self._automation, owned=self.owned(key, stage), replanning=self._replanning(key, stage),
+            research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), self._queries.stage_by_key()))
             if stage == "ready_for_dev" else (),
             finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES

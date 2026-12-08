@@ -73,6 +73,16 @@ def mount_agents(app: FastAPI, container: Container) -> None:
     def run_one(key: str):
         return RedirectResponse(commands.ticket_url(key, commands.run_one(key)), status_code=303)
 
+    @app.post("/agents/pp-dev/{key}")
+    def try_in_pp_dev(key: str):
+        return RedirectResponse(commands.ticket_url(key, commands.try_in_pp_dev(key)), status_code=303)
+
+    @app.post("/board/ticket/{key}/adopt")
+    def adopt(key: str):
+        notice = commands.adopt(key)
+        _wake.set()
+        return RedirectResponse(commands.ticket_url(key, notice), status_code=303)
+
     @app.post("/agents/publish/{key}")
     def publish_ticket(key: str, confirm: str = Form("")):
         commands.publish(key, confirm)

@@ -8,6 +8,7 @@ from pokepod.application.delivery.review import ReviewDesk
 from pokepod.bootstrap import build_event_bus
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
+from pokepod.domain.shared.automation import from_config
 
 URL = "https://github.com/acme/app/pull/7"
 INLINE = {"key": "inline:11", "kind": "inline", "id": 11, "author": "sam", "body": "rename this", "path": "a.py", "line": 4,
@@ -200,7 +201,7 @@ def test_a_cycle_reads_the_reviews_and_pushes_the_next_round_to_the_open_pull_re
 
     cycle = object.__new__(HarnessCycle)
     cycle._publish, cycle._reviews = Publish(), d
-    cycle._settings = type("S", (), {"pr_replies": "auto"})()
+    cycle._settings = type("S", (), {"pr_replies": "auto", "automation": from_config(True, {})})()
     cycle._log = type("Log", (), {"log": staticmethod(logged.append)})()
     cycle.observe()
     assert pushed == ["refresh K-3", "K-1"]
@@ -223,7 +224,7 @@ def test_a_pull_request_that_cannot_be_read_is_logged_not_silent(desk):
 
     cycle = object.__new__(HarnessCycle)
     cycle._publish, cycle._reviews = Publish(), d
-    cycle._settings = type("S", (), {"pr_replies": "auto"})()
+    cycle._settings = type("S", (), {"pr_replies": "auto", "automation": from_config(True, {})})()
     cycle._log = type("Log", (), {"log": staticmethod(logged.append)})()
     cycle.observe()
     assert logged == ["could not read review feedback: K-1: HTTP 502"]
@@ -324,7 +325,7 @@ def test_when_replies_wait_for_the_person_the_cycle_pushes_nothing_by_itself(des
 
     cycle = object.__new__(HarnessCycle)
     cycle._publish, cycle._reviews = Publish(), d
-    cycle._settings = type("S", (), {"pr_replies": "ask"})()
+    cycle._settings = type("S", (), {"pr_replies": "ask", "automation": from_config(True, {})})()
     cycle._log = type("Log", (), {"log": staticmethod(lambda m: None)})()
     cycle.observe()   # it still reads the reviews, so the person sees what is waiting
     assert commands.last_note("K-1", review.ITEMS)

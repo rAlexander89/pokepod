@@ -128,12 +128,21 @@ class CardViewModel(ViewModel):
 
     @property
     def needs_person(self) -> bool:
-        return bool(self.flag_list) or self.can_publish or self.awaiting_plan or bool(self.idle and self.idle.get("can_run"))
+        return bool(self.flag_list) or self.can_publish or self.awaiting_plan or bool(
+            self.idle and self.idle.get("can_run") and self.idle.get("wait") != "outside")  # not ours: no call on you
 
     @property
     def awaiting_plan(self) -> bool:
         """The plan is agreed and waits for a person to approve it before dev starts."""
         return self.stage == "plan_review" and not self.flag_list
+
+    @property
+    def run_label(self) -> str:
+        """What the button under an idle reason says."""
+        wait = (self.idle or {}).get("wait")
+        if not wait:
+            return "Run again"
+        return {"research": "Start research", "replanning": "Start re-planning"}.get(self.idle.get("step"), "Run")
 
     @property
     def initials(self) -> str:
@@ -377,6 +386,28 @@ class PipelineCommands:
             notice = f"Started the {stage_view.agent_name(plan.role)}. Watching it here."
             self.log(f"{key}: started the {stage_view.agent_name(plan.role)}")
         return notice
+
+    def adopt(self, key: str) -> str:
+        """A person hands a ticket that was started elsewhere to the loop."""
+        with self.c.session() as s:
+            if s.tickets.get(key) is None:
+                return f"No ticket {key}."
+            s.tickets.record_note(key, "user", "adopted", "adopted by you: the loop may work on it", once=True)
+        self.log(f"{key}: adopted")
+        return "Adopted. The loop may work on it now, as your automation settings say."
+
+    def try_in_pp_dev(self, key: str) -> str:
+        """Start the pp-dev check by hand, for when it is not an automatic step."""
+        settings = self.c.settings()
+        with self.c.session() as s:
+            if s.pause.is_paused():
+                return "Not started: work is paused. Resume it, then run the check."
+            if not settings.repos or key not in s.integration(settings).pending():
+                return "Not started: this ticket is not waiting for the pp-dev check."
+        work = self.c.background_work(settings).try_in_pp_dev
+        if not activity.start(f"try {key} in pp-dev", lambda: work(key)):
+            return "Not started: another action is already running."
+        return "Started the pp-dev check."
 
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:

@@ -15,7 +15,7 @@
   <div class="idle">
     <span>{{ t.idle.why|role_words }}</span>
     {% if t.idle.can_run %}
-    <form method="post" action="/agents/run/{{ t.key }}"><button {% if state.full or state.jobs | selectattr('ticket', 'equalto', t.key) | list %}disabled{% endif %}>Run again</button></form>
+    <form method="post" action="/agents/run/{{ t.key }}"><button {% if state.full or state.jobs | selectattr('ticket', 'equalto', t.key) | list %}disabled{% endif %}>{{ t.run_label }}</button></form>
     {% endif %}
   </div>
   {% endif %}

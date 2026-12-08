@@ -10,7 +10,7 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
-from pokepod.domain.shared import concurrency
+from pokepod.domain.shared import automation, concurrency
 from pokepod.domain.shared.roles import SHELL_ROLES
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
@@ -75,7 +75,9 @@ class AgentsConfig:
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
-    auto_run: bool = False  # start the next pass by itself when a ticket is ready (after a flag clears, etc.)
+    auto_run: bool = False  # the loop's master switch: off, nothing starts by itself
+    # step -> "auto" or "manual" (see domain/shared/automation.py). Empty with auto_run on means every step, as before.
+    automation: dict = field(default_factory=dict)
     plan_approval: bool = True  # a person approves the plan before dev starts; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket Jira marks Ready for Dev is planned here first; False lets dev take it
     pr_replies: str = "ask"  # "ask": the PR agent drafts replies and branch updates, and you post them; "auto": it sends them
@@ -158,6 +160,18 @@ class Config:
         """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
         the CLI and the Settings page both come through here."""
         self.model = replace(self.model, claude_code_access=bool(enabled))
+
+    def set_automation(self, preset: str, steps: list | tuple = ()) -> automation.Automation:
+        """Choose which steps the loop starts by itself. Refuses (ConfigError) to make plan approval or dispatch
+        automatic; nothing is changed then."""
+        try:
+            chosen = automation.choose(preset, steps)
+        except ValueError as e:
+            raise ConfigError(str(e)) from None
+        self.agents.automation = {s.id: "auto" if chosen.runs(s.id) else "manual"
+                                  for s in automation.STEPS if not s.locked}
+        self.agents.auto_run = chosen.on
+        return chosen
 
     def set_concurrency(self, total, per_role: dict | None = None, safe_repos: list | None = None,
                         base_port=None) -> list[str]:

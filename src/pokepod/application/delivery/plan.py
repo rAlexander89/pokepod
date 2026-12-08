@@ -80,6 +80,8 @@ class PlanReview:
             raise PlanBlocked("say what should change: product and staff read it on their next run")
         self._commands.add_comment(key, by, f"Plan changes requested: {text.strip()}", origin="user")
         self._commands.move_stage(key, "in_refinement", by, "plan changes requested")
+        if by == "user":  # asking for changes starts the next round of planning
+            self._commands.record_note(key, by, "research_started", "planning started by you")
 
     def approval(self, key: str) -> dict | None:
         """The last approval, or None."""

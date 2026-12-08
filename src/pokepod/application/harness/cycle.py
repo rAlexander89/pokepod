@@ -27,6 +27,7 @@ class BackgroundWork:
     link_pending: Callable[[list[tuple[str, str]]], None]
     run_pass: Callable[[], None]
     try_in_pp_dev: Callable[[str], None]
+    auto_pass: Callable[[], None]  # a pass that starts only what the automation settings allow
 
 
 class HarnessCycle:
@@ -58,7 +59,7 @@ class HarnessCycle:
                 self._log.log(f"{key}: new review comments on its pull request")
             for problem in self._reviews.problems:
                 self._log.log(f"could not read review feedback: {problem}")
-        if self._settings.pr_replies != "auto":
+        if self._settings.pr_replies != "auto" or not self._settings.automation.runs("pr_agent"):
             return  # pushes to an open pull request wait for the person's Update PR / Update branch button
         for key in self._publish.refreshable():  # behind main or conflicting: merge main in and push it
             try:
@@ -81,21 +82,24 @@ class HarnessCycle:
         still_changed = jira_changed
         if jira_changed and s.claude_code_access:
             still_changed = not self._tasks.start("jira sync", self._work.jira_sync)  # busy: try again next time
-        if not (s.auto_run and s.repos and s.claude_code_access):
+        automation = s.automation
+        if not (automation.on and s.repos and s.claude_code_access):
             return still_changed
         self.observe()  # read-only on the forge: reads deploys even while an agent is busy
         if self._tasks.busy():
             return still_changed
-        untried = self._integration.pending()
+        untried = [k for k in self._integration.pending() if self._passes.may_try(k, automation)] \
+            if automation.runs("pp_dev") else []
         if untried:
             key = untried[0]  # one at a time: each is tried on top of those that already passed
-            self._tasks.start(f"try {key} in pp-dev", lambda k=key: self._work.try_in_pp_dev(k))
+            if self._tasks.start(f"try {key} in pp-dev", lambda k=key: self._work.try_in_pp_dev(k)):
+                self._passes.note_auto_start(key, "pp-dev")
             return still_changed
         pending = self._jira.pending_links()
         if pending and s.claude_code_access:
             self._tasks.start("link tickets in Jira", lambda pairs=pending: self._work.link_pending(pairs))
-        self._passes.advance()
+        self._passes.advance(automation)
         # Nothing is pushed or merged from here: a pull request goes out only when the person dispatches it.
-        if self._passes.ready():
-            self._tasks.start("auto pass", self._work.run_pass)
+        if self._passes.ready(automation):
+            self._tasks.start("auto pass", self._work.auto_pass)
         return still_changed

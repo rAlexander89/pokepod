@@ -168,6 +168,11 @@ class TicketCommands:
 
     # --- questions about a ticket's history -------------------------------------------
 
+    def history(self, key: str) -> list[TicketEvent]:
+        """The ticket's events, oldest first."""
+        with self._uow() as uow:
+            return uow.tickets.history(key)
+
     def approvals_at(self, key: str, head: str) -> set[str]:
         with self._uow() as uow:
             return events.approvals_at(uow.tickets.history(key), head)

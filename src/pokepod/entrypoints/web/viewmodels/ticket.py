@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.board.errors import BoardError
@@ -89,6 +90,13 @@ class TicketViewModel(ViewModel):
             runs = [dict(dataclasses.asdict(r), when=when(r.started_at, "%b %d %H:%M"))
                     for r in s.agent_runs.runs_for(key)]
             events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
+            started_by_loop = {e["detail"] for e in events if e["kind"] == "auto_start"}
+            for r in runs:
+                r["auto"] = Path(r["output_path"]).parent.name in started_by_loop
+            for e in events:
+                if e["kind"] == "auto_start":
+                    who = (e["detail"] or "").rsplit("-", 1)[0]
+                    e["detail"] = ("pp-dev check" if e["detail"] == "pp-dev" else f"{stage_view.agent_name(who)} run") + " started automatically"
             noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
                      or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
