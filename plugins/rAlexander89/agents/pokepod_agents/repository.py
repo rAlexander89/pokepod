@@ -13,7 +13,8 @@ from .schema import TABLE
 
 AGENT_ID = re.compile(r"^[a-z][a-z0-9_-]*$")
 EDITABLE = ("name", "role", "system_prompt", "personality", "task_template", "model", "tool_grants", "bot_email",
-            "skills")
+            "skills", "allowed_models")
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]*$")  # a model's name goes on the command line
 SKILL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")  # a skill's name is written into the agent's prompt
 
 
@@ -35,17 +36,19 @@ class Definition:
     bot_email: str
     updated_at: int
     skills: tuple[str, ...] = ()
+    allowed_models: tuple[str, ...] = ()
 
 
 _COLUMNS = ("agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, "
-            "bot_email, updated_at, skills")
+            "bot_email, updated_at, skills, allowed_models")
 
 
 def _from_row(row: tuple) -> Definition:
     (agent_id, version, name, role, system_prompt, personality, task_template, model, grants, bot_email,
-     updated_at, skills) = row
+     updated_at, skills, allowed) = row
     return Definition(agent_id, version, name, role, system_prompt, personality, task_template, model,
-                      tuple(json.loads(grants)), bot_email, updated_at, tuple(json.loads(skills)))
+                      tuple(json.loads(grants)), bot_email, updated_at, tuple(json.loads(skills)),
+                      tuple(json.loads(allowed)))
 
 
 class AgentRepository:
@@ -69,7 +72,8 @@ class AgentRepository:
 
     def create(self, agent_id: str, *, name: str, role: str, system_prompt: str, task_template: str,
                personality: str = "", model: str = "", tool_grants: tuple[str, ...] = (),
-               bot_email: str = "", skills: tuple[str, ...] = ()) -> Definition:
+               bot_email: str = "", skills: tuple[str, ...] = (),
+               allowed_models: tuple[str, ...] = ()) -> Definition:
         if not AGENT_ID.match(agent_id):
             raise AgentError("an agent id is lowercase letters, digits, _ or -, starting with a letter; "
                              f"got {agent_id!r}")
@@ -77,7 +81,7 @@ class AgentRepository:
             raise AgentError(f"an agent called {agent_id!r} already exists; edit it instead")
         self._write(agent_id, 1, name=name, role=role, system_prompt=system_prompt, personality=personality,
                     task_template=task_template, model=model, tool_grants=tool_grants, bot_email=bot_email,
-                    skills=skills)
+                    skills=skills, allowed_models=allowed_models)
         return self.current(agent_id)
 
     def update(self, agent_id: str, /, **changes) -> Definition:
@@ -94,7 +98,7 @@ class AgentRepository:
         return self.current(agent_id)
 
     def _write(self, agent_id: str, version: int, *, name: str, role: str, system_prompt: str, personality: str,
-               task_template: str, model: str, tool_grants, bot_email: str, skills=()) -> None:
+               task_template: str, model: str, tool_grants, bot_email: str, skills=(), allowed_models=()) -> None:
         for label, value in (("name", name), ("system prompt", system_prompt), ("task template", task_template)):
             if not str(value).strip():
                 raise AgentError(f"the {label} cannot be empty")
@@ -103,10 +107,16 @@ class AgentRepository:
         for skill in chosen:
             if not SKILL_NAME.match(skill):
                 raise AgentError(f"{skill!r} is not a skill name: use letters, digits, . _ : or -")
+        models = tuple(dict.fromkeys(str(m).strip() for m in allowed_models if str(m).strip()))
+        for name_of in (*models, *([model] if model else [])):
+            if not MODEL_NAME.match(name_of):
+                raise AgentError(f"{name_of!r} is not a model name")
+        if model and models and model not in models:
+            raise AgentError(f"the model {model!r} is not one of the models checked for this agent")
         self._conn.execute(
-            f"insert into {TABLE} ({_COLUMNS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"insert into {TABLE} ({_COLUMNS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (agent_id, version, name, role, system_prompt, personality, task_template, model,
-             json.dumps(list(grants)), bot_email, int(self._clock()), json.dumps(list(chosen))))
+             json.dumps(list(grants)), bot_email, int(self._clock()), json.dumps(list(chosen)), json.dumps(list(models))))
 
 
 def render(template: str, values: dict[str, str]) -> str:

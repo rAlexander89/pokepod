@@ -32,6 +32,7 @@ from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, R
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
+from pokepod.domain.execution import prediction as prediction_rules
 from pokepod.domain.execution.gateway_rules import (  # noqa: F401  (the gateway's public helpers)
     MAX_FETCH_BYTES, RUNNER_SECRET_HEADER, is_signup_path, runner_headers,
 )
@@ -165,6 +166,24 @@ TOOLS: list[dict[str, Any]] = [
      "branch as it is now. The person reads it and presses Dispatch.",
      "inputSchema": {"type": "object", "required": ["title", "body"],
                      "properties": {"title": {"type": "string"}, "body": {"type": "string"}}}},
+    {"name": "get_prediction_history", "description": "Token prediction agent only: what finished tickets were predicted to "
+     "use and really used, and why. Give nature to list that kind first.",
+     "inputSchema": {"type": "object", "properties": {"nature": {"type": "string"}}}},
+    {"name": "record_prediction", "description": "Token prediction agent only: record this ticket's prediction.",
+     "inputSchema": {"type": "object", "required": ["nature", "area", "dev_model", "tokens", "reasoning"], "properties": {
+         "nature": {"type": "string", "enum": list(prediction_rules.NATURES)},
+         "area": {"type": "string", "enum": list(prediction_rules.AREAS)},
+         "dev_model": {"type": "string"}, "reasoning": {"type": "string"},
+         "tokens": {"type": "array", "items": {"type": "object", "required": ["model", "new_input", "output", "cache_write", "cache_read"],
+         "properties": {"model": {"type": "string"}, "new_input": {"type": "integer"}, "output": {"type": "integer"},
+                        "cache_write": {"type": "integer"}, "cache_read": {"type": "integer"}}}}}}},
+    {"name": "explain_outcome", "description": "Token prediction agent only: say why a finished ticket used more or less "
+     "than predicted.",
+     "inputSchema": {"type": "object", "required": ["explanation"], "properties": {"explanation": {"type": "string"}}}},
+    {"name": "switch_model", "description": "Dev only: you are stuck, so continue this ticket on another allowed model. "
+     "End your run after calling it.",
+     "inputSchema": {"type": "object", "required": ["model", "reason"],
+                     "properties": {"model": {"type": "string"}, "reason": {"type": "string"}}}},
     {"name": "open_pr", "description": "Not available to agents. Refused.",
      "inputSchema": {"type": "object", "properties": {}}},
 ]
@@ -229,12 +248,14 @@ class Gateway:
         """Call a tool with this run's scope on a fresh board session."""
         with self._container.session() as s:
             ended = s.tickets.last_note(self.scope.key, review.ENDED)
-            if review.ended(ended):  # the pull request was merged or closed while this run was going: nothing more to do
+            # the prediction agent reads a ticket after its pull request ended: that is when it is graded
+            if review.ended(ended) and self.scope.role != "estimator":  # the pull request was merged or closed while this run was going: nothing more to do
                 raise PermissionError(f"the pull request for {self.scope.key} was {ended}. Stop: this ticket needs no more work.")
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
                                  toolbox=self._toolbox, app=self._app, desk=s.review_desk,
                                  plan_approval=self._container.settings().plan_approval, notify=self._notify,
-                                 grant=self._grant, browser=self.scope.browser))
+                                 grant=self._grant, browser=self.scope.browser,
+                                 predictions=lambda: s.predictions(self._container.settings())))
 
     def _notify(self, message: str, stage: str) -> None:
         """Tell the person a ticket needs them (the plan is ready to approve). A notice that cannot be raised changes nothing."""
@@ -273,6 +294,19 @@ class Gateway:
 
     def run_command(self, args: dict) -> dict:
         return self._run(lambda t: t.run_command(str(args.get("command", ""))))
+
+    def get_prediction_history(self, args: dict) -> dict:
+        return self._run(lambda t: t.get_prediction_history(args.get("nature", "")))
+
+    def record_prediction(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_prediction(args["nature"], args["area"], args["dev_model"], args["tokens"],
+                                                       args["reasoning"]))
+
+    def explain_outcome(self, args: dict) -> dict:
+        return self._run(lambda t: t.explain_outcome(args["explanation"]))
+
+    def switch_model(self, args: dict) -> dict:
+        return self._run(lambda t: t.switch_model(args["model"], args["reason"]))
 
     def get_pr_feedback(self, _args: dict) -> dict:
         return self._run(lambda t: t.get_pr_feedback())

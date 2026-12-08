@@ -28,13 +28,16 @@ class BackgroundWork:
     run_pass: Callable[[], None]
     pokerun: Callable[[str], None]
     auto_pass: Callable[[], None]  # a pass that starts only what the automation settings allow
+    explain: Callable[[str], None] = lambda key: None  # the prediction agent says why a finished ticket was off
 
 
 class HarnessCycle:
     def __init__(self, *, settings: Settings, pause: PauseState, queries: BoardQueries, passes: PassService,
                  jira: JiraService, integration: IntegrationService,
                  publish: PublishService, tasks: TaskRunner, work: BackgroundWork, log: ActivityLog,
-                 reviews: ReviewDesk | None = None):
+                 reviews: ReviewDesk | None = None, predictions=None, send_telemetry: Callable[[], int] = lambda: 0):
+        self._predictions = predictions
+        self._send_telemetry = send_telemetry
         self._settings = settings
         self._pause = pause
         self._queries = queries
@@ -74,6 +77,22 @@ class HarnessCycle:
             except PublishBlocked as e:
                 self._log.log(f"{key}: not pushed: {e}")
 
+    def _grade(self) -> None:
+        """Grade the predictions of tickets that ended, have the prediction agent say why, and send what may be sent."""
+        if self._predictions is None:
+            return
+        for key, outcome in self._predictions.finalize():
+            self._log.log(f"{key}: token prediction graded ({outcome})")
+        waiting = self._predictions.awaiting_explanation()
+        if waiting and self._settings.repos and self._settings.claude_code_access and not self._tasks.busy():
+            key = waiting[0]
+            if self._tasks.start(f"token prediction for {key}", lambda k=key: self._work.explain(k)):
+                self._predictions.note_explaining(key)  # once: a failed explanation is not retried every pass
+        try:
+            self._send_telemetry()
+        except Exception as e:
+            self._log.log(f"telemetry was not sent: {e}")
+
     def run_once(self, *, jira_changed: bool) -> bool:
         """One wake-up. Returns True if a Jira change is still waiting to be read (the sync could not start)."""
         s = self._settings
@@ -88,12 +107,14 @@ class HarnessCycle:
             except (RuntimeError, OSError) as e:
                 self._log.log(f"could not write a PokeRun plan: {e}")
         automation = s.automation
+        if s.repos:
+            try:  # read-only, whatever is automatic: a merge the person is not told about leaves the ticket open for good
+                self.observe()
+            except Exception as e:  # GitHub being down or signed out must not stop the work that stays on this machine
+                self._log.log(f"could not read the pull requests: {e}")
+        self._grade()
         if not (automation.on and s.repos and s.claude_code_access):
             return still_changed
-        try:
-            self.observe()  # read-only on the forge: reads deploys even while an agent is busy
-        except Exception as e:  # GitHub being down or signed out must not stop the work that stays on this machine
-            self._log.log(f"could not read the pull requests: {e}")
         if self._tasks.busy():
             return still_changed
         untried = [k for k in self._integration.runnable(s.test_cmd) if self._passes.may_try(k, automation)] \

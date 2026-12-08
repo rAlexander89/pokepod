@@ -34,6 +34,10 @@ class Settings:
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
+    usage_prediction: bool = True  # a prediction agent runs after each plan
+    telemetry_consent: str = ""  # "": not asked; "yes" or "no"
+    telemetry_consented_at: int = 0
+    telemetry_endpoint: str = ""  # empty: nothing is sent
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off
     bot_credentials: str = ""

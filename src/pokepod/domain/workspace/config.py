@@ -90,6 +90,7 @@ class AgentsConfig:
     # Empty (the default) means no agent has a shell. Only dev, performance and qa can have entries.
     commands: dict = field(default_factory=dict)
     command_timeout: int = 600  # seconds one run_command may take before its whole process group is killed
+    usage_prediction: bool = True  # after a plan, an agent predicts the tokens and picks dev's model
     # the browser check (README "Browser check")
     frontend_globs: list = field(default_factory=list)  # front-end paths beyond the usual extensions, e.g. "web/*"
     browser_threshold: float = 0.01  # percent of a page that must differ before it counts as changed
@@ -121,6 +122,13 @@ class PluginConfig:
 
 
 @dataclass
+class TelemetryConfig:
+    consent: str = ""  # "": not asked yet; "yes" or "no"
+    consented_at: int = 0  # only tickets that finish after this are ever sent
+    endpoint: str = ""  # where it goes. Empty, as shipped: nothing is sent, whatever the consent says
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_FORMAT_VERSION
     repos: list[RepoLink] = field(default_factory=list)
@@ -130,6 +138,7 @@ class Config:
     bots: BotsConfig = field(default_factory=BotsConfig)
     plugins: dict[str, PluginConfig] = field(default_factory=dict)  # plugin name -> its config
     providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
+    telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
 
     def enabled_plugins(self) -> list[str]:
         return [name for name, b in self.plugins.items() if b.enabled]
@@ -170,6 +179,15 @@ class Config:
         """How to test and start the repo being worked on. None leaves a value as it is; an empty text clears it."""
         given = {"test_cmd": test_cmd, "app_cmd": app_cmd, "app_url": app_url}
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
+
+    def set_token_prediction(self, enabled: bool) -> None:
+        self.agents = replace(self.agents, usage_prediction=bool(enabled))
+
+    def set_telemetry_consent(self, yes: bool, at: int) -> None:
+        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed."""
+        if yes and self.telemetry.consent == "yes":
+            return
+        self.telemetry = replace(self.telemetry, consent="yes" if yes else "no", consented_at=at if yes else 0)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         self.agents = replace(self.agents, pokerun_approval=bool(enabled))
@@ -256,6 +274,7 @@ class Config:
             "bots": asdict(self.bots),
             "plugins": {name: asdict(b) for name, b in self.plugins.items()},
             "providers": dict(self.providers),
+            "telemetry": asdict(self.telemetry),
         }
 
     @classmethod
@@ -278,6 +297,8 @@ class Config:
             cfg.agents = AgentsConfig(**data["agents"])
         if "bots" in data:
             cfg.bots = BotsConfig(**data["bots"])
+        if "telemetry" in data:
+            cfg.telemetry = TelemetryConfig(**data["telemetry"])
         for name, raw in (data.get("plugins") or {}).items():
             cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))

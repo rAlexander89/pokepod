@@ -107,3 +107,10 @@ class _Definitions:
 
     def skills(self, agent_id: str) -> tuple[str, ...]:
         return tuple(self._current(agent_id).skills)
+
+    def models(self, agent_id: str) -> tuple[str, tuple[str, ...]]:
+        current = self._current(agent_id)
+        return current.model, tuple(current.allowed_models)
+
+    def version(self, agent_id: str) -> int:
+        return self._current(agent_id).version

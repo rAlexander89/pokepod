@@ -11,6 +11,7 @@ from .errors import ContractError
 from .host import Host, Plugin
 from .hooks import GuardDecision, ModelInterceptor, TransitionGuard, TransitionProposal
 from .manifest import Manifest, ToolSpec
+from .models import MODELS
 from .skills import Skill, find_skills, user_skills_dir
 from .versions import satisfies
 from .ports import (
@@ -41,5 +42,5 @@ __all__ = [
     "Manifest", "Message", "ModelInterceptor", "ModelRequest", "ModelResponse", "ModelRunner",
     "PushResult", "RunRecord", "SettingField", "Skill", "SourceControl", "SprintManager", "ToolGrant", "ToolLifecycle", "ToolSpec", "TrackerClient",
     "TransitionGuard", "TransitionProposal", "Usage", "Workspace", "WorkflowRef",
-    "find_skills", "user_skills_dir",
+    "find_skills", "user_skills_dir", "MODELS",
 ]

@@ -1,9 +1,11 @@
 API_VERSION 0.1
 const API_VERSION = '0.1'
 protocol AgentDefinitions
+  def models(self, agent_id: 'str') -> 'tuple[str, tuple[str, ...]]'
   def skills(self, agent_id: 'str') -> 'tuple[str, ...]'
   def system_prompt(self, agent_id: 'str') -> 'str'
   def tool_grants(self, agent_id: 'str') -> 'tuple[str, ...]'
+  def version(self, agent_id: 'str') -> 'int'
 class AgentRunRequest
   field agent: str
   field prompt: str
@@ -81,6 +83,7 @@ protocol ItemSource
   def link(self, blocker: 'ItemRef', dependent: 'ItemRef') -> 'None'
   def list_items(self, workflow_id: 'str', query: 'Mapping[str, object]') -> 'list[Item]'
   def set_state(self, ref: 'ItemRef', state: 'str') -> 'None'
+const MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')
 class Manifest
   field name: str
   field source: str
