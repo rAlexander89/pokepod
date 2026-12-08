@@ -190,9 +190,15 @@ const path = [
   .intro h1 { grid-column: 1 / -1; margin-bottom: 0; }
   .intro { row-gap: 22px; }
   .intro p.lead { margin-top: 0; }
-  .quick h2 { font-size: 1.2rem; line-height: calc(clamp(1.05rem, 1.8vw, 1.28rem) * 1.6); margin-bottom: 12px; }
+  .intro { --lead: clamp(1.05rem, 1.8vw, 1.28rem); }
+  /* side by side, the box's top meets the top of the paragraph's letters, and "Install it" sits above it */
+  @media (min-width: 700px) {
+    .quick { position: relative; margin-top: calc(var(--lead) * .42); }
+    .quick h2 { position: absolute; bottom: 100%; left: 0; }
+  }
+  .quick h2 { font-size: 1.2rem; margin-bottom: 12px; }
   .quick p { font-size: .88rem; margin: 12px 0 0; }
-  .lead { font-size: clamp(1.05rem, 1.8vw, 1.28rem); line-height: 1.6; max-width: 58ch; }
+  .lead { font-size: var(--lead); line-height: 1.6; max-width: 58ch; }
   .stacked { text-align: center; line-height: 1.35; padding-inline: 28px; }
   .stacked small { display: block; font-size: .8rem; font-weight: 500; color: #d9d5ec; margin-top: 2px; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 14px; }
@@ -270,8 +276,7 @@ const path = [
   /* side by side down to a small window; only a phone or a narrow one stacks them */
   @media (max-width: 960px) {
     .intro { grid-template-columns: minmax(0, .84fr) minmax(0, 1fr); column-gap: 24px; }
-    .lead { font-size: 1rem; }
-    .quick h2 { line-height: 1.6rem; }
+    .intro { --lead: 1rem; }
   }
   @media (max-width: 699px) {
     .intro { grid-template-columns: minmax(0, 1fr); }
