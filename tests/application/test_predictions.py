@@ -52,16 +52,21 @@ class Agents:
 
 class World:
     def __init__(self, tmp_path, **config):
-        self.agents, self.sent, self.started = Agents(), [], []
+        self.agents, self.sent, self.started, self.tokens = Agents(), [], [], []
         ticking = itertools.count(1000)
         self.container = make_container(
             tmp_path, repo=make_repo(tmp_path / "repo"), clock=lambda: float(next(ticking)),
-            overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body: self.sent.append((url, body))),
+            overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body, token: self.sent.append((url, body)),
+                                telemetry_token=self.token),
             **config)
         self.agents.container = self.container
         with self.container.session() as s:
             sync(s.conn, payload(projects=[PROJECT_WITH_MERGED], tickets=[ticket("ABC-1")]))
             set_stage(s.conn, "ABC-1", "in_refinement")
+
+    def token(self, endpoint):
+        self.tokens.append(endpoint)
+        return f"token-{len(self.tokens):020d}"
 
     def do(self, fn):
         with self.container.session() as s:
@@ -302,22 +307,27 @@ def test_what_is_sent_about_the_plan_is_its_model_cost_and_shape_never_its_words
 
 def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
     from pokepod.application.execution.telemetry import send_pending
-    rows = [{"id": i, "closed_at": 5, "telemetry_sent_at": None} for i in (1, 2)]
+    rows = [{"id": i, "closed_at": 5, "telemetry_sent_at": None, "telemetry_token": ""} for i in (1, 2)]
     marked, posted = {}, []
 
     class Store:
         def with_outcome(self, *outcomes):
             return rows
 
-        def update(self, row_id, **fields):
-            marked[row_id] = fields["telemetry_sent_at"]
+        def open_rows(self):
+            return []
 
-    def post(endpoint, body):
+        def update(self, row_id, **fields):
+            if "telemetry_sent_at" in fields:
+                marked[row_id] = fields["telemetry_sent_at"]
+
+    def post(endpoint, body, token):
         posted.append(body)
         if len(posted) == 1:
             raise rules.TelemetryRejected("400")
 
-    sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9)
+    sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9,
+                        get_token=lambda endpoint: "t" * 20)
     assert sent == 1 and marked == {1: -1, 2: 9}
 
 
@@ -340,7 +350,7 @@ def test_a_server_that_hangs_or_fails_neither_holds_the_loop_nor_says_anything(t
     w.merge()
     release, tried, said = threading.Event(), [], []
 
-    def post(url, body):
+    def post(url, body, token):
         tried.append(url)
         release.wait(30)
         raise OSError("no route to host")
@@ -367,17 +377,77 @@ def test_broken_prediction_bookkeeping_never_stops_a_run_or_a_pass(tmp_path):
 
 def test_a_record_that_cannot_be_built_does_not_hold_up_the_next_one(tmp_path):
     from pokepod.application.execution.telemetry import send_pending
-    rows = [{"id": 1, "closed_at": 5, "telemetry_sent_at": None, "version": "not a number"},
-            {"id": 2, "closed_at": 5, "telemetry_sent_at": None}]
+    rows = [{"id": 1, "closed_at": 5, "telemetry_sent_at": None, "telemetry_token": "", "version": "not a number"},
+            {"id": 2, "closed_at": 5, "telemetry_sent_at": None, "telemetry_token": ""}]
     marked = {}
 
     class Store:
         def with_outcome(self, *outcomes):
             return rows
 
+        def open_rows(self):
+            return []
+
         def update(self, row_id, **fields):
-            marked[row_id] = fields["telemetry_sent_at"]
+            if "telemetry_sent_at" in fields:
+                marked[row_id] = fields["telemetry_sent_at"]
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example",
-                        post=lambda url, body: None, now=lambda: 9)
+                        post=lambda url, body, token: None, now=lambda: 9, get_token=lambda endpoint: "t" * 20)
     assert sent == 1 and marked == {2: 9}
+
+
+def send(w):
+    return w.do(lambda s: s.send_telemetry(w.container.settings()))
+
+
+def test_a_token_is_asked_for_when_there_is_a_prediction_and_sent_with_its_record(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    send(w)
+    assert w.tokens == [] and w.rows()[0]["telemetry_token"] == ""  # no yes: the server is not contacted at all
+    w.container.set_telemetry_consent(True)
+    got = []
+    w.container.overrides = replace(w.container.overrides, telemetry_post=lambda url, body, token: got.append((token, body)))
+    send(w)
+    held = w.rows()[0]["telemetry_token"]
+    assert held and len(w.tokens) == 1
+    send(w)
+    assert len(w.tokens) == 1  # one per prediction
+    w.merge()
+    assert send(w) == 1 and got[0][0] == held and held not in json.dumps(got[0][1])
+    assert w.rows()[0]["telemetry_token"] == ""  # spent
+
+
+def test_a_server_that_gives_no_token_is_silent_and_the_record_waits(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    w.merge()
+    posted = []
+
+    def down(endpoint):
+        raise OSError("no route to host")
+
+    w.container.overrides = replace(w.container.overrides, telemetry_token=down,
+                                    telemetry_post=lambda url, body, token: posted.append(token))
+    assert send(w) == 0 and posted == [] and w.rows()[0]["telemetry_sent_at"] is None
+    w.container.overrides = replace(w.container.overrides, telemetry_token=w.token)
+    assert send(w) == 1 and len(posted) == 1
+
+
+def test_a_token_that_ran_out_is_replaced_once(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    send(w)  # takes a token
+    w.merge()
+    tried = []
+
+    def post(url, body, token):
+        tried.append(token)
+        if len(tried) == 1:
+            raise rules.TelemetryRejected("400")
+
+    w.container.overrides = replace(w.container.overrides, telemetry_post=post)
+    assert send(w) == 1 and len(set(tried)) == 2

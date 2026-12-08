@@ -1,8 +1,8 @@
 // The only server code on pokepod.ai: take a telemetry record, check it, store it. There is no way to read records
 // back over the web.
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { DAILY_CAP, isPayload } from "./payload.ts";
+import { DAILY_CAP, isPayload, TOKEN_CAP, TOKEN_DAYS } from "./payload.ts";
 
 interface Env {
   DB: D1Database;
@@ -11,24 +11,54 @@ interface Env {
 
 const app = new Hono<{ Bindings: Env }>();
 
+const guard: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const who = c.req.header("cf-connecting-ip") ?? "local";
+  if (c.env.LIMITER && !(await c.env.LIMITER.limit({ key: who })).success) return c.json({ error: "slow down" }, 429);
+  // requiring JSON also means another website cannot post here from a visitor's browser without being allowed to
+  if (!c.req.header("content-type")?.startsWith("application/json")) return c.json({ error: "send JSON" }, 415);
+  await next();
+};
+
+async function fingerprint(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// a token for one record, asked for when a prediction is made
+app.post("/v1/telemetry/token", guard, async (c) => {
+  const today = await c.env.DB.prepare(
+    "insert into token_day (day, issued) values (date('now'), 1) "
+    + "on conflict (day) do update set issued = issued + 1 returning issued",
+  ).first<{ issued: number }>();
+  if (!today || today.issued > TOKEN_CAP) return c.json({ error: "try again tomorrow" }, 429);
+  const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+  await c.env.DB.prepare("delete from telemetry_token where issued_day < date('now', ?)").bind(`-${TOKEN_DAYS} days`).run();
+  await c.env.DB.prepare("insert into telemetry_token (hash, issued_day) values (?, date('now'))")
+    .bind(await fingerprint(token)).run();
+  return c.json({ token });
+});
+
 app.post(
   "/v1/telemetry",
-  async (c, next) => {
-    const who = c.req.header("cf-connecting-ip") ?? "local";
-    if (c.env.LIMITER && !(await c.env.LIMITER.limit({ key: who })).success) return c.json({ error: "slow down" }, 429);
-    // requiring JSON also means another website cannot post here from a visitor's browser without being allowed to
-    if (!c.req.header("content-type")?.startsWith("application/json")) return c.json({ error: "send JSON" }, 415);
-    await next();
-  },
+  guard,
   bodyLimit({ maxSize: 8 * 1024, onError: (c) => c.json({ error: "too large" }, 413) }),
   async (c) => {
     const body: unknown = await c.req.json().catch(() => null);
     if (!isPayload(body)) return c.json({ error: "not a Pocket Pod telemetry record" }, 400);
+    // checked before the day's count, so posts without a token cannot use the day up
+    const hash = await fingerprint(c.req.header("x-pokepod-token") ?? "");
+    if (!(await c.env.DB.prepare("select 1 as ok from telemetry_token where hash = ?").bind(hash).first())) {
+      return c.json({ error: "no token" }, 400);
+    }
     const today = await c.env.DB.prepare(
       "insert into telemetry_day (day, accepted) values (date('now'), 1) "
       + "on conflict (day) do update set accepted = accepted + 1 returning accepted",
     ).first<{ accepted: number }>();
     if (!today || today.accepted > DAILY_CAP) return c.json({ error: "try again tomorrow" }, 429);
+    // spent only now, and only once: of two posts with one token, one finds it gone
+    if (!(await c.env.DB.prepare("delete from telemetry_token where hash = ? returning hash").bind(hash).first())) {
+      return c.json({ error: "no token" }, 400);
+    }
     // every value is bound to a placeholder: nothing a sender writes is ever part of the SQL
     await c.env.DB.prepare(
       "insert or ignore into telemetry (received_day, schema_version, nature, area, outcome, plan_model, plan_version, "

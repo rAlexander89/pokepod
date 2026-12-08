@@ -3,6 +3,9 @@
 Nothing is sent unless the person said yes and a server address is set. Only tickets that finished after they said yes are
 sent, so agreeing does not hand over what happened before. A send that fails is tried again later; one the server refuses is
 dropped, so it cannot hold up the ones behind it.
+
+The server takes a record only with a token it handed out. One is asked for as soon as there is a prediction, and again at
+send time if that did not work. Every failure here is silent: nothing a person does waits on any of it.
 """
 
 from __future__ import annotations
@@ -14,10 +17,27 @@ from pokepod.domain.execution import prediction as rules
 PER_PASS = 20
 
 
-def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post: Callable[[str, dict], None],
-                 now: Callable[[], float]) -> int:
+def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post: Callable[[str, dict, str], None],
+                 now: Callable[[], float], get_token: Callable[[str], str]) -> int:
     if consent != "yes" or not endpoint:
-        return 0
+        return 0  # nothing is asked of the server either
+    unreachable = False
+
+    def token_for(row: dict) -> str:
+        nonlocal unreachable
+        if unreachable:
+            return ""  # one try a pass: a server that is down is not asked again for each record
+        try:
+            token = get_token(endpoint)
+        except Exception:
+            unreachable = True
+            return ""
+        store.update(row["id"], telemetry_token=token)
+        return token
+
+    for row in store.open_rows():
+        if not row["telemetry_token"]:
+            token_for(row)
     sent = 0
     for row in store.with_outcome("merged", "closed", "abandoned", "replaced"):  # a plan redone says something too
         if row["telemetry_sent_at"] or (row["closed_at"] or 0) < consented_at:
@@ -26,12 +46,23 @@ def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post:
             payload = rules.telemetry_payload(row)
         except Exception:
             continue  # one unreadable record does not hold up the ones behind it
+        kept = row["telemetry_token"]
+        token = kept or token_for(row)
+        if not token:
+            continue  # tried again on a later pass
         try:
-            post(endpoint, payload)  # raises when it could not be delivered: nothing is marked
+            try:
+                post(endpoint, payload, token)  # raises when it could not be delivered: nothing is marked
+            except rules.TelemetryRejected:
+                token = token_for(row) if kept else ""  # a token kept a long time may have run out
+                if not token:
+                    raise
+                post(endpoint, payload, token)
         except rules.TelemetryRejected:
-            store.update(row["id"], telemetry_sent_at=-1)
+            if not unreachable:
+                store.update(row["id"], telemetry_sent_at=-1)
             continue
-        store.update(row["id"], telemetry_sent_at=int(now()))
+        store.update(row["id"], telemetry_sent_at=int(now()), telemetry_token="")
         sent += 1
         if sent >= PER_PASS:
             break

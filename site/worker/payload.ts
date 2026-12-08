@@ -13,6 +13,8 @@ const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
 const MAX_TOKENS = 1e10;
 // Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
 export const DAILY_CAP = 5000;
+export const TOKEN_CAP = 20000; // tokens handed out in a day
+export const TOKEN_DAYS = 90; // a ticket can take a long time to finish
 
 export type Tokens = Record<string, string | number>;
 export interface Payload {

@@ -71,7 +71,7 @@ from pokepod.adapters.system import claude_cli
 from pokepod.adapters.system.preflight import MacMachineChecks
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
-from pokepod.adapters.system.telemetry import post_json
+from pokepod.adapters.system.telemetry import fetch_token, post_json
 from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
@@ -140,7 +140,8 @@ class Overrides:
     pull_requests: PullRequests | None = None  # reads a pull request's state
     tracker: Tracker | None = None  # Jira, through the user's session
     git_runner: Callable | None = None  # runs git and gh commands: (argv, cwd) -> CompletedProcess
-    telemetry_post: Callable | None = None  # delivers a telemetry payload: (endpoint, payload)
+    telemetry_post: Callable | None = None  # delivers a telemetry payload: (endpoint, payload, token)
+    telemetry_token: Callable | None = None  # asks the server for a token: (endpoint) -> token
 
 
 class NullLog:
@@ -404,7 +405,8 @@ class Session:
     def send_telemetry(self, s: Settings) -> int:
         return send_pending(store=self.prediction_store, consent=s.telemetry_consent,
                             consented_at=s.telemetry_consented_at, endpoint=s.telemetry_endpoint,
-                            post=self._c.overrides.telemetry_post or post_json, now=self._c.clock)
+                            post=self._c.overrides.telemetry_post or post_json, now=self._c.clock,
+                            get_token=self._c.overrides.telemetry_token or fetch_token)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager

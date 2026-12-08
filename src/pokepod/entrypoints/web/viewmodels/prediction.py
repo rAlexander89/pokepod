@@ -188,7 +188,7 @@ class TelemetryViewModel(ViewModel):
                               "Any model name that is not a published one (sent as \"other\")"])
 
 
-_BOOKKEEPING = ("from_run", "from_event", "plan_at")  # where grading starts counting: nothing a person reads
+_BOOKKEEPING = ("from_run", "from_event", "plan_at", "telemetry_token")  # where grading starts counting: nothing a person reads
 
 
 def export_records(container) -> list[dict]:

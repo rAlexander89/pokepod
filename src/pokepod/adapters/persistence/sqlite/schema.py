@@ -296,6 +296,12 @@ def _step_13(conn: sqlite3.Connection) -> None:
             conn.execute(f"alter table notification add column {name} text not null default ''")
 
 
+def _step_14(conn: sqlite3.Connection) -> None:
+    """The server takes a record only with a token it handed out: kept here from the prediction until the send."""
+    if "telemetry_token" not in [r[1] for r in conn.execute("pragma table_info(token_prediction)")]:
+        conn.execute("alter table token_prediction add column telemetry_token text not null default ''")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -310,6 +316,7 @@ CORE = Namespace("core", (
     Step(11, "merged, regression, performance and deployed tickets are done", _step_11),
     Step(12, "token_prediction table", _step_12),
     Step(13, "a notice can carry a link", _step_13),
+    Step(14, "a prediction holds the token its record is shared with", _step_14),
 ))
 
 
