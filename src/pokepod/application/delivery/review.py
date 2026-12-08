@@ -43,7 +43,11 @@ class ReviewDesk:
             url = self._commands.last_note(key, "pr")
             if not url or review.ended(self._commands.last_note(key, review.ENDED)):
                 continue
-            feedback = self._forge_for_url(url).pr_feedback(url)
+            try:
+                feedback = self._forge_for_url(url).pr_feedback(url)
+            except Exception as e:  # one pull request that cannot be read must not hide the others
+                self.problems.append(f"{key}: {e}")
+                continue
             if not feedback.get("ok"):
                 self.problems.append(f"{key}: {feedback.get('error') or 'could not be read'}")
                 continue

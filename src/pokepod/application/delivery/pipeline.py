@@ -249,8 +249,10 @@ class PipelineService:
         )
 
     def refinement_role(self, key: str) -> str:
-        """Whose turn it is in refinement: product goes first, then staff, and so on."""
-        return next_refinement_role(run_history.last_role_at(self._work_runs(key), "in_refinement"))
+        """Whose turn it is in refinement: product goes first, then staff, and so on. A run that failed said nothing, so it
+        is still that role's turn (the limit on failures in a row stops a run that keeps failing)."""
+        done = [r for r in self._work_runs(key) if not r.failed]
+        return next_refinement_role(run_history.last_role_at(done, "in_refinement"))
 
     def _finished_and_unchanged(self, key: str, stage: str) -> bool:
         """True when the last run in this stage succeeded and nothing has happened to the ticket since.

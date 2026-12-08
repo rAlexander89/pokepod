@@ -227,3 +227,26 @@ def test_the_loop_pushes_to_an_open_pull_request_only_with_the_pr_agent_automati
         cycle._publish, cycle._reviews = Publish(), None
         cycle.observe()
     assert done == pushes
+
+
+def test_an_error_reading_a_pull_request_does_not_stop_the_work_on_this_machine(tmp_path):
+    w = World(tmp_path, AUTOPILOT, tickets=("ABC-1", "ABC-2"))
+    w.at("dispatched", "ABC-2")
+    w.do(lambda s: s.tickets.record_note("ABC-2", "harness", "pr", "https://github.com/acme/app/pull/7"))
+
+    def broken(*a, **kw):
+        raise RuntimeError("gh: you are not signed in")
+    w.forge.pr_feedback = w.forge.pr_state = broken
+    w.approved_plan("ABC-1")
+    w.cycle(2)
+    assert ("dev", "ABC-1") in w.agents.ran
+
+
+def test_a_planner_that_crashed_goes_again_before_the_other_takes_its_turn(tmp_path):
+    w = World(tmp_path, auto_run=True)
+    w.at("in_refinement")
+    w.agents.fail = True
+    w.cycle()
+    w.agents.fail = False
+    w.cycle(2)
+    assert w.roles() == ["product", "product", "staff"]
