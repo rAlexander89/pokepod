@@ -52,6 +52,16 @@ class SqlitePredictions:
     def _all(self, where: str = "", args: tuple = ()) -> list[dict]:
         return [_row(r) for r in self._conn.execute(f"select * from token_prediction {where}", args)]
 
+    def instance_id(self) -> str:
+        """The random id the telemetry server gave this copy, or ""."""
+        row = self._conn.execute("select value from meta where key = 'telemetry_instance'").fetchone()
+        return row[0] if row else ""
+
+    def set_instance_id(self, value: str) -> None:
+        self._conn.execute("insert into meta (key, value) values ('telemetry_instance', ?) "
+                           "on conflict(key) do update set value = excluded.value", (value,))
+        self._conn.commit()
+
     def open_row(self, key: str) -> dict | None:
         rows = self._all("where ticket_key = ? and outcome = '' order by version desc limit 1", (key,))
         return rows[0] if rows else None

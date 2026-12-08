@@ -17,8 +17,9 @@ const source = "https://github.com/rAlexander89/pokepod";
     <p>Never your code, diffs or file names; ticket keys, titles, descriptions or comments; the text of a plan; or repository,
       company, branch or user names.</p>
 
-    <p>To keep strangers from flooding the server, Pocket Pod asks it for a one-time token when it makes a prediction, and
-      sends the record with it. The token carries nothing about you, works once, and is not stored with the record.</p>
+    <p>To keep strangers from flooding the server, the first time you share, it gives your copy of Pocket Pod a random ID.
+      Your copy asks for a one-time token with that ID when it makes a prediction, and sends the record with both. The ID is
+      made by the server, holds nothing about you or your machine, and is never stored with a record.</p>
 
     <h2>An example</h2>
     <p>Say your ticket reads:</p>
@@ -29,8 +30,9 @@ const source = "https://github.com/rAlexander89/pokepod";
     <pre tabindex="0"><code>{JSON.stringify(sample.payload, null, 2)}</code></pre>
 
     <h2>What the server keeps</h2>
-    <p>The record, and the day it arrived. It stores no IP address, user agent, account or install ID, so we cannot tell
-      which records came from the same person. The server refuses any record with an extra field or with words outside the
+    <p>The record, and the day it arrived, with no IP address, user agent, account or ID on it, so we cannot tell which
+      records came from the same person. Apart from the records, it keeps a fingerprint of each random ID, the days it was
+      created and last used, and how many tokens it asked for that day. The server refuses any record with an extra field or with words outside the
       fixed lists. Request logging is off.</p>
     <p>The site runs on Cloudflare, which sees where each request comes from, as any web host does. We use that address
       only to limit how often one sender can post, and never save it.</p>

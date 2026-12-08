@@ -35,3 +35,4 @@ def _no_real_telemetry(monkeypatch):
 
     monkeypatch.setattr(bootstrap, "post_json", refuse)
     monkeypatch.setattr(bootstrap, "fetch_token", refuse)
+    monkeypatch.setattr(bootstrap, "register", refuse)

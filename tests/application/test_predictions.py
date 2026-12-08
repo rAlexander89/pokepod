@@ -52,20 +52,24 @@ class Agents:
 
 class World:
     def __init__(self, tmp_path, **config):
-        self.agents, self.sent, self.started, self.tokens = Agents(), [], [], []
+        self.agents, self.sent, self.started, self.tokens, self.instances = Agents(), [], [], [], []
         ticking = itertools.count(1000)
         self.container = make_container(
             tmp_path, repo=make_repo(tmp_path / "repo"), clock=lambda: float(next(ticking)),
-            overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body, token: self.sent.append((url, body)),
-                                telemetry_token=self.token),
+            overrides=Overrides(agent_runner=self.agents, telemetry_post=lambda url, body, token, instance: self.sent.append((url, body)),
+                                telemetry_token=self.token, telemetry_register=self.register),
             **config)
         self.agents.container = self.container
         with self.container.session() as s:
             sync(s.conn, payload(projects=[PROJECT_WITH_MERGED], tickets=[ticket("ABC-1")]))
             set_stage(s.conn, "ABC-1", "in_refinement")
 
-    def token(self, endpoint):
-        self.tokens.append(endpoint)
+    def register(self, endpoint):
+        self.instances.append(f"instance-{len(self.instances) + 1:020d}")
+        return self.instances[-1]
+
+    def token(self, endpoint, instance):
+        self.tokens.append(instance)
         return f"token-{len(self.tokens):020d}"
 
     def do(self, fn):
@@ -317,17 +321,20 @@ def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
         def open_rows(self):
             return []
 
+        def instance_id(self):
+            return "i" * 20
+
         def update(self, row_id, **fields):
             if "telemetry_sent_at" in fields:
                 marked[row_id] = fields["telemetry_sent_at"]
 
-    def post(endpoint, body, token):
+    def post(endpoint, body, token, instance):
         posted.append(body)
         if len(posted) == 1:
             raise rules.TelemetryRejected("400")
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9,
-                        get_token=lambda endpoint: "t" * 20)
+                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20)
     assert sent == 1 and marked == {1: -1, 2: 9}
 
 
@@ -350,7 +357,7 @@ def test_a_server_that_hangs_or_fails_neither_holds_the_loop_nor_says_anything(t
     w.merge()
     release, tried, said = threading.Event(), [], []
 
-    def post(url, body, token):
+    def post(url, body, token, instance):
         tried.append(url)
         release.wait(30)
         raise OSError("no route to host")
@@ -388,12 +395,16 @@ def test_a_record_that_cannot_be_built_does_not_hold_up_the_next_one(tmp_path):
         def open_rows(self):
             return []
 
+        def instance_id(self):
+            return "i" * 20
+
         def update(self, row_id, **fields):
             if "telemetry_sent_at" in fields:
                 marked[row_id] = fields["telemetry_sent_at"]
 
     sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example",
-                        post=lambda url, body, token: None, now=lambda: 9, get_token=lambda endpoint: "t" * 20)
+                        post=lambda url, body, token, instance: None, now=lambda: 9,
+                        get_token=lambda endpoint, instance: "t" * 20, register=lambda endpoint: "i" * 20)
     assert sent == 1 and marked == {2: 9}
 
 
@@ -408,7 +419,7 @@ def test_a_token_is_asked_for_when_there_is_a_prediction_and_sent_with_its_recor
     assert w.tokens == [] and w.rows()[0]["telemetry_token"] == ""  # no yes: the server is not contacted at all
     w.container.set_telemetry_consent(True)
     got = []
-    w.container.overrides = replace(w.container.overrides, telemetry_post=lambda url, body, token: got.append((token, body)))
+    w.container.overrides = replace(w.container.overrides, telemetry_post=lambda url, body, token, instance: got.append((token, body)))
     send(w)
     held = w.rows()[0]["telemetry_token"]
     assert held and len(w.tokens) == 1
@@ -426,11 +437,11 @@ def test_a_server_that_gives_no_token_is_silent_and_the_record_waits(tmp_path):
     w.merge()
     posted = []
 
-    def down(endpoint):
+    def down(endpoint, instance):
         raise OSError("no route to host")
 
     w.container.overrides = replace(w.container.overrides, telemetry_token=down,
-                                    telemetry_post=lambda url, body, token: posted.append(token))
+                                    telemetry_post=lambda url, body, token, instance: posted.append(token))
     assert send(w) == 0 and posted == [] and w.rows()[0]["telemetry_sent_at"] is None
     w.container.overrides = replace(w.container.overrides, telemetry_token=w.token)
     assert send(w) == 1 and len(posted) == 1
@@ -444,10 +455,42 @@ def test_a_token_that_ran_out_is_replaced_once(tmp_path):
     w.merge()
     tried = []
 
-    def post(url, body, token):
+    def post(url, body, token, instance):
         tried.append(token)
         if len(tried) == 1:
             raise rules.TelemetryRejected("400")
 
     w.container.overrides = replace(w.container.overrides, telemetry_post=post)
     assert send(w) == 1 and len(set(tried)) == 2
+
+
+def test_this_copy_registers_once_the_first_time_it_shares(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    send(w)
+    assert w.instances == []  # no yes: no id is asked for
+    w.container.set_telemetry_consent(True)
+    send(w)
+    w.merge()
+    send(w)
+    send(w)
+    assert len(w.instances) == 1 and set(w.tokens) == {w.instances[0]}
+
+
+def test_an_id_the_server_forgot_is_replaced_once_a_pass(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    known = set()
+
+    def token(endpoint, instance):
+        if instance not in known:
+            raise rules.TelemetryRejected("400")
+        return "t" * 20
+
+    w.container.overrides = replace(w.container.overrides, telemetry_token=token)
+    send(w)  # a new id, refused: no second one in the same pass
+    assert len(w.instances) == 1 and w.rows()[0]["telemetry_token"] == ""
+    known.add(f"instance-{2:020d}")
+    send(w)  # the stored id is refused, so one new one, which works
+    assert len(w.instances) == 2 and w.rows()[0]["telemetry_token"] == "t" * 20

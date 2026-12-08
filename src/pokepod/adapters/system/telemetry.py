@@ -1,5 +1,5 @@
-"""The one place telemetry leaves the machine: JSON POSTs over HTTPS (plain HTTP only to this machine). One asks the
-server for a token, and one sends a record with it."""
+"""The one place telemetry leaves the machine: JSON POSTs over HTTPS (plain HTTP only to this machine). This copy gets a
+random id once, asks for a token with it, and sends a record with both."""
 
 from __future__ import annotations
 
@@ -29,17 +29,33 @@ def _post(address: str, body: dict, headers: dict, timeout: float) -> bytes:
         return response.read(4096)
 
 
-def fetch_token(endpoint: str, timeout: float = 5.0) -> str:
-    """A token the server will take one record with. Raises when there is none to be had."""
-    token = json.loads(_post(endpoint.rstrip("/") + "/token", {}, {}, timeout)).get("token", "")
-    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", token):
-        raise ValueError("the server did not send a usable token")
-    return token
-
-
-def post_json(endpoint: str, payload: dict, token: str = "", timeout: float = 5.0) -> None:
+def _given(address: str, field: str, headers: dict, timeout: float) -> str:
+    """A random string the server hands out, under `field`. TelemetryRejected when it refuses what was shown."""
     try:
-        _post(endpoint, payload, {"X-Pokepod-Token": token} if token else {}, timeout)
+        value = json.loads(_post(address, {}, headers, timeout)).get(field, "")
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            raise TelemetryRejected(str(e.code)) from None
+        raise
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", value):
+        raise ValueError(f"the server did not send a usable {field}")
+    return value
+
+
+def register(endpoint: str, timeout: float = 5.0) -> str:
+    """A random id for this copy. Nothing about the machine or the person is sent to get it."""
+    return _given(endpoint.rstrip("/") + "/instance", "instance", {}, timeout)
+
+
+def fetch_token(endpoint: str, instance: str, timeout: float = 5.0) -> str:
+    """A token the server will take one record with, from this copy."""
+    return _given(endpoint.rstrip("/") + "/token", "token", {"X-Pokepod-Instance": instance}, timeout)
+
+
+def post_json(endpoint: str, payload: dict, token: str = "", instance: str = "", timeout: float = 5.0) -> None:
+    headers = {name: value for name, value in (("X-Pokepod-Token", token), ("X-Pokepod-Instance", instance)) if value}
+    try:
+        _post(endpoint, payload, headers, timeout)
     except urllib.error.HTTPError as e:
         if e.code in (400, 413):
             raise TelemetryRejected(str(e.code)) from None

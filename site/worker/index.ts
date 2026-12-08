@@ -2,7 +2,7 @@
 // back over the web.
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { DAILY_CAP, isPayload, TOKEN_CAP, TOKEN_DAYS } from "./payload.ts";
+import { DAILY_CAP, INSTANCE_CAP, isPayload, TOKEN_CAP, TOKEN_DAYS, TOKENS_PER_INSTANCE } from "./payload.ts";
 
 interface Env {
   DB: D1Database;
@@ -24,17 +24,40 @@ async function fingerprint(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// a token for one record, asked for when a prediction is made
-app.post("/v1/telemetry/token", guard, async (c) => {
-  const today = await c.env.DB.prepare(
-    "insert into token_day (day, issued) values (date('now'), 1) "
+const random = () => (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+
+// counts one more of something today; false past the cap
+async function underCap(db: D1Database, table: "instance_day" | "token_day", cap: number): Promise<boolean> {
+  const today = await db.prepare(
+    `insert into ${table} (day, issued) values (date('now'), 1) `
     + "on conflict (day) do update set issued = issued + 1 returning issued",
   ).first<{ issued: number }>();
-  if (!today || today.issued > TOKEN_CAP) return c.json({ error: "try again tomorrow" }, 429);
-  const token = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+  return !!today && today.issued <= cap;
+}
+
+// a random id for one copy of Pocket Pod, asked for the first time it shares
+app.post("/v1/telemetry/instance", guard, async (c) => {
+  if (!(await underCap(c.env.DB, "instance_day", INSTANCE_CAP))) return c.json({ error: "try again tomorrow" }, 429);
+  const instance = random();
+  await c.env.DB.prepare("insert into instance (hash, created_day, day) values (?, date('now'), date('now'))")
+    .bind(await fingerprint(instance)).run();
+  return c.json({ instance });
+});
+
+// a token for one record, asked for when a prediction is made
+app.post("/v1/telemetry/token", guard, async (c) => {
+  const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
+  const mine = await c.env.DB.prepare(
+    "update instance set issued = case when day = date('now') then issued + 1 else 1 end, day = date('now') "
+    + "where hash = ? and blocked = 0 returning issued",
+  ).bind(instance).first<{ issued: number }>();
+  if (!mine) return c.json({ error: "unknown instance" }, 400);
+  if (mine.issued > TOKENS_PER_INSTANCE) return c.json({ error: "try again tomorrow" }, 429);
+  if (!(await underCap(c.env.DB, "token_day", TOKEN_CAP))) return c.json({ error: "try again tomorrow" }, 429);
+  const token = random();
   await c.env.DB.prepare("delete from telemetry_token where issued_day < date('now', ?)").bind(`-${TOKEN_DAYS} days`).run();
-  await c.env.DB.prepare("insert into telemetry_token (hash, issued_day) values (?, date('now'))")
-    .bind(await fingerprint(token)).run();
+  await c.env.DB.prepare("insert into telemetry_token (hash, instance, issued_day) values (?, ?, date('now'))")
+    .bind(await fingerprint(token), instance).run();
   return c.json({ token });
 });
 
@@ -47,7 +70,12 @@ app.post(
     if (!isPayload(body)) return c.json({ error: "not a Pocket Pod telemetry record" }, 400);
     // checked before the day's count, so posts without a token cannot use the day up
     const hash = await fingerprint(c.req.header("x-pokepod-token") ?? "");
-    if (!(await c.env.DB.prepare("select 1 as ok from telemetry_token where hash = ?").bind(hash).first())) {
+    const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
+    const paired = await c.env.DB.prepare(
+      "select 1 as ok from telemetry_token t join instance i on i.hash = t.instance "
+      + "where t.hash = ? and t.instance = ? and i.blocked = 0",
+    ).bind(hash, instance).first();
+    if (!paired) {
       return c.json({ error: "no token" }, 400);
     }
     const today = await c.env.DB.prepare(
