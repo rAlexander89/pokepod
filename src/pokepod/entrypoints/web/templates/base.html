@@ -114,6 +114,7 @@
             height:var(--chip-h); max-width:100%; min-width:0; padding:0 8px; border-radius:var(--chip-radius); border:1px solid color-mix(in srgb, var(--c-line) 30%, transparent);
             background:var(--c-bg); color:var(--c-fg); font-size:var(--chip-font); font-weight:550; line-height:1; white-space:nowrap; vertical-align:middle; text-decoration:none; }
     .chip[data-owner="pokepod"] { --c-line:var(--chip-pokepod-line); } .chip[data-owner="jira"], .chip[data-owner="github"] { --c-line:var(--chip-jira-line); }
+    .now-who .chip { flex:none; }  /* the Now strip's label stays whole beside a long sentence */
     .chip-dot { flex:none; width:7px; height:7px; border-radius:50%; background:currentColor; }
     .chip[data-state="neutral"] .chip-dot { background:transparent; box-shadow:inset 0 0 0 1.5px currentColor; }
     .chip-own { flex:none; font-size:10px; font-weight:750; letter-spacing:.05em; text-transform:uppercase; padding-right:6px; border-right:1px solid color-mix(in srgb, var(--c-fg) 35%, transparent); }
