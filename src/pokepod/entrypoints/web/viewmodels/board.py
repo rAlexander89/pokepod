@@ -128,6 +128,7 @@ class SprintViewModel(ViewModel):
     done: int = 0
     overall: object = None
     by_agent: list = field(default_factory=list)
+    tokens: dict | None = None  # predicted against used, at the bottom of the page
 
     @property
     def percent(self) -> int:
@@ -139,6 +140,7 @@ class SprintViewModel(ViewModel):
         from pokepod.entrypoints.web import activity
         from pokepod.entrypoints.web.viewmodels.pipeline import pokerun_review
         from pokepod.entrypoints.web.viewmodels.status import now_cell, role_of_running
+        from pokepod.entrypoints.web.viewmodels.prediction import sprint_tokens
         settings = container.settings()
         labels = [j["label"] for j in activity.snapshot()["jobs"]]
         with container.session() as s:
@@ -155,9 +157,11 @@ class SprintViewModel(ViewModel):
         tickets = [{**t, **chips_of(t["stage"], t.get("jira_status"), running=bool(t["now"] and t["now"]["state"] == "active"),
                                 flagged=bool(t["flags"] or t["waits"])), "world": stage_view.world_of(t["stage"]),
                     "tokens": spent.get(t["key"])} for t in row["tickets"]]
+        with container.session() as s:
+            predicted = sprint_tokens(s, tickets)
         info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
                 "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}
-        return cls(sprint=info, tickets=tickets, done=sum(1 for t in tickets if t["stage"] == "done"),
+        return cls(sprint=info, tickets=tickets, tokens=predicted, done=sum(1 for t in tickets if t["stage"] == "done"),
                    overall=total(runs), by_agent=summarize(runs, lambda r: stage_view.role_name(r.role)))
 
 

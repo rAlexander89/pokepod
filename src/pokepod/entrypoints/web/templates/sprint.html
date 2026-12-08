@@ -39,6 +39,7 @@
 <h2>Tokens by agent <a class="muted" href="/usage/sprint/{{ sprint.id }}" style="font-size:12px;font-weight:400">full breakdown</a></h2>
 {{ totals("Agent", by_agent) }}
 {% else %}<p class="muted">No agent runs recorded for this sprint.</p>{% endif %}
+{% include "_sprint_tokens.html" %}
 <style>
   .shero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
   .shero h1 { margin:0; } .shero p { margin:8px 0 0; }

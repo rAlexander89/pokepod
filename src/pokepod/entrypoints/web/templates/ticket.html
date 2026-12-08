@@ -69,6 +69,7 @@ history.replaceState(null, '', location.pathname);
     <div class="row" style="gap:6px">
       {% for c in chips %}{{ chip(c.text, c.owner, c.state, title=c.title, href=c.href) }}{% endfor %}
       {{ chip(ticket.issue_type or 'issue') }}
+      {% if model %}{{ chip('Model: ' ~ model, title='The model running now, or that ran last, or that would run next') }}{% endif %}
     </div>
     <div class="muted mapline">Pokepod stage: {{ mapping.stage }}
       {% if mapping.expected %}&rarr; Jira status when sent: {{ mapping.expected }}{% else %}&rarr; no Jira status for this stage: nothing is sent{% endif %}
@@ -170,13 +171,6 @@ history.replaceState(null, '', location.pathname);
     <textarea name="text" rows="3" required placeholder="What should change? Product and staff read this on their next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
     <button style="margin-top:8px">Request changes</button> <span class="submit-hint" data-submit-hint></span>
   </form>
-</section>
-{% endif %}
-{% if prediction and not prediction.waiting and prediction.row %}
-<section class="panel" id="prediction" style="margin:0 0 14px">
-  <b>Token prediction</b> {{ chip(prediction.row.outcome) }}
-  {% with p = prediction.row %}{% include "_prediction.html" %}{% endwith %}
-  {% for s in prediction.switches %}<p class="muted" style="margin:6px 0 0">Dev changed from {{ s['from'] }} to {{ s['to'] }}: {{ s['reason'] }}</p>{% endfor %}
 </section>
 {% endif %}
 {% if plan_view %}
@@ -337,4 +331,22 @@ history.replaceState(null, '', location.pathname);
   </div>
 </div>
 </div>
+<details class="panel" id="tokens" style="margin-top:16px">
+  <summary><b>Tokens</b> <span class="muted">{% if tokens.row %}predicted {{ tokens.row.predicted_total }}{% if tokens.standing.state in ('over', 'under') %}, {{ tokens.standing.state }} by {{ tokens.row.percent }}{% else %}, {{ tokens.standing.state }}{% endif %}{% else %}not predicted yet{% endif %}</span></summary>
+  {% if tokens.row %}
+  {% with p = tokens.row %}{% include "_prediction.html" %}{% endwith %}
+  {% for s in (prediction.switches if prediction else []) %}<p class="muted" style="margin:6px 0 0">Dev changed from {{ s['from'] }} to {{ s['to'] }}: {{ s['reason'] }}</p>{% endfor %}
+  {% else %}<p class="muted">Not predicted yet.</p>{% endif %}
+  <h3 style="margin:14px 0 6px">Every run</h3>
+  {% if tokens.runs %}
+  <table><tr><th>Agent</th><th>Model</th><th>New input</th><th>Output</th><th>Cache write</th><th>Cache read</th></tr>
+    {% for r in tokens.runs %}<tr><td>{{ r.role }}</td><td>{{ r.model }}</td><td>{{ r.new_input }}</td><td>{{ r.output }}</td><td>{{ r.cache_write }}</td><td>{{ r.cache_read }}</td></tr>{% endfor %}
+    <tr><td><b>Total</b></td><td></td><td><b>{{ tokens.totals.new_input }}</b></td><td><b>{{ tokens.totals.output }}</b></td><td><b>{{ tokens.totals.cache_write }}</b></td><td><b>{{ tokens.totals.cache_read }}</b></td></tr></table>
+  {% if tokens.shares|length > 1 %}<h3 style="margin:14px 0 6px">By model</h3>
+  <table><tr><th>Model</th><th>Share</th><th>New input</th><th>Output</th><th>Cache write</th><th>Cache read</th></tr>
+    {% for m in tokens.shares %}<tr><td>{{ m.model }}</td><td>{{ m.share }}</td><td>{{ m.new_input }}</td><td>{{ m.output }}</td><td>{{ m.cache_write }}</td><td>{{ m.cache_read }}</td></tr>{% endfor %}</table>{% endif %}
+  {% else %}<p class="muted">No run has reported tokens yet.</p>{% endif %}
+  {% if tokens.unmeasured %}<p class="muted">{{ tokens.unmeasured }} run(s) reported no count.</p>{% endif %}
+  <p style="margin:10px 0 0"><a href="/usage/ticket/{{ ticket.key }}">Full usage for this ticket</a> · <a href="/usage#predictions">All predictions</a></p>
+</details>
 {% endblock %}

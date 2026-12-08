@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass, field
 
 from pokepod.domain.execution import prediction as rules
+from pokepod.entrypoints.web.pipeline import role_name
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 OUTCOMES = {"": "Open", "merged": "Merged", "closed": "Closed unmerged", "abandoned": "Abandoned", "replaced": "Planned again"}
@@ -58,6 +59,80 @@ def _ticket_card(session, settings, key: str, stage: str) -> dict | None:
         card["choices"] = list(predictions.allowed("dev"))
         card["selected"] = predictions.model_for("dev", key)
     return card
+
+
+def _sum(rows: list[dict]) -> dict:
+    return {kind: sum(int(r.get(kind) or 0) for r in rows) for kind in rules.KINDS}
+
+
+def _words(counts: dict) -> dict:
+    return {kind: f"{counts[kind]:,}" for kind in rules.KINDS}
+
+
+def standing(row: dict | None, runs: list[dict]) -> dict:
+    """One ticket's numbers: what was predicted, what was used, and where that leaves it. The ticket page and the sprint
+    page both read this, so they agree. Used is what grading counts: new input, output and cache writes."""
+    measured = [r for r in runs if r["model"] is not None]
+    predicted = rules.counted(row["prediction"].get("tokens") or []) if row else None
+    if row and row["outcome"] not in ("", "replaced"):
+        used, diff, pct = rules.counted(row["result"].get("tokens") or []), row["difference"], row["difference_pct"]
+        state = "not graded" if diff is None else "over" if diff > 0 else "under"
+    else:  # not finished: counted since the prediction, and not a miss yet
+        used = rules.counted([r for r in measured if not row or r["id"] > row["from_run"]])
+        diff = pct = None
+        state = "in progress" if row else "not predicted"
+    return {"predicted": predicted, "used": used, "difference": diff, "percent": pct, "state": state,
+            "models": list(dict.fromkeys(rules.label(r["model"]) for r in measured))}
+
+
+def model_chip(session, settings, key: str, next_role: str | None, running_role: str | None) -> str:
+    """"Dev · model": who is running now and on what, else the last run, else what the next run would use."""
+    try:
+        predictions = session.predictions(settings)
+        measured = [r for r in session.prediction_store.runs_since(key, 0) if r["model"] is not None]
+        if running_role or not measured:
+            role = running_role or next_role
+            if not role:
+                return ""
+            model = rules.label(predictions.model_for(role, key))
+        else:
+            role, model = measured[-1]["role"], rules.label(measured[-1]["model"])
+        earlier = [m for m in dict.fromkeys(rules.label(r["model"]) for r in measured if r["role"] == role) if m != model]
+        was = f" (was {', '.join(earlier)})" if earlier else ""
+        return f"{role_name(role)} · {model}{was}"
+    except Exception:
+        return ""  # a record that cannot be read never takes the page down
+
+
+def ticket_tokens(session, key: str) -> dict:
+    """The ticket page's Tokens section: every run, the totals and each model's share."""
+    runs = session.prediction_store.runs_since(key, 0)
+    measured = [r for r in runs if r["model"] is not None]
+    row = session.prediction_store.latest(key)
+    total = rules.counted(measured)
+    shares = []
+    for model in dict.fromkeys(r["model"] for r in measured):
+        counts = _sum([r for r in measured if r["model"] == model])
+        mine = rules.counted([counts])
+        shares.append({"model": rules.label(model), **_words(counts), "share": f"{100 * mine / total:.0f}%" if total else ""})
+    return {"row": row_view(row) if row else None, "standing": standing(row, runs),
+            "runs": [{"role": role_name(r["role"]), "model": rules.label(r["model"]), **_words(_sum([r]))} for r in measured],
+            "totals": _words(_sum(measured)), "shares": shares, "unmeasured": len(runs) - len(measured)}
+
+
+def sprint_tokens(session, tickets: list[dict]) -> dict:
+    """The sprint's Tokens table, the tickets furthest over their prediction first."""
+    rows = []
+    for t in tickets:
+        found = standing(session.prediction_store.latest(t["key"]), session.prediction_store.runs_since(t["key"], 0))
+        rows.append({"key": t["key"], "summary": t.get("summary", ""), "stage": t.get("stage_label") or t.get("stage", ""), **found})
+    rows.sort(key=lambda r: (r["percent"] is None, -(r["percent"] or 0), r["key"]))
+    finished = [r for r in rows if r["state"] in ("over", "under")]
+    predicted, used = sum(r["predicted"] or 0 for r in finished), sum(r["used"] for r in finished)
+    return {"rows": rows, "predicted": predicted, "used": used, "difference": used - predicted,
+            "percent": round(100 * (used - predicted) / predicted, 1) if predicted else None,
+            "over": sum(r["state"] == "over" for r in rows), "under": sum(r["state"] == "under" for r in rows),
+            "open": sum(r["state"] == "in progress" for r in rows), "all_used": sum(r["used"] for r in rows)}
 
 
 def by_planning_model(session) -> list[dict]:
