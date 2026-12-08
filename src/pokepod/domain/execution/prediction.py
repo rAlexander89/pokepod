@@ -117,8 +117,11 @@ def telemetry_payload(row: dict) -> dict:
     percent = row.get("difference_pct")
     return {
         "schema": TELEMETRY_SCHEMA,
-        "planned_by": _public(str(row.get("plan_model", ""))),
-        "planning_tokens": _public_tokens((row.get("planning") or {}).get("tokens")),
+        # about the plan: who wrote it, what writing it took, and its shape. Never a word of it.
+        "plan": {"model": _public(str(row.get("plan_model", ""))),
+                 "tokens": _public_tokens((row.get("planning") or {}).get("tokens")),
+                 "version": int(row.get("version", 1)),
+                 "length_characters": round(int((row.get("planning") or {}).get("characters", 0)), -2)},
         "nature": _word(row.get("nature"), NATURES),
         "area": _word(row.get("area"), AREAS),
         "outcome": _word(row.get("outcome"), OUTCOMES),
@@ -136,10 +139,12 @@ def telemetry_payload(row: dict) -> dict:
 # The consent screen's example: a sensitive ticket, and the row it would be. Only `telemetry_payload(SAMPLE_ROW)` leaves.
 SAMPLE_TICKET = ("Remove the hard-coded admin email from the access check in the request middleware: anyone who sends it "
                  "as a header gets past sign-in. Verify the signed token's role claim instead.")
+SAMPLE_PLAN = ("In middleware/access.py, drop the ADMIN_EMAIL comparison in require_admin(). Read the role claim from the "
+               "verified token with tokens.verify(). Add tests: a forged header is refused, an admin token passes.")
 SAMPLE_ROW = {
     "ticket_key": "ACME-412", "nature": "security_fix", "area": "middleware", "outcome": "merged",
-    "dev_model": "claude-sonnet-5-5", "plan_model": "claude-opus-5-5",
-    "planning": {"tokens": [{"model": "claude-opus-5-5", "new_input": 21000, "output": 4000, "cache_write": 18000,
+    "dev_model": "claude-sonnet-5-5", "plan_model": "claude-opus-5-5", "version": 1,
+    "planning": {"characters": 640, "tokens": [{"model": "claude-opus-5-5", "new_input": 21000, "output": 4000, "cache_write": 18000,
                              "cache_read": 160000}]},
     "prediction": {"reasoning": "One check to replace, plus tests for the header bypass.",
                    "tokens": [{"model": "claude-sonnet-5-5", "new_input": 40000, "output": 18000,

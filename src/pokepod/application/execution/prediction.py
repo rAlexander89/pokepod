@@ -115,7 +115,9 @@ class Predictions:
             entry = totals.setdefault(run["model"], {"model": run["model"], **{k: 0 for k in rules.KINDS}})
             for kind in rules.KINDS:
                 entry[kind] += run[kind] or 0
-        return {"tokens": list(totals.values())}
+        detail = self._queries.ticket_detail(key) or {"comments": []}
+        plans = [c.get("body") or "" for c in detail["comments"] if c.get("author") == "staff"]  # oldest first
+        return {"tokens": list(totals.values()), "characters": len(plans[-1]) if plans else 0}
 
     def brief(self, role: str, key: str) -> str:
         """What the task says beyond the ticket: for the prediction agent, which job and with what; for dev, its model."""

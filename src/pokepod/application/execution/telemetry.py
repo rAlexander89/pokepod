@@ -18,7 +18,7 @@ def send_pending(*, store, consent: str, consented_at: int, endpoint: str, post:
     if consent != "yes" or not endpoint:
         return 0
     sent = 0
-    for row in store.with_outcome("merged", "closed", "abandoned"):
+    for row in store.with_outcome("merged", "closed", "abandoned", "replaced"):  # a plan redone says something too
         if row["telemetry_sent_at"] or (row["closed_at"] or 0) < consented_at:
             continue
         post(endpoint, rules.telemetry_payload(row))  # raises when it could not be delivered: nothing is marked

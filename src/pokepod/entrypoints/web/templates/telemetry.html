@@ -6,8 +6,9 @@
 <p class="muted">Optional. It helps make the predictions better for everyone. Pocket Pod works the same either way.</p></div></div>
 {% if message %}<div class="callout" role="status">{{ message }}</div>{% endif %}
 <div class="panel" style="margin:0 0 14px;max-width:760px">
-  <p style="margin:0 0 8px">When a ticket ends, one small record is sent: what kind of change it was, which part of a system it touched
-  (both picked from a fixed list), the models that planned and built it, and the tokens predicted and really used.</p>
+  <p style="margin:0 0 8px">When a ticket ends, or is planned again, one small record is sent: what kind of change it was and which part of
+  a system it touched (both picked from a fixed list); which model wrote the plan, how long the plan was and how many times it was
+  redone; the models that built it; and the tokens predicted and really used.</p>
   <p class="muted" style="margin:0">Never sent:</p>
   <ul style="margin:6px 0 0 18px">{% for item in kept_back %}<li>{{ item }}</li>{% endfor %}</ul>
   <p class="muted" style="margin:8px 0 0">As with any web request, the server sees the address it came from.
@@ -17,8 +18,10 @@
   <b>An example</b>
   <p style="margin:8px 0 4px">Say your ticket reads:</p>
   <blockquote class="muted" style="margin:0 0 10px;padding-left:12px;border-left:3px solid var(--line)">{{ sample_ticket }}</blockquote>
-  <p style="margin:0 0 4px">This is the whole of what would be sent:</p>
-  <pre style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">{{ payload }}</pre>
+  <p style="margin:0 0 4px">and Staff's plan for it reads:</p>
+  <blockquote class="muted" style="margin:0 0 10px;padding-left:12px;border-left:3px solid var(--line)">{{ sample_plan }}</blockquote>
+  <p style="margin:0 0 4px">This is the whole of what would be sent. None of the words above are in it:</p>
+  <pre style="margin:0;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">{{ payload }}</pre>
 </div>
 <form method="post" action="/telemetry" class="row" style="gap:10px;align-items:center">
   <button class="primary" name="answer" value="yes">Yes, share these</button>

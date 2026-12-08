@@ -91,8 +91,11 @@
       Tokens page can show which plans best for each kind of ticket. Off: Staff uses its own model, or Opus. Needs predictions on.</p>
     <button class="primary">Save</button>
   </form>
-  <p style="margin:12px 0 0">Sharing: {{ 'on' if telemetry_consent == 'yes' else 'off' if telemetry_consent == 'no' else 'not answered' }}.
-    <a href="/telemetry">See exactly what would be sent</a></p>
+  <form method="post" action="/telemetry" class="row" style="margin-top:14px;gap:10px;align-items:center">
+    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
+    <button name="answer" value="{{ 'no' if telemetry_consent == 'yes' else 'yes' }}">Turn sharing {{ 'off' if telemetry_consent == 'yes' else 'on' }}</button>
+    <a href="/telemetry">See exactly what is sent</a>
+  </form>
 </div>
 {% endif %}
 {% if pokerun_explain is defined and pokerun_explain %}

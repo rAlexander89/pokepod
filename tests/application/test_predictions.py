@@ -231,7 +231,7 @@ def test_the_payload_cannot_carry_text_from_the_ticket_or_a_private_model_name()
     for piece in ("acme", "ACME", "middleware.py", "123456789012", "explanation", "reasoning", "ticket"):
         assert piece not in sent, piece
     sample = json.dumps(rules.telemetry_payload(rules.SAMPLE_ROW))
-    assert "admin" not in sample and "claim" not in sample and "ACME" not in sample
+    assert "admin" not in sample and "claim" not in sample and "ACME" not in sample and "require_admin" not in sample
 
 
 def test_only_https_leaves_the_machine():
@@ -281,3 +281,19 @@ def test_the_tokens_page_compares_planning_models_by_kind_of_ticket(tmp_path):
     opus, sonnet = sorted(w.do(by_planning_model), key=lambda g: g["model"])
     assert (opus["model"], opus["plans"], opus["merged"], opus["again"]) == (OPUS, 1, 0, 1)
     assert (sonnet["model"], sonnet["merged"], sonnet["nature"], sonnet["dev_models"]) == (SONNET, 1, "Security fix", HAIKU)
+
+
+def test_what_is_sent_about_the_plan_is_its_model_cost_and_shape_never_its_words(tmp_path):
+    w = World(tmp_path)
+    w.plan()
+    w.container.set_telemetry_consent(True)
+    config = w.container.config()
+    config.telemetry = replace(config.telemetry, endpoint="https://telemetry.example/v1")
+    w.container.save_config(config)
+    w.do(lambda s: s.plan_review().request_changes("ABC-1", "again"))
+    w.plan()  # the first plan is replaced: that is sent too
+    assert w.do(lambda s: s.send_telemetry(w.container.settings())) == 1
+    body = w.sent[0][1]
+    assert body["outcome"] == "replaced" and body["nature"] == "security_fix"
+    assert body["plan"]["model"] == OPUS and body["plan"]["version"] == 1 and body["plan"]["tokens"]
+    assert "staff plan" not in json.dumps(body)
