@@ -1,0 +1,36 @@
+---
+// The install commands with a copy button: shown beside the headline and again near the bottom.
+const commands = `git clone https://github.com/rAlexander89/pokepod
+cd pokepod
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pokepod init --root ~/code`;
+---
+<div class="code">
+  <pre tabindex="0" aria-label="Install commands"><code>{commands}</code></pre>
+  <button type="button" data-copy={commands}>Copy</button>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy ?? "");
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select the text to copy";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 2000);
+    });
+  });
+</script>
+
+<style>
+  .code { position: relative; min-width: 0; background: var(--ink); color: #eceaf6; border-radius: 18px; padding: 22px 22px 60px; box-shadow: var(--shadow); }
+  pre { margin: 0; overflow-x: auto; font-size: .8rem; line-height: 1.8; scrollbar-color: #4a5070 transparent; }
+  button {
+    position: absolute; right: 16px; bottom: 16px; font: inherit; font-size: .85rem; padding: 7px 14px; cursor: pointer;
+    border-radius: 10px; border: 1px solid #4a5070; background: transparent; color: #fff;
+  }
+  button:hover { background: #2b3150; }
+</style>
