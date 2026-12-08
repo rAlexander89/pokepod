@@ -22,6 +22,10 @@ class Workspace(Protocol):
         """The commit the ticket's branch points at, or None if the branch does not exist."""
         ...
 
+    def base_branch(self) -> str:
+        """The repo's default branch (main, master, ...): what ticket branches start from and pull requests go into."""
+        ...
+
     def ensure_worktree(self, key: str, parent: str | None = None) -> Path:
         """The ticket's worktree on its branch. A new branch starts from main, or from the parent ticket's branch."""
         ...

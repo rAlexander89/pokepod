@@ -405,7 +405,8 @@ class Session:
     def review_desk(self) -> ReviewDesk:
         """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
         return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url,
-                          auto_reply=lambda: self._c.settings().pr_replies == "auto")
+                          auto_reply=lambda: self._c.settings().pr_replies == "auto",
+                          base_branch=lambda: self.workspace(self._c.settings()).base_branch())
 
     @property
     def pull_requests(self) -> PullRequests:

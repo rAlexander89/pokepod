@@ -89,10 +89,10 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "required": ["path"], "properties": {
          "path": {"type": "string"}, "start": {"type": "integer"}, "end": {"type": "integer", "description": "0 means to the end"}}}},
     {"name": "git_show", "description": "Read-only: one commit's message and diff, or only one file's part of it. The commit is a "
-     "hex id, HEAD, origin/main or a pp-* branch. Size-capped, with a note when truncated.",
+     "hex id, HEAD, origin/<default branch> (such as origin/main) or a pp-* branch. Size-capped, with a note when truncated.",
      "inputSchema": {"type": "object", "required": ["commit"],
                      "properties": {"commit": {"type": "string"}, "path": {"type": "string"}}}},
-    {"name": "git_branch_commits", "description": "Read-only: the commits this ticket's pp-<KEY> branch adds on top of origin/main, "
+    {"name": "git_branch_commits", "description": "Read-only: the commits this ticket's pp-<KEY> branch adds on top of the default branch on origin, "
      "with their subjects.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "post_comment", "description": "Comment on the ticket. Queued for Jira by the outbox.",

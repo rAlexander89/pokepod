@@ -16,6 +16,7 @@ import urllib.request
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.env import local_app
 from pokepod.adapters.runner import shell
@@ -97,7 +98,8 @@ class WorktreeToolbox:
         return proc.stdout.strip() if proc.returncode == 0 else ""
 
     def _main(self) -> str:
-        return "origin/main" if self._rev("rev-parse", "--verify", "--quiet", "origin/main") else "main"
+        name = default_branch(self.worktree_path())
+        return f"origin/{name}" if self._rev("rev-parse", "--verify", "--quiet", f"origin/{name}") else name
 
     def changed_files(self) -> list[str]:
         """The files the branch's commits change compared with main. What an app or a test run leaves behind is not one."""
