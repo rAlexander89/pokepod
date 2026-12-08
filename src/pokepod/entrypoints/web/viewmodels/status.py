@@ -160,9 +160,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         return out("done", "Done: the org merged the pull request.")
     if pr_ended == "closed":
         return out("you", "Waiting for you: the pull request was closed without merging, so work stopped. Reopen it to carry on.")
-    if flags:
-        why = (flag_reason or ", ".join(flags)).strip()
-        return out("you", f"Waiting for you: {why}", why_not="the ticket is flagged. Answer the flag first.")
+    if flags:  # the Needs you panel says what happened and holds every action: no second copy, no disabled button here
+        return {**out("you", "Waiting for you: this ticket is flagged."), "answer": True}
     if stage == "plan_review":
         return out("you", "Waiting for you: approve the plan.")
     if (idle or {}).get("wait") == "approval":

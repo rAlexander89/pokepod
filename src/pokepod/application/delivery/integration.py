@@ -47,7 +47,8 @@ def _read(note: str | None) -> dict | None:
 
 class IntegrationService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, workspace: Workspace, tests: TestRunner,
-                 notices: NoticeSink, approval: bool = False, clock=lambda: 0, browser: BrowserRunner | None = None):
+                 notices: NoticeSink, approval: bool = False, clock=lambda: 0, browser: BrowserRunner | None = None, install_cmd: str = ""):
+        self._install_cmd = install_cmd
         self._commands = commands
         self._queries = queries
         self._workspace = workspace
@@ -91,7 +92,7 @@ class IntegrationService:
         passed = [(k, self._workspace.branch_head(k)) for k in self._split()[1] if k != key]
         ref, commit = self._workspace.base_commit()
         return pokerun.build(head=head, base={"ref": ref, "commit": commit}, passed=passed, test_cmd=test_cmd,
-                             edit=self._edit(key) if self._approval else None, **self._browsing(key))
+                             install_cmd=self._install_cmd, edit=self._edit(key) if self._approval else None, **self._browsing(key))
 
     def _browsing(self, key: str) -> dict:
         """What a plan's browser check starts from: only with approval on, so a person sees the pages before they run."""
@@ -192,7 +193,7 @@ class IntegrationService:
             raise PokeRunBlocked("the time limit is a number of seconds") from None
         if not 1 <= seconds <= pokerun.MAX_TIMEOUT:
             raise PokeRunBlocked(f"the time limit is between 1 and {pokerun.MAX_TIMEOUT} seconds")
-        checks = [pokerun.command_check(e["pattern"], test_cmd=test_cmd, network=e["network"], timeout=seconds)
+        checks = [pokerun.command_check(e["pattern"], test_cmd=test_cmd, install_cmd=self._install_cmd, network=e["network"], timeout=seconds)
                   for e in entries]
         for check in checks:
             if check["source"] == pokerun.CONFIGURED:
@@ -203,6 +204,7 @@ class IntegrationService:
         passed = [(x["key"], x["commit"]) for x in plan["layered"]]
         passed += [(k, "") for k in plan["left_out"] if k in set(left_out)]
         edited = pokerun.build(head=plan["head"], base=plan["base"], passed=passed, test_cmd=test_cmd,
+                               install_cmd=self._install_cmd,
                                edit={"checks": checks + ([seen] if seen else []), "left_out": left_out},
                                **self._browsing(key))
         self._commands.record_note(key, by, pokerun.PLAN_NOTE, json.dumps(edited, sort_keys=True))

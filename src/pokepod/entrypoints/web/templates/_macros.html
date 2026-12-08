@@ -7,9 +7,9 @@
 {%- endmacro %}
 
 {# A line of text with each ticket key linked to its page. Everything is escaped by the template. #}
-{% macro linked(text) -%}
+{% macro linked(text, to='') -%}
 {%- for part, is_key in (text or '')|key_parts -%}
-{%- if is_key -%}<a href="/board/ticket/{{ part }}">{{ part }}</a>{%- else -%}{{ part }}{%- endif -%}
+{%- if is_key -%}<a href="/board/ticket/{{ part }}{{ to }}">{{ part }}</a>{%- else -%}{{ part }}{%- endif -%}
 {%- endfor -%}
 {%- endmacro %}
 

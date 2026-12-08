@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,19 +14,21 @@ from pokepod.domain.execution.prediction import PredictionError
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
-from pokepod.domain.execution import browser_report
+from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
 from pokepod.entrypoints.web.viewmodels.prediction import ticket_card
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
 from pokepod.entrypoints.web import pipeline as stage_view
+from pokepod.entrypoints.web.pipeline import role_words
+from pokepod.entrypoints.web.text import headline, strip_ansi
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.viewmodels.board import when
 from pokepod.entrypoints.web.viewmodels.browser import browser_card
 from pokepod.entrypoints.web.viewmodels.pipeline import PipelineCommands
 from pokepod.entrypoints.web.viewmodels.pokerun import pokerun_card
-from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel
+from pokepod.entrypoints.web.viewmodels.run_output import RunOutputViewModel, secrets
 from pokepod.entrypoints.web.viewmodels.status import running_on
 
 SEND_BACK_STAGES = ("in_dev", "pr_open", "ready_for_qa")
@@ -74,6 +77,45 @@ def full_comment(event: dict, comments: list[dict]) -> str:
     return next((c["body"] for c in same if c["body"].startswith(kept)), kept)
 
 
+def _hidden(text: str) -> str:
+    return run_output.redact(text, secrets())  # as the output panel does: nothing on a page may carry a token
+
+
+def _tail(path: str, limit: int = 3000) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8 * limit))  # hide before cutting, so a cut never leaves half a token showing
+            return _hidden(strip_ansi(f.read().decode("utf-8", "replace")))[-limit:].strip()
+    except OSError:
+        return ""
+
+
+def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: str) -> list[dict]:
+    """What went wrong with this ticket that a person has not dealt with: open errors and warnings about it, and its
+    latest run when that failed. What the flag already says is not said again. `runs` are newest first.
+    Each is {summary, full, notice, failed_run}."""
+    said = headline(role_words(flag_reason), 10_000).rstrip(".")
+    found, sources = [], set()
+    for n in notices:
+        if n["ticket"] != key or n["kind"] not in ("error", "warning"):
+            continue
+        sources.add(n["source"])
+        # an agent run's notice starts "KEY at stage (runs ...; can move to ...): ": the page already says where it is
+        text = _hidden(strip_ansi(re.sub(rf"^{re.escape(key)} at \w+ \([^)]*\):\s*", "", n["message"]))).strip()
+        summary = headline(role_words(text))
+        if said and (summary.rstrip(".…") in said or said in summary):
+            continue
+        found.append({"summary": summary, "full": role_words(text), "notice": n["id"], "failed_run": False})
+    last = runs[0] if runs else None
+    if last and (last["exit_code"] != 0 or last["timed_out"]) and f"{last['role']} run" not in sources:
+        how = "ran past its time limit" if last["timed_out"] else f"failed (exit {last['exit_code']})"
+        found.append({"summary": f"The {stage_view.agent_name(last['role'])} run {how}.",
+                      "full": _tail(last["output_path"].replace("output.jsonl", "stderr.log")), "notice": None,
+                      "failed_run": True})
+    return found
+
+
 @dataclass
 class TicketViewModel(ViewModel):
     template = "ticket.html"
@@ -108,6 +150,7 @@ class TicketViewModel(ViewModel):
     history_note: str = ""  # what to say when there is nothing to list
     org_pr: bool = False  # a pull request exists on the org's repo
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
+    problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
 
     @classmethod
     def load(cls, container, key: str, notice: str = "", history: str = "", run: str = "",
@@ -180,6 +223,8 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
+                problems=run_problems(key, container.notices().open_notices(), runs,
+                                      next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else ""),
                 outbox_items=s.outbox.for_ticket(key), runs=runs,
                 next_role=None if t["flag_list"] else STAGE_ROLE.get(stage or ""), notice=notice,
                 notice_transient=started and bool(notice), stages=stage_view.progress(stage), title=key, failures=failures,
@@ -274,6 +319,13 @@ class TicketViewModel(ViewModel):
         with container.session() as s:
             s.tickets.add_comment(key, "user", text, origin="user")
             for flag in list(s.tickets.get(key).flags):
+                s.tickets.clear_flag(key, flag, "user")
+
+    @staticmethod
+    def clear_flags(container, key: str) -> None:
+        with container.session() as s:
+            ticket = s.tickets.get(key)
+            for flag in list(ticket.flags if ticket else ()):
                 s.tickets.clear_flag(key, flag, "user")
 
     @staticmethod

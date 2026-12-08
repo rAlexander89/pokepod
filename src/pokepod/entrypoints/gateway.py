@@ -237,10 +237,12 @@ class Gateway:
         self._container = Container(scope.db, Path(os.environ.get("POKEPOD_CONFIG", "workflow.json")))
         protected = (str(scope.db), str(Path(scope.config).resolve()))  # no command may read the board or the config
         self._grant = command_policy.Grant(scope.commands, scope.command_timeout, protected)
+        install_cmd = self._container.config().agents.install_cmd
         self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd,
-                                                    home=scope.command_home, protected=protected)
+                                                    home=scope.command_home, protected=protected, install_cmd=install_cmd)
         self._app = self._container.app_session(
             role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url, app_port=scope.app_port,
+            install_cmd=install_cmd,
             bot_email=scope.bot_email, bot_credentials=scope.bot_credentials, bot_app=scope.bot_app,
             runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host)
 

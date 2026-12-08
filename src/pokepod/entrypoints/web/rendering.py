@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words, stage_name
-from pokepod.entrypoints.web.text import key_parts, preview
+from pokepod.entrypoints.web.text import headline, key_parts, preview, strip_ansi
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 HERE = Path(__file__).parent
@@ -38,6 +38,9 @@ def _shared_context(request: Request) -> dict:
 templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])
 templates.env.filters["key_parts"] = key_parts
 templates.env.filters["preview"] = preview
+templates.env.filters["headline"] = headline
+# no page shows terminal codes, wherever the text came from; markup the templates made themselves is left alone
+templates.env.finalize = lambda value: strip_ansi(value) if type(value) is str and "\x1b" in value else value
 for _filter in (agent_name, role_name, role_words, stage_name):
     templates.env.filters[_filter.__name__] = _filter
 

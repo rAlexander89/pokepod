@@ -238,8 +238,8 @@ What to know:
 - **The browser reaches your app only.** Everything else is refused, including scripts, styles and fonts from a CDN, so a
   page that loads them looks unstyled in both images and lists them as blocked requests. An app with a fixed address
   (`agents.app_url`) may use other ports on the same host.
-- **Your app command runs the branch's code**, as `start_app` does. The base is a fresh checkout, so a command that needs
-  installed dependencies must work from one (or the result says the base could not run).
+- **Your app command runs the branch's code**, as `start_app` does. The base is a fresh checkout; dependencies are installed in
+  it first, and the result says so if the base could not run.
 - **Screenshots stay on this machine** under the run's folder. Nothing is uploaded to Jira or GitHub. Tokens, cookies and
   `Authorization` values are removed from the report and logs; a screenshot shows whatever your page shows.
 - **Settings** (in `workflow.json`, under `agents`): `frontend_globs` adds front-end paths beyond the usual extensions;
@@ -294,6 +294,17 @@ same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and 
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
+
+## What an agent's copy of your repo gets
+
+Each agent works in a fresh copy, which has nothing git does not track. Pokepod sets it up from the files in your repo:
+
+- **Dependencies** are installed before tests, the app or an allowed command, from your lock file (pnpm, yarn, bun, npm,
+  Poetry, Bundler, Mix). With npm, pnpm or yarn, `node_modules` must be in `.gitignore`.
+- **The app** is started with your `dev` or `start` script (or Django's `runserver`) on a free port, also passed as `PORT`.
+
+Type your own command under **Tests and app**, or `none` to turn one off. Two things are not set up for you: untracked
+files such as `.env`, and services your app needs, such as a database. A plain `pip` project needs an install command typed.
 
 ## Update
 

@@ -35,6 +35,16 @@ def parse_remote(url: str) -> str:
     return f"{m.group(1)}/{m.group(2)}" if m else ""
 
 
+# github.com over https or ssh, including an ssh alias such as github.com-work. Anything before "@" is a login: dropped.
+_GITHUB = re.compile(r"^(?:(?:https?|ssh)://)?(?:[^@/]+@)?github\.com(?:-[\w-]+)?(?::\d+/|[:/])")
+
+
+def github_remote(path: str) -> str:
+    """"owner/name" when the repo's origin is on github.com, else ""."""
+    url = _git(Path(path).expanduser(), "remote", "get-url", "origin") or ""
+    return parse_remote(url) if _GITHUB.match(url) else ""
+
+
 def user_email() -> str:
     out = _git(Path.home(), "config", "--global", "user.email")
     return out or ""

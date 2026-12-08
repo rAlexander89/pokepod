@@ -214,8 +214,9 @@
       </nav>
       {% elif sec == 'settings' %}
       <nav class="subnav" aria-label="Settings">
-        <a href="/settings" class="{% if path.startswith('/settings') %}on{% endif %}">Connections</a>
+        <a href="/settings" class="{% if path.startswith('/settings') and not path.startswith('/settings/predictions') %}on{% endif %}">Connections</a>
         <a href="/links" class="{% if path.startswith('/links') %}on{% endif %}">Repos and boards</a>
+        <a href="/settings/predictions" class="{% if path.startswith('/settings/predictions') %}on{% endif %}">Predictions</a>
       </nav>
       {% endif %}
       {% if ask_telemetry and not path.startswith('/telemetry') %}
@@ -410,8 +411,8 @@
   <div id="job" class="toast job" role="status" hidden></div>
   {% for n in toast_notices or [] %}
   <div class="toast {{ n.kind }}">
-    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
-    <div class="t-msg">{{ linked(n.message|role_words) }}</div>
+    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}#needs-you">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
+    <div class="t-msg">{{ linked(n.message|role_words, '#needs-you') }}</div>
     <div class="t-actions">
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}
       <button type="button" data-message="{{ n.message }}" onclick="navigator.clipboard && navigator.clipboard.writeText(this.dataset.message)">Copy</button>

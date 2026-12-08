@@ -111,3 +111,36 @@ class TelemetryViewModel(ViewModel):
                    kept_back=["Your code, diffs and file names", "Ticket keys, titles, descriptions and comments",
                               "The reasons the agents wrote", "Repository, company, branch and user names",
                               "Any model name that is not a published one (sent as \"other\")"])
+
+
+_BOOKKEEPING = ("from_run", "from_event", "plan_at")  # where grading starts counting: nothing a person reads
+
+
+def export_records(container) -> list[dict]:
+    """Every prediction kept on this machine, oldest first, for the person to download. A finished one also carries
+    exactly what sharing would send, under `shared`."""
+    with container.session() as s:
+        rows = s.prediction_store.newest(1_000_000)
+    records = []
+    for row in reversed(rows):
+        record = {k: v for k, v in row.items() if k not in _BOOKKEEPING}
+        if row.get("outcome"):
+            try:
+                record["shared"] = rules.telemetry_payload(row)
+            except Exception:
+                record["shared"] = None  # a record that cannot be built is not sent either
+        records.append(record)
+    return records
+
+
+@dataclass
+class PredictionsViewModel(ViewModel):
+    template = "predictions.html"
+    active = "settings"
+    total: int = 0
+    finished: int = 0
+
+    @classmethod
+    def load(cls, container) -> "PredictionsViewModel":
+        records = export_records(container)
+        return cls(total=len(records), finished=sum(1 for r in records if r.get("outcome")))

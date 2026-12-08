@@ -41,6 +41,10 @@ Each diff line starts with the number to use: R12 is line 12 of the new file (si
 old file (side LEFT)."""
 
 
+def _on_github(repo) -> bool:
+    return repo["forge"] == "github" and bool(SLUG.match(repo["remote"]))
+
+
 class Reviewer:
     def __init__(self, *, host: api.Host, store: Store, github, clock: Callable[[], float] = time.time):
         self._host = host
@@ -85,7 +89,19 @@ class Reviewer:
     # --- looking -------------------------------------------------------------------------------
 
     def repos(self) -> list[str]:
-        return [r["remote"] for r in self._host.repos() if r["forge"] == "github" and SLUG.match(r["remote"])]
+        return [r["remote"] for r in self._host.repos() if _on_github(r)]
+
+    def watching(self) -> str:
+        """Which linked repos are looked at, and which are not, in words for the person."""
+        linked = list(self._host.repos())
+        if not linked:
+            return "No repo is linked. Link one under Settings, Repos and boards."
+        seen = [r["remote"] for r in linked if _on_github(r)]
+        skipped = [r["name"] for r in linked if not _on_github(r)]
+        words = [f"Watching {', '.join(seen)}." if seen else "Watching no repo."]
+        if skipped:
+            words.append(f"Not watching {', '.join(skipped)}: only repos hosted on github.com are reviewed.")
+        return " ".join(words)
 
     def check(self, *, by_hand: bool = False) -> None:
         try:

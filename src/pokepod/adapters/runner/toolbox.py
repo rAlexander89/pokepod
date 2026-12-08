@@ -22,6 +22,7 @@ from pokepod.adapters.env import local_app
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, with_key
 from pokepod.adapters.runner.history import GitHistory
+from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
@@ -35,7 +36,8 @@ def _has_conflict_markers(path: Path) -> bool:
 
 class WorktreeToolbox:
     def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = "", home: Path | None = None,
-                 protected: tuple[str, ...] = ()):
+                 protected: tuple[str, ...] = (), install_cmd: str = ""):
+        self._install_cmd = install_cmd
         self._worktree = worktree
         self._key = key
         self._test_cmd = test_cmd
@@ -52,6 +54,10 @@ class WorktreeToolbox:
 
     def run_steps(self, steps, timeout: float) -> dict:
         """Run the steps `run_command` allowed, in the worktree, scrubbed and sandboxed. See adapters.runner.shell."""
+        try:
+            deps.ensure(Path(self.worktree_path()), self._install_cmd)
+        except deps.InstallFailed:
+            pass  # the command still runs: it may not need them, and says so itself if it does
         return shell.ScopedShell(Path(self.worktree_path()), home=self._home, protected=self._protected).run(steps, timeout)
 
     def head(self) -> str:
@@ -130,6 +136,10 @@ class WorktreeToolbox:
     def run_tests(self) -> dict:
         if not self._test_cmd or self._worktree is None:
             raise ValueError("no test command is configured for this run")
+        try:
+            deps.ensure(self._worktree, self._install_cmd)
+        except deps.InstallFailed as e:
+            return {"exit_code": 1, "output_tail": str(e)[-4000:]}
         proc = subprocess.run(shlex.split(self._test_cmd), cwd=self._worktree, capture_output=True, text=True,
                               timeout=900, check=False)
         return {"exit_code": proc.returncode, "output_tail": (proc.stdout + proc.stderr)[-4000:]}
@@ -192,6 +202,7 @@ class AppSettings:
     runner_secret: str = ""  # sent to runner_secret_host only
     runner_secret_host: str = ""  # the dev deploy's hostname, nothing else
     screens_dir: str = ""  # where screenshot_page saves PNGs; a new temp folder when empty
+    install_cmd: str = ""  # "" finds one in the checkout
 
 
 class LocalAppSession:
@@ -273,6 +284,7 @@ class LocalAppSession:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", s.app_port))
             port = sock.getsockname()[1]
+        deps.ensure(s.worktree, s.install_cmd)
         cmd = s.app_cmd.replace("{port}", str(port))
         # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
         fixed = bool(s.app_url) and "{port}" not in s.app_cmd
@@ -305,7 +317,8 @@ class LocalAppSession:
                 time.sleep(2)
         log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
         self._log_path = log_path
-        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree, start_new_session=True,
+        env = os.environ if fixed else {**os.environ, "PORT": str(port)}
+        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree, start_new_session=True, env=env,
                                      stdout=log_fd, stderr=subprocess.STDOUT)
         os.close(log_fd)
         self._port = None if fixed else port
@@ -314,7 +327,7 @@ class LocalAppSession:
         deadline = time.time() + (300 if fixed else 60)  # make go builds and starts four services
         while time.time() < deadline:
             if self._app.poll() is not None:
-                raise RuntimeError(f"the app exited during startup (code {self._app.returncode})")
+                raise RuntimeError(f"the app exited during startup (code {self._app.returncode})\n{self._log_tail()}")
             try:
                 urllib.request.urlopen(url + "/", timeout=2).close()
                 if fixed:
@@ -325,7 +338,13 @@ class LocalAppSession:
             except Exception:
                 time.sleep(0.5)
         self.stop_app()
-        raise RuntimeError(f"the app did not answer at {url} in time")
+        raise RuntimeError(f"the app did not answer at {url} in time\n{self._log_tail()}")
+
+    def _log_tail(self) -> str:
+        try:
+            return Path(self._log_path).read_text(errors="replace")[-1500:]
+        except OSError:
+            return ""
 
     def _base_url(self) -> str:
         if self._external is not None:

@@ -13,9 +13,10 @@ from pokepod.domain.shared import browser as rules
 
 class PokeRunBrowser:
     def __init__(self, *, runs_dir: Path, app_cmd: str, app_url: str = "", app_port: int = 0,
-                 threshold: float | None = None, large: float | None = None, clock: Callable[[], float] = time.time):
+                 threshold: float | None = None, large: float | None = None, clock: Callable[[], float] = time.time,
+                 install_cmd: str = ""):
         self._runs_dir = Path(runs_dir)
-        self._app = dict(app_cmd=app_cmd, app_url=app_url, app_port=app_port)
+        self._app = dict(app_cmd=app_cmd, app_url=app_url, app_port=app_port, install_cmd=install_cmd)
         self._threshold = threshold
         self._large = large
         self._clock = clock
