@@ -157,13 +157,13 @@ history.replaceState(null, '', location.pathname);
 
 <div class="cols">
   <div>
-    <h2>Internal pull request <span class="src Pokepod">Pokepod</span></h2>
+    <h2>Internal pull request {{ chip('Pokepod', 'pokepod', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The branch on this machine that Pokepod's own agents review. Nothing here is on GitHub.</p>
     <div hx-get="/board/ticket/{{ ticket.key }}/pr-card" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>
     </div>
     {% if org_pr %}
-    <h2>Organization pull request <span class="src GitHub">GitHub</span></h2>
+    <h2>Organization pull request {{ chip('GitHub', 'github', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The real pull request on the org's repo, with its checks, review state and merge readiness.</p>
     <div hx-get="/board/ticket/{{ ticket.key }}/org-pr" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>

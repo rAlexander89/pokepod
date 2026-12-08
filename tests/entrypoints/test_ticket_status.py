@@ -304,7 +304,7 @@ def test_each_event_and_comment_has_a_source_and_the_history_can_be_filtered(tmp
         s.tickets.record_note("ABC-1", "harness", "pr", "https://github.com/acme/app/pull/7")
         s.tickets.add_comment("ABC-1", "dev", "Started the work.")
     page = client.get("/board/ticket/ABC-1").text
-    assert 'class="src Pokepod"' in page and 'class="src GitHub"' in page
+    assert 'data-owner="pokepod"' in page and 'data-owner="github"' in page
     assert "All</a>" in page and "Pokepod (" in page and "GitHub (1)" in page
     only = client.get("/board/ticket/ABC-1?history=github").text
     history = only.split('id="ticket-history"')[1]
