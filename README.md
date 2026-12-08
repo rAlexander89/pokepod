@@ -197,8 +197,9 @@ code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address,
 The `pr-review` plugin drafts reviews of other people's pull requests in your linked GitHub repos, so you can review
 faster. It is off until you turn it on in **Settings, Pull request reviews**.
 
-While the app is running, between 7:00 and 18:00 (this machine's time, every day), it checks every 7 minutes for open
-pull requests where:
+While the app is running, it checks for open pull requests during the hours you set. It starts at every 7 minutes
+between 7:00 and 18:00 (this machine's time, every day); change the hours and the minutes in the same settings box. It
+looks for pull requests where:
 
 - your review was requested, directly or through a team;
 - your review was requested again after you reviewed; or
