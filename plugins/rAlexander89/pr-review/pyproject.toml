@@ -1,0 +1,17 @@
+[project]
+name = "pokepod-plugin-pr-review"
+version = "0.1.0"
+description = "Drafts reviews of your organization's pull requests; you approve each one before it is posted."
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.110", "python-multipart>=0.0.9"]  # the pages
+
+# The entry point's name is the plugin's identity with "/" written as "." (author.name).
+[project.entry-points."pokepod.plugins"]
+"rAlexander89.pr-review" = "pokepod_pr_review:Plugin"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["pokepod_pr_review*"]

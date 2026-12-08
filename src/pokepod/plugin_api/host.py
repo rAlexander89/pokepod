@@ -6,7 +6,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
 
 from .hooks import ModelInterceptor, TransitionGuard
 from .manifest import Manifest
-from .records import SettingField  # noqa: F401  (named in the settings_box signature)
+from .records import ModelRequest, ModelResponse, SettingField  # noqa: F401  (named in signatures)
 
 
 class Host(Protocol):
@@ -32,8 +32,10 @@ class Host(Protocol):
         """Serve a path from the web app. The path must not be one the core already serves."""
         ...
 
-    def screen(self, path: str, handler: Callable[..., Any], tab: str) -> None:
-        """A page of its own, with a tab in the navigation. The handler returns the page's HTML."""
+    def screen(self, path: str, handler: Callable[..., Any], tab: str,
+               badge: Callable[[], int] | None = None) -> None:
+        """A page of its own, with a tab in the navigation. The handler returns the page's HTML. `badge` counts what
+        waits for the person there: the tab shows the number when it is above zero."""
         ...
 
     def store(self) -> Any:
@@ -59,6 +61,19 @@ class Host(Protocol):
         """Read only: for each role that can have the run_command tool (dev, performance, qa), the command patterns a person
         allowed it, as {"pattern": str, "network": bool}. An empty list means the tool is off for that role. Edited in
         the core's Settings page, never from a plugin."""
+        ...
+
+    def repos(self) -> Sequence[Mapping[str, str]]:
+        """Read only: the repos the user linked, as {"name", "remote" (organization/name), "forge"}."""
+        ...
+
+    def paused(self) -> bool:
+        """Whether the user paused work. Start nothing while it is true."""
+        ...
+
+    def complete(self, agent: str, request: "ModelRequest") -> "ModelResponse":
+        """One completion through Claude Code, with no tools. The engine refuses it (ContractError) while Claude Code
+        access is off or work is paused, and records its tokens under `agent`."""
         ...
 
     def wake(self) -> None:

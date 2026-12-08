@@ -230,6 +230,7 @@ def mount_plugin_screens(app: FastAPI, screens) -> None:
         served.add(screen.path)
         tabs.append((screen.tab, screen.path))
     templates.env.globals["plugin_tabs"] = tabs
+    app.state.tab_badges = {s.path: s.badge for s in screens if s.badge}
 
 
 def mount_plugin_routes(app: FastAPI, routes) -> None:
