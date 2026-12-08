@@ -37,6 +37,10 @@ MAX_TOKENS = 10 ** 10
 MAX_TEXT = 1200
 
 
+class TelemetryRejected(Exception):
+    """The server will never take this record (it is not what it accepts), so sending it again is no use."""
+
+
 class PredictionError(ValueError):
     """A prediction, a switch or an explanation that cannot be accepted. The message says why."""
 

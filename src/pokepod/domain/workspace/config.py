@@ -126,7 +126,7 @@ class PluginConfig:
 class TelemetryConfig:
     consent: str = ""  # "": not asked yet; "yes" or "no"
     consented_at: int = 0  # only tickets that finish after this are ever sent
-    endpoint: str = ""  # where it goes. Empty, as shipped: nothing is sent, whatever the consent says
+    endpoint: str = "https://pokepod.ai/v1/telemetry"  # where it goes, once the person says yes. Empty: never sent
 
 
 @dataclass

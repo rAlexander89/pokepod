@@ -12,7 +12,7 @@
   <p class="muted" style="margin:0">Never sent:</p>
   <ul style="margin:6px 0 0 18px">{% for item in kept_back %}<li>{{ item }}</li>{% endfor %}</ul>
   <p class="muted" style="margin:8px 0 0">As with any web request, the server sees the address it came from.
-  {% if not has_endpoint %}<b>No server address is set in this version, so nothing is sent yet.</b>{% else %}It goes to {{ endpoint }}.{% endif %}</p>
+  {% if not has_endpoint %}<b>No server address is set, so nothing is sent.</b>{% else %}It goes to {{ endpoint }}.{% endif %}</p>
 </div>
 <div class="panel" style="margin:0 0 14px;max-width:760px">
   <b>An example</b>

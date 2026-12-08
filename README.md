@@ -189,8 +189,8 @@ can pick another model when you approve.
 Pocket Pod asks once whether to share these records, and shows an example ticket, its plan and the exact payload. Only
 numbers and words from fixed lists are sent: never code, file names, ticket keys or text, plans, or repository names. You
 can turn it off or on under Settings. The payload is built in one function, `telemetry_payload` in
-`src/pokepod/domain/execution/prediction.py`. **No server address ships with Pocket Pod**, so nothing is sent until
-`telemetry.endpoint` is set in `workflow.json`.
+`src/pokepod/domain/execution/prediction.py`. Once you say yes, records go to `https://pokepod.ai/v1/telemetry`, whose
+code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address, and an empty one sends nothing.
 
 ## Browser check
 

@@ -297,3 +297,24 @@ def test_what_is_sent_about_the_plan_is_its_model_cost_and_shape_never_its_words
     assert body["outcome"] == "replaced" and body["nature"] == "security_fix"
     assert body["plan"]["model"] == OPUS and body["plan"]["version"] == 1 and body["plan"]["tokens"]
     assert "staff plan" not in json.dumps(body)
+
+
+def test_a_record_the_server_refuses_does_not_hold_up_the_next_one(tmp_path):
+    from pokepod.application.execution.telemetry import send_pending
+    rows = [{"id": i, "closed_at": 5, "telemetry_sent_at": None} for i in (1, 2)]
+    marked, posted = {}, []
+
+    class Store:
+        def with_outcome(self, *outcomes):
+            return rows
+
+        def update(self, row_id, **fields):
+            marked[row_id] = fields["telemetry_sent_at"]
+
+    def post(endpoint, body):
+        posted.append(body)
+        if len(posted) == 1:
+            raise rules.TelemetryRejected("400")
+
+    sent = send_pending(store=Store(), consent="yes", consented_at=1, endpoint="https://x.example", post=post, now=lambda: 9)
+    assert sent == 1 and marked == {1: -1, 2: 9}

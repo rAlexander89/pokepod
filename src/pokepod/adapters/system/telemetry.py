@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
+
+from pokepod.domain.execution.prediction import TelemetryRejected
 
 LOCAL = ("localhost", "127.0.0.1", "::1")
 
@@ -20,5 +23,10 @@ def post_json(endpoint: str, payload: dict, timeout: float = 5.0) -> None:
         raise ValueError("the telemetry address must be https")
     request = urllib.request.Request(endpoint, data=json.dumps(payload).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "pokepod"})
-    with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout):
-        pass
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 413):
+            raise TelemetryRejected(str(e.code)) from None
+        raise

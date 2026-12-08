@@ -45,7 +45,7 @@ def test_telemetry_is_asked_on_every_page_until_answered_and_shows_the_payload(t
     client, db, cfg = build(tmp_path)
     assert "Share token predictions?" in client.get("/settings").text
     page = client.get("/telemetry").text
-    assert "security_fix" in page and "middleware" in page and "nothing is sent yet" in page
+    assert "security_fix" in page and "middleware" in page and "https://pokepod.ai/v1/telemetry" in page
     payload_shown = page.split("<pre")[1].split("</pre>")[0]
     assert "admin" not in payload_shown and "ACME" not in payload_shown
     client.post("/telemetry", data={"answer": "maybe"})

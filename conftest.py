@@ -23,3 +23,14 @@ def _no_background_loop(monkeypatch):
     temp boards and take later tests' webhook signals. A test that needs one calls `auto_loop.start` itself."""
     from pokepod.entrypoints.web import auto_loop
     monkeypatch.setattr(auto_loop, "start", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_telemetry(monkeypatch):
+    """No test may send a record to the real server, even one that says yes to sharing."""
+    from pokepod import bootstrap
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("tests may not send telemetry")
+
+    monkeypatch.setattr(bootstrap, "post_json", refuse)
