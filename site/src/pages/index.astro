@@ -36,7 +36,7 @@ const path = [
       <p class="lead">Pokepod is a technical pod that works your tickets in its own space on your machine. You approve
         the plan and the PR, and answer questions along the way.</p>
       <div class="actions">
-        <a class="button" href={repo}>Get it on GitHub</a>
+        <a class="button stacked" href={repo}>Get it on GitHub<small>Don't forget to give it a star!</small></a>
       </div>
       <p class="note-line">Alpha. Free and open source. Built on macOS, powered by Claude Code.</p>
       <figure>
@@ -172,6 +172,8 @@ const path = [
   }
   h1 { font-size: clamp(2.4rem, 6.4vw, 4.6rem); letter-spacing: -.04em; line-height: 1.04; max-width: 17ch; margin-bottom: 22px; }
   .lead { font-size: clamp(1.05rem, 1.8vw, 1.28rem); max-width: 58ch; }
+  .stacked { text-align: center; line-height: 1.35; padding-inline: 28px; }
+  .stacked small { display: block; font-size: .8rem; font-weight: 500; color: #d9d5ec; margin-top: 2px; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 14px; }
   .note-line { font-size: .9rem; margin-bottom: 40px; }
   figure { margin: 0; }
