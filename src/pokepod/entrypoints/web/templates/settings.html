@@ -67,13 +67,13 @@
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Set these before the first run: they run on this machine, in a shell, as you.</p>
   <form method="post" action="/settings/project" style="margin-top:12px">
-    <label for="test_cmd">Test command</label>
-    <input id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="npm test, pytest, make test">
-    <label for="app_cmd">Start the app (optional, for browser checks; {port} is replaced)</label>
-    <input id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="npm run dev -- --port {port}">
-    <label for="app_url">Or the address of an app you keep running (optional)</label>
-    <input id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
-    <button class="primary" style="margin-top:10px">Save</button> <span class="submit-hint" data-submit-hint></span>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="npm test, pytest, make test">
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app (optional, for browser checks; {port} is replaced)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="npm run dev -- --port {port}">
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
+    <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
   </form>
 </div>
 {% endif %}
