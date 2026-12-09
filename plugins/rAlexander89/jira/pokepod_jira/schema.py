@@ -20,6 +20,7 @@ SYNC_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["kind", "projects", "sprints", "tickets", "comments"],
     "properties": {
+        "points_field": {"type": "string"},
         "kind": {"enum": ["active"]},
         "projects": {"type": "array", "items": {
             "type": "object", "required": ["key", "name", "statuses"],

@@ -18,6 +18,8 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
+from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button
+from pokepod.entrypoints.web.viewmodels.rerun import rerun_control
 from pokepod.entrypoints.web.viewmodels.prediction import model_chip, ticket_card, ticket_tokens
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
@@ -152,6 +154,8 @@ class TicketViewModel(ViewModel):
     history_note: str = ""  # what to say when there is nothing to list
     org_pr: bool = False  # a pull request exists on the org's repo
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
+    button: dict | None = None  # Dispatch, when the ticket is ready for it
+    rerun: dict | None = None  # Re-run QA, in the stages where it makes sense
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
     planners: dict | None = None  # what intake decided: {product, staff, why, by}
     can_replan: bool = False  # intake skipped a planner and nothing is built yet: the person may ask for both
@@ -177,8 +181,10 @@ class TicketViewModel(ViewModel):
             events = [dict(e, when=when(e["at"], "%b %d %H:%M"), source=event_source(e)) for e in reversed(detail["events"])]
             seen = browser_card(container.run_output(), key, detail["events"])
             started_by_loop = {e["detail"] for e in events if e["kind"] == "auto_start"}
+            asked_again = {e["detail"] for e in events if e["kind"] == "rerun_run"}
             for r in runs:
                 r["auto"] = Path(r["output_path"]).parent.name in started_by_loop
+                r["rerun"] = Path(r["output_path"]).parent.name in asked_again
             for e in events:
                 if e["kind"] == "auto_start":
                     who = (e["detail"] or "").rsplit("-", 1)[0]
@@ -235,7 +241,7 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
-                sprint=sprint,
+                sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
                                 and stage in ("backlog", "in_refinement", "plan_review")),

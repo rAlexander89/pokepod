@@ -137,7 +137,7 @@ def test_without_credentials_every_call_says_to_connect_jira(tmp_path):
 
 def test_the_box_shows_the_saved_site_and_email_but_never_the_token(tmp_path):
     j = connected(tmp_path)
-    assert j.public_values() == {"site": "https://team.atlassian.net", "email": "me@x.com", "only_mine": "yes"}
+    assert j.public_values() == {"site": "https://team.atlassian.net", "email": "me@x.com", "only_mine": "yes", "points_field": ""}
     assert TOKEN not in j.status() and TOKEN not in json.dumps(j.public_values())
     assert j.status() == "Connected as me@x.com at https://team.atlassian.net."
     assert JiraSprints(env(tmp_path)).__class__ and JiraSprints({"POKEPOD_JIRA_CREDENTIALS": str(tmp_path / "none.env")}).status() == "Not connected."

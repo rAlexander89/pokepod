@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Backlog{% endblock %}
 {% block content %}
-{% from "_macros.html" import chip %}
+{% from "_macros.html" import chip, priority, points %}
 <style>
   .bl-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:20px; }
   .bl-table { width:100%; border-collapse:collapse; }
@@ -73,7 +73,7 @@
 {% if tickets %}
 <div class="table-scroll">
 <table class="bl-table" id="backlog-table">
-  <thead><tr><th style="width:34px"></th><th>Key</th><th>Ticket</th><th>State</th><th>Assigned to</th><th class="bl-low">Priority</th><th class="bl-low">Updated</th></tr></thead>
+  <thead><tr><th style="width:34px"></th><th>Key</th><th>Ticket</th><th>State</th><th>Assigned to</th><th>Priority</th><th>Points</th><th class="bl-low">Updated</th></tr></thead>
   <tbody>
   {% for t in tickets %}
     <tr class="bl-row" data-key="{{ t.key }}" data-summary="{{ t.summary }}" data-assignee="{{ t.assignee_name or '' }}">
@@ -91,7 +91,8 @@
         <span class="who unassigned"><span class="avatar">?</span>Unassigned</span>
         {% endif %}
       </td>
-      <td class="muted-cell bl-low">{{ t.priority or '—' }}</td>
+      <td class="muted-cell">{{ priority(t.priority) }}</td>
+      <td class="muted-cell">{{ points(t.points) }}</td>
       <td class="muted-cell bl-low">{{ t.updated_text or '—' }}</td>
     </tr>
   {% endfor %}

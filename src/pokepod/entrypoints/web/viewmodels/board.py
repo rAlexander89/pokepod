@@ -129,6 +129,8 @@ class SprintViewModel(ViewModel):
     overall: object = None
     by_agent: list = field(default_factory=list)
     tokens: dict | None = None  # predicted against used, at the bottom of the page
+    has_points: bool = True  # False when a sync found no story points field in Jira
+    sprint_points: dict = field(default_factory=dict)  # {total, done, unpointed}
 
     @property
     def percent(self) -> int:
@@ -160,9 +162,13 @@ class SprintViewModel(ViewModel):
                     "tokens": spent.get(t["key"])} for t in row["tickets"]]
         with container.session() as s:
             predicted = sprint_tokens(s, tickets)
+            has_points = s.queries.has_points_field() or any(t["points"] is not None for t in tickets)
+        pointed = [t for t in tickets if t["points"] is not None]
+        totals = {"total": sum(t["points"] for t in pointed), "done": sum(t["points"] for t in pointed if t["stage"] == "done"),
+                  "unpointed": len(tickets) - len(pointed)}
         info = {"id": row["id"], "name": row["name"], "state": row["state"], "goal": row["goal"] or "",
                 "start": _day(row["start_date"]), "end": _day(row["end_date"]), "completed": _day(row["complete_date"])}
-        return cls(sprint=info, tickets=tickets, tokens=predicted, done=sum(1 for t in tickets if t["stage"] == "done"),
+        return cls(sprint=info, tickets=tickets, tokens=predicted, has_points=has_points, sprint_points=totals, done=sum(1 for t in tickets if t["stage"] == "done"),
                    overall=total(runs), by_agent=summarize(runs, lambda r: stage_view.role_name(r.role)))
 
 
