@@ -1,6 +1,8 @@
 ---
 import { Image } from "astro:assets";
 import board from "../assets/board.png";
+import dispatch from "../assets/dispatch.png";
+import flag from "../assets/flag.png";
 import InstallCode from "../components/InstallCode.astro";
 import pipeline from "../assets/pipeline.png";
 import review from "../assets/review.png";
@@ -17,10 +19,10 @@ const record = JSON.stringify(example.payload, null, 2)
     '{ "model": $1\n        "new_input": $2, "output": $3,\n        "cache_write": $4, "cache_read": $5 }');
 // who holds the ticket at each step: "you" steps are the two the whole page is about
 const path = [
-  { who: "agents", title: "Plan", text: "Two agents read the ticket and agree on an approach." },
+  { who: "agents", title: "Plan", text: "A first agent sorts the ticket and brings in the planners it needs." },
   { who: "you", title: "Call one: approve the plan", text: "No code until you say yes." },
   { who: "agents", title: "Build", text: "Dev codes on a pp- branch. Your checkout stays untouched." },
-  { who: "agents", title: "Review", text: "Agents check the code, its speed and its behavior until all pass." },
+  { who: "agents", title: "Review", text: "Agents check the code and its behavior, and its speed when it matters, until all pass." },
   { who: "agents", title: "Catch clashes early", text: "Finished tickets are combined locally and your tests run on the result." },
   { who: "you", title: "Call two: dispatch the PR", text: "Only now does your code reach your team." },
   { who: "team", title: "Review and release", text: "Done the usual way. Pokepod never merges or deploys." },
@@ -48,7 +50,7 @@ const path = [
       </div>
       <figure>
         <Image src={board} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw" loading="eager"
-          alt="The Pocket Pod board: two tickets that need you, one pull request review waiting, and tickets in Plan, Build and Check." />
+          alt="The Pocket Pod board: three tickets that need you, one pull request review waiting, and ticket cards with priority and points." />
         <figcaption>The board, shown with sample tickets.</figcaption>
       </figure>
     </div>
@@ -112,11 +114,50 @@ const path = [
         alt="A sample sprint board with a ticket at every step, from In refinement to Done, and one review waiting on the Reviews tab." /></a>
       <figcaption>Sample tickets. Select the picture to see it full size.</figcaption>
     </figure>
-    <p>Open the sprint to see each ticket's status in Pokepod beside its status in Jira.</p>
+    <p>Open the sprint to see points, priority, and each ticket's status in Pokepod beside its status in Jira.</p>
     <figure>
       <a href={sprint.src}><Image src={sprint} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw"
-        alt="The sprint page: a table of tickets with a Pokepod status column, a Jira status column and who acts next." /></a>
+        alt="The sprint page: points merged so far, then a table of tickets with points, priority, Pokepod status, Jira status and who acts next." /></a>
     </figure>
+  </section>
+
+  <section class="wrap" id="asks">
+    <h2>When it needs you, it asks</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">No digging through logs. The ticket says what is wrong and what it needs from you.</p>
+        <ul>
+          <li><b>One plain question,</b> with choices to press when there are some.</li>
+          <li><b>Answer in your own words.</b> The agent reads it on its next run.</li>
+          <li><b>Every button says what it does</b> before you press it.</li>
+        </ul>
+      </div>
+      <figure>
+        <a href={flag.src}><Image src={flag} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="A ticket asking for a decision: which time zone a scheduled report should use, with two choices, an answer box and what each button does." /></a>
+        <figcaption>A made-up question.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap" id="dispatch">
+    <h2>Judge it, then send it</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">Everything you need for the last call is on one screen.</p>
+        <ul>
+          <li><b>Checks first,</b> each tied to the exact commit.</li>
+          <li><b>What nobody verified</b> is said out loud. Ask QA to try it again, your way.</li>
+          <li><b>The pull request as it will be posted.</b> Edit the title or description.</li>
+          <li><b>Commits that fit your repo.</b> Pokepod reads your commitlint rules and writes to them.</li>
+        </ul>
+      </div>
+      <figure>
+        <a href={dispatch.src}><Image src={dispatch} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="A ticket ready to dispatch: passed checks, one thing not verified, the pull request text and the Dispatch PR button." /></a>
+        <figcaption>A made-up pull request.</figcaption>
+      </figure>
+    </div>
   </section>
 
   <section class="wrap" id="reviews">
@@ -245,7 +286,7 @@ const path = [
   .path li.team { background: var(--sage); border-color: var(--sage); }
   .path li.team p, .path li.team .who { color: var(--sage-ink); }
 
-  #pod, #board, #reviews, #path, #telemetry { margin-top: 112px; }
+  #pod, #board, #asks, #dispatch, #reviews, #path, #telemetry { margin-top: 112px; }
   .reviews { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px; align-items: start; margin-top: 28px; }
   .reviews ul { list-style: none; margin: 24px 0; padding: 0; display: grid; gap: 16px; }
   .shots figure { margin: 28px 0 36px; }
