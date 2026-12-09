@@ -26,6 +26,8 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card
 from pokepod.domain.workspace.config import build_commands
+from pokepod.domain.workspace import app_candidates
+from pokepod.adapters.env.app_probe import prove as prove_app_command
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -604,9 +606,14 @@ def _ago(now: float, then: float | None) -> str:
 
 def _root_text(repo: str) -> Callable[[str], str]:
     """Reads a file at the repo's root, for finding its test command: "" when it cannot, and never more than 200 KB."""
+    root = os.path.realpath(repo)
+
     def read(name: str) -> str:
+        path = os.path.realpath(os.path.join(root, name))
+        if not path.startswith(root + os.sep):
+            return ""  # never a file outside the repo, by `..` or by a link
         try:
-            with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as f:
+            with open(path, encoding="utf-8", errors="replace") as f:
                 return f.read(200_000)
         except OSError:
             return ""
@@ -627,6 +634,21 @@ def _found_test_command(c) -> str:
     return find_tests.find(repo_file_names(repo), _root_text(repo))
 
 
+def _folder_names(repo: str) -> Callable[[str], list[str]]:
+    """The names in a folder of the repo, for finding workspace apps: [] for anything outside the repo or unreadable."""
+    root = os.path.realpath(repo)
+
+    def names(folder: str) -> list[str]:
+        path = os.path.realpath(os.path.join(root, folder))
+        if path != root and not path.startswith(root + os.sep):
+            return []
+        try:
+            return sorted(os.listdir(path))
+        except OSError:
+            return []
+    return names
+
+
 def _found(c, finder) -> str:
     """What `finder` reads from the repo agents work on (the first linked), or "" with none."""
     if not c.repos:
@@ -641,7 +663,17 @@ def _app_command(c) -> str:
     typed = c.agents.app_cmd.strip()
     if typed:
         return "" if typed == find_tests.OFF else c.agents.app_cmd
-    return "" if c.agents.app_url else _found(c, find_tests.app)
+    return "" if c.agents.app_url else _guessed_app(c)
+
+
+def _guessed_app(c) -> str:
+    """The command Pokepod would start the app with when nobody typed one: the likeliest plain local web server found in
+    the repo. Never a script that needs credentials or starts a whole stack: that is the person's to choose."""
+    if not c.repos:
+        return ""
+    repo = os.path.expanduser(c.repos[0].path)
+    found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+    return next((x["command"] for x in found if not x["concerns"]), "")
 
 
 def _install_command(c) -> str:
@@ -689,6 +721,7 @@ class Container:
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
                  plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
+        self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
         self.clock = clock
         self.log: ActivityLog = log or NullLog()
@@ -764,6 +797,52 @@ class Container:
         c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd, build_cmd)
         self.save_config(c)
 
+    def app_choices(self) -> dict:
+        """For choosing the app command: the candidates found in the repo agents work on (best first, each with why it
+        ranks where it does), what is saved now, and whether browser checks are switched off."""
+        c = self.config()
+        saved = c.agents.app_cmd.strip()
+        base = {"repo": "", "candidates": [], "saved": "" if saved == find_tests.OFF else saved, "url": c.agents.app_url,
+                "off": saved == find_tests.OFF}
+        if not c.repos:
+            return base
+        repo = os.path.expanduser(c.repos[0].path)
+        found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        return {**base, "repo": repo, "candidates": found}
+
+    def prove_app(self, command: str, url: str = "") -> dict:
+        """Start the command once, the way agents will, and say whether the app answered. A command that answered may then
+        be saved with save_app; nothing is saved here."""
+        c = self.config()
+        repo = c.repos[0].path if c.repos else "."
+        result = prove_app_command(command, repo=repo, url=url)
+        if result["ok"]:
+            self._app_proven.add((command.strip(), url.strip()))
+        return result
+
+    def save_app(self, command: str, url: str = "") -> None:
+        """Save an app command that answered when tried, and only one that did."""
+        key = (command.strip(), url.strip())
+        if key not in self._app_proven:
+            raise ValueError("start the app once first: a command is saved only after the app answered")
+        self._app_proven.discard(key)
+        self.set_project_commands(app_cmd=key[0], app_url=key[1])
+
+    def skip_browser_checks(self) -> None:
+        """This repo has no app Pokepod can start: remember it as a choice, so QA does not flag UI tickets over it."""
+        self.set_project_commands(app_cmd=find_tests.OFF, app_url="")
+
+    def browser_checks_off(self) -> bool:
+        return self.config().agents.app_cmd.strip() == find_tests.OFF
+
+    def check_saved_app(self) -> dict | None:
+        """Start the saved app command again, or None when none is saved (or checks are off). For `pokepod doctor`."""
+        c = self.config()
+        typed = c.agents.app_cmd.strip()
+        if not typed or typed == find_tests.OFF or not c.repos:
+            return None
+        return prove_app_command(typed, repo=c.repos[0].path, url=c.agents.app_url, shoot=lambda *_: "")
+
     def project_commands(self) -> dict:
         """For Settings: the test command the person typed, the one found in the repo, and the one that runs."""
         c = self.config()
@@ -772,7 +851,7 @@ class Container:
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
                 "build_cmd": "\n".join(build_commands(a.build_cmd)),
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
-                "app_found": _found(c, find_tests.app), "app_cmd": a.app_cmd, "app_url": a.app_url}
+                "app_found": _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
     def set_intake(self, enabled: bool) -> None:
         c = self.config()

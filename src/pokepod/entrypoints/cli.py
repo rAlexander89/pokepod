@@ -51,6 +51,8 @@ def cmd_link_repo(args) -> int:
     if c.add_repo(args.name, args.repo_path):
         container.save_config(c)
         print(f"linked repo {args.name} at {args.repo_path}")
+        if sys.stdin.isatty() and not container.config().agents.app_cmd.strip():
+            _set_up_app(container, True)
     else:
         print(f"repo {args.name} already linked")
     return 0
@@ -464,6 +466,9 @@ def cmd_init(args) -> int:
         print(f"error: could not save {path}: {e}", file=sys.stderr)
         return 2
 
+    if interactive and not container.config().agents.app_cmd.strip():
+        _set_up_app(container, True)
+
     if getattr(args, "enable_claude_code", False):  # an explicit yes given on the command line
         c_ = container.config()
         c_.set_claude_code_access(True)
@@ -481,6 +486,76 @@ def cmd_init(args) -> int:
                 c_.bots = BotsConfig(**result)
                 container.save_config(c_)
     return 0
+
+
+def _show_candidates(found: list[dict]) -> None:
+    for i, c in enumerate(found, 1):
+        mark = "  " if not c["concerns"] else "! "
+        print(f"  {mark}{i}. {c['command']}")
+        print(f"       from {c['source']}: {c['note']}")
+
+
+def _set_up_app(container, interactive: bool) -> int:
+    """Find the commands that might start the repo's app, let the person pick one, start it to prove it answers, show the
+    first screenshot and ask. Nothing is saved until the app answered and the person said yes."""
+    choices = container.app_choices()
+    if not choices["repo"]:
+        print("Link a repo first, then run `pokepod app find`.")
+        return 1
+    found = choices["candidates"]
+    print(f"\nStarting the app of {choices['repo']}, so agents can look at it in a browser.")
+    if found:
+        print("Commands found, the likeliest first ('!' marks one that needs credentials or starts a whole stack):")
+        _show_candidates(found)
+    else:
+        print("No start command found in the repo's scripts, Makefile or compose files.")
+    if not interactive:
+        print("Run `pokepod app find` in a terminal to choose and try one, or `pokepod config set agents.app_cmd ...`.")
+        return 0
+    tried: set[str] = set()
+    while True:
+        answer = _ask("Which one starts your app? (a number, your own command, s = no app to start, enter = decide later)", "")
+        if not answer:
+            print("Left as it is. `pokepod app find` picks this up again.")
+            return 0
+        if answer.lower() == "s":
+            container.skip_browser_checks()
+            print("Saved: browser checks are off for this repo, and QA will not flag UI tickets over a missing app.")
+            return 0
+        command = found[int(answer) - 1]["command"] if answer.isdigit() and 1 <= int(answer) <= len(found) else answer
+        if command in tried:
+            print("That one was tried already.")
+            continue
+        tried.add(command)
+        print(f"Starting `{command}` (up to a minute) ...")
+        result = container.prove_app(command)
+        if not result["ok"]:
+            print(result["message"], file=sys.stderr)
+            print("Pick another, or type s to skip browser checks for this repo.")
+            continue
+        print(f"The app answered at {result['url']}.")
+        print(f"First screenshot: {result['screenshot']}" if result["screenshot"] else "No screenshot: no browser could be started.")
+        if _ask("Is this your app? (y/n)", "n").lower() in ("y", "yes"):
+            container.save_app(command)
+            print(f"Saved: agents start the app with `{command}`.")
+            return 0
+        print("Not saved. Pick another, or type s to skip browser checks for this repo.")
+
+
+def cmd_app(args) -> int:
+    container = _container(args)
+    if args.app_cmd == "find":
+        return _set_up_app(container, sys.stdin.isatty())
+    if args.app_cmd == "skip":
+        container.skip_browser_checks()
+        print("browser checks are off for this repo")
+        return 0
+    result = container.check_saved_app()
+    if result is None:
+        print("no app command is saved (browser checks are off, or `pokepod app find` has not been run)")
+        return 0
+    print(("ok: " if result["ok"] else "FAILED: ") + result["message"], file=sys.stdout if result["ok"] else sys.stderr)
+    return 0 if result["ok"] else 1
 
 
 def _load_json(path: str):
@@ -848,11 +923,17 @@ def cmd_doctor(args) -> int:
     checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
+    app = container.check_saved_app()
+    if app is not None:  # the saved app command still has to start, or QA cannot open the app
+        print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
+        if not app["ok"]:
+            print("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
-    if failed:
-        print(f"\n{len(failed)} check(s) failed.", file=sys.stderr)
+    count = len(failed) + (1 if app is not None and not app["ok"] else 0)
+    if count:
+        print(f"\n{count} check(s) failed.", file=sys.stderr)
         return 1
     print("\nall required checks passed.")
     return 0
@@ -896,6 +977,11 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     us.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     us.add_argument("--backfill", action="store_true", help="first record tokens for past runs, from their logs")
     us.set_defaults(func=cmd_usage)
+
+    ap = sub.add_parser("app", help="find and prove the command that starts your app, so QA can open it in a browser")
+    ap.add_argument("app_cmd", choices=["find", "check", "skip"],
+                    help="find: pick a command and try it. check: start the saved one again. skip: no browser checks")
+    ap.set_defaults(func=cmd_app)
 
     ev = sub.add_parser("eval", help="your own eval cases and runs of the agents on them")
     esub = ev.add_subparsers(dest="what", required=True)

@@ -192,6 +192,7 @@ class TicketViewModel(ViewModel):
     prediction: dict | None = None  # the token prediction, and the model choice while the plan waits
     pokerun: dict | None = None  # the PokeRun plan and its result, from QA approved onwards
     browser: dict | None = None  # the last browser check: before and after, and the errors
+    browser_off: bool = False  # the person turned browser checks off for this repo
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
     other: str | None = None
     chips: list = field(default_factory=list)  # [{text, world, href?}]: each says whose status it is
@@ -312,7 +313,7 @@ class TicketViewModel(ViewModel):
                 plan=plan, approved=approved, prediction=prediction, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key, waits=bool(tried and tried["waits"])), org_pr=bool(pr_url),
-                pokerun=tried, browser=seen,
+                pokerun=tried, browser=seen, browser_off=container.browser_checks_off(),
                 mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
                          "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},
                 history_filter=history.lower(), history_sources=[(n, c) for n, c in counts.items()], history_note=fallback,

@@ -78,10 +78,13 @@
     <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.build_cmd %}QA builds when a change calls for it, and the PokeRun always builds.{% else %}None set. Add one if your tests alone do not prove the project still builds.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app ({port} is replaced)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="{{ project.app_found or 'npm run dev -- --port {port}' }}">
-    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command. <a href="/settings/app">Try it</a>.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
-    <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
+    <button class="primary" style="margin-top:12px">Save</button>
+    <button type="submit" formaction="/settings/app/try" style="margin-top:12px" title="Start the app once, as agents will, and show the first screen">Try the app command</button>
+    <span class="submit-hint" data-submit-hint></span>
+    <p class="muted" style="font-size:12px;margin:8px 0 0"><a href="/settings/app">Pick from the commands found in your repo</a>, with why each ranks where it does.</p>
   </form>
 </div>
 {% endif %}

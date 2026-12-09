@@ -246,7 +246,7 @@ history.replaceState(null, '', location.pathname);
 {% endif %}
 
 {% if pokerun %}{% include "_pokerun.html" %}{% endif %}
-{% if browser %}{% include "_browser_check.html" %}{% endif %}
+{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% endif %}
 
 {% if not ticket.flag_list %}
 <details style="margin-bottom:12px">

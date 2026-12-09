@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Start the app{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Start the app</h1>
+<p class="muted">QA opens your app in a browser to check UI changes. Pick the command that starts it, then try it: Pokepod starts it the way agents will (no terminal, so nothing can wait for an answer), waits for it to answer and shows you the first screen. It is saved only after you say it is your app. <a href="/settings#project">Back to Settings</a></p></div></div>
+
+{% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+{% if not repo %}
+<div class="panel"><p style="margin:0">No repo is linked yet. Link one on <a href="/links">Links</a>, then come back.</p></div>
+{% else %}
+
+{% if result %}
+<div class="panel" id="result" style="margin:0 0 14px;max-width:900px">
+  {% if result.ok %}
+  <p style="margin-top:0"><b>The app answered at {{ result.url }}.</b> <code>{{ command }}</code></p>
+  {% if result.picture %}<img src="{{ result.picture }}" alt="The first screen of the app, as the command started it" style="max-width:100%;border:1px solid var(--line);border-radius:8px">
+  {% else %}<p class="muted">No screenshot: no browser could be started here. The app still answered.</p>{% endif %}
+  <form method="post" action="/settings/app/save" style="margin-top:12px">
+    <input type="hidden" name="command" value="{{ command }}"><input type="hidden" name="url" value="{{ url }}">
+    <b>Is this your app?</b> <button class="primary">Yes, save this command</button>
+    <span class="muted" style="font-size:12px">Pick another below if not.</span>
+  </form>
+  {% else %}
+  <p style="margin-top:0"><b>The app did not start.</b> <code>{{ command }}</code></p>
+  <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ result.message }}</pre>
+  <p class="muted" style="margin-bottom:0">Nothing was saved. Try another command, or turn browser checks off for this repo below.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="panel" style="margin:0 0 14px;max-width:900px">
+  <b>Commands found in {{ repo }}</b>
+  <p class="muted" style="margin:6px 0 0">Likeliest first. A command marked "needs care" needs credentials or starts a whole stack, so it is not a plain local app.</p>
+  <ul class="list" style="margin-top:8px">
+    {% for c in candidates %}
+    <li style="display:grid;gap:4px">
+      <form method="post" action="/settings/app/try" class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <input type="hidden" name="command" value="{{ c.command }}">
+        <code>{{ c.command }}</code>
+        <button>Try it</button>
+        <span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}from {{ c.source }}: {{ c.note }}</span>
+      </form>
+    </li>
+    {% else %}
+    <li class="muted">No start command found in the repo's scripts, Makefile or compose files. Type yours below.</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/settings/app/try" style="margin-top:12px">
+    <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px" for="own_cmd">Or your own command ({port} is replaced)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="own_cmd" name="command" value="{% if result %}{{ command }}{% endif %}" placeholder="pnpm --filter web run dev --port {port}">
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="own_url">Address, only if the command has no {port} (optional)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="own_url" name="url" value="{{ url }}" placeholder="http://127.0.0.1:3000">
+    <button style="margin-top:10px">Try it</button>
+  </form>
+</div>
+
+<div class="panel" style="margin:0 0 14px;max-width:900px">
+  <b>Saved now</b>
+  <p class="muted" style="margin:6px 0 0">{% if off %}Browser checks are off for this repo. QA does not flag UI tickets over a missing app.{% elif saved %}Agents start the app with <code>{{ saved }}</code>{% if saved_url %} and wait at {{ saved_url }}{% endif %}.{% else %}Nothing saved. Pokepod guesses from the repo each run.{% endif %}</p>
+  <form method="post" action="/settings/app/skip" style="margin-top:10px">
+    <button>This repo has no app Pokepod can start: turn browser checks off</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
