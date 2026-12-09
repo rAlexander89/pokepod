@@ -513,7 +513,7 @@ def cmd_model_set(args) -> int:
 
 
 CONFIG_KEYS = ("agents.max_concurrent_runs", "agents.max_concurrent.<role>", "agents.app_base_port",
-               "agents.parallel_safe_repos", "agents.test_cmd", "agents.install_cmd", "agents.build_cmd", "agents.app_cmd", "agents.app_url")
+               "agents.parallel_safe_repos", "agents.test_cmd", "agents.install_cmd", "agents.build_cmd", "agents.app_cmd", "agents.app_url", "repos.<name>.commits")
 
 
 def cmd_config_set(args) -> int:
@@ -524,6 +524,14 @@ def cmd_config_set(args) -> int:
     key, value = args.key, args.value
     if key in ("agents.test_cmd", "agents.install_cmd", "agents.build_cmd", "agents.app_cmd", "agents.app_url"):
         container.set_project_commands(**{key.removeprefix("agents."): value})
+        print(f"{key} = {value}")
+        return 0
+    if key.startswith("repos.") and key.endswith(".commits"):
+        try:
+            container.set_commit_style(key.removeprefix("repos.").removesuffix(".commits"), value)
+        except ConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
         print(f"{key} = {value}")
         return 0
     total, per_role = c.agents.max_concurrent_runs, dict(c.agents.max_concurrent)

@@ -59,6 +59,10 @@ def create_app(
     def add_repo(request: Request, name: str = Form(...), repo_path: str = Form(...)):
         return render(request, LinksPanelViewModel.add_repo(container, name, repo_path))
 
+    @app.post("/links/repo/commits", response_class=HTMLResponse)
+    def repo_commits(request: Request, name: str = Form(...), style: str = Form(...)):
+        return render(request, LinksPanelViewModel.set_commit_style(container, name, style))
+
     @app.post("/links/repo/remove", response_class=HTMLResponse)
     def remove_repo(request: Request, name: str = Form(...)):
         return render(request, LinksPanelViewModel.remove_repo(container, name))

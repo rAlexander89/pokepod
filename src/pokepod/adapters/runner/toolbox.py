@@ -20,7 +20,7 @@ from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.env import local_app
 from pokepod.adapters.runner import shell
-from pokepod.adapters.runner.commits import BranchRewriter, with_key
+from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
@@ -36,7 +36,9 @@ def _has_conflict_markers(path: Path) -> bool:
 
 class WorktreeToolbox:
     def __init__(self, *, worktree: Path | None, key: str, test_cmd: str = "", home: Path | None = None,
-                 protected: tuple[str, ...] = (), install_cmd: str = "", build_cmd: tuple[str, ...] = ()):
+                 protected: tuple[str, ...] = (), install_cmd: str = "", build_cmd: tuple[str, ...] = (),
+                 commit_style: str = "conventional"):
+        self._style, self._committed = commit_style, ("", "")
         self._build_cmd = tuple(build_cmd)
         self._install_cmd = install_cmd
         self._worktree = worktree
@@ -70,8 +72,21 @@ class WorktreeToolbox:
     def stray_commits(self) -> tuple[bool, list[str]]:
         return GitWorkspace(self._worktree).stray_commits(self._key)
 
+    def commit_rules(self) -> str:
+        """What a message has to satisfy here, in words for the agent."""
+        if self._style == "key":
+            return "This repo wants `KEY: message`; Pokepod adds the key. Write only the message."
+        how = repo_rules(self._worktree).summary() if self._worktree else "Pokepod default"
+        return ("Write `type: what changed` and an optional body. Do not put the ticket key in it: Pokepod adds it as a "
+                f"trailer and wraps long lines. Rules: {how}.")
+
+    def commit_record(self) -> str:
+        """The message last written and the rules it was held to, for the run record."""
+        message, rules = self._committed
+        return f"{message}\n\nRules: {rules}" if message else ""
+
     def _rewriter(self) -> BranchRewriter:
-        return BranchRewriter(self._worktree, self._key)
+        return BranchRewriter(self._worktree, self._key, self._style)
 
     def repair_commit_keys(self) -> int:
         """Add the ticket key to the branch's commits that lack it. Local, unpushed branches only. Returns how many."""
@@ -95,10 +110,16 @@ class WorktreeToolbox:
         return self._history().branch_commits()
 
     def reword_commit(self, message: str) -> tuple[str, str]:
-        return self._rewriter().reword(message)
+        rewriter = self._rewriter()
+        ids = rewriter.reword(message)
+        self._committed = rewriter.last
+        return ids
 
     def squash_branch(self, message: str) -> tuple[str, str]:
-        return self._rewriter().squash(message)
+        rewriter = self._rewriter()
+        ids = rewriter.squash(message)
+        self._committed = rewriter.last
+        return ids
 
     def _rev(self, *args: str) -> str:
         proc = subprocess.run(["git", *args], cwd=self.worktree_path(), capture_output=True, text=True, check=False)
@@ -179,11 +200,12 @@ class WorktreeToolbox:
             marked = [f for f in unmerged if _has_conflict_markers(wt / f)]
             if marked:
                 raise RuntimeError(f"resolve the conflict markers first: {', '.join(marked)}")
-        message = with_key(self._key, message)  # every commit the branch adds carries the ticket key, merge or not
+        message, rules = formatted(wt, self._key, message, self._style)  # merge or not; refused before anything is staged
         subprocess.run(["git", "add", "-A"], cwd=wt, check=True, capture_output=True)
         proc = subprocess.run(["git", "commit", "-m", message], cwd=wt, capture_output=True, text=True, check=False)
         if proc.returncode != 0 and "nothing to commit" not in (proc.stdout + proc.stderr):
             raise RuntimeError(proc.stderr.strip() or "git commit failed")
+        self._committed = (message, rules) if proc.returncode == 0 else ("", "")
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True,
                               check=True).stdout.strip()
 

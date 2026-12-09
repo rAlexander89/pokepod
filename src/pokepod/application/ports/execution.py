@@ -122,6 +122,14 @@ class Toolbox(Protocol):
         """Rewrite the tip commit's message on the ticket's own unpushed branch. Returns (old id, new id)."""
         ...
 
+    def commit_rules(self) -> str:
+        """What a commit message has to satisfy in this repo, in words for the agent."""
+        ...
+
+    def commit_record(self) -> str:
+        """The message last committed and the rules applied, or ""."""
+        ...
+
     def squash_branch(self, message: str) -> tuple[str, str]:
         """Make the branch's commits one. Same limits as reword_commit. Returns (old tip, new commit)."""
         ...

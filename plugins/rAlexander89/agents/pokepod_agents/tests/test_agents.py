@@ -281,7 +281,8 @@ def test_the_planning_prompt_leads_an_agent_to_say_what_it_could_not_read_which_
 
 def test_the_dev_seed_says_the_commit_tool_adds_the_key_and_what_reword_and_squash_do(db):
     text = AgentRepository(db).current("dev").system_prompt
-    assert "puts the ticket key at the front of every message itself" in text and "`reword_commit(message)`" in text
+    assert "adds the ticket key itself, where this repo wants it" in text and "`reword_commit(message)`" in text
+    assert "at the front of every message" not in text
     assert "`squash_branch(message)`" in text and "cannot push" in text and "refuse once the branch has been pushed" in text
     assert text.index("**12b. Your commits**") < text.index("**13. Review comments**")
     from pathlib import Path

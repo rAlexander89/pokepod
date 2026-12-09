@@ -442,6 +442,28 @@ def _qa_decides_whether_to_build(conn: sqlite3.Connection) -> None:
              grants, bot_email, int(time.time()), skills, allowed))
 
 
+OLD_COMMIT_LINE = ("- The `commit` tool puts the ticket key at the front of every message itself, so write the message without "
+                   "worrying about the key.")
+NEW_COMMIT_LINE = ("- The `commit` tool adds the ticket key itself, where this repo wants it. Write `type: what changed` (feat, fix, chore, ...) without the key; the tool's description states the repo's commit rules. If it refuses a message, it names the rule: fix the message, never flag the ticket for it.")
+
+
+def _dev_knows_the_repo_s_commit_rules(conn: sqlite3.Connection) -> None:
+    """A new version of each dev agent whose prompt still says the key goes at the front, keeping its own edits."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'dev' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if OLD_COMMIT_LINE not in prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.replace(OLD_COMMIT_LINE, NEW_COMMIT_LINE), personality, template,
+             model, grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -462,4 +484,5 @@ STEPS = (
     (17, "the intake agent joins the standard agents", _add_intake),
     (18, "staff says whether a ticket gets a performance review", _staff_decides_performance_review),
     (19, "QA decides whether a change needs a build", _qa_decides_whether_to_build),
+    (20, "dev follows the repo's commit rules", _dev_knows_the_repo_s_commit_rules),
 )
