@@ -554,6 +554,43 @@ def _agents_look_at_past_fixes(conn: sqlite3.Connection) -> None:
              allowed))
 
 
+APPS_MARKER = "configured: false"
+APPS_PARAGRAPH = (
+    '**Apps not set up.** If `describe_app` says `configured: false`, or your brief says the apps are not set up, the candidates it lists '
+    'are guesses. Do not call `start_app`, `browser_check` or `bot_login` on them, and do not report a browser result: a check on the '
+    'wrong app looks like a pass. Say in your plan that apps are not set up, and name the candidate the changes point at (`pointed`). '
+    'Raise one stuck flag with `who_fixes: person` and the ask "Set up your apps" (Pokepod raises it for you when you try a browser '
+    'tool, so do not raise it twice). Still do everything that needs no browser: read the diff, run the tests, run what you are '
+    'allowed to run. Record the checks you could not make as `not_run`. A browser check that ran on an app other than the one the '
+    'ticket changes (the tool says so) is also `not_run`, never `passed`.\n')
+PLANNER_PARAGRAPH = (
+    'If `describe_app` says `configured: false`, the apps are not set up and every candidate is a guess: say so in `note`, name the '
+    'candidate the changes point at (`pointed`), plan the checks that need no browser, and mark each browser check as not possible '
+    'until the apps are set up.\n')
+
+
+def _qa_does_not_test_a_guess(conn: sqlite3.Connection) -> None:
+    """A new version of each QA and QA planner agent that does not test an app from a guess, keeping its own edits, and
+    grants describe_app where the agent has an explicit tool list."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role in ('qa', 'qa_planner') "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        granted = json.loads(grants or "[]")
+        needs_tool = bool(granted) and "describe_app" not in granted
+        if APPS_MARKER in prompt and not needs_tool:
+            continue
+        paragraph = APPS_PARAGRAPH if role == "qa" else PLANNER_PARAGRAPH
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt if APPS_MARKER in prompt else prompt.rstrip() + "\n\n" + paragraph,
+             personality, template, model, json.dumps([*granted, "describe_app"]) if needs_tool else grants, bot_email,
+             int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -578,4 +615,5 @@ STEPS = (
     (21, "agents flag with a kind, a summary and an ask", _agents_flag_with_fields),
     (22, "each role records its part; the QA planner and the work reviewer join", _agents_record_their_work),
     (23, "agents look at past fixes before they flag", _agents_look_at_past_fixes),
+    (24, "QA and the QA planner do not test an app from a guess", _qa_does_not_test_a_guess),
 )

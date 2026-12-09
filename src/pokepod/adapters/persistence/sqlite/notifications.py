@@ -39,6 +39,14 @@ class NotificationLog(NoticeSink, NoticeQueries):
         finally:
             conn.close()
 
+    def has_raised(self, source: str) -> bool:
+        """Whether a notice from this source was ever raised, acknowledged or not: for what is said once."""
+        conn = connect(self._db)
+        try:
+            return conn.execute("select 1 from notification where source = ? limit 1", (source,)).fetchone() is not None
+        finally:
+            conn.close()
+
     def acknowledge(self, notice_id: int) -> bool:
         conn = connect(self._db)
         try:

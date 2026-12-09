@@ -42,3 +42,11 @@ class AppLoginMissing(ValueError):
         super().__init__(f"the sign-in account for app {app} is not set: set the environment variable"
                          f"{'s' if len(names) > 1 else ''} {', '.join(names)}, or change the names in Settings > Apps")
         self.app, self.names = app, names
+
+
+class AppsNotSetUp(RuntimeError):
+    """The repo holds several apps and the person has set up none. Starting one would be a guess, so nothing starts."""
+
+    def __init__(self, view: dict):
+        super().__init__(view["reason"])
+        self.view = view

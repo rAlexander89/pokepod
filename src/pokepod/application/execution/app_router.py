@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from pokepod.domain.execution.app_failure import AppChoiceNeeded, NoAppToTest
+from pokepod.domain.execution.app_failure import AppChoiceNeeded, AppsNotSetUp, NoAppToTest
 from pokepod.domain.workspace import app_registry
 
 
@@ -70,3 +70,29 @@ class AppRouter:
     def stop_app(self) -> dict:
         stopped = [s.stop_app() for s in self._sessions.values()]
         return stopped[0] if len(stopped) == 1 else {"stopped": True}
+
+
+class UnsetApps:
+    """The apps of a repo that holds several and has none set up. Every one is a guess, so nothing starts: each tool that
+    would start or use an app says so, and the gateway asks the person once."""
+
+    def __init__(self, *, candidates: list[dict], changed: Callable[[], list[str]], text: Callable[[], str],
+                 packages: Callable[[], dict]):
+        self._candidates, self._changed, self._text, self._packages = candidates, changed, text, packages
+        self.notes: dict = {}
+
+    def selection(self) -> dict:
+        try:
+            changed = list(self._changed())
+        except Exception:
+            changed = []
+        return app_registry.unset_view(self._candidates, changed, self._packages(), self._text())
+
+    def _refuse(self, *_, **__):
+        raise AppsNotSetUp(self.selection())
+
+    start_app = fetch_local = screenshot_page = inspect_interaction = measure_scroll = browser_check = _refuse
+    bot_login = bot_logout = _refuse
+
+    def stop_app(self) -> dict:
+        return {"stopped": True}

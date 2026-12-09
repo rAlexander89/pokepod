@@ -53,7 +53,8 @@ class AgentRunService:
             app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
             runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
             app_port: int = 0, auto: bool = False, browser: dict | None = None, apps: tuple = (),
-            app_answers: tuple = (), app_notes: tuple = (), account_env: dict | None = None) -> AgentResult:
+            app_answers: tuple = (), app_notes: tuple = (), account_env: dict | None = None,
+            apps_unset: tuple = (), app_candidates: tuple = ()) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -111,7 +112,7 @@ class AgentRunService:
             tools += ("run_command",)  # a person allowed commands for this role in settings: that is the grant
         notes = {k: list(v) for k, v in app_notes}
         if str(role) in ("dev", "qa", "qa_planner"):  # which apps there are, and what people saved about running them
-            task += app_registry.brief(list(apps), notes)
+            task += app_registry.brief(list(apps), notes) or app_registry.unset_brief(list(apps_unset))
         if (app_cmd or any(a["command"] or a["url"] for a in apps)) and str(role) in ("dev", "qa") and (
                 not tools or "browser_check" in tools):
             task += ("\n\nbrowser_check shows what this branch changes in the browser, before and after, with new errors. "
@@ -141,7 +142,9 @@ class AgentRunService:
                 commands=tuple(commands), command_timeout=command_timeout,
                 command_home=str(self._runs_dir / "home" / key), app_port=app_port,
                 run_dir=str(run_dir), browser=browser_scope,
-                apps=json.dumps({"apps": list(apps), "answers": dict(app_answers), "notes": notes}) if apps else "",
+                apps=json.dumps({"apps": list(apps), "answers": dict(app_answers), "notes": notes,
+                                 "unset": list(apps_unset), "candidates": list(app_candidates)})
+                if apps or apps_unset or app_candidates else "",
                 extra_env=account_env)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))

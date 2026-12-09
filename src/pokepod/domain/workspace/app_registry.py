@@ -218,3 +218,73 @@ def candidates_by_app(found: list[dict], pkgs: dict[str, dict]) -> list[dict]:
         seen.add(root)
         out.append(app(re.sub(r"[^\w.-]", "-", name)[:40] or "app", root=root, command=c["command"]))
     return out
+
+
+# --- a repo with several apps and none set up (issue 100) -------------------------------------------------------------
+
+GUESSES = ("These are guesses from the repo's files, not apps the person has set up. Do not start or browser-check any of "
+           "them: you cannot tell whether one is the app this ticket needs, and a check on the wrong app looks like a pass.")
+
+
+def _points(candidates: list[dict], changed: list[str], pkgs: dict, text: str) -> tuple[list[str], str | None]:
+    """The candidate names the changes reach, and the one when the changes point clearly at a single app."""
+    sel = select(candidates, changed, pkgs, {}, text)
+    if sel["app"]:
+        return [sel["app"]["name"]], sel["app"]["name"]
+    return list(sel["candidates"]), None
+
+
+def unset_view(candidates: list[dict], changed: list[str], pkgs: dict | None = None, text: str = "") -> dict:
+    """What an agent is told by describe_app when the repo holds several apps and the person has set up none: not
+    configured, the person has to be asked, and every candidate is a guess. `pointed` is the candidate the changes point
+    at when they point at one."""
+    reaching, pointed = _points(candidates, changed, pkgs or {}, text)
+    return {"configured": False, "ask": True, "app": None, "skip": False, "pointed": pointed,
+            "reason": "apps are not set up for this repo" + (f"; the changes point at {pointed}" if pointed else ""),
+            "candidates": [{"name": a["name"], "root": a["root"], "command": a["command"],
+                            "points_here": a["name"] in reaching} for a in candidates],
+            "guesses": GUESSES}
+
+
+def _same_command(a: str, b: str) -> bool:
+    norm = lambda c: re.sub(r"\s+", " ", re.sub(r"\{port\}|--port\s+\S+|--host\s+\S+", "", c or "")).strip(" -")
+    return bool(norm(a)) and norm(a) == norm(b)
+
+
+def _mentions(command: str, candidate: dict) -> bool:
+    """The command names the candidate's package (--filter, --workspace) or runs in its folder."""
+    words = (command or "").replace("=", " ").split()
+    named = [words[i + 1] for i in range(len(words) - 1)
+             if words[i].lstrip("-") in ("filter", "workspace", "w", "F", "prefix", "cwd", "C")]
+    return bool(candidate["name"] and any(w.split("/")[-1] == candidate["name"] for w in named)) or bool(
+        candidate["root"] and re.search(rf"(?<![\w/.-]){re.escape(candidate['root'])}(?![\w-])", command or ""))
+
+
+def wrong_app(used: dict | None, candidates: list[dict], changed: list[str], pkgs: dict | None = None,
+              text: str = "") -> dict | None:
+    """{tested, pointed} when a browser check ran on an app other than the ones the changes point at, or None when it is
+    the right one or when it cannot be told (the app is not one of the repo's candidates, or no app is affected)."""
+    if not used or not candidates or not changed:
+        return None
+    reaching, _ = _points(candidates, changed, pkgs or {}, text)
+    if not reaching:
+        return None
+    mine = next((c for c in candidates if (used["root"] and c["root"] == used["root"])
+                 or (not used["root"] and (_same_command(c["command"], used["command"]) or _mentions(used["command"], c)))),
+                None)
+    if mine is None or mine["name"] in reaching:
+        return None
+    return {"tested": mine["name"], "pointed": reaching}
+
+
+def unset_brief(candidates: list[dict]) -> str:
+    """The part of an agent's task when the repo holds several apps and none is set up."""
+    if not candidates:
+        return ""
+    lines = ["", "", "## The apps in this repo are NOT set up", GUESSES,
+             "Call describe_app: it says which candidate the changes point at. Say in your plan that apps are not set up "
+             "and name that candidate; raise one stuck flag, \"Set up your apps\", with fixer the person; and still do "
+             "everything that needs no browser. Candidates found:"]
+    for a in candidates:
+        lines.append(f"- {a['name']} ({a['root'] or 'repo root'}): {a['command']}")
+    return "\n".join(lines)
