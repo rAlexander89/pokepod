@@ -131,11 +131,16 @@ history.replaceState(null, '', location.pathname);
   </div>
   {% endif %}
   {% if card.options or card.action == 'move_done' %}
-  <div class="row flag-options" style="margin-top:8px">
-    {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><input type="hidden" name="seen" value="{{ flag_reason }}"><button>{{ o }}</button></form>{% endfor %}
+  <div class="flag-options" style="margin-top:8px">
+    {% if card.options %}<div class="muted" style="font-size:12px;margin-bottom:4px">Suggested answers. One fills the message box below; nothing is sent until you press Send.</div>{% endif %}
+    <div class="column" style="display:grid;gap:6px">
+    {% for o in card.options %}<button type="button" class="flag-option" data-fill="{{ o }}" data-fill-for="{{ ticket.key }}" style="text-align:left;white-space:normal;height:auto">{{ o }}</button>{% endfor %}
+    </div>
     {% if card.action == 'move_done' %}
+    <div class="row" style="margin-top:6px">
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/done" style="margin:0"><button class="primary">Move to Done</button></form>
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/clear" style="margin:0"><button>Leave it</button></form>
+    </div>
     {% endif %}
   </div>
   {% endif %}
@@ -156,42 +161,10 @@ history.replaceState(null, '', location.pathname);
     {% if p.report %}<div style="margin-top:6px"><a href="{{ p.report }}">Report this as a Pokepod problem</a></div>{% endif %}
   </div>
   {% endfor %}
-  {% set aside = card and (card.kind == 'stuck' or card.action) %}
-  {% if aside %}<details class="flag-answer" style="margin-top:10px"><summary class="muted">Tell the agent something anyway</summary>{% endif %}
-  <form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
-    <input type="hidden" name="seen" value="{{ flag_reason }}">
-    <textarea name="answer" rows="2" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;min-height:0;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button class="{{ '' if aside else 'primary' }}">Send answer and clear flag</button> <span class="submit-hint" data-submit-hint></span>
-    </div>
-  </form>
-  {% if aside %}</details>{% endif %}
-  {% if rerun %}{% include "_rerun.html" %}{% endif %}
-  <div class="row" style="margin-top:8px">
-    {% if ticket.stage == 'qa_approved' and what.startswith('PokeRun failed') %}
-    <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/rerun-pokerun" style="margin:0"><button>Re-run PokeRun</button></form>
-    {% endif %}
-    <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/clear" style="margin:0">
-      <button>Clear flag without answering</button>
-    </form>
-  </div>
-  <ul class="muted flag-help" style="font-size:12px;margin:8px 0 0;padding-left:18px">
-    <li>Send answer and clear flag: the agent reads your answer and runs again.</li>
-    <li>Clear flag without answering: the agent runs again with no new information, and may stop here again.</li>
-    <li>Send this ticket back: moves it to an earlier stage with your reason, and clears the flag.</li>
-  </ul>
-  <details style="margin-top:10px">
-    <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
-    <form method="post" action="/sprints/ticket/{{ ticket.key }}/send-back" style="margin-top:8px">
-      <select name="to" style="font:inherit;padding:6px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)">
-        <option value="in_dev">Dev (rework the code)</option>
-        <option value="pr_open">PR review (re-review the branch)</option>
-        <option value="ready_for_qa">QA (run QA again)</option>
-      </select>
-      <textarea name="reason" rows="2" required placeholder="What is wrong, in one or two lines. The agent reads this on its next run." style="flex:1;min-width:260px;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
-      <button>Send back</button> <span class="submit-hint" data-submit-hint></span>
-    </form>
-  </details>
+  {% if reply %}{% with r = reply %}{% include "_reply.html" %}{% endwith %}{% endif %}
+  {% if ticket.stage == 'qa_approved' and what.startswith('PokeRun failed') %}
+  <div class="row" style="margin-top:8px"><form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/rerun-pokerun" style="margin:0"><button>Re-run PokeRun</button></form></div>
+  {% endif %}
   {% if card and card.detail %}<details class="flag-detail" style="margin-top:8px"><summary>Detail</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ card.detail }}</pre></details>{% endif %}
 </section>
 {% endif %}
@@ -272,18 +245,10 @@ history.replaceState(null, '', location.pathname);
 {% if pokerun %}{% include "_pokerun.html" %}{% endif %}
 {% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% endif %}
 
-{% if not ticket.flag_list %}
+{% if not ticket.flag_list and reply %}
 <details style="margin-bottom:12px">
   <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
-  <form method="post" action="/sprints/ticket/{{ ticket.key }}/send-back" style="margin-top:8px">
-    <select name="to" style="font:inherit;padding:6px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)">
-      <option value="in_dev">Dev (rework the code)</option>
-      <option value="pr_open">PR review (re-review the branch)</option>
-      <option value="ready_for_qa">QA (run QA again)</option>
-    </select>
-    <textarea name="reason" rows="2" required placeholder="What is wrong, in one or two lines. The agent reads this on its next run." style="flex:1;min-width:260px;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
-    <button>Send back</button> <span class="submit-hint" data-submit-hint></span>
-  </form>
+  {% with r = reply %}{% include "_reply.html" %}{% endwith %}
 </details>
 {% endif %}
 </div>

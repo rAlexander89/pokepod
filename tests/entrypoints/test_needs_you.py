@@ -29,13 +29,13 @@ def test_the_answer_box_comes_first_and_the_failure_is_said_once(tmp_path):
     _, client = flagged(tmp_path)
     page = client.get("/sprints/ticket/ABC-1").text
     body = page.split("<h2", 1)[0]  # everything above the columns that keep the history
-    assert body.index('id="needs-you"') < body.index("Send answer and clear flag")
+    assert body.index('id="needs-you"') < body.index("What happens to it")
     assert 'id="live-output"' not in body or body.index('id="needs-you"') < body.index('id="live-output"')
     assert "\x1b" not in page and "[31m" not in page
     live = page.split('id="ticket-live"')[1].split('class="thero"')[0]
     assert "pnpm test" not in live and 'href="#needs-you"' in live and "<button" not in live
-    assert page.count(">Clear flag without answering</button>") == 1 and "Show full output" in page and "Re-run PokeRun" in page
-    assert page.count(">Send this ticket back</summary>") == 1
+    assert page.count("Clear the flag, no message") == 1 and "Show full output" in page and "Re-run PokeRun" in page
+    assert ">Send this ticket back</summary>" not in page  # the flag's own box sends it back
 
 
 def test_links_to_a_flagged_ticket_land_on_the_panel(tmp_path):
