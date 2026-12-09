@@ -2,11 +2,14 @@
 import { Image } from "astro:assets";
 import board from "../assets/board.png";
 import dispatch from "../assets/dispatch.png";
+import evals from "../assets/evals.png";
 import flag from "../assets/flag.png";
 import InstallCode from "../components/InstallCode.astro";
 import pipeline from "../assets/pipeline.png";
+import planwork from "../assets/planwork.png";
 import review from "../assets/review.png";
 import sprint from "../assets/sprint.png";
+import tokens from "../assets/tokens.png";
 import sample from "../data/sample.json";
 import Base from "../layouts/Base.astro";
 
@@ -183,6 +186,59 @@ const path = [
     </div>
   </section>
 
+  <section class="wrap shots" id="worth">
+    <h2>Find out if the plan was worth it</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">Agents can plan more than the ticket needs. Pocket Pod records what each one planned and what got
+          done, so you can see it.</p>
+        <ul>
+          <li><b>Planners list their steps</b> by kind of work: API, database, screens, tests and more.</li>
+          <li><b>Dev reports on each step:</b> done, changed, not needed, or added.</li>
+          <li><b>A QA planner picks the checks</b> before QA runs, and QA reports on each one.</li>
+          <li><b>After the merge, a review agent judges the plan against the work:</b> about right, bigger than needed, or
+            it missed something.</li>
+        </ul>
+        <p class="honest">The QA planner and the review each add one short run per ticket. Both are on by default and
+          switch off in Settings.</p>
+      </div>
+      <figure>
+        <a href={tokens.src}><Image src={tokens} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="The Tokens page: steps planned, how many Dev found not needed, QA checks that failed, a verdict count, and where the tokens went by agent." /></a>
+        <figcaption>Sample numbers.</figcaption>
+      </figure>
+    </div>
+    <p>Open any ticket to see its plan beside what happened to each step, and the QA checks with their results.</p>
+    <figure>
+      <a href={planwork.src}><Image src={planwork} widths={[720, 1360, 2040, 2720]} sizes="(min-width: 1160px) 1120px, 100vw"
+        alt="One ticket's plan and work: four planned steps, two marked not needed, two done, then the QA checks, both passed, under a verdict of bigger than needed." /></a>
+      <figcaption>A made-up ticket.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap" id="evals">
+    <h2>Test your own changes</h2>
+    <div class="reviews">
+      <div>
+        <p class="sub">Changed an agent's prompt? Find out if it helped, on your own work.</p>
+        <ul>
+          <li><b>Build cases from your tickets and issues:</b> a task, the commit to start from, and a test that says if it
+            was done.</li>
+          <li><b>Run Dev on them in a throwaway copy of your repo.</b> Your board and branches are never touched. It shows
+            the cost and asks first.</li>
+          <li><b>Compare setups side by side:</b> pass rate and tokens per run.</li>
+          <li><b>Share the results if you like.</b> No sign-in and no name. You read exactly what would be sent first.</li>
+        </ul>
+        <p class="honest">Only Dev is replayed so far, and a run spends your Claude tokens.</p>
+      </div>
+      <figure>
+        <a href={evals.src}><Image src={evals} widths={[640, 960, 1280, 1720]} sizes="(min-width: 1160px) 660px, (min-width: 861px) 58vw, 100vw"
+          alt="The Evals page: two setups compared by pass rate and tokens per run, a list of cases, and a panel to share the results after reading what would be sent." /></a>
+        <figcaption>Made-up cases and runs.</figcaption>
+      </figure>
+    </div>
+  </section>
+
   <section class="wrap" id="path">
     <h2>From ticket to pull request</h2>
     <ol class="path">
@@ -203,6 +259,8 @@ const path = [
     <p><b>Why share it?</b> It shows us which models do best on each kind of work and where our token predictions miss,
       across far more tickets than we could run ourselves. That is how we make the agents sharper and cheaper to run, for
       you and everyone else.</p>
+    <p>The results of your own <a href="#evals">evals</a> can be shared too, one share at a time, from the Evals page.{" "}
+      <a href="/data">See everything that is shared</a>.</p>
     <div class="compare">
       <div class="mine">
         <h3>Your ticket</h3>
