@@ -30,19 +30,34 @@ def _by_sprint(runs: list, names: dict[str, str]) -> list:
     return out
 
 
-def work_numbers(s, runs: list) -> dict | None:
-    """Plan against work across every ticket that recorded one, with what planning, QA planning and review cost."""
-    records = [worklog.latest(s.tickets.history(r["key"])) for r in s.queries.pipeline_rows()]
-    numbers = worklog.summarize([r for r in records if r])
-    if not any(r for r in records):
+def work_numbers(s, runs: list, keys: set | None = None) -> dict | None:
+    """Plan against work for the tickets that recorded one (all, or `keys`), with what each agent used on those runs."""
+    if keys is None:
+        keys = {r["key"] for r in s.queries.pipeline_rows()}
+    found = {key: record for key in sorted(keys) if (record := worklog.latest(s.tickets.history(key)))}
+    if not found:
         return None
-    used = {name: total([r for r in runs if str(r.role) in roles]) for name, roles in (
-        ("Intake", ("intake",)), ("Product", ("product",)), ("Staff", ("staff",)), ("Dev", ("dev",)), ("QA planner", ("qa_planner",)), ("QA", ("qa",)),
-        ("Work review", ("retro",)))}
-    everything = total(runs)
-    spent = everything.total_input + everything.output
-    numbers["cost"] = [{"name": n, "runs": t.runs, "tokens": t.total_input + t.output,
-                        "share": f"{(t.total_input + t.output) / spent:.0%}" if spent else "-"} for n, t in used.items()]
+    numbers = worklog.summarize(list(found.values()))
+    spent = lambda t: t.total_input + t.output
+    everything = spent(total(runs))
+    cost = []
+    for name, role in (("Intake", "intake"), ("Product", "product"), ("Staff", "staff"), ("Dev", "dev"),
+                       ("QA planner", "qa_planner"), ("QA", "qa"), ("Work review", "retro")):
+        t = total([r for r in runs if str(r.role) == role])
+        if t.runs:
+            share = spent(t) / everything if everything else 0
+            cost.append({"name": name, "runs": t.runs, "tokens": spent(t), "share": share})
+    numbers["cost"] = cost
+    numbers["steps"] = {k: sum(c[k] for c in numbers["categories"])
+                        for k in ("planned", "done", "changed", "not_needed", "added", "judged_not_needed")}
+    rows = []
+    for key, record in found.items():
+        one = worklog.summarize([record])
+        count = {k: sum(c[k] for c in one["categories"]) for k in ("planned", "not_needed", "added")}
+        rows.append({"key": key, "verdict": (record.get(worklog.REVIEW) or {}).get("verdict"), **count,
+                     "checks": one["qa"]["checks"], "failed": one["qa"]["failed"],
+                     "tokens": spent(total([r for r in runs if r.key == key]))})
+    numbers["tickets"] = sorted(rows, key=lambda r: -r["tokens"])
     return numbers
 
 
@@ -84,6 +99,8 @@ class TicketUsageViewModel(ViewModel):
     overall: UsageTotal = field(default_factory=lambda: UsageTotal("all"))
     by_agent: list = field(default_factory=list)
     rounds: list = field(default_factory=list)  # (number, total, [(when, run)])
+    record: dict = field(default_factory=dict)  # this ticket's plan, work, QA plan and review
+    work_words: dict = field(default_factory=lambda: {"categories": worklog.CATEGORIES, "verdicts": worklog.VERDICTS})
     by_sprint: list = field(default_factory=list)
 
     @classmethod
@@ -92,8 +109,10 @@ class TicketUsageViewModel(ViewModel):
         runs = [r for r in ledger.run_usage() if r.key == key]
         if not runs:
             return None
+        with container.session() as s:
+            record = worklog.latest(s.tickets.history(key))
         return cls(
-            key=key, by_sprint=_by_sprint(runs, ledger.sprint_names()), overall=total(runs), by_agent=summarize(runs, lambda r: role_name(r.role)),
+            record=record, key=key, by_sprint=_by_sprint(runs, ledger.sprint_names()), overall=total(runs), by_agent=summarize(runs, lambda r: role_name(r.role)),
             rounds=[(n, total(group), [(time.strftime("%b %d %H:%M", time.localtime(r.at)), r) for r in group])
                     for n, group in enumerate(rounds(runs), 1)])
 
@@ -107,6 +126,8 @@ class SprintUsageViewModel(ViewModel):
     by_agent: list = field(default_factory=list)
     by_step: list = field(default_factory=list)
     by_ticket: list = field(default_factory=list)
+    work: dict | None = None
+    verdict_names: dict = field(default_factory=lambda: dict(worklog.VERDICTS))
 
     @classmethod
     def load(cls, container, sprint: str) -> "SprintUsageViewModel | None":
@@ -114,8 +135,10 @@ class SprintUsageViewModel(ViewModel):
         runs = [r for r in ledger.run_usage() if r.sprint == sprint]
         if not runs:
             return None
+        with container.session() as s:
+            numbers = work_numbers(s, runs, {r.key for r in runs if r.key})
         return cls(
-            name=ledger.sprint_names().get(sprint, f"sprint {sprint}"), overall=total(runs),
+            work=numbers, name=ledger.sprint_names().get(sprint, f"sprint {sprint}"), overall=total(runs),
             by_agent=summarize(runs, lambda r: role_name(r.role)),
             by_step=summarize(runs, lambda r: f"{stage_name(r.stage) if r.stage else 'outside a stage'} · {role_name(r.role)}"),
             by_ticket=_by_ticket(runs))

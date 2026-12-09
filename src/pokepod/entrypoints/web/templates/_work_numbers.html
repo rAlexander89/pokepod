@@ -1,23 +1,53 @@
+{# work: see work_numbers in viewmodels/usage.py. verdict_names: the review's verdicts. n: the number format. #}
+{% from "_macros.html" import chip %}
+{% set tone = {'right_sized': 'good', 'too_big': 'warn', 'too_small': 'bad', 'shortcut': 'neutral'} %}
 <h2 id="work">Plan against work</h2>
 {% if not work %}<p class="muted">Nothing recorded yet. Numbers appear as planners and Dev work on new tickets.</p>{% else %}
-<p class="muted">{{ work.planned_tickets }} ticket(s) planned, {{ work.logged_tickets }} with Dev's account, {{ work.reviewed_tickets }} reviewed after merging.
-A few tickets say little: wait for more before changing anything.</p>
-<table><tr><th>Agent</th><th>Runs</th><th>Tokens</th><th>Share of all</th></tr>
-  {% for c in work.cost %}<tr><td>{{ c.name }}</td><td>{{ c.runs }}</td><td>{{ n(c.tokens) }}</td><td>{{ c.share }}</td></tr>{% endfor %}</table>
+{% set steps = work.steps %}
+<dl class="figs">
+  <div><dt>Steps planned</dt><dd>{{ steps.planned }} <small>on {{ work.planned_tickets }} ticket{{ '' if work.planned_tickets == 1 else 's' }}</small></dd></div>
+  <div><dt>Dev: not needed</dt><dd>{{ steps.not_needed }}{% if steps.planned %} <small>{{ "{:.0%}".format(steps.not_needed / steps.planned) }} of the plan</small>{% endif %}</dd></div>
+  <div><dt>Dev: added</dt><dd>{{ steps.added }}</dd></div>
+  <div><dt>QA checks failed</dt><dd>{{ work.qa.failed }} <small>of {{ work.qa.checks }}</small></dd></div>
+  <div><dt>Reviewed after merging</dt><dd>{{ work.reviewed_tickets }}</dd></div>
+</dl>
+{% if work.reviewed_tickets %}<p style="margin:10px 0 0">{% for id, name in verdict_names.items() if work.verdicts[id] %}{{ chip(name ~ ': ' ~ work.verdicts[id], state=tone[id]) }} {% endfor %}</p>{% endif %}
+<p class="muted" style="margin:8px 0 0">A few tickets say little: wait for more before changing anything.</p>
+
+<div class="split">
+  <div>
+    <h2>Where the tokens went</h2>
+    <div class="table-scroll"><table><tr><th>Agent</th><th class="num">Runs</th><th class="num">Tokens</th><th style="width:34%">Share of all</th></tr>
+      {% for c in work.cost %}<tr><td>{{ c.name }}</td><td class="num">{{ c.runs }}</td><td class="num">{{ n(c.tokens) }}</td>
+        <td><div class="row" style="flex-wrap:nowrap"><span class="meter" role="img" aria-label="{{ '{:.0%}'.format(c.share) }}"><i class="plain" style="width:{{ (c.share * 100)|round(1) }}%"></i></span><span class="muted" style="font-size:12px">{{ "{:.0%}".format(c.share) }}</span></div></td></tr>{% endfor %}</table></div>
+  </div>
+  {% if work.qa.tickets %}<div>
+    <h2>QA planner</h2>
+    <div class="table-scroll"><table>
+      <tr><td>Checks planned</td><td class="num">{{ work.qa.checks }}</td></tr>
+      <tr><td>QA: passed</td><td class="num">{{ work.qa.passed }}</td></tr>
+      <tr><td>QA: failed, so caught</td><td class="num">{{ work.qa.failed }}</td></tr>
+      <tr><td>QA: not run</td><td class="num">{{ work.qa.not_run }}</td></tr>
+      <tr><td>Work review: useful</td><td class="num">{{ work.qa.verdicts.useful }}</td></tr>
+      <tr><td>Work review: too big</td><td class="num">{{ work.qa.verdicts.too_big }}</td></tr>
+      <tr><td>Work review: missed something</td><td class="num">{{ work.qa.verdicts.missed_something }}</td></tr>
+    </table></div>
+  </div>{% endif %}
+</div>
+
 {% if work.categories %}
-<h3>Plan steps by kind of work</h3>
-<table><tr><th>Kind</th><th>Planner: planned</th><th>Dev: done as planned</th><th>Dev: changed</th><th>Dev: not needed</th><th>Dev: added</th><th>Work review: not needed</th></tr>
-  {% for c in work.categories %}<tr><td>{{ c.name }}</td><td>{{ c.planned }}</td><td>{{ c.done }}</td><td>{{ c.changed }}</td><td>{{ c.not_needed }}</td><td>{{ c.added }}</td><td>{{ c.judged_not_needed }}</td></tr>{% endfor %}</table>
+<h2>Plan steps by kind of work</h2>
+<div class="table-scroll"><table><tr><th>Kind</th><th class="num">Planned</th><th style="width:26%">What Dev did</th><th class="num">Done</th><th class="num">Changed</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">Review: not needed</th></tr>
+  {% for c in work.categories %}{% set all = c.done + c.changed + c.not_needed + c.added %}<tr><td>{{ c.name }}</td><td class="num">{{ c.planned }}</td>
+    <td><span class="meter" aria-hidden="true">{% if all %}<i class="ok" style="width:{{ c.done * 100 / all }}%"></i><i class="info" style="width:{{ c.changed * 100 / all }}%"></i><i class="warn" style="width:{{ c.not_needed * 100 / all }}%"></i><i class="plain" style="width:{{ c.added * 100 / all }}%"></i>{% endif %}</span></td>
+    <td class="num">{{ c.done }}</td><td class="num">{{ c.changed }}</td><td class="num">{{ c.not_needed }}</td><td class="num">{{ c.added }}</td><td class="num">{{ c.judged_not_needed }}</td></tr>{% endfor %}</table></div>
+<p class="key"><span class="ok">Done</span><span class="info">Changed</span><span class="warn">Not needed</span><span>Added</span></p>
 {% endif %}
-{% if work.reviewed_tickets %}
-<h3>Verdicts after merging</h3>
-<table><tr>{% for id, name in verdict_names.items() %}<th>{{ name }}</th>{% endfor %}</tr>
-  <tr>{% for id in verdict_names %}<td>{{ work.verdicts[id] }}</td>{% endfor %}</tr></table>
-{% endif %}
-{% if work.qa.tickets %}
-<h3>QA planner</h3>
-<table><tr><th>Tickets</th><th>QA planner: checks</th><th>QA: passed</th><th>QA: failed</th><th>QA: not run</th><th>Work review: useful</th><th>Work review: too big</th><th>Work review: missed something</th></tr>
-  <tr><td>{{ work.qa.tickets }}</td><td>{{ work.qa.checks }}</td><td>{{ work.qa.passed }}</td><td>{{ work.qa.failed }}</td><td>{{ work.qa.not_run }}</td>
-    <td>{{ work.qa.verdicts.useful }}</td><td>{{ work.qa.verdicts.too_big }}</td><td>{{ work.qa.verdicts.missed_something }}</td></tr></table>
-{% endif %}
+
+<h2>How each ticket went</h2>
+<div class="table-scroll"><table><tr><th>Ticket</th><th>Work review</th><th class="num">Planned</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">QA failed</th><th class="num">Tokens</th></tr>
+  {% for t in work.tickets %}<tr><td><a href="/sprints/ticket/{{ t.key }}#work">{{ t.key }}</a></td>
+    <td>{% if t.verdict %}{{ chip(verdict_names[t.verdict], state=tone[t.verdict]) }}{% else %}<span class="muted">not reviewed</span>{% endif %}</td>
+    <td class="num">{{ t.planned }}</td><td class="num">{{ t.not_needed }}</td><td class="num">{{ t.added }}</td>
+    <td class="num">{% if t.checks %}{{ t.failed }} of {{ t.checks }}{% else %}<span class="muted">no plan</span>{% endif %}</td><td class="num">{{ n(t.tokens) }}</td></tr>{% endfor %}</table></div>
 {% endif %}

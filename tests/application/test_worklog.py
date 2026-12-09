@@ -105,6 +105,14 @@ def test_the_records_show_on_the_ticket_and_the_tokens_page(tmp_path):
     assert "plan_steps" not in page and "&#34;steps&#34;" not in page
     numbers = client.get("/usage").text
     assert "Plan against work" in numbers and "QA planner" in numbers and "Investigation" in numbers
+    with container.session() as s:
+        s.conn.execute("insert into agent_run (key, stage, role, started_at, exit_code, timed_out, output_path) "
+                       "values ('ABC-1', 'in_dev', 'dev', 1, 0, 0, 'log')")
+        s.conn.commit()
+    sprint = container.usage_log().run_usage()[0].sprint
+    assert "How each ticket went" in client.get(f"/usage/sprint/{sprint}").text
+    one = client.get("/usage/ABC-1").text
+    assert "Plan and work" in one and "match on title" in one
     assert client.post("/settings/work-checks", data={"qa_planner": "yes"}, follow_redirects=False).status_code == 303
     assert container.settings().qa_planner and not container.settings().work_review
 

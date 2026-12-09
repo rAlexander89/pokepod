@@ -5,6 +5,7 @@
 <div class="page-head"><div><h1>{{ name }}: tokens</h1>
 <p class="muted">{{ n(overall.total_input) }} in and {{ n(overall.output) }} out, over {{ n(overall.runs) }} runs made while a ticket was in this sprint.
 {% if overall.uncounted %}{{ overall.uncounted }} run(s) reported no count. {% endif %}<a href="/usage">All sprints</a></p></div></div>
+{% include "_work_numbers.html" %}
 <h2>By ticket</h2>
 {{ tickets(by_ticket) }}
 <h2>By agent</h2>
