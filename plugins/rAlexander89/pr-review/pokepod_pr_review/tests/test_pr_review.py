@@ -86,7 +86,7 @@ class World:
         self.box.save({"watch": "on", "start_hour": "7", "end_hour": "18", "minutes": "7", "model": "m", **values})
 
     def tick(self):
-        self.registry.cycle_step_functions()[0]()
+        self.registry.pollers[0]["run"]()
         self.reviewer.wait()
 
     def drafts(self):

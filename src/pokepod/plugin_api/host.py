@@ -72,6 +72,13 @@ class Host(Protocol):
         """Whether the user paused work. Start nothing while it is true."""
         ...
 
+    def poller(self, id: str, label: str, run: Callable[[], "str | None"], *, minutes: Callable[[], int],
+               set_minutes: Callable[[int], None], enabled: Callable[[], bool], set_enabled: Callable[[bool], None]) -> None:
+        """Something to check in the background, on the core's scheduler instead of a timer of the plugin's own. `run`
+        returns what it found in a few words and raises when it could not look. The person sees it under Settings,
+        Polling, and changes its minutes and on/off there, through the functions given."""
+        ...
+
     def can_complete(self) -> bool:
         """Whether `complete` would be answered now: the person allows Claude Code and work is not paused."""
         ...

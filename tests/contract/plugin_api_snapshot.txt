@@ -63,6 +63,7 @@ protocol Host
   def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
   def notify(self, kind: 'str', message: 'str', action: 'str' = '', href: 'str' = '', link_text: 'str' = '') -> 'None'
   def paused(self) -> 'bool'
+  def poller(self, id: 'str', label: 'str', run: "Callable[[], 'str | None']", *, minutes: 'Callable[[], int]', set_minutes: 'Callable[[int], None]', enabled: 'Callable[[], bool]', set_enabled: 'Callable[[bool], None]') -> 'None'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
   def repos(self) -> 'Sequence[Mapping[str, str]]'
   def route(self, path: 'str', handler: 'Callable[..., Any]', methods: 'Sequence[str]' = ('GET',)) -> 'None'

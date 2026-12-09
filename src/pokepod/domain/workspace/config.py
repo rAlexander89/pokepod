@@ -72,7 +72,8 @@ class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
     intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
-    github_check_minutes: int = 2  # how often pull requests are read for merges, apart from the agent loop
+    github_check_minutes: int = 2  # how often dispatched pull requests are read for merges
+    polling: dict = field(default_factory=dict)  # poller name -> {"minutes", "on"}: what a person changed
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
     build_cmd: list = field(default_factory=list)  # commands that build the project, run in order. Empty: none
     install_cmd: str = ""  # fetches dependencies into a fresh checkout. Empty: found in the repo. "none": never
@@ -194,6 +195,17 @@ class Config:
         self.agents = replace(self.agents, **{k: v.strip() for k, v in given.items() if v is not None})
         if build_cmd is not None:
             self.agents = replace(self.agents, build_cmd=build_commands(build_cmd))
+
+    def set_poller(self, name: str, *, minutes: int | None = None, on: bool | None = None) -> None:
+        kept = dict(self.agents.polling.get(name) or {})
+        if minutes is not None:
+            kept["minutes"] = max(1, min(1440, int(minutes)))
+        if on is not None:
+            kept["on"] = bool(on)
+        self.agents = replace(self.agents, polling={**self.agents.polling, name: kept})
+
+    def set_stale_after(self, hours: int) -> None:
+        self.agents = replace(self.agents, stale_after_hours=max(1, min(168, int(hours))))
 
     def set_intake(self, enabled: bool) -> None:
         self.agents = replace(self.agents, intake=bool(enabled))

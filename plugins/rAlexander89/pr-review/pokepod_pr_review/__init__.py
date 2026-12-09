@@ -139,7 +139,17 @@ class Plugin:
              api.SettingField("model", "Model", "text")],
             save=save, values=store.settings, status=box_status,
             help="Drafts wait on the Reviews tab. Nothing is posted until you post it.")
-        host.cycle_step(reviewer.tick)
+        def poll() -> str:
+            reviewer.tick()
+            if not store.settings()["watch"]:
+                return "off"
+            return reviewer.problem or ("checking" if reviewer.busy() else f"{len(store.with_status('pending'))} waiting for you")
+
+        host.poller("watch", "Pull requests to review", poll,
+                    minutes=lambda: int(store.settings()["minutes"]),
+                    set_minutes=lambda minutes: store.save_settings({"minutes": str(max(1, min(120, minutes)))}),
+                    enabled=lambda: bool(store.settings()["watch"]),
+                    set_enabled=lambda on: store.save_settings({"watch": "on" if on else ""}))
 
 
 __all__ = ["Plugin"]

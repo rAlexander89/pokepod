@@ -3,7 +3,6 @@ import pytest
 
 from pokepod.bootstrap import Overrides
 from pokepod.domain.delivery.hand_opened import verdict
-from pokepod.entrypoints.web import auto_loop
 from tests.builders import make_container, make_repo, payload, set_stage, sync, ticket
 
 
@@ -61,15 +60,17 @@ def test_merged_is_done_closed_and_surprises_are_flagged(tmp_path):
     assert container.check_merges() == []  # said once
 
 
-def test_the_check_has_its_own_timer_and_waits_longer_after_a_failure(tmp_path):
+def test_the_scheduler_s_check_settles_while_paused_and_reports_a_failure(tmp_path):
     container, forge = world(tmp_path, [pr("ABC-1")], {"ABC-1": "pr_in_review"})
-    forge.fail, waits, said = True, [], []
-    auto_loop.watch_merges(container, auto_loop.Signals(), wait=waits.append, rounds=2, log=said.append)
-    assert waits == [10, 240, 480] and "rate limit" in said[0]
-    assert "rate limit" in container.freshness()["github_error"]
+    scheduler = container.scheduler()
+    scheduler.spawn = lambda work: work()
+    forge.fail = True
+    assert scheduler.run_now("pr-others")
+    row = next(r for r in scheduler.rows() if r["name"] == "pr-others")
+    assert "rate limit" in row["error"] and "rate limit" in container.freshness()["github_error"]
     forge.fail = False
-    auto_loop.watch_merges(container, auto_loop.Signals(), wait=waits.append, rounds=1, log=said.append)
-    assert waits[-1] == 120 and state(container, "ABC-1") == ("done", [])
+    scheduler.run_now("pr-others")
+    assert state(container, "ABC-1") == ("done", [])
     assert container.freshness()["github"] == "just now" and container.freshness()["github_error"] == ""
 
 
@@ -81,3 +82,12 @@ def test_old_jira_data_says_so(tmp_path):
         s.conn.execute("update sync_run set started_at = started_at - 90000, finished_at = finished_at - 90000")
         s.conn.commit()
     assert container.freshness()["jira_stale"] is True
+
+
+def test_released_in_jira_is_done_for_a_ticket_in_review_only(tmp_path):
+    container, _ = world(tmp_path, [], {"ABC-1": "pr_in_review", "ABC-2": "in_dev"})
+    with container.session() as s:
+        s.conn.execute("update ticket set jira_status = 'Released'")
+        s.conn.commit()
+    assert container.check_merges("others") == [("ABC-1", "released")]
+    assert state(container, "ABC-1") == ("done", []) and state(container, "ABC-2") == ("in_dev", [])

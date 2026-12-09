@@ -13,6 +13,7 @@ from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
+from pokepod.entrypoints.web.viewmodels import polling
 from pokepod.entrypoints.web.viewmodels.prediction import PredictionsViewModel, TelemetryViewModel, export_records
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
@@ -29,6 +30,20 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         container.set_claude_code_access(on)  # the same call `pokepod model set` makes
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
+
+    @app.post("/settings/polling")
+    async def save_polling(request: Request):
+        form = await request.form()
+        msg = polling.change(container, str(form.get("name", "")), minutes=str(form.get("minutes", "")),
+                             on=form.get("on") == "yes", run=form.get("run") == "yes")
+        return RedirectResponse(f"/settings?msg={quote(msg)}#polling", status_code=303)
+
+    @app.post("/settings/stale-after")
+    async def save_stale_after(request: Request):
+        hours = str((await request.form()).get("hours", ""))
+        if hours.isdigit():
+            container.set_stale_after(int(hours))
+        return RedirectResponse(f"/settings?msg={quote('Saved.')}#polling", status_code=303)
 
     @app.post("/settings/intake")
     async def save_intake(request: Request):

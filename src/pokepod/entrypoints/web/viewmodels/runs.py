@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 
+from pokepod.entrypoints.web.viewmodels.polling import polling_rows
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 
@@ -13,10 +14,11 @@ class RunsViewModel(ViewModel):
     template = "runs.html"
     active = "runs"
     runs: list = field(default_factory=list)
+    polling: list = field(default_factory=list)  # a line saying when each background check last ran
 
     @classmethod
     def load(cls, container) -> "RunsViewModel":
-        return cls(runs=container.runs().list())
+        return cls(runs=container.runs().list(), polling=polling_rows(container))
 
 
 @dataclass
