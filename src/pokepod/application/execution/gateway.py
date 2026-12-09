@@ -277,7 +277,11 @@ class RunTools:
         return ran
 
     def commit(self, message: str) -> dict:
-        return {"commit": self._toolbox.commit(message)}
+        sha = self._toolbox.commit(message)
+        written = self._toolbox.commit_record()
+        if written:
+            self._commands.record_note(self.key, self.role, "commit_message", written)
+        return {"commit": sha, "message": written.split("\n\nRules: ")[0]}
 
     MAX_NOTE_COMMAND = 300
 
@@ -307,6 +311,8 @@ class RunTools:
         old, new = do()
         self._commands.record_note(self.key, self.role, "rewrite",
                                    f"{kind} {old[:8]} -> {new[:8]}; approvals given at {old[:8]} no longer count")
+        if written := self._toolbox.commit_record():
+            self._commands.record_note(self.key, self.role, "commit_message", written)
         return {"old": old, "new": new}
 
     def reword_commit(self, message: str) -> dict:

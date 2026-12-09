@@ -1,4 +1,5 @@
 """Correcting a ticket's own commits, safely: reword the tip, squash the branch, or add the ticket key where it is missing.
+Every message is written to the repo's own commit rules.
 
 Pokepod's rule is that only dispatch pushes, and nothing is ever force-pushed. So a commit can be rewritten only while it is
 local: on this ticket's own `pp-<KEY>` branch, in its own worktree, never one that has been pushed or has a pull request,
@@ -10,9 +11,11 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
-from pokepod.adapters.workspace.git import default_branch
+from pokepod.adapters.workspace.git import default_branch, repo_rules
+from pokepod.domain.delivery import commit_format
 from pokepod.domain.delivery.branches import branch_for
 
 
@@ -23,16 +26,26 @@ class CommitError(RuntimeError):
     """A rewrite was refused, or failed. The message says why and what can be done."""
 
 
-def with_key(key: str, message: str) -> str:
-    """The message with the ticket key at the front, unless it already names it: every commit a branch adds carries the key."""
-    return message if key in message else f"{key}: {message}"
+def formatted(worktree: Path, key: str, message: str, style: str) -> tuple[str, str]:
+    """(the message to commit, the rules applied). Refused, naming the rule, when it cannot be made to pass."""
+    rules = repo_rules(worktree)
+    made = commit_format.build(key, message, rules, style)
+    if bad := commit_format.problems(key, made, rules, style):
+        raise CommitError("not committed. The repo's commit rules refuse this message: " + "; ".join(bad) +
+                          ". Pokepod adds the ticket trailer itself.")
+    return made, "KEY: message, as set for this repo" if style == "key" else rules.summary()
 
 
 class BranchRewriter:
-    def __init__(self, worktree: Path | None, key: str):
+    def __init__(self, worktree: Path | None, key: str, style: str = "conventional"):
         if worktree is None:
             raise CommitError("no worktree for this run")
-        self._wt, self._key, self._branch = Path(worktree), key, branch_for(key)
+        self._wt, self._key, self._branch, self._style = Path(worktree), key, branch_for(key), style
+        self.last: tuple[str, str] = ("", "")  # the message last written, and the rules applied
+
+    def _format(self, message: str) -> str:
+        self.last = formatted(self._wt, self._key, message, self._style)
+        return self.last[0]
 
     def _git(self, *args: str, check: bool = True, env: dict | None = None) -> subprocess.CompletedProcess:
         proc = subprocess.run(["git", *args], cwd=self._wt, capture_output=True, text=True, check=False,
@@ -83,28 +96,31 @@ class BranchRewriter:
         """Rewrite the tip commit's message (git commit --amend). Returns (old id, new id)."""
         self.guard()
         old = self.head()
-        self._git("commit", "--amend", "-m", with_key(self._key, message))
+        self._git("commit", "--amend", "-m", self._format(message))
         return old, self.head()
 
     def squash(self, message: str) -> tuple[str, str]:
         """Make every commit since main one commit with this message. Returns (old tip, new commit)."""
         base = self.guard()
         old = self.head()
+        made = self._format(message)  # refused before the branch is touched
         self._git("reset", "--soft", base)
-        committed = self._git("commit", "-m", with_key(self._key, message), check=False)
+        committed = self._git("commit", "-m", made, check=False)
         if committed.returncode != 0:
             self._git("reset", "--soft", old)  # put the branch back exactly as it was
             raise CommitError(f"could not commit the squash: {(committed.stderr or committed.stdout).strip()[-300:]}")
         return old, self.head()
 
+    def _messages(self, base: str) -> list[str]:
+        log = self._git("log", "--format=%B%x00", f"{base}..HEAD").stdout
+        return [m.strip() for m in log.split("\0") if m.strip()]
+
     def missing_the_key(self) -> list[str]:
-        """The subjects of the branch's own commits that lack the ticket key."""
-        base = self._base()
-        log = self._git("log", "--format=%s", f"{base}..HEAD").stdout.splitlines()
-        return [s for s in log if s.strip() and self._key not in s]
+        """The subjects of the branch's own commits that name the ticket nowhere, subject or trailer."""
+        return [m.split("\n", 1)[0] for m in self._messages(self._base()) if self._key not in m]
 
     def add_the_key(self) -> int:
-        """Put the ticket key on every commit of the branch that lacks it. Returns how many were changed (0 when none)."""
+        """Name the ticket on every commit of the branch that lacks it. Returns how many were changed (0 when none)."""
         base = self.guard()
         missing = self.missing_the_key()
         if not missing:
@@ -115,9 +131,15 @@ class BranchRewriter:
                               "they have to be removed, not renamed")
         if self._git("status", "--porcelain").stdout.strip():
             raise CommitError("there are uncommitted changes: commit or discard them first, then the commit messages can be fixed")
-        script = ('m=$(cat); case "$m" in *"$POKEPOD_KEY"*) printf \'%s\\n\' "$m";; '
-                  '*) printf \'%s: %s\\n\' "$POKEPOD_KEY" "$m";; esac')
-        self._git("filter-branch", "-f", "--msg-filter", script, f"{base}..HEAD",
-                  env={"POKEPOD_KEY": self._key, "FILTER_BRANCH_SQUELCH_WARNING": "1"})
+        rules = repo_rules(self._wt)
+        with tempfile.TemporaryDirectory() as tmp:
+            # each new message is written ahead, named by its commit, so filter-branch runs nothing but cat
+            for sha in self._git("rev-list", f"{base}..HEAD").stdout.split():
+                message = self._git("log", "-1", "--format=%B", sha).stdout.strip()
+                if self._key not in message:
+                    message = commit_format.build(self._key, message, rules, self._style)
+                (Path(tmp) / sha).write_text(message + "\n")
+            self._git("filter-branch", "-f", "--msg-filter", 'cat "$POKEPOD_MESSAGES/$GIT_COMMIT"', f"{base}..HEAD",
+                      env={"POKEPOD_MESSAGES": tmp, "FILTER_BRANCH_SQUELCH_WARNING": "1"})
         self._git("update-ref", "-d", f"refs/original/refs/heads/{self._branch}", check=False)  # filter-branch's backup
         return len(missing)

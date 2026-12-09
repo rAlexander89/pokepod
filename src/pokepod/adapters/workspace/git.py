@@ -10,6 +10,7 @@ from typing import Callable
 
 from pokepod.adapters.runner.shell import MAX_OUTPUT_BYTES, TAIL_CHARS, ScopedShell, realpath, run_bounded
 from pokepod.application.ports.delivery import Integration
+from pokepod.domain.delivery import commit_format
 from pokepod.domain.delivery import pokerun
 from pokepod.domain.delivery.branches import OLD_PREFIX, PP_DEV, PREFIX, branch_for
 from pokepod.domain.execution import command_policy
@@ -51,7 +52,8 @@ def default_branch(repo: Path) -> str:
 
 class GitWorkspace:
     def __init__(self, repo: Path, runs_dir: Path | None = None, runner: Runner = run_git,
-                 worktrees: Path | None = None):
+                 worktrees: Path | None = None, commit_style: str = "conventional"):
+        self._commit_style = commit_style
         self._repo = Path(repo)
         self._worktrees = Path(worktrees) if worktrees is not None else (
             None if runs_dir is None else Path(runs_dir) / "worktrees")
@@ -116,7 +118,7 @@ class GitWorkspace:
         if check.returncode != 1:
             raise RuntimeError(f"could not check {branch_for(key)} against main: {check.stderr.strip()[-200:]}")
         worktree = self.ensure_worktree(key)
-        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", f"{key}: merge {self.base_branch()}"], worktree)
+        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", self._merge_message(worktree, key)], worktree)
         files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
         if not files:
             run_git(["git", "merge", "--abort"], worktree)
@@ -133,7 +135,7 @@ class GitWorkspace:
         self.fetch_main()
         worktree = self.ensure_worktree(key)
         before = run_git(["git", "rev-parse", "HEAD"], worktree).stdout.strip()
-        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", f"{key}: merge {self.base_branch()}"], worktree)
+        merge = run_git(["git", "merge", "--no-ff", f"origin/{self.base_branch()}", "-m", self._merge_message(worktree, key)], worktree)
         files = run_git(["git", "diff", "--name-only", "--diff-filter=U"], worktree).stdout.split()
         if files:
             return True, files
@@ -246,14 +248,19 @@ class GitWorkspace:
         proc = self._run(["git", "push", "-u", "origin", branch_for(key)], self._repo)
         return proc.returncode == 0, proc.stderr.strip()[-300:]
 
+    def _merge_message(self, worktree, key: str) -> str:
+        rules = repo_rules(Path(worktree))
+        return commit_format.build(key, f"merge {self.base_branch()}", rules, self._commit_style)
+
     def stray_commits(self, key: str) -> tuple[bool, list[str]]:
         upstream = f"origin/{self.base_branch()}"
         if self._run(["git", "rev-parse", "--verify", "--quiet", upstream], self._repo).returncode != 0:
             return False, [f"could not compare with GitHub: no {upstream} to compare against"]
-        log = self._run(["git", "log", "--format=%s", f"{upstream}..{branch_for(key)}"], self._repo)
+        log = self._run(["git", "log", "--format=%B%x00", f"{upstream}..{branch_for(key)}"], self._repo)
         if log.returncode != 0:
             return False, ["could not read the branch's commits"]
-        stray = [line for line in log.stdout.splitlines() if line.strip() and key not in line]
+        # the key counts wherever the repo's rules put it: the subject, or a trailer
+        stray = [m.split("\n", 1)[0] for m in map(str.strip, log.stdout.split("\0")) if m and key not in m]
         return (not stray), stray
 
 
@@ -297,3 +304,21 @@ class ShellTestRunner:
         ran = ScopedShell(self._checkout, protected=self._protected).run(steps, timeout)
         return {"exit_code": ran["exit_code"], "timed_out": ran["timed_out"], "duration_s": ran["duration_s"],
                 "output": ran["output_tail"]}
+
+
+def repo_rules(checkout: Path) -> commit_format.Rules:
+    """The commit rules the checkout states. Its files are read, never run."""
+    files = {}
+    for name in commit_format.FILES:
+        try:
+            files[name] = (checkout / name).read_text(errors="replace")[:100_000]
+        except OSError:
+            continue
+    return commit_format.read(files)
+
+
+def main_checkout(checkout) -> Path | None:
+    """The repo a checkout or one of its worktrees belongs to."""
+    proc = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=checkout,
+                          capture_output=True, text=True, check=False)
+    return Path(proc.stdout.strip()).resolve().parent if proc.returncode == 0 else None

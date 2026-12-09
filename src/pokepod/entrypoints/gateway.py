@@ -73,14 +73,14 @@ TOOLS: list[dict[str, Any]] = [
      "No git push or other remote work, no network unless the pattern allows it, no paths outside the worktree, no secrets. "
      "Refused with a reason when not allowed. Returns exit_code and the tail of the output; killed after the time limit.",
      "inputSchema": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}},
-    {"name": "commit", "description": "Commit the worktree's changes to the run's branch.",
+    {"name": "commit", "description": "Commit the worktree's changes to the run's branch. Pokepod adds the ticket key itself, as the repo wants it.",
      "inputSchema": {"type": "object", "required": ["message"],
                      "properties": {"message": {"type": "string"}}}},
-    {"name": "reword_commit", "description": "Dev only: rewrite the message of the branch's last commit. The ticket key is added if "
-     "missing. Only on this ticket's local branch, and only before it has a pull request. Returns the old and new commit ids.",
+    {"name": "reword_commit", "description": "Dev only: rewrite the message of the branch's last commit. "
+     "Only on this ticket's local branch, and only before it has a pull request. Returns the old and new commit ids.",
      "inputSchema": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}},
     {"name": "squash_branch", "description": "Dev only: make every commit this branch has added since main into one commit with "
-     "this message. The ticket key is added if missing. Same limits as reword_commit. Returns the old and new commit ids.",
+     "this message. Same limits as reword_commit. Returns the old and new commit ids.",
      "inputSchema": {"type": "object", "required": ["message"], "properties": {"message": {"type": "string"}}}},
     {"name": "git_log", "description": "Read-only: the repository's commit history (short id, author, date, subject), newest first. "
      "Optionally for one path (followed across renames), since a date, by author, or with a word in the message. Output is "
@@ -253,7 +253,8 @@ class Gateway:
         install_cmd = agents.install_cmd
         self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd,
                                                     home=scope.command_home, protected=protected, install_cmd=install_cmd,
-                                                    build_cmd=tuple(build_commands(agents.build_cmd)))
+                                                    build_cmd=tuple(build_commands(agents.build_cmd)),
+                                                    commit_style=self._container.commit_style(scope.worktree))
         self._app = self._container.app_session(
             role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url, app_port=scope.app_port,
             install_cmd=install_cmd,
@@ -413,6 +414,9 @@ class Gateway:
     def offered(self) -> list[dict[str, Any]]:
         """The tools this run may use: all of them, or only the granted ones. The browser check is for dev and QA."""
         mine = [t for t in TOOLS if t["name"] != "browser_check" or self.scope.role in BROWSER_ROLES]
+        rules = self._toolbox.commit_rules()  # the agent reads the repo's commit rules where it commits
+        mine = [{**t, "description": f"{t['description']} {rules}"} if t["name"] in ("commit", "reword_commit", "squash_branch")
+                else t for t in mine]
         if self.scope.tools is None:
             return mine
         return [t for t in mine if t["name"] in self.scope.tools]

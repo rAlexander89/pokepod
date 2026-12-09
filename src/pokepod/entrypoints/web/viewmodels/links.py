@@ -28,6 +28,10 @@ class LinksPanelViewModel(ViewModel):
         return cls._change(container, lambda c: c.add_repo(name, path))
 
     @classmethod
+    def set_commit_style(cls, container, name: str, style: str) -> "LinksPanelViewModel":
+        return cls._change(container, lambda c: c.set_commit_style(name, style))
+
+    @classmethod
     def remove_repo(cls, container, name: str) -> "LinksPanelViewModel":
         return cls._change(container, lambda c: c.remove_repo(name))
 

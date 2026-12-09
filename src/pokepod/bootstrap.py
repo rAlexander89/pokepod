@@ -73,7 +73,7 @@ from pokepod.adapters.system.preflight import MacMachineChecks
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
 from pokepod.adapters.system.telemetry import deactivate, fetch_token, post_json, register
-from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner
+from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner, main_checkout
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.execution.prediction import Predictions
@@ -325,7 +325,8 @@ class Session:
         if not s.repos:
             return _NoRepoWorkspace()
         runner = self._c.overrides.git_runner
-        return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, **({"runner": runner} if runner else {}))
+        return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, commit_style=self._c.commit_style(s.repo_path()),
+                            **({"runner": runner} if runner else {}))
 
     _workspace = workspace
 
@@ -1004,9 +1005,22 @@ class Container:
 
     @staticmethod
     def run_toolbox(*, worktree, key: str, test_cmd: str = "", home=None, protected: tuple[str, ...] = (),
-                    install_cmd: str = "", build_cmd: tuple = ()) -> WorktreeToolbox:
+                    install_cmd: str = "", build_cmd: tuple = (), commit_style: str = "conventional") -> WorktreeToolbox:
         return WorktreeToolbox(worktree=worktree, key=key, test_cmd=test_cmd, home=home, protected=protected,
-                               install_cmd=install_cmd, build_cmd=build_cmd)
+                               install_cmd=install_cmd, build_cmd=build_cmd, commit_style=commit_style)
+
+    def commit_style(self, checkout) -> str:
+        """How the linked repo this checkout belongs to wants its commit messages."""
+        main = main_checkout(checkout) if checkout else None
+        for repo in self.config().repos:
+            if main and Path(os.path.expanduser(repo.path)).resolve() == main:
+                return repo.commits or "conventional"
+        return "conventional"
+
+    def set_commit_style(self, name: str, style: str) -> None:
+        c = self.config()
+        c.set_commit_style(name, style)
+        self.save_config(c)
 
     @staticmethod
     def app_session(**settings) -> LocalAppSession:

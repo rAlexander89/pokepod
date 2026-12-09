@@ -4,6 +4,15 @@
   {% for r in repos %}
   <li>
     <span>{{ r.name }} <span class="muted">{{ r.path }}</span></span>
+    <form hx-post="/links/repo/commits" hx-target="#links" hx-swap="innerHTML" hx-trigger="change">
+      <input type="hidden" name="name" value="{{ r.name }}">
+      <label class="muted">Commit messages
+        <select name="style">
+          <option value="conventional">Follow the repo's rules, key in a Refs trailer</option>
+          <option value="key"{% if r.commits == 'key' %} selected{% endif %}>KEY: message</option>
+        </select>
+      </label>
+    </form>
     <form hx-post="/links/repo/remove" hx-target="#links" hx-swap="innerHTML" hx-confirm="Unlink {{ r.name }}?">
       <input type="hidden" name="name" value="{{ r.name }}">
       <button class="danger">Remove</button>

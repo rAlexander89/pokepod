@@ -33,6 +33,7 @@ class RepoLink:
     remote: str = ""  # the org/repo it pushes to later, e.g. "acme/api"; empty if unknown
     forge: str = ""  # the source control this repo uses, chosen by the user; "" means not chosen yet
     host: str = ""  # the GitLab host, e.g. "git.example.com"; unused for GitHub
+    commits: str = ""  # "" or "conventional": the repo's rules, key in a trailer; "key": `KEY: message`
 
 
 BOARD_URL_RE = re.compile(r"/boards/(\d+)(?:[/?#]|$)")
@@ -178,6 +179,13 @@ class Config:
         self.repos.append(RepoLink(name, path, remote.strip(), forge, host.strip()))
         return True
 
+    def set_commit_style(self, name: str, style: str) -> None:
+        if style not in ("conventional", "key"):
+            raise ConfigError(f'the commit style is "conventional" or "key", not {style!r}')
+        if not any(r.name == name for r in self.repos):
+            raise ConfigError(f"no linked repo is called {name!r}")
+        self.repos = [replace(r, commits="" if style == "conventional" else style) if r.name == name else r for r in self.repos]
+
     def remove_repo(self, name: str) -> bool:
         before = len(self.repos)
         self.repos = [r for r in self.repos if r.name != name.strip()]
@@ -298,7 +306,7 @@ class Config:
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
-            "repos": [{"name": r.name, "path": r.path, "remote": r.remote, "forge": r.forge, "host": r.host}
+            "repos": [{"name": r.name, "path": r.path, "remote": r.remote, "forge": r.forge, "host": r.host, "commits": r.commits}
                       for r in self.repos],
             "boards": [{"provider": b.provider, "ref": b.ref, "label": b.label} for b in self.boards],
             "model": asdict(self.model),
@@ -321,6 +329,8 @@ class Config:
         for r in data.get("repos", []):
             cfg.add_repo(r["name"], r["path"], r.get("remote", ""), forge=r.get("forge", ""),
                          host=r.get("host", ""))
+            if r.get("commits") == "key":
+                cfg.set_commit_style(r["name"], "key")
         for b in data.get("boards", []):
             cfg.add_board(b["provider"], b["ref"], b.get("label", ""))
         if "model" in data:
