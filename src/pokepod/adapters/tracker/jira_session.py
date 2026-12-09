@@ -44,7 +44,8 @@ Reply with ONLY one JSON object, no prose, in this shape:
   "sprints": [{{"id": "...", "board_id": "...", "name": "...", "state": "active", "goal": null, "start_date": unix_seconds_or_null, "end_date": unix_seconds_or_null, "complete_date": null}}],
   "tickets": [{{"key": "...", "project_key": "...", "jira_id": "...", "summary": "...", "description": "...", "acceptance": "", "issue_type": "...", "priority": "...", "points": null, "assignee_id": "...", "status": "...", "status_category": "...", "labels": [], "sprint_id": "...", "updated": unix_seconds, "assignee_name": "...", "links": [{{"type": "...", "direction": "inward|outward", "key": "...", "summary": "...", "status": "..."}}]}}],
   "comments": [{{"ticket_key": "...", "jira_comment_id": "...", "author": "...", "body": "...", "created": unix_seconds, "updated": unix_seconds_or_null}}]}}
-Use the sprint's own id from customfield_10020. Dates are Unix seconds."""
+Use the sprint's own id from customfield_10020. Dates are Unix seconds.
+Story points: Jira keeps them in a custom field whose id differs by site. Ask for customfield_10016 and customfield_10026 as well, and if the issue's field names show one called \"Story Points\" or \"Story point estimate\", use that one. Put its number in points (null when unset) and its id in a top-level \"points_field\"; \"\" when the site has none."""
 
 
 def _observe_prompt(keys: list[str]) -> str:

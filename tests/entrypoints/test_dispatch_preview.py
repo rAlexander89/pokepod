@@ -27,14 +27,13 @@ def ready(tmp_path):
 def test_the_ticket_shows_what_dispatch_will_send_above_everything_else(tmp_path):
     _, client = ready(tmp_path)
     page = client.get("/sprints/ticket/ABC-1").text
-    preview = page.split('id="dispatch-preview"')[1].split("</section>")[0]
+    preview = page.split('id="dispatch-preview"')[1].split('class="thero"')[0]
     assert page.index('id="dispatch-preview"') < page.index('class="thero"')
     for text in ("acme/app", "pp-ABC-1", "ABC-1: Add search", "Passed internal review and QA.", "Generated with",
                  "app.txt", "View the diff", "View the proposed PR", "CI has to confirm"):
         assert text in preview, text
-    banner = page.split('id="ticket-live"')[1].split('id="dispatch-preview"')[0]
-    assert "/sprints/ticket/ABC-1/proposed-pr" in banner and "/sprints/ticket/ABC-1/diff" in banner
-    assert "into main, under your name, titled: ABC-1: Add search. Pocket Pod does not merge it." in banner
+    assert "/sprints/ticket/ABC-1/proposed-pr" in preview and "/sprints/ticket/ABC-1/diff" in preview
+    assert "into main, under your name, titled: ABC-1: Add search. Pocket Pod does not merge it." in preview
     assert 'id="dispatch-preview"' not in client.get("/sprints/ticket/ABC-2").text
 
 

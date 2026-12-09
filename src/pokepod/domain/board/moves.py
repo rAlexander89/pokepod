@@ -28,6 +28,8 @@ ALLOWED_MOVES: frozenset[tuple[str, str | None, str]] = frozenset({
     (Role.PR_REVIEW, Stage.PR_OPEN, Stage.READY_FOR_QA),  # no performance review on this ticket
     (Role.PR_REVIEW, Stage.PR_IN_REVIEW, Stage.READY_FOR_QA),
     (Actor.HARNESS, Stage.PR_OPEN, Stage.READY_FOR_QA),
+    (Role.QA, Stage.QA_APPROVED, Stage.IN_DEV),  # a QA re-run the person asked for failed
+    (Role.QA, Stage.READY_TO_DISPATCH, Stage.IN_DEV),
     (Actor.HARNESS, Stage.IN_REFINEMENT, Stage.PLAN_REVIEW),  # intake skipped both planners: its note is the plan
     (Actor.HARNESS, Stage.IN_REFINEMENT, Stage.READY_FOR_DEV),  # the same, with plan approval off
     (Actor.HARNESS, Stage.BACKLOG, Stage.IN_REFINEMENT),

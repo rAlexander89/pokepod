@@ -62,6 +62,7 @@ class DiffViewModel(ViewModel):
     split_href: str = ""
     text_href: str = ""
     patch_href: str = ""
+    button: dict | None = None  # Dispatch, when the ticket is ready for it
 
     @classmethod
     def from_text(cls, key: str, text: str, mode: str = "unified", show: list[int] | None = None, label: str = "") -> "DiffViewModel":
@@ -100,4 +101,8 @@ class DiffViewModel(ViewModel):
             head = workspace.branch_head(key)
             text = workspace.diff_text(key)
         label = f"{branch_for(key)}" + (f" at commit {head[:10]}" if head else "") + ", against main"
-        return cls.from_text(key, text, mode, show, label)
+        page = cls.from_text(key, text, mode, show, label)
+        from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button, proposal_card
+        with container.session() as s:
+            page.button = dispatch_button(proposal_card(s, settings, key))
+        return page

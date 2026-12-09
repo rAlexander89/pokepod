@@ -15,6 +15,7 @@ from pokepod.entrypoints.web.viewmodels.board import (
 from pokepod.entrypoints.web.viewmodels.browser import browser_bundle, browser_file
 from pokepod.entrypoints.web.viewmodels.run_output import RunEventsViewModel, RunOutputViewModel, raw_lines
 from pokepod.entrypoints.web.viewmodels.pipeline import PipelineCommands
+from pokepod.entrypoints.web.viewmodels import rerun
 from pokepod.entrypoints.web.viewmodels.ticket import TicketViewModel
 
 
@@ -123,6 +124,11 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def answer_flag(key: str, answer: str = Form("")):
         TicketViewModel.answer(container, key, answer)
         return redirect(f"/sprints/ticket/{key}")
+
+    @app.post("/sprints/ticket/{key}/rerun/qa")
+    def rerun_qa(key: str, instruction: str = Form(""), commands: str = Form(""), confirm: str = Form("")):
+        notice = rerun.start(container, key, instruction, commands) if confirm == "yes" else "Not started: confirm it first."
+        return redirect(PipelineCommands(container).ticket_url(key, notice))
 
     @app.post("/sprints/ticket/{key}/perf-review")
     def set_perf_review(key: str, needed: str = Form("yes")):

@@ -77,3 +77,54 @@ def headline(reason: str | None, limit: int = 200) -> str:
     found = re.match(r"(.*?\bon top of [^:\n]+):\s", text)
     line = found.group(1) + "." if found else text.split("\n", 1)[0].strip()
     return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0] + "…"
+
+
+_SPAN = re.compile(r"`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?://[^\s)]+)\)")
+
+
+def _spans(line: str) -> list[tuple[str, str, str]]:
+    """(kind, text, link) pieces of one line: "text", "code", "bold" or "link"."""
+    out, at = [], 0
+    for m in _SPAN.finditer(line):
+        if m.start() > at:
+            out.append(("text", line[at:m.start()], ""))
+        out.append(("code", m[1], "") if m[1] else ("bold", m[2], "") if m[2] else ("link", m[3], m[4]))
+        at = m.end()
+    if at < len(line):
+        out.append(("text", line[at:], ""))
+    return out
+
+
+def markdown_blocks(text: str | None) -> list[dict]:
+    """The Markdown a pull request description uses (headings, lists, code, paragraphs) as data: {kind, lines}."""
+    blocks: list[dict] = []
+    code: list[str] | None = None
+    open_kind = ""
+
+    def add(kind: str, line) -> None:
+        nonlocal open_kind
+        if kind != open_kind or kind == "heading":
+            blocks.append({"kind": kind, "lines": []})
+        blocks[-1]["lines"].append(line)
+        open_kind = kind
+
+    for line in (text or "").replace("\r", "").split("\n"):
+        if code is not None:
+            if line.strip().startswith("```"):
+                blocks.append({"kind": "code", "lines": code})
+                code, open_kind = None, ""
+            else:
+                code.append(line)
+        elif line.strip().startswith("```"):
+            code = []
+        elif found := re.match(r"\s*#{1,6}\s+(.*)", line):
+            add("heading", _spans(found[1]))
+        elif found := re.match(r"\s*(?:[-*]|\d+\.)\s+(.*)", line):
+            add("list", _spans(found[1]))
+        elif not line.strip():
+            open_kind = ""
+        else:
+            add("paragraph", _spans(line))
+    if code is not None:
+        blocks.append({"kind": "code", "lines": code})
+    return blocks

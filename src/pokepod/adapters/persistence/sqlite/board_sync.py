@@ -228,6 +228,9 @@ def apply_payload(conn: sqlite3.Connection, data: dict, clock: Callable[[], floa
 
     try:
         with conn:
+            if "points_field" in data:  # whether Jira has story points at all, so the pages can say so
+                conn.execute("insert into meta (key, value) values ('jira_points_field', ?) "
+                             "on conflict(key) do update set value = excluded.value", (str(data["points_field"] or "none"),))
             active_before = {
                 r["key"] for r in conn.execute(
                     "select t.key from ticket t join sprint s on s.id = t.sprint_id "

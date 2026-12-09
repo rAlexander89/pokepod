@@ -37,5 +37,6 @@ def sync_prompt(jql: str = SYNC_JQL) -> str:
 Reply with ONLY one JSON object, no prose. It must match this JSON Schema:
 {json.dumps(SYNC_SCHEMA, indent=1)}
 Use the sprint's own id from customfield_10020. Dates are Unix seconds.
+Story points: Jira keeps them in a custom field whose id differs by site. Ask for customfield_10016 and customfield_10026 as well, and if the issue's field names show one called \"Story Points\" or \"Story point estimate\", use that one. Put its number in points (null when unset) and its id in a top-level \"points_field\"; \"\" when the site has none.
 If the Atlassian tools are not available to you, or Jira refuses the read, reply with ONLY
 {{"refused": "<one sentence saying why>"}} instead."""

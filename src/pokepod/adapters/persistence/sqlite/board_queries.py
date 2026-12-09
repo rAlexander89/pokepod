@@ -96,12 +96,13 @@ def counts(conn: sqlite3.Connection) -> dict:
 def _pipeline(row: sqlite3.Row) -> dict:
     return {"key": row["key"], "summary": row["summary"], "stage": row["stage"],
             "flags": json.loads(row["flags"] or "[]"), "sort_order": row["sort_order"],
-            "sprint_state": row["sprint_state"]}
+            "sprint_state": row["sprint_state"],
+            **{k: row[k] for k in ("priority", "points") if k in row.keys()}}
 
 
 def pipeline_rows(conn: sqlite3.Connection) -> list[dict]:
     return [_pipeline(r) for r in conn.execute(
-        """select t.key, t.summary, t.stage, t.flags, t.sort_order, s.state as sprint_state
+        """select t.key, t.summary, t.stage, t.flags, t.sort_order, s.state as sprint_state, t.priority, t.points
              from ticket t left join sprint s on s.id = t.sprint_id
             where t.removed_at is null and t.stage is not null""").fetchall()]
 
@@ -111,8 +112,10 @@ def sprint_rows(conn: sqlite3.Connection) -> list[dict]:
     out = []
     for s in conn.execute("select * from sprint order by coalesce(complete_date, end_date, start_date, 0) desc, id desc"):
         tickets = [{"key": t["key"], "stage": t["stage"], "summary": t["summary"], "jira_status": t["jira_status"],
+                    "priority": t["priority"], "points": t["points"],
                     "flags": json.loads(t["flags"] or "[]")} for t in conn.execute(
-            "select key, stage, summary, jira_status, flags from ticket where sprint_id = ? and removed_at is null order by key", (s["id"],))]
+            "select key, stage, summary, jira_status, flags, priority, points from ticket where sprint_id = ? and removed_at is null "
+            "order by key", (s["id"],))]
         out.append({"id": s["id"], "board_id": s["board_id"], "name": s["name"], "state": s["state"],
                     "start_date": s["start_date"], "goal": s["goal"],
                     "end_date": s["end_date"], "complete_date": s["complete_date"], "tickets": tickets})
@@ -207,6 +210,11 @@ class SqliteBoardQueries:
 
     def counts(self) -> dict:
         return counts(self._conn)
+
+    def has_points_field(self) -> bool:
+        """False only when a sync found no story points field in Jira."""
+        row = self._conn.execute("select value from meta where key = 'jira_points_field'").fetchone()
+        return row is None or row[0] != "none"
 
     def sprint_rows(self) -> list[dict]:
         return sprint_rows(self._conn)

@@ -1,0 +1,5 @@
+{# d: {key, label, confirm, why_not}. The one Dispatch form: the ticket, the proposed PR, the diff and the board card use it. #}
+<form method="post" action="/agents/publish/{{ d.key }}" class="dispatch-form" style="margin:0;display:inline" data-confirm-title="{{ d.label }}: {{ d.key }}?" data-confirm="{{ d.confirm }}" data-confirm-label="{{ d.label }}">
+  <input type="hidden" name="back" value="ticket">
+  <button class="primary"{% if d.why_not %} disabled aria-disabled="true" title="{{ d.why_not }}"{% endif %}>{{ d.label }}</button>
+</form>

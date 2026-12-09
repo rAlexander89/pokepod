@@ -36,6 +36,15 @@ class Plugin:
         host.provide("SprintManager", "jira", lambda: JiraSprints())
         host.provide("TrackerClient", "jira", lambda: JiraRest())
         sprints = JiraSprints()
+
+        def save(values):
+            if "points_field" in values:
+                sprints.save_points_field(values["points_field"])
+            kept = sprints.public_values()
+            unchanged = (not values.get("token") and values.get("site", "").rstrip("/") == kept["site"]
+                         and values.get("email", "") == kept["email"])
+            return "Saved." if unchanged else sprints.update(values)
+
         host.settings_box(
             "connection", "Jira connection",
             [api.SettingField("site", "Jira site", "url", "https://yourteam.atlassian.net"),
@@ -43,11 +52,14 @@ class Plugin:
              api.SettingField("token", "API token", "password", "API token",
                               help="Create one at id.atlassian.com/manage-profile/security/api-tokens. It is checked with "
                                    "Jira, kept in an owner-only file on this machine, and never shown again."),
+             api.SettingField("points_field", "Story points field", "text", "found at the next sync",
+                              help="The id of Jira's story points field, such as customfield_10016. Leave it empty and it "
+                                   "is found by name (Story Points or Story point estimate)."),
              api.SettingField("only_mine", "Only my tickets", "checkbox", readonly=True,
                               help="Pokepod reads and works only the tickets assigned to you. Every Jira read asks for "
                                    "assignee = currentUser(), so a teammate's ticket never reaches this machine. "
                                    "This is fixed in the alpha.")],
-            save=sprints.update, values=sprints.public_values, status=sprints.status,
+            save=save, values=sprints.public_values, status=sprints.status,
             help="pokepod reads your tickets and their sprints from Jira with this account.")
 
 

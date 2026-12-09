@@ -1,8 +1,9 @@
-{% from "_macros.html" import chip %}
+{% from "_macros.html" import chip, priority %}
 <article class="card clickable{% if t.running %} running{% endif %}" data-key="{{ t.key }}" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}'">
   {{ chip(t.chip_text, t.chip_owner, t.chip_state, title=t.stage_chip) }}
   <a href="/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="sum">{{ t.summary }}</a>
   <a href="/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="key">{{ t.key }}</a>
+  {% if t.priority or t.points is not none %}<div class="row chips">{% if t.priority %}{{ priority(t.priority) }}{% endif %}{% if t.points is not none %}{{ chip(('%g'|format(t.points)) ~ ' pts') }}{% endif %}</div>{% endif %}
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
   {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words|headline }}</div>{% endif %}
   {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
@@ -46,9 +47,9 @@
     </form>
     {% endif %}
     {% if t.can_publish %}
-    <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="{% if t.pr_url %}Update{% else %}Dispatch{% endif %} {{ t.key }}?" data-confirm="{% if t.pr_url %}This pushes the new commits on pp-{{ t.key }} to the pull request that is already open, and asks its reviewers to look again.{% else %}This pushes pp-{{ t.key }} and opens a pull request under your name: {{ t.summary }}.{% endif %} Pocket Pod does not merge it." data-confirm-label="{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}">
-      <button class="primary" {% if state.running %}disabled{% endif %}>{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}</button>
-    </form>
+    {% with d = {'key': t.key, 'label': 'Update PR' if t.pr_url else 'Dispatch PR',
+                 'confirm': ('This pushes the new commits on pp-' ~ t.key ~ ' to the pull request that is already open, and asks its reviewers to look again.' if t.pr_url else 'This pushes pp-' ~ t.key ~ ' and opens a pull request under your name: ' ~ t.summary ~ '.') ~ ' Pocket Pod does not merge it.',
+                 'why_not': 'Another action is running.' if state.running else ''} %}{% include "_dispatch_button.html" %}{% endwith %}
     {% endif %}
   </div>
 </article>

@@ -82,6 +82,8 @@ class CardViewModel(ViewModel):
     key: str = ""
     stage: str = ""
     summary: str = ""
+    priority: str | None = None
+    points: float | None = None
     flag_list: list = field(default_factory=list)
     idle: dict | None = None
     flag_reason: str = ""
@@ -238,7 +240,7 @@ class PipelineBoardViewModel(ViewModel):
                 by_stage.setdefault(r["stage"], []).append(CardViewModel(
                     running=stage_view.role_name(working) if working else "",
                     running_initials=_AGENT[working][1] if working in _AGENT else "",
-                    key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
+                    key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags, priority=r.get("priority"), points=r.get("points"),
                     idle=None if working else pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags

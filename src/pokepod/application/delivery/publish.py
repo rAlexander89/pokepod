@@ -122,7 +122,12 @@ class PublishService:
             stack_line = f"Stacked on {parent}: {parent_pr}\n\n" if parent_pr else ""
         title, body, words = self._text(key, ticket.summary, head, stack_line)
         approved = self._commands.approvals_at(key, head)
-        return {"key": key, "head": head, "repo": self._target.project, "hosted": self._target.hosted,
+        history = self._commands.history(key)
+        # approved once, but at a commit the branch has moved past
+        stale = {e.actor for e in history if e.kind == "approve" and e.detail != head} - approved
+        passed_note = self._commands.last_note(key, integration.NOTE)
+        return {"stale": sorted(stale), "pokerun_stale": bool(passed_note) and passed_note != integration.passed_note(head),
+                "remote": bool(self._workspace.remote_url()), "key": key, "head": head, "repo": self._target.project, "hosted": self._target.hosted,
                 "branch": branch_for(key), "base": base, "url": url, "title": title, "body": body, "words": words,
                 "approved": sorted(approved), "required": sorted(REQUIRED_APPROVALS),
                 "pokerun": self._commands.last_note(key, integration.NOTE) == integration.passed_note(head),

@@ -15,6 +15,8 @@ from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.execution import AgentRunner, PromptLibrary
 from pokepod.application.delivery import workflow
 from pokepod.application.ports.persistence import AgentRunRepository, UsageLog
+from pokepod.domain.delivery import rerun
+from pokepod.domain.execution import command_policy
 from pokepod.domain.delivery import intake
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import stack_parent
@@ -104,6 +106,13 @@ class AgentRunService:
             task += ("\n\nbrowser_check shows what this branch changes in the browser, before and after, with new errors. "
                      + ("Run it before approving a change that touches the front end: approve_ticket is refused without it."
                         if str(role) == "qa" else "Run it on a front-end change before you hand off."))
+        asked = rerun.pending(self._commands.history(key), str(role))
+        if asked:  # the person's instruction, and the commands they approved, for this one run
+            task = rerun.brief(asked) + task
+            commands = tuple(commands) + tuple(command_policy.Rule(c, True) for c in asked["commands"])
+            if asked["commands"] and tools and "run_command" not in tools:
+                tools += ("run_command",)
+            self._commands.record_note(key, "harness", rerun.TAKEN, f"{role}-{now}")
         skills = tuple(self._prompts.skills(role))
         if auto:  # the history says which runs the loop started; the run's folder name ties it to the run
             self._commands.record_note(key, "harness", "auto_start", f"{role}-{now}")

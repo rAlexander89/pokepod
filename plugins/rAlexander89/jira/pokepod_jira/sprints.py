@@ -118,6 +118,25 @@ class JiraSprints:
     def configured(self) -> bool:
         return all(self._credentials().get(k) for k in KEYS)
 
+    def _points_file(self) -> Path:
+        return credentials_path(self._env).with_name("jira-points-field")
+
+    def points_field(self) -> str:
+        """The id of this site's story points field, as set or as last found; "" when neither."""
+        try:
+            return self._env.get("JIRA_POINTS_FIELD") or self._points_file().read_text().strip()
+        except OSError:
+            return ""
+
+    def save_points_field(self, value: str) -> None:
+        value = value.strip()
+        if value and not re.fullmatch(r"customfield_\d+", value):
+            raise api.ContractError("the story points field looks like customfield_10016, or leave it empty to find it",
+                                    retryable=False)
+        path = self._points_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n")
+
     def save_credentials(self, site_url: str, email: str, token: str) -> None:
         site = site_url.strip().rstrip("/")
         email, token = email.strip(), token.strip()
@@ -142,7 +161,8 @@ class JiraSprints:
     def public_values(self) -> dict[str, str]:
         """The saved site and email, for the form. The token is never returned."""
         c = self._credentials()
-        return {"site": c.get("JIRA_BASE_URL", ""), "email": c.get("JIRA_EMAIL", ""), "only_mine": "yes"}
+        return {"site": c.get("JIRA_BASE_URL", ""), "email": c.get("JIRA_EMAIL", ""), "only_mine": "yes",
+                "points_field": self.points_field()}
 
     def status(self) -> str:
         c = self._credentials()
