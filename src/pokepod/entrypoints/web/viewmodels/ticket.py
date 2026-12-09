@@ -126,10 +126,15 @@ def _card(events: list[dict], runs: list[dict]) -> dict | None:
     run = Path(runs[0]["output_path"]).parent.name if runs and runs[0].get("output_path") else "none"
     report = ""
     if card["kind"] == "stuck" and card["who_fixes"] == "pokepod":
-        report = "https://github.com/rAlexander89/pokepod/issues/new?" + urlencode(
-            {"title": card["summary"], "body": f"An agent got stuck.\n\n{card['summary']}\n\nRun: {run}\n"})
+        report = "/report?" + urlencode({"what": f"An agent got stuck: {card['summary']}", "detail": f"Run: {run}"})
     return {**card, "label": flag_card.LABELS[card["kind"]], "fixer": flag_card.FIXERS.get(card["who_fixes"], ""),
             "report": report}
+
+
+def _report_link(summary: str, detail: str) -> str:
+    """The Report a problem page with this problem filled in. The ticket's key is not in it, and the text was hidden
+    of tokens already; the person reads and edits it there before anything goes to GitHub."""
+    return "/report?" + urlencode({"what": summary, "detail": detail[-1500:]})
 
 
 def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: str) -> list[dict]:
@@ -147,13 +152,15 @@ def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: s
         summary = headline(role_words(text))
         if said and (summary.rstrip(".…") in said or said in summary):
             continue
-        found.append({"summary": summary, "full": role_words(text), "notice": n["id"], "failed_run": False})
+        found.append({"summary": summary, "full": role_words(text), "notice": n["id"], "failed_run": False,
+                      "report": _report_link(summary, role_words(text))})
     last = runs[0] if runs else None
     if last and (last["exit_code"] != 0 or last["timed_out"]) and f"{last['role']} run" not in sources:
         how = "ran past its time limit" if last["timed_out"] else f"failed (exit {last['exit_code']})"
-        found.append({"summary": f"The {stage_view.agent_name(last['role'])} run {how}.",
-                      "full": _tail(last["output_path"].replace("output.jsonl", "stderr.log")), "notice": None,
-                      "failed_run": True})
+        tail = _tail(last["output_path"].replace("output.jsonl", "stderr.log"))
+        summary = f"The {stage_view.agent_name(last['role'])} run {how}."
+        found.append({"summary": summary, "full": tail, "notice": None, "failed_run": True,
+                      "report": _report_link(summary, tail)})
     return found
 
 

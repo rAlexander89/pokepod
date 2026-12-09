@@ -222,7 +222,7 @@
         <a href="/runs" class="{% if sec == 'activity' and not path.startswith('/usage') %}on{% endif %}">{{ icon('activity') }}Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
       </nav>
       <div class="sidecard">{% block sidecard %}{% endblock %}</div>
-      <nav class="nav foot" aria-label="Settings"><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
+      <nav class="nav foot" aria-label="Settings and help"><a href="/report" class="{% if path.startswith('/report') %}on{% endif %}">{{ icon('flag') }}Report a problem</a><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
     </aside>
     <div class="work"><main>
       {% if sec == 'activity' and not path.startswith('/usage') %}

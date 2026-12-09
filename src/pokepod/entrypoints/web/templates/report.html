@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Report a problem{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Report a problem</h1>
+<p class="muted">Tell the Pocket Pod project about something that went wrong. Nothing is sent from here: you get the text of a GitHub issue to read, change, and submit yourself.
+<a href="{{ issues_url }}" target="_blank" rel="noopener">See existing issues first</a>{% if back %} · <a href="{{ back }}">Back</a>{% endif %}</p></div></div>
+
+<form method="get" action="/report" class="panel" style="display:grid;gap:12px">
+  {% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  <label><b>What happened</b><br><textarea name="what" rows="3" style="width:100%" required>{{ what }}</textarea></label>
+  <label><b>What did you expect?</b> <span class="muted">(optional)</span><br><textarea name="expected" rows="2" style="width:100%">{{ expected }}</textarea></label>
+  <label><b>Details</b> <span class="muted">(optional: an error message or log. Cut anything private.)</span><br><textarea name="detail" rows="6" style="width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px">{{ detail }}</textarea></label>
+  <div><button type="submit">Preview the issue</button></div>
+</form>
+
+{% if issue.ready %}
+<h2>The issue, as it will open</h2>
+<div class="panel">
+  <p style="margin-top:0"><b>This will be a public issue on github.com/rAlexander89/pokepod, under your GitHub account.</b> Emails, home folder names and passwords in links are already taken out, but that is not a promise: read all of it and remove anything private before you submit. Your tickets, comments and code are not added.</p>
+  <p><b>Title:</b> {{ issue.title }}</p>
+  <pre tabindex="0" style="white-space:pre-wrap;max-height:420px;overflow:auto">{{ issue.body }}</pre>
+  {% if issue.cut %}<p class="muted">The details were too long for a link, so the link carries only the end of them. The full text is above: copy it into the issue if you want all of it.</p>{% endif %}
+  <p style="margin-bottom:0"><a class="btn" href="{{ issue.url }}" target="_blank" rel="noopener">Open it on GitHub</a>
+  <span class="muted" style="font-size:12px;margin-left:8px">GitHub asks you to sign in, and shows the text again before you submit.</span></p>
+</div>
+{% endif %}
+{% endblock %}

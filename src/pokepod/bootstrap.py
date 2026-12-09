@@ -804,6 +804,11 @@ class Container:
             except Exception:
                 pass  # silent, as all of sharing is; with sharing off the id is not used
 
+    def install_facts(self) -> tuple[str, dict[str, str]]:
+        """This install's version and its loaded plugins' versions, for a problem report. Nothing about the person."""
+        from pokepod.adapters.config.lock import core_version
+        return core_version(), {name: str(getattr(m, "version", "")) for name, m in self.plugins.manifests.items()}
+
     def share_evals(self) -> int:
         """Share the eval results not yet shared, because the person asked just now. Raises EvalError, saying why, if it fails."""
         s = self.settings()

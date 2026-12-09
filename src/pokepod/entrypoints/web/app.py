@@ -197,6 +197,8 @@ def create_app(
     mount_settings(app, container)
     from pokepod.entrypoints.web.evals_views import mount_evals
     mount_evals(app, container)
+    from pokepod.entrypoints.web.report_views import mount_report
+    mount_report(app, container)
     from pokepod.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)
