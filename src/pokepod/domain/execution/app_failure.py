@@ -6,13 +6,39 @@ from __future__ import annotations
 class AppStartFailure(RuntimeError):
     """`state` is "exited", "asking" (it wanted an answer), "silent" (running, no output) or "slow"."""
 
-    def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str):
+    def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str, ask: str = ""):
         super().__init__(message)
-        self.command, self.state, self.exit_code, self.tail = command, state, exit_code, tail
+        self.command, self.state, self.exit_code, self.tail, self.ask = command, state, exit_code, tail, ask
 
 
 SUMMARIES = {"asking": "The app's start command is asking a question, so it could not start.",
              "exited": "The app's start command exited, so QA could not open the app.",
              "silent": "The app's start command ran but printed nothing and never listened.",
-             "slow": "The app's start command ran but never answered in time."}
+             "slow": "The app's start command ran but never answered in time.",
+             "broken": "The app starts, but its pages do not render."}
 ASK = "Set the app command and URL for this repo"
+
+
+class AppChoiceNeeded(RuntimeError):
+    """The changes reach several apps and the person has not said which one to test."""
+
+    def __init__(self, selection: dict):
+        super().__init__(selection["reason"])
+        self.selection = selection
+
+
+class NoAppToTest(RuntimeError):
+    """There is nothing to look at in a browser: no app is affected, or the app is marked cannot-be-tested-locally."""
+
+    def __init__(self, selection: dict, why: str):
+        super().__init__(why)
+        self.selection = selection
+
+
+class AppLoginMissing(ValueError):
+    """The app's test account is not available: the variable it names is not set. Names the setting, never a value."""
+
+    def __init__(self, app: str, names: list[str]):
+        super().__init__(f"the sign-in account for app {app} is not set: set the environment variable"
+                         f"{'s' if len(names) > 1 else ''} {', '.join(names)}, or change the names in Settings > Apps")
+        self.app, self.names = app, names

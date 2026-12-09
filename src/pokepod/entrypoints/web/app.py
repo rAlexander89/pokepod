@@ -192,6 +192,7 @@ def create_app(
     app.state.notices = container.notices()  # every page shows the open count from this port
     app.state.freshness = container.freshness
     app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
+    app.state.apps_to_set_up = container.apps_to_set_up  # and says so, once, when a repo's apps are not set up
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings
     mount_settings(app, container)
@@ -199,6 +200,8 @@ def create_app(
     mount_evals(app, container)
     from pokepod.entrypoints.web.report_views import mount_report
     mount_report(app, container)
+    from pokepod.entrypoints.web.apps_views import mount_apps
+    mount_apps(app, container)
     from pokepod.entrypoints.web.memory_views import mount_memory
     mount_memory(app, container)
     from pokepod.entrypoints.web.agents_views import mount_agents

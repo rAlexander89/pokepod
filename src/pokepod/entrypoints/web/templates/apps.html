@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Apps{% endblock %}
+{% macro app_form(a, replacing='', open=false) %}
+<form method="post" action="/settings/apps/save" class="panel" style="display:grid;gap:8px;max-width:900px;margin:0 0 12px">
+  <input type="hidden" name="replacing" value="{{ replacing }}">
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <label style="flex:1;min-width:140px"><b>Name</b><br><input name="name" value="{{ a.name }}" style="width:100%;box-sizing:border-box" required></label>
+    <label style="flex:2;min-width:200px"><b>Folder in the repo</b> <span class="muted">(empty: the repo root)</span><br><input name="root" value="{{ a.root }}" placeholder="apps/web" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <label><b>Start command</b> <span class="muted">({port} is replaced)</span><br><input name="command" value="{{ a.command }}" placeholder="pnpm --filter web run dev --port {port}" style="width:100%;box-sizing:border-box"></label>
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <label style="flex:1;min-width:200px"><b>Address</b> <span class="muted">(only if the command has no {port})</span><br><input name="url" value="{{ a.url }}" placeholder="http://127.0.0.1:3000" style="width:100%;box-sizing:border-box"></label>
+    <label style="flex:1;min-width:200px"><b>Where the feature lives</b> <span class="muted">(a route; also checked)</span><br><input name="route" value="{{ a.route }}" placeholder="/calculators" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <label style="flex:1;min-width:200px"><b>Sign-in email: variable name</b><br><input name="email_env" value="{{ a.email_env }}" placeholder="LINK_TEST_EMAIL" style="width:100%;box-sizing:border-box"></label>
+    <label style="flex:1;min-width:200px"><b>Sign-in password: variable name</b><br><input name="password_env" value="{{ a.password_env }}" placeholder="LINK_TEST_PASSWORD" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <p class="muted" style="margin:0;font-size:12px">These are the names of environment variables on this machine. The account itself is never stored or shown here.</p>
+  <label><b>Notes for agents</b> <span class="muted">(how to run it, where the feature is, what fails)</span><br><textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">{{ a.notes }}</textarea></label>
+  <fieldset style="border:0;padding:0;margin:0"><b>It takes</b>
+    {% for n in needs %}<label style="margin-left:10px"><input type="checkbox" name="needs" value="{{ n }}" {% if n in a.needs %}checked{% endif %}> {{ {'cloud': 'cloud credentials', 'login': 'a login', 'database': 'a database'}[n] }}</label>{% endfor %}
+  </fieldset>
+  <label><input type="checkbox" name="untestable" value="yes" {% if a.untestable %}checked{% endif %}> <b>Cannot be tested locally.</b> QA skips the browser check for it, without a flag, and says so on the ticket.</label>
+  <label><span class="muted">Why</span> <input name="reason" value="{{ a.reason }}" style="width:100%;box-sizing:border-box"></label>
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <button class="primary">Save</button>
+    <button formaction="/settings/apps/try">Try it</button>
+    {% if replacing %}<button formaction="/settings/apps/remove" name="name" value="{{ replacing }}">Remove</button>{% endif %}
+  </div>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div><h1>Apps</h1>
+<p class="muted">A repo can hold several apps. Pokepod picks the one a ticket is about from the files it changes, so QA opens the right app. Try an app to see Pokepod start it the way agents will, fetch its pages and say what is missing. <a href="/settings#project">Back to Settings</a></p></div></div>
+{% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+{% if not repo %}
+<div class="panel"><p style="margin:0">No repo is linked yet. Link one on <a href="/links">Links</a>, then come back.</p></div>
+{% else %}
+{% if needs_setup %}
+<div class="panel" id="set-up" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Set up your apps.</b> This repo holds several apps and no command is set, so Pokepod would start one guess for every ticket. Add the apps below, try each, and save.</p>
+<form method="post" action="/settings/apps/skip" style="margin:0"><button>Not now</button></form></div>
+{% endif %}
+{% if tried and tried.result %}
+<div class="panel" id="result" style="max-width:900px;margin:0 0 14px">
+  {% if tried.result.ok %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} answered and rendered.</b> <code>{{ tried.command }}</code></p>
+  {% if tried.result.picture %}<img src="{{ tried.result.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% else %}<p class="muted">No screenshot: no browser could be started here.</p>{% endif %}
+  {% else %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} did not work.</b> <code>{{ tried.command }}</code></p>
+  <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ tried.result.message }}</pre>
+  {% if tried.result.needs %}
+  <form method="post" action="/settings/apps/save" style="margin:0 0 6px">
+    <input type="hidden" name="replacing" value="{{ tried.replacing }}">
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    <input type="hidden" name="needs" value="{{ tried.result.needs }}"><input type="hidden" name="untestable" value="yes"><input type="hidden" name="reason" value="needs {{ 'cloud credentials' if tried.result.needs == 'cloud' else 'a login' }}">
+    <button>Mark it cannot be tested locally</button> <span class="muted" style="font-size:12px">QA then skips it without a flag.</span>
+  </form>
+  {% endif %}{% endif %}
+</div>
+{% endif %}
+
+<h2>Apps agents may start</h2>
+{% if apps %}{% for a in apps %}
+<details {% if loop.first and apps|length == 1 %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b>
+  <span class="muted">{{ a.root or 'repo root' }}</span>
+  {% if a.untestable %}{{ chip('cannot be tested locally', state='warn') }}{% endif %}
+  {% for n in a.needs %}{{ chip('needs ' ~ n, state='neutral') }}{% endfor %}
+  {% if not registered %}<span class="muted" style="font-size:12px">the one command a repo always had</span>{% endif %}</summary>
+  {{ app_form(a, replacing=a.name) }}
+</details>
+{% endfor %}{% else %}<p class="muted">No app is set up. Add one below, or let QA skip browser checks.</p>{% endif %}
+
+{% if found %}
+<h2>Found in {{ repo }}</h2>
+<p class="muted" style="max-width:900px">Plain local web servers Pokepod found. Check each, try it, and save the ones that are apps.</p>
+{% for a in found %}<details style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }} · <code>{{ a.command }}</code></span></summary>{{ app_form(a) }}</details>{% endfor %}
+{% endif %}
+
+<h2>Add an app</h2>
+<details style="max-width:900px"><summary style="cursor:pointer">Add one by hand</summary>{{ app_form({'name':'','root':'','command':'','url':'','route':'','notes':'','email_env':'','password_env':'','needs':[],'untestable':false,'reason':''}) }}</details>
+{% endif %}
+{% endblock %}

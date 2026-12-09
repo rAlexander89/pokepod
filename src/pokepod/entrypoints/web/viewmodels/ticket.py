@@ -21,6 +21,7 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
+from pokepod.domain.workspace import app_registry
 from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button
 from pokepod.entrypoints.web.viewmodels.rerun import rerun_control
 from pokepod.entrypoints.web.viewmodels.reply import reply_box
@@ -83,6 +84,25 @@ def full_comment(event: dict, comments: list[dict]) -> str:
     kept = event.get("detail") or ""
     same = [c for c in comments if c["author"] == event["actor"] and c["created_at"] == event["at"] and c["body"]]
     return next((c["body"] for c in same if c["body"].startswith(kept)), kept)
+
+
+def _keep_what_was_said_about_apps(container, card: dict, text: str) -> None:
+    """An answer to a question about an app is kept for the next run: the app chosen for a package is remembered, and what
+    was said about running an app becomes a note on it. Nothing here widens what any agent may do."""
+    if card.get("action") == "choose_app" and text in (card.get("options") or []):
+        container.remember_app_choice(card.get("package", ""), text)
+    elif card.get("action") in ("set_app", "set_app_login") and card.get("app"):
+        container.add_app_note(card["app"], text)
+
+
+def _app_note(s, key: str) -> dict:
+    """What the run recorded about which app it chose for this ticket and why, or {}."""
+    try:
+        raw = s.tickets.last_note(key, app_registry.NOTE)
+        found = json.loads(raw) if raw else {}
+    except (ValueError, TypeError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _hidden(text: str) -> str:
@@ -236,6 +256,7 @@ class TicketViewModel(ViewModel):
     pokerun: dict | None = None  # the PokeRun plan and its result, from QA approved onwards
     browser: dict | None = None  # the last browser check: before and after, and the errors
     browser_off: bool = False  # the person turned browser checks off for this repo
+    app_choice: dict = field(default_factory=dict)  # which app QA chose for this ticket and why, from the run's record
     status: dict = field(default_factory=dict)  # the one status line, and the Run button
     other: str | None = None
     chips: list = field(default_factory=list)  # [{text, world, href?}]: each says whose status it is
@@ -361,7 +382,7 @@ class TicketViewModel(ViewModel):
                 plan=plan, approved=approved, prediction=prediction, status=status, other=None, plan_view=plan_view,
                 plan_missing=before_dev and not everything["comments"],
                 chips=ticket_chips(t, stage, pr_url, s, key, waits=bool(tried and tried["waits"])), org_pr=bool(pr_url),
-                pokerun=tried, browser=seen, browser_off=container.browser_checks_off(),
+                pokerun=tried, browser=seen, browser_off=container.browser_checks_off(), app_choice=_app_note(s, key),
                 mapping={"stage": stage_view.STAGE_INFO.get(stage, (stage or "unmapped",))[0], "expected": expected,
                          "jira": t["jira_status"], "differs": bool(expected and expected != t["jira_status"])},
                 history_filter=history.lower(), history_sources=[(n, c) for n, c in counts.items()], history_note=fallback,
@@ -475,6 +496,8 @@ class TicketViewModel(ViewModel):
             for flag in [f for f in ticket.flags if f not in own] or list(ticket.flags):
                 s.tickets.clear_flag(key, flag, "user")
             left = s.tickets.get(key).flags
+            card = (asked[-1].get("card") or {}) if asked else {}
+        _keep_what_was_said_about_apps(container, card, text)
         said = f"Answer sent. Your own {', '.join(left)} flag is still on." if left else "Answer sent. The agent reads it on its next run."
         return said + (SAVED if saved else "")
 

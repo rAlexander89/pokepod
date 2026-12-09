@@ -66,6 +66,7 @@
 <div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds these in your repo; type only to change one. They run on this machine as you.</p>
+  <p style="margin:8px 0 0"><a href="/settings/apps">Apps</a> <span class="muted">for a repo with several apps: QA opens the one a ticket changes.</span></p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="{{ project.runs or 'npm test, pytest, make test' }}">

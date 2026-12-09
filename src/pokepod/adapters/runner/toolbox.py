@@ -18,12 +18,13 @@ from pathlib import Path
 
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
-from pokepod.adapters.env import app_start, local_app
+from pokepod.adapters.env import app_probe, app_start, local_app
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
+from pokepod.domain.execution.app_failure import AppLoginMissing
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
 
@@ -248,6 +249,9 @@ class AppSettings:
     runner_secret_host: str = ""  # the dev deploy's hostname, nothing else
     screens_dir: str = ""  # where screenshot_page saves PNGs; a new temp folder when empty
     install_cmd: str = ""  # "" finds one in the checkout
+    app_name: str = ""  # the registry app this session runs ("" for the one command a repo always had)
+    email_env: str = ""  # the NAMES of the variables that hold this app's test account; the values are never stored
+    password_env: str = ""
 
 
 class LocalAppSession:
@@ -291,10 +295,7 @@ class LocalAppSession:
                              "the branch")
         self.stop_app()
         out = Path(out_dir) if out_dir else Path(tempfile.mkdtemp(prefix="pokepod-browser-"))
-        try:
-            secrets = (self._password(),)
-        except (ValueError, OSError):
-            secrets = ()
+        secrets = self._login_secrets()
 
         def make_app(checkout: Path) -> "LocalAppSession":
             session = LocalAppSession(replace(s, worktree=checkout))
@@ -374,6 +375,14 @@ class LocalAppSession:
         except app_start.StartFailure:
             self.stop_app()
             raise
+        seen = app_probe.render_check(url, "", app_start.tail(self._log_path))
+        # A page that asks for a sign-in is a working app (QA signs in with bot_login); an error page is not.
+        if seen is not None and not seen["ok"] and seen["cause"] != "login":
+            self.stop_app()
+            raise app_start.StartFailure(
+                f"the app answered at {url}, but / came back as HTTP {seen['status']}.\n{seen['ask']}\n"
+                f"The page said: {seen['page'][:400]}", command=cmd, state="broken", exit_code=None,
+                tail=app_start.tail(self._log_path), ask=seen["ask"])
         if fixed:
             self._external = url  # the tools fetch and screenshot this address
         return {"url": url, "log": self._log_path}
@@ -591,9 +600,9 @@ class LocalAppSession:
 
         return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self._bot_jar), NoRedirect)
 
-    def _form(self, path: str, form: dict) -> tuple[int, str]:
+    def _form(self, path: str, form: dict, base: str = "") -> tuple[int, str]:
         data = urllib.parse.urlencode(form).encode()
-        target = self._s.bot_app.rstrip("/") + path
+        target = (base or self._s.bot_app).rstrip("/") + path
         req = urllib.request.Request(target, data=data, method="POST", headers=self._headers(target))
         try:
             with self._opener().open(req, timeout=20) as resp:
@@ -601,8 +610,30 @@ class LocalAppSession:
         except urllib.error.HTTPError as e:
             return e.code, e.headers.get("Location", "")
 
+    def _account(self) -> tuple[str, str] | None:
+        """(email, password) of the account this app's settings name by environment variable, or None when they name none.
+        A name that is not set in the environment is reported by name; no value is ever stored or logged."""
+        s = self._s
+        if not (s.email_env or s.password_env):
+            return None
+        names = [n for n in (s.email_env, s.password_env) if n]
+        missing = [n for n in names if not os.environ.get(n)]
+        if missing or len(names) < 2:
+            raise AppLoginMissing(s.app_name or "default", missing or ["(both names)"])
+        return os.environ[s.email_env], os.environ[s.password_env]
+
+    def _login_secrets(self) -> tuple[str, ...]:
+        try:
+            account = self._account()
+            return (account[1],) if account else (self._password(),)
+        except (ValueError, OSError):
+            return ()
+
     def bot_login(self) -> dict:
         s = self._s
+        account = self._account()
+        if account:
+            return self._login_with(account)
         if not s.bot_email:
             raise ValueError("this run has no bot account")
         status, location = self._form("/login", {"email": s.bot_email, "password": self._password()})
@@ -618,6 +649,14 @@ class LocalAppSession:
         except urllib.error.HTTPError as e:
             raise PermissionError(f"logged in, but the session check failed (HTTP {e.code})")
         return {"logged_in": True, "email": s.bot_email}
+
+    def _login_with(self, account: tuple[str, str]) -> dict:
+        """Sign in to the app this session started, with the account its settings name."""
+        base = self._base_url()
+        status, location = self._form("/login", {"email": account[0], "password": account[1]}, base=base)
+        if status >= 400 or location.startswith("/login"):
+            raise PermissionError(f"login failed for the {self._s.app_name or 'default'} app's account (HTTP {status})")
+        return {"logged_in": True}
 
     def bot_logout(self) -> dict:
         status, _ = self._form("/logout", {})

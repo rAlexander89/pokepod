@@ -1,0 +1,41 @@
+"""The Apps page: the apps in the repo, what each takes to run, and trying one the way agents will start it."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from pokepod.domain.workspace import app_registry
+from pokepod.entrypoints.web.viewmodels.app_setup import picture
+from pokepod.entrypoints.web.viewmodels.base import ViewModel
+
+
+@dataclass
+class AppsViewModel(ViewModel):
+    template = "apps.html"
+    active = "settings"
+    repo: str = ""
+    apps: list = field(default_factory=list)
+    found: list = field(default_factory=list)  # apps in the repo that are not set up yet
+    registered: bool = False  # false: the one command a repo always had, shown as the app "default"
+    needs_setup: bool = False
+    tried: dict = field(default_factory=dict)  # the app that was tried, as the form held it, plus `result`
+    message: str = ""
+    needs: tuple = app_registry.NEEDS
+
+    @classmethod
+    def load(cls, container, tried: dict | None = None, message: str = "") -> "AppsViewModel":
+        view = container.apps_view()
+        shown = dict(tried or {})
+        if shown.get("result"):
+            shown["result"] = {**shown["result"], "picture": picture(shown["result"].get("screenshot", ""))}
+        return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
+                   needs_setup=view["needs_setup"], tried=shown, message=message)
+
+
+def entry(form) -> dict:
+    """An app as the form held it. Account fields are the NAMES of variables; the checks are in app_registry.app."""
+    return {"name": str(form.get("name", "")).strip(), "root": form.get("root", ""), "command": form.get("command", ""),
+            "url": form.get("url", ""), "route": form.get("route", ""), "notes": form.get("notes", ""),
+            "email_env": form.get("email_env", ""), "password_env": form.get("password_env", ""),
+            "needs": [n for n in form.getlist("needs") if n in app_registry.NEEDS] if hasattr(form, "getlist") else [],
+            "untestable": form.get("untestable") == "yes", "reason": form.get("reason", "")}

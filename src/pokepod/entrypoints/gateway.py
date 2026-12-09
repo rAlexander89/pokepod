@@ -28,9 +28,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from pokepod.application.execution.app_router import AppRouter
 from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, RunTools
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import worklog
+from pokepod.domain.workspace import app_registry
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
@@ -162,6 +164,10 @@ TOOLS: list[dict[str, Any]] = [
                      "path": {"type": "string"}, "selector": {"type": "string"}, "value": {"type": "string"},
                      "key": {"type": "string"}, "name": {"type": "string"}}}}}}]}},
          "viewports": {"type": "array", "items": {"type": "string", "enum": ["desktop", "tablet", "mobile", "narrow"]}}}}},
+    {"name": "describe_app", "description": "Which app of this repo the ticket's changes belong to, why, how it starts, how to "
+     "sign in to it (by the names of its settings, never the account), where the feature lives, and notes people saved. "
+     "Call it before start_app or browser_check.",
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "stop_app", "description": "Stop the app started by start_app.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "bot_login", "description": "Log in to the local app as this run's bot account. The password is read here and never returned.",
@@ -256,6 +262,13 @@ class Scope:
         self.app_cmd = env.get("POKEPOD_APP_CMD", "")  # the project's own command to start its app; "{port}" is replaced
         self.app_port = int(env.get("POKEPOD_APP_PORT") or 0)  # the port this run's app gets, when a base port is set
         self.app_url = env.get("POKEPOD_APP_URL", "")  # an app already running; used instead of starting one
+        try:  # the repo's apps and what people saved about them; empty: the one command a repo always had
+            state = json.loads(env.get("POKEPOD_APPS") or "{}")
+        except ValueError:
+            state = {}
+        self.apps = app_registry.parse(state.get("apps")) if isinstance(state, dict) else []
+        self.app_answers = dict(state.get("answers") or {}) if isinstance(state, dict) else {}
+        self.app_notes = dict(state.get("notes") or {}) if isinstance(state, dict) else {}
         self.bot_email = env.get("POKEPOD_BOT_EMAIL", "")  # this run's app account
         self.bot_credentials = Path(env["POKEPOD_BOT_CREDENTIALS"]) if env.get("POKEPOD_BOT_CREDENTIALS") else None
         self.bot_app = env.get("POKEPOD_BOT_APP", "http://127.0.0.1:3002")  # the local app; bots sign in through its login form
@@ -278,7 +291,8 @@ class Scope:
             browser = {}
         self.browser = BrowserScope(
             run_dir=env.get("POKEPOD_RUN_DIR", ""), base_root=str(browser.get("base_root", "")),
-            app_configured=bool(self.app_cmd) and (self.tools is None or "browser_check" in self.tools),
+            app_configured=bool(self.app_cmd or any(a["command"] or a["url"] for a in self.apps))
+            and (self.tools is None or "browser_check" in self.tools),
             globs=tuple(browser.get("globs") or ()),
             threshold=browser.get("threshold"), large=browser.get("large"))
         if not self.role or not self.key:
@@ -299,11 +313,37 @@ class Gateway:
                                                     home=scope.command_home, protected=protected, install_cmd=install_cmd,
                                                     build_cmd=tuple(build_commands(agents.build_cmd)),
                                                     commit_style=self._container.commit_style(scope.worktree))
-        self._app = self._container.app_session(
-            role=scope.role, worktree=scope.worktree, app_cmd=scope.app_cmd, app_url=scope.app_url, app_port=scope.app_port,
-            install_cmd=install_cmd,
-            bot_email=scope.bot_email, bot_credentials=scope.bot_credentials, bot_app=scope.bot_app,
-            runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host)
+        def session(app_cmd: str, app_url: str, **more):
+            return self._container.app_session(
+                role=scope.role, worktree=scope.worktree, app_cmd=app_cmd, app_url=app_url, app_port=scope.app_port,
+                install_cmd=install_cmd, bot_email=scope.bot_email, bot_credentials=scope.bot_credentials,
+                bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host, **more)
+
+        if scope.apps:
+            packages = {}
+
+            def workspace() -> dict:
+                if not packages and scope.worktree is not None:
+                    packages.update(self._container.workspace_packages(scope.worktree))
+                return packages
+
+            self._app = AppRouter(
+                apps=scope.apps, answers=scope.app_answers, notes=scope.app_notes, changed=lambda: self._toolbox.changed_files(),
+                text=self._ticket_text, packages=workspace,
+                make=lambda a: session(a["command"], a["url"], app_name=a["name"], email_env=a["email_env"],
+                                       password_env=a["password_env"]))
+        else:  # the one command a repo always had
+            self._app = session(scope.app_cmd, scope.app_url)
+
+    def _ticket_text(self) -> str:
+        """The ticket's title and description, for choosing between apps the changes reach."""
+        try:
+            with self._container.session() as s:
+                detail = s.queries.ticket_detail(self.scope.key) or {}
+            t = detail.get("ticket") or {}
+            return f"{t.get('title', '')}\n{t.get('description', '')}"
+        except Exception:
+            return ""
 
     def _run(self, call):
         """Call a tool with this run's scope on a fresh board session."""
@@ -458,6 +498,9 @@ class Gateway:
 
     def screenshot_page(self, args: dict) -> dict:
         return self._run(lambda t: t.screenshot_page(args["path"], args.get("viewports")))
+
+    def describe_app(self, _args: dict) -> dict:
+        return self._run(lambda t: t.describe_app())
 
     def stop_app(self, _args: dict) -> dict:
         return self._run(lambda t: t.stop_app())

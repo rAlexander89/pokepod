@@ -40,7 +40,7 @@ def candidates(names, read: Callable[[str], str], listdir: Callable[[str], list[
     found: list[dict] = []
     if "package.json" in have:
         found += _node("package.json", read("package.json"), manager, root=True)
-    for rel in _workspaces(have, read, listdir):
+    for rel in workspace_roots(have, read, listdir):
         found += _node(f"{rel}/package.json", read(f"{rel}/package.json"), manager, root=False, rel=rel)
     found += _makefile(have, read)
     if any(c in have for c in _COMPOSE):
@@ -96,7 +96,7 @@ def _node_command(manager: str, script: str, body: str, package: str) -> str:
     return f"{run} {flags}".strip()
 
 
-def _workspaces(have: set, read: Callable[[str], str], listdir: Callable[[str], list[str]]) -> list[str]:
+def workspace_roots(have: set, read: Callable[[str], str], listdir: Callable[[str], list[str]]) -> list[str]:
     patterns: list[str] = []
     try:
         declared = json.loads(read("package.json")).get("workspaces", []) if "package.json" in have else []

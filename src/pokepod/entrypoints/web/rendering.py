@@ -38,7 +38,8 @@ def _shared_context(request: Request) -> dict:
     open_now = notices.open_notices() if notices is not None else []
     unanswered = getattr(request.app.state, "telemetry_unanswered", None)
     freshness = getattr(request.app.state, "freshness", None)
-    return {"alerts_sig": alerts_signature(open_now), "freshness": freshness, "open_notice_count": len(open_now), "toast_notices": [with_link(n) for n in open_now if not n.get("seen_at")], "tab_badges": badge_counts(request.app),
+    apps_unset = getattr(request.app.state, "apps_to_set_up", None)
+    return {"ask_apps": bool(apps_unset and apps_unset()), "alerts_sig": alerts_signature(open_now), "freshness": freshness, "open_notice_count": len(open_now), "toast_notices": [with_link(n) for n in open_now if not n.get("seen_at")], "tab_badges": badge_counts(request.app),
             "ask_telemetry": bool(unanswered and unanswered())}
 
 

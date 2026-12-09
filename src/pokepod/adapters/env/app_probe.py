@@ -12,15 +12,49 @@ import shlex
 import signal
 import socket
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from pokepod.adapters.env import app_start
+from pokepod.domain.workspace import app_render
 
 
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # a redirect to a sign-in page is an answer to read, not a page to follow
+
+
+def fetch(url: str):
+    """(status, first part of the body, Location) of one page, redirects not followed; None when nothing came back."""
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(url, timeout=10) as r:
+            return r.status, r.read(4000).decode("utf-8", "replace"), r.headers.get("Location", "")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(4000).decode("utf-8", "replace"), e.headers.get("Location", "")
+    except Exception:
+        return None
+
+
+def render_check(address: str, route: str, log_text: str, get=fetch) -> dict | None:
+    """Fetch the home page and the route the feature lives at; the first that is not a page is the failure. None when
+    the pages could not be fetched at all (that proves nothing)."""
+    for path in dict.fromkeys(["/", route if route.startswith("/") else ""]):
+        if not path:
+            continue
+        got = get(address + path)
+        if got is None:
+            return None
+        verdict = app_render.classify(got[0], got[1], log_text, got[2])
+        if not verdict["ok"]:
+            return {**verdict, "path": path, "status": got[0], "page": got[1][:600]}
+    return {"ok": True, "cause": "", "needs": "", "ask": ""}
 
 
 def screenshot(url: str, out: Path) -> str:
@@ -41,7 +75,7 @@ def screenshot(url: str, out: Path) -> str:
 
 
 def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoot=screenshot,
-          start=app_start) -> dict:
+          start=app_start, route: str = "", get=fetch) -> dict:
     """{ok, url, command, message, tail, screenshot, state}. With no `{port}` in the command and an address given, that
     address is the one waited for. Nothing is left running."""
     command = command.strip()
@@ -63,9 +97,16 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoo
     os.close(fd)
     try:
         start.wait_for(proc, address, command=command, log_path=log, timeout=timeout)
+        seen = render_check(address, route, start.tail(log), get)
+        if seen is not None and not seen["ok"]:  # it answered, but a page of it did not render
+            excerpt = seen["page"].strip()[:400]
+            return {"ok": False, "url": address, "command": command, "state": "broken", "cause": seen["cause"],
+                    "needs": seen["needs"], "tail": start.tail(log), "screenshot": "",
+                    "message": f"The app answered at {address}, but {seen['path']} came back as HTTP {seen['status']}.\n"
+                               f"{seen['ask']}" + (f"\nThe page said: {excerpt}" if excerpt else "")}
         shot = shoot(address, Path(tempfile.mkdtemp(prefix="pokepod-prove-")) / "app.png")
         return {"ok": True, "url": address, "command": command, "message": f"answered at {address}", "tail": start.tail(log),
-                "screenshot": shot, "state": "answered"}
+                "screenshot": shot, "state": "answered", "cause": "", "needs": ""}
     except app_start.StartFailure as e:
         return {"ok": False, "url": address, "command": command, "message": str(e), "tail": e.tail, "screenshot": "",
                 "state": e.state}

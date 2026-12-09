@@ -128,6 +128,8 @@ history.replaceState(null, '', location.pathname);
   {% endif %}
   {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}">Report this as a Pokepod issue</a>
     <div class="muted" style="font-size:12px;margin-top:4px">Shows you the text of a public GitHub issue first. Nothing is sent until you submit it there.</div></div>{% endif %}
+  {% if card.action == 'set_app_login' %}<div style="margin-top:8px"><a class="btn primary" href="/settings/apps">Set the sign-in account for {{ card.app }}</a>
+    <div class="muted" style="font-size:12px;margin-top:4px">Name the environment variables that hold the account on this machine. The account itself is never stored.</div></div>{% endif %}
   {% if card.action == 'set_app' %}
   <div id="app-commands" style="margin-top:8px">
     <b>Commands found in your repo</b> <span class="muted" style="font-size:12px">likeliest first. "Try it and save" starts it the way agents will, and saves it only if the app answers.</span>
@@ -149,7 +151,7 @@ history.replaceState(null, '', location.pathname);
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/app" style="margin:8px 0 0">
       <input type="hidden" name="skip" value="yes"><button>This repo has no app Pokepod can start: skip browser checks</button>
     </form>
-    <div style="margin-top:6px"><a href="/settings/app">More choices, and the address of an app you keep running</a></div>
+    <div style="margin-top:6px"><a href="/settings/app">More choices, and the address of an app you keep running</a> · <a href="/settings/apps">Apps: each app's account and what it needs, or mark one cannot be tested locally</a></div>
   </div>
   {% endif %}
   {% if card.options or card.action == 'move_done' %}
@@ -265,7 +267,7 @@ history.replaceState(null, '', location.pathname);
 {% endif %}
 
 {% if pokerun %}{% include "_pokerun.html" %}{% endif %}
-{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% endif %}
+{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% elif app_choice and app_choice.skipped %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">QA did not open an app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Change this</a></p>{% elif app_choice and app_choice.app %}<p class="muted" id="app-chosen" style="margin:0 0 14px;font-size:13px">QA tests the <b>{{ app_choice.app }}</b> app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Apps</a></p>{% endif %}
 
 {% if not ticket.flag_list and reply %}
 <details style="margin-bottom:12px">

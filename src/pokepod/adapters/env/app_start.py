@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,7 +84,7 @@ def wait_for(proc: subprocess.Popen, url: str, *, command: str, log_path: str, t
              clock=time.time, sleep=time.sleep, probe=None) -> None:
     """Return when `url` answers; raise StartFailure when the process exits first or the time runs out. The process is
     stopped on failure only by the caller. `settle` waits and asks again, for an address that must stay up."""
-    probe = probe or (lambda: urllib.request.urlopen(url + "/", timeout=2).close())
+    probe = probe or _answers(url)
     began = clock()
     deadline = began + timeout
     last_size, last_change = -1, began
@@ -104,6 +105,16 @@ def wait_for(proc: subprocess.Popen, url: str, *, command: str, log_path: str, t
             sleep(0.5)
     raise explain(command, exit_code=proc.poll(), log_path=log_path, waited=clock() - began, url=url,
                   quiet_for=clock() - last_change)
+
+
+def _answers(url: str):
+    """Any HTTP reply means the server is up, even a 500: whether the page renders is a separate question (app_probe)."""
+    def ask() -> None:
+        try:
+            urllib.request.urlopen(url + "/", timeout=2).close()
+        except urllib.error.HTTPError:
+            return
+    return ask
 
 
 def _size(path: str) -> int:

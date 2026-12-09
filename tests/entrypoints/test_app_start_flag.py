@@ -40,7 +40,7 @@ def test_start_app_says_why_and_asks_the_person_to_set_the_app_command(board, tm
     assert error and "Enter a stage name:" in text and "asking for input" in text and "needs-human" in text
     [f] = open_flag(board)
     card = f["card"]
-    assert card["kind"] == "stuck" and card["who_fixes"] == "repo" and card["action"] == "set_app"
+    assert card["kind"] == "stuck" and card["who_fixes"] == "person" and card["action"] == "set_app"
     assert card["ask"] == "Set the app command and URL for this repo"
     assert "Enter a stage name:" in card["detail"] and "asking a question" in card["summary"]
 

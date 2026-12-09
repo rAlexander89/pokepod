@@ -29,6 +29,10 @@ class Settings:
     install_cmd: str = ""  # for the PokeRun's checkout; "" when there is nothing to install
     app_cmd: str = ""
     app_url: str = ""
+    apps: tuple = ()  # the repo's apps (dicts, see domain/workspace/app_registry.py); () means app_cmd and app_url are the one
+    app_answers: tuple = ()  # (package, app) pairs: which app the person chose for changes in a shared package
+    app_notes: tuple = ()  # (app, notes) pairs saved from what people did to run it
+    app_accounts: object = None  # reads the variables the apps name for their test accounts, when called; never shown
     regression_url: str = ""
     model: str = ""
     claude_code_access: bool = False

@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -27,7 +27,7 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_candidates
+from pokepod.domain.workspace import app_candidates, app_registry
 from pokepod.adapters.env.app_probe import prove as prove_app_command
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
@@ -682,6 +682,25 @@ def _app_command(c) -> str:
     return "" if c.agents.app_url else _guessed_app(c)
 
 
+def _account_variables(apps) -> dict[str, str]:
+    """The variables the apps' settings name for their test accounts, with the values the person has set, so the gateway
+    process can read them. Only those names; the values go to the gateway's environment and nowhere else."""
+    names = {n for a in apps for n in (a.get("email_env"), a.get("password_env")) if n}
+    return {n: os.environ[n] for n in sorted(names) if os.environ.get(n)}
+
+
+def _apps(c) -> list[dict]:
+    """The apps agents may start: the registry, or what one typed command and address (or the guess) always meant."""
+    saved = app_registry.parse(c.agents.apps)
+    if saved:
+        return saved
+    typed = c.agents.app_cmd.strip()
+    if typed == find_tests.OFF:
+        return app_registry.legacy(typed, "")
+    command = _app_command(c)
+    return [app_registry.app(app_registry.DEFAULT, command=command, url=c.agents.app_url)] if command or c.agents.app_url else []
+
+
 def _guessed_app(c) -> str:
     """The command Pokepod would start the app with when nobody typed one: the likeliest plain local web server found in
     the repo. Never a script that needs credentials or starts a whole stack: that is the person's to choose."""
@@ -878,12 +897,93 @@ class Container:
         found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
         return {**base, "repo": repo, "candidates": found}
 
-    def prove_app(self, command: str, url: str = "") -> dict:
+    # --- the repo's apps (issue 94) ---------------------------------------------------------
+
+    def apps_view(self) -> dict:
+        """For the Apps page: the apps agents may start, apps found in the repo that are not registered yet, and whether
+        the person should be asked to set them up."""
+        c = self.config()
+        have = _apps(c)
+        view = {"apps": have, "registered": bool(app_registry.parse(c.agents.apps)), "found": [], "repo": "",
+                "skipped": c.agents.apps_skipped, "needs_setup": self.apps_to_set_up()}
+        if c.repos:
+            repo = os.path.expanduser(c.repos[0].path)
+            names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
+            suggested = app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
+                                                       app_registry.packages(names, read, listdir))
+            known = {(a["root"], a["command"]) for a in have}
+            view["found"] = [a for a in suggested if (a["root"], a["command"]) not in known and a["name"] not in {x["name"] for x in have}]
+            view["repo"] = repo
+        return view
+
+    @staticmethod
+    def workspace_packages(path) -> dict:
+        """The workspace packages of the checkout at `path` and what each depends on, for choosing an app by what changed."""
+        repo = os.path.expanduser(str(path))
+        return app_registry.packages(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+
+    def apps_to_set_up(self) -> bool:
+        """True when the repo holds several plain apps and nobody has set up the apps or typed one command: the case where
+        guessing one command for the whole repo picks the wrong app."""
+        c = self.config()
+        if c.agents.apps_skipped or app_registry.parse(c.agents.apps) or c.agents.app_cmd.strip() or c.agents.app_url.strip():
+            return False
+        if not c.repos:
+            return False
+        repo = os.path.expanduser(c.repos[0].path)
+        names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
+        found = app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
+                                               app_registry.packages(names, read, listdir))
+        return len(found) >= 2
+
+    def upsert_app(self, entry: dict, replacing: str = "") -> None:
+        """Add or replace one app in the registry. The first save starts the registry from what runs today, so nothing that
+        worked stops working."""
+        checked = app_registry.app(**{k: entry.get(k, "" if k not in ("needs",) else ()) for k in
+                                      ("name", "root", "command", "url", "needs", "email_env", "password_env", "route",
+                                       "notes", "reason")}, untestable=bool(entry.get("untestable")))
+        c = self.config()
+        current = [a for a in _apps(c) if a["name"] not in (checked["name"], replacing)]
+        c.agents = replace(c.agents, apps=[*current, checked], apps_skipped=False)
+        self.save_config(c)
+
+    def remove_app(self, name: str) -> None:
+        c = self.config()
+        kept = [a for a in _apps(c) if a["name"] != name]
+        c.agents = replace(c.agents, apps=kept)
+        self.save_config(c)
+
+    def skip_apps_setup(self) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, apps_skipped=True)
+        self.save_config(c)
+
+    def add_app_note(self, app: str, text: str) -> None:
+        """Save what a person said about running an app, so the next run starts with it. Short, and never a secret."""
+        text = " ".join(str(text).split())[:400]
+        if not text or app not in {a["name"] for a in _apps(self.config())}:
+            return
+        c = self.config()
+        notes = {k: list(v) for k, v in dict(c.agents.app_notes).items()}
+        if text not in notes.get(app, []):
+            notes[app] = [*notes.get(app, []), text][-8:]
+        c.agents = replace(c.agents, app_notes=notes)
+        self.save_config(c)
+
+    def remember_app_choice(self, package: str, app: str) -> None:
+        """Keep the person's answer to "which app for changes in this package", so it is asked once."""
+        if app not in {a["name"] for a in _apps(self.config())} or not package:
+            return
+        c = self.config()
+        c.agents = replace(c.agents, app_answers={**dict(c.agents.app_answers), package: app})
+        self.save_config(c)
+
+    def prove_app(self, command: str, url: str = "", route: str = "") -> dict:
         """Start the command once, the way agents will, and say whether the app answered. A command that answered may then
         be saved with save_app; nothing is saved here."""
         c = self.config()
         repo = c.repos[0].path if c.repos else "."
-        result = prove_app_command(command, repo=repo, url=url)
+        result = prove_app_command(command, repo=repo, url=url, route=route)
         if result["ok"]:
             self._app_proven.add((command.strip(), url.strip()))
         return result
@@ -906,6 +1006,14 @@ class Container:
     def check_saved_app(self) -> dict | None:
         """Start the saved app command again, or None when none is saved (or checks are off). For `pokepod doctor`."""
         c = self.config()
+        registered = [a for a in app_registry.parse(c.agents.apps) if a["command"] and not a["untestable"]]
+        if registered and c.repos:  # each saved app has to start and render, and the first that does not is reported
+            last = None
+            for a in registered:
+                last = prove_app_command(a["command"], repo=c.repos[0].path, url=a["url"], shoot=lambda *_: "", route=a["route"])
+                if not last["ok"]:
+                    return {**last, "message": f"{a['name']}: {last['message']}"}
+            return last
         typed = c.agents.app_cmd.strip()
         if not typed or typed == find_tests.OFF or not c.repos:
             return None
@@ -1156,6 +1264,9 @@ class Container:
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
+            apps=tuple(_apps(c)), app_answers=tuple(sorted(dict(c.agents.app_answers).items())),
+            app_notes=tuple((k, tuple(map(str, v))) for k, v in sorted(dict(c.agents.app_notes).items())),
+            app_accounts=lambda apps=tuple(_apps(c)): _account_variables(apps),
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             intake=c.agents.intake is True,
