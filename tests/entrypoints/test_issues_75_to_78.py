@@ -69,7 +69,7 @@ def test_the_ticket_page_reads_header_checks_unverified_text_then_decision(tmp_p
     page = client.get("/sprints/ticket/ABC-1").text
     order = [page.index(f'class="{name}"') for name in ("dp-header", "dp-checks", "dp-unverified", "dp-text", "dp-decision")]
     assert order == sorted(order)
-    section = page.split('id="dispatch-preview"')[1].split('class="thero"')[0]
+    section = page.split('id="dispatch-preview"')[1].split('class="cols"')[0]
     assert "QA: stale" in section and "<strong>search</strong>" in section and "The build:" in section
     assert section.count('action="/agents/publish/ABC-1"') == 2
 
@@ -153,7 +153,7 @@ def test_a_passing_re_run_replaces_the_gap_and_a_failing_one_sends_it_back(tmp_p
         s.conn.commit()
         s.tickets.record_note("ABC-1", "user", rerun.REQUEST, rerun.encode("qa", "build it", ["dotnet build"]))
         s.tickets.record_note("ABC-1", "qa", "command", "exit 0 in 3.0s | dotnet build")
-    page = client.get("/sprints/ticket/ABC-1").text.split('id="dispatch-preview"')[1].split('class="thero"')[0]
+    page = client.get("/sprints/ticket/ABC-1").text.split('id="dispatch-preview"')[1].split('class="cols"')[0]
     assert "Checked by your re-run" in page and "The build:" not in page
     with container.session() as s:
         RunTools(role="qa", key="ABC-1", commands=s.tickets, queries=s.queries, toolbox=None, app=None).request_changes("build failed")

@@ -32,7 +32,7 @@ def test_the_answer_box_comes_first_and_the_failure_is_said_once(tmp_path):
     assert body.index('id="needs-you"') < body.index("Send answer and clear flag")
     assert 'id="live-output"' not in body or body.index('id="needs-you"') < body.index('id="live-output"')
     assert "\x1b" not in page and "[31m" not in page
-    live = page.split('id="ticket-live"')[1].split('class="thero"')[0]
+    live = page.split('id="ticket-live"')[1].split('id="needs-wrap"')[0]
     assert "pnpm test" not in live and 'href="#needs-you"' in live and "<button" not in live
     assert page.count(">Clear flag without answering</button>") == 1 and "Show full output" in page and "Re-run PokeRun" in page
     assert page.count(">Send this ticket back</summary>") == 1
@@ -85,3 +85,16 @@ def test_the_flag_s_own_notice_is_not_said_twice(tmp_path):
     container.notices().raise_notice("error", "PokeRun", REASON, ticket="ABC-1", stage="qa_approved")
     panel = client.get("/sprints/ticket/ABC-1").text.split('id="needs-you"')[1].split("</section>")[0]
     assert panel.count("`pnpm test` exited 1 with ABC-1 on top of main alone.") == 1
+
+
+def test_the_page_reads_title_then_what_is_asked_then_the_record(tmp_path):
+    container, client = flagged(tmp_path)
+    with container.session() as s:
+        s.tickets.add_comment("ABC-1", "dev", "older note")
+        s.tickets.add_comment("ABC-1", "qa", "newer note")
+    page = client.get("/sprints/ticket/ABC-1").text
+    assert page.index('class="thero"') < page.index('id="needs-you"') < page.index('class="cols"') < page.index('id="tokens"')
+    comments = page.split('id="comments"')[1]
+    assert comments.index("newer note") < comments.index("older note")
+    inside = page.split('class="cols"')[0] and page.split("<main", 1)[1].split("</main>")[0]
+    assert 'id="tokens"' in inside and inside.count("<div") == inside.count("</div>")  # nothing falls out of the page
