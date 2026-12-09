@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from pokepod.domain.execution.app_failure import AppStartFailure
 from pokepod.adapters.browser.capture import LOOPBACK, SCALE, CheckTimeout, capture, shot_names
 from pokepod.adapters.browser.diff import CanvasDiff
 from pokepod.domain.execution import browser_report as report_rules
@@ -132,6 +133,8 @@ class BrowserCheck:
             report.update(status="unavailable", message=str(e))
         except Exception as e:
             report.update(status="failed", message=f"{e}" or type(e).__name__)
+            if isinstance(e, AppStartFailure):  # the branch's own app would not start: the person must fix the command
+                report["app_start"] = {"command": e.command, "state": e.state, "exit_code": e.exit_code, "tail": e.tail}
         finally:
             if close is not None:
                 try:

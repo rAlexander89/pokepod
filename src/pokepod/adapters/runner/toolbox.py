@@ -18,7 +18,7 @@ from pathlib import Path
 
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
-from pokepod.adapters.env import local_app
+from pokepod.adapters.env import app_start, local_app
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
@@ -362,34 +362,24 @@ class LocalAppSession:
                 time.sleep(2)
         log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
         self._log_path = log_path
-        env = os.environ if fixed else {**os.environ, "PORT": str(port)}
-        self._app = subprocess.Popen(shlex.split(cmd), cwd=s.worktree, start_new_session=True, env=env,
-                                     stdout=log_fd, stderr=subprocess.STDOUT)
+        env = app_start.environment(port=None if fixed else port)
+        self._app = app_start.launch(shlex.split(cmd), cwd=s.worktree, env=env, log_fd=log_fd)
         os.close(log_fd)
         self._port = None if fixed else port
         if not fixed:
             url = f"http://127.0.0.1:{port}"
-        deadline = time.time() + (300 if fixed else 60)  # make go builds and starts four services
-        while time.time() < deadline:
-            if self._app.poll() is not None:
-                raise RuntimeError(f"the app exited during startup (code {self._app.returncode})\n{self._log_tail()}")
-            try:
-                urllib.request.urlopen(url + "/", timeout=2).close()
-                if fixed:
-                    time.sleep(3)  # it must still answer a few seconds later, not just once
-                    urllib.request.urlopen(url + "/", timeout=5).close()
-                    self._external = url  # the tools fetch and screenshot this address
-                return {"url": url, "log": self._log_path}
-            except Exception:
-                time.sleep(0.5)
-        self.stop_app()
-        raise RuntimeError(f"the app did not answer at {url} in time\n{self._log_tail()}")
+        try:  # make go builds and starts four services, so a fixed address gets longer
+            app_start.wait_for(self._app, url, command=cmd, log_path=self._log_path, timeout=300 if fixed else 60,
+                               settle=3.0 if fixed else 0.0)
+        except app_start.StartFailure:
+            self.stop_app()
+            raise
+        if fixed:
+            self._external = url  # the tools fetch and screenshot this address
+        return {"url": url, "log": self._log_path}
 
     def _log_tail(self) -> str:
-        try:
-            return Path(self._log_path).read_text(errors="replace")[-1500:]
-        except OSError:
-            return ""
+        return app_start.tail(self._log_path)
 
     def _base_url(self) -> str:
         if self._external is not None:

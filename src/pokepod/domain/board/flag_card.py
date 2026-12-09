@@ -12,7 +12,7 @@ LABELS = {"question": "Decision needed", "stuck": "Stuck", "unsafe": "Needs appr
 FIXERS = {"agent": "The agent can fix this when it runs again.",
           "pokepod": "This is a problem in Pokepod, not something you decide. Its maintainer can fix it.",
           "repo": "The repo's owner can fix this (its setup, its rules or its access)."}
-ACTIONS = ("move_done",)  # one-press answers Pokepod's own flags may offer
+ACTIONS = ("move_done", "set_app")  # one-press answers Pokepod's own flags may offer
 SUMMARY_MAX = 200
 
 
