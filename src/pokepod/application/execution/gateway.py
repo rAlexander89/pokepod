@@ -116,7 +116,7 @@ class RunTools:
         self._commands.record_note(self.key, self.role, kind, worklog.encode(data))
 
     def record_plan(self, steps) -> dict:
-        data = worklog.plan(steps)
+        data = {**worklog.plan(steps), "by": str(self.role)}
         self._record(("staff", "product", "intake"), worklog.PLAN, data)
         return {"recorded": len(data["steps"])}
 

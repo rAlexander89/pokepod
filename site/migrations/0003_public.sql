@@ -19,3 +19,24 @@ create table snapshot_part (
     body  text not null,
     primary key (name, build, part)
 );
+
+-- For reading by hand: one row per agent per record, and one per kind of work per record. The column names say who each
+-- number came from.
+create view telemetry_agents as
+select t.id, t.received_day, t.outcome,
+       json_extract(a.value, '$.agent') as agent,
+       json_extract(a.value, '$.runs') as runs,
+       json_extract(a.value, '$.tokens') as tokens
+from telemetry t, json_each(t.payload, '$.work.agents') a;
+
+create view telemetry_steps as
+select t.id, t.received_day, t.outcome,
+       json_extract(t.payload, '$.work.plan_by') as plan_by,
+       json_extract(k.value, '$.kind') as kind,
+       json_extract(k.value, '$.planner_planned') as planner_planned,
+       json_extract(k.value, '$.dev_done') as dev_done,
+       json_extract(k.value, '$.dev_changed') as dev_changed,
+       json_extract(k.value, '$.dev_not_needed') as dev_not_needed,
+       json_extract(k.value, '$.dev_added') as dev_added,
+       json_extract(k.value, '$.review_not_needed') as review_not_needed
+from telemetry t, json_each(t.payload, '$.work.kinds') k;

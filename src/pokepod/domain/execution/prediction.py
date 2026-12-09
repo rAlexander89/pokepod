@@ -166,9 +166,14 @@ SAMPLE_ROW = {
     "difference": 56000, "difference_pct": 47.5,
 }
 SAMPLE_WORK = {
-    "kinds": [{"kind": "logic", "planned": 2, "done": 1, "changed": 1, "not_needed": 0, "added": 0, "judged_not_needed": 0},
-              {"kind": "investigation", "planned": 1, "done": 0, "changed": 0, "not_needed": 1, "added": 0,
-               "judged_not_needed": 1}],
-    "verdict": "too_big", "qa": {"checks": 2, "passed": 2, "failed": 0, "not_run": 0, "verdict": "useful"},
-    "agent_tokens": {"qa_planner": 9000, "qa": 41000, "work_review": 12000},
+    "plan_by": "staff",
+    "kinds": [{"kind": "logic", "planner_planned": 2, "dev_done": 1, "dev_changed": 1, "dev_not_needed": 0, "dev_added": 0,
+               "review_not_needed": 0},
+              {"kind": "investigation", "planner_planned": 1, "dev_done": 0, "dev_changed": 0, "dev_not_needed": 1,
+               "dev_added": 0, "review_not_needed": 1}],
+    "review_verdict": "too_big",
+    "qa": {"planner_checks": 2, "qa_passed": 2, "qa_failed": 0, "qa_not_run": 0, "review_verdict": "useful"},
+    "agents": [{"agent": "product", "runs": 1, "tokens": 14000}, {"agent": "staff", "runs": 1, "tokens": 29000},
+               {"agent": "dev", "runs": 2, "tokens": 174000}, {"agent": "qa_planner", "runs": 1, "tokens": 9000},
+               {"agent": "qa", "runs": 1, "tokens": 41000}, {"agent": "work_review", "runs": 1, "tokens": 12000}],
 }

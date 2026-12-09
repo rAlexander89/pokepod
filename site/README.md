@@ -30,6 +30,16 @@ npx wrangler d1 execute pokepod-telemetry --remote --command \
   "select nature, plan_model, count(*) n, avg(difference_percent) off from telemetry group by 1, 2"
 ```
 
+Two views split a record by who each number came from: `telemetry_agents` (runs and tokens per agent) and
+`telemetry_steps` (per kind of work: what the planner planned, what Dev did with it, what the work review rejected).
+
+```sh
+npx wrangler d1 execute pokepod-telemetry --remote --command \
+  "select agent, count(*) records, sum(tokens) tokens from telemetry_agents group by 1 order by 3 desc"
+npx wrangler d1 execute pokepod-telemetry --remote --command \
+  "select kind, sum(planner_planned) planned, sum(dev_not_needed) dev_skipped, sum(review_not_needed) review_rejected from telemetry_steps group by 1"
+```
+
 ## The contract
 
 `worker/payload.ts` accepts exactly what `telemetry_payload` builds in `src/pokepod/domain/execution/prediction.py`.

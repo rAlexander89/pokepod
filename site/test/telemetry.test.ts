@@ -207,7 +207,8 @@ test("only records their sender chose to list can be read back", async () => {
 test("a record with free text where counts go is refused", async () => {
   const db = database();
   const work = sample.work.work;
-  for (const bad of [{ ...work, note: "hello" }, { ...work, verdict: "my customer" },
+  for (const bad of [{ ...work, note: "hello" }, { ...work, review_verdict: "my customer" },
+    { ...work, agents: [{ agent: "acme", runs: 1, tokens: 1 }] },
     { ...work, kinds: [{ ...work.kinds[0], kind: "secret" }] }, { ...work, kinds: [work.kinds[0], work.kinds[0]] }]) {
     assert.equal((await send(db, { ...sample.work, work: bad })).status, 400);
   }
@@ -250,4 +251,14 @@ test("the list holds the latest hundred, newest first, and a month's file holds 
   const month = (await file.json()) as Listed;
   assert.equal(month.records.length, 1201);
   assert.equal(month.truncated, false);
+});
+
+test("by hand, every number can be read with the agent it came from", async () => {
+  const db = database();
+  assert.equal((await send(db, sample.work)).status, 204);
+  const staff = db.sqlite.prepare("select runs, tokens from telemetry_agents where agent = 'staff'").get();
+  assert.deepEqual({ ...staff }, { runs: 1, tokens: 29000 });
+  const looked = db.sqlite.prepare(
+    "select plan_by, planner_planned, dev_not_needed, review_not_needed from telemetry_steps where kind = 'investigation'").get();
+  assert.deepEqual({ ...looked }, { plan_by: "staff", planner_planned: 1, dev_not_needed: 1, review_not_needed: 1 });
 });

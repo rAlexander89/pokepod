@@ -30,9 +30,6 @@ def _by_sprint(runs: list, names: dict[str, str]) -> list:
     return out
 
 
-PLANNING_ROLES = ("intake", "product", "staff")
-
-
 def work_numbers(s, runs: list) -> dict | None:
     """Plan against work across every ticket that recorded one, with what planning, QA planning and review cost."""
     records = [worklog.latest(s.tickets.history(r["key"])) for r in s.queries.pipeline_rows()]
@@ -40,7 +37,7 @@ def work_numbers(s, runs: list) -> dict | None:
     if not any(r for r in records):
         return None
     used = {name: total([r for r in runs if str(r.role) in roles]) for name, roles in (
-        ("Planning", PLANNING_ROLES), ("Dev", ("dev",)), ("QA planner", ("qa_planner",)), ("QA", ("qa",)),
+        ("Intake", ("intake",)), ("Product", ("product",)), ("Staff", ("staff",)), ("Dev", ("dev",)), ("QA planner", ("qa_planner",)), ("QA", ("qa",)),
         ("Work review", ("retro",)))}
     everything = total(runs)
     spent = everything.total_input + everything.output

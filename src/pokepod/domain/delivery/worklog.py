@@ -170,19 +170,31 @@ def brief(role: str, history, runs=()) -> str:
     return ""
 
 
-def public(found: dict, agent_tokens: dict | None = None) -> dict:
+# the agents a shared record may name, and the order they work in
+SHARED_AGENTS = ("intake", "product", "staff", "estimator", "dev", "pr_review", "perf_review", "performance", "qa_planner",
+                 "qa", "pr_agent", "work_review", "triage")
+PLANNERS = ("intake", "product", "staff")
+# a count's name in a shared record starts with who it came from
+SHARED_COUNTS = {"planner_planned": "planned", "dev_done": "done", "dev_changed": "changed", "dev_not_needed": "not_needed",
+                 "dev_added": "added", "review_not_needed": "judged_not_needed"}
+
+
+def public(found: dict, used: dict | None = None) -> dict:
     """What may be shared about one ticket's records: counts, and words from the lists above. No `what`, `why`, `how`,
-    file name or note is read."""
+    file name or note is read. `used` is {agent: (runs, tokens)}."""
     totals = summarize([found])
     judged = found.get(REVIEW) or {}
+    by = (found.get(PLAN) or {}).get("by")
     qa = totals["qa"]
     return {
-        "kinds": [{"kind": c["id"], **{k: c[k] for k in ("planned", "done", "changed", "not_needed", "added",
-                                                       "judged_not_needed")}} for c in totals["categories"]],
-        "verdict": judged.get("verdict") if judged.get("verdict") in VERDICTS else None,
-        "qa": {**{k: qa[k] for k in ("checks", "passed", "failed", "not_run")},
-               "verdict": judged.get("qa_plan") if judged.get("qa_plan") in QA_VERDICTS else "none"},
-        "agent_tokens": {name: int((agent_tokens or {}).get(name, 0)) for name in ("qa_planner", "qa", "work_review")},
+        "plan_by": by if by in PLANNERS else None,
+        "kinds": [{"kind": c["id"], **{name: c[key] for name, key in SHARED_COUNTS.items()}} for c in totals["categories"]],
+        "review_verdict": judged.get("verdict") if judged.get("verdict") in VERDICTS else None,
+        "qa": {"planner_checks": qa["checks"], "qa_passed": qa["passed"], "qa_failed": qa["failed"],
+               "qa_not_run": qa["not_run"],
+               "review_verdict": judged.get("qa_plan") if judged.get("qa_plan") in QA_VERDICTS else "none"},
+        "agents": [{"agent": name, "runs": int(used[name][0]), "tokens": int(used[name][1])}
+                   for name in SHARED_AGENTS if name in (used or {})],
     }
 
 

@@ -22,15 +22,14 @@ import Base from "../layouts/Base.astro";
         <button id="resume" type="button" hidden>Resume updates</button>
       </div>
       <div class="scroll" tabindex="0" role="region" aria-label="Records table" hidden id="box">
-        <table>
+        <table id="rows">
           <thead>
             <tr>
               <th scope="col">Received</th><th scope="col">Change</th><th scope="col">Outcome</th>
               <th scope="col" class="num">Predicted</th><th scope="col" class="num">Used</th>
-              <th scope="col">Plan steps</th><th scope="col">Review</th><th scope="col">QA</th>
+              <th scope="col">Planner</th><th scope="col">Dev</th><th scope="col">QA</th><th scope="col">Work review</th>
             </tr>
           </thead>
-          <tbody id="rows"></tbody>
         </table>
       </div>
       <p id="empty" hidden>No public records yet. They appear here when someone who chose to share publicly finishes a ticket.</p>
@@ -44,8 +43,9 @@ import Base from "../layouts/Base.astro";
   type Record_ = {
     nature: string; area: string; outcome: string;
     predicted: { tokens: Tokens[] }; actual: { tokens: Tokens[] };
-    work?: { kinds: { planned: number; not_needed: number; added: number }[]; verdict: string | null;
-      qa: { checks: number; failed: number } };
+    work?: { plan_by: string | null; review_verdict: string | null;
+      kinds: { planner_planned: number; dev_not_needed: number; dev_added: number }[];
+      qa: { planner_checks: number; qa_failed: number }; agents: { agent: string; tokens: number }[] };
   };
   type Row = { id: number; day: string; record: Record_ };
 
@@ -75,20 +75,32 @@ import Base from "../layouts/Base.astro";
 
   function line({ id, day, record }: Row, fresh: boolean) {
     const tr = document.createElement("tr");
-    if (fresh) tr.className = "fresh";
     const work = record.work;
-    const total = (pick: "planned" | "not_needed" | "added") => work?.kinds.reduce((n, k) => n + k[pick], 0) ?? 0;
-    const planned = total("planned");
-    const steps = planned || total("added")
-      ? `${planned} planned, ${total("not_needed")} not needed, ${total("added")} added` : "none recorded";
-    const qa = work?.qa.checks ? `${work.qa.checks} checks, ${work.qa.failed} failed` : "no plan";
+    const total = (pick: "planner_planned" | "dev_not_needed" | "dev_added") =>
+      work?.kinds.reduce((n, k) => n + k[pick], 0) ?? 0;
+    const planned = total("planner_planned");
+    const plan = planned ? `${work?.plan_by ? words(work.plan_by) + ": " : ""}${planned} steps` : "none recorded";
+    const dev = planned || total("dev_added")
+      ? `${total("dev_not_needed")} not needed, ${total("dev_added")} added` : "none recorded";
+    const checks = work?.qa.planner_checks;
+    const qa = checks ? `${checks} checks, ${work.qa.qa_failed} failed` : "no plan";
+    const agents = work?.agents.map((a) => `${words(a.agent)} ${short.format(a.tokens)}`).join(", ") || "not recorded";
     const received = cell(new Date(day).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" }),
       "Received", "when");
     tr.append(
       received, cell(`${words(record.nature)}, ${words(record.area)}`, "Change"),
       cell(record.outcome, "Outcome"), cell(short.format(used(record.predicted.tokens)), "Predicted", "num"),
-      cell(short.format(used(record.actual.tokens)), "Used", "num"), cell(steps, "Plan steps"),
-      cell((work?.verdict && VERDICTS[work.verdict]) || "not reviewed", "Review"), cell(qa, "QA"));
+      cell(short.format(used(record.actual.tokens)), "Used", "num"), cell(plan, "Planner"), cell(dev, "Dev"), cell(qa, "QA"),
+      cell((work?.review_verdict && VERDICTS[work.review_verdict]) || "not reviewed", "Work review"));
+    // one body per record: its numbers, what each agent used, and the full record when opened
+    const body = document.createElement("tbody");
+    if (fresh) body.className = "fresh";
+    const spent = document.createElement("tr");
+    spent.className = "agents";
+    const told = cell(agents, "Tokens by agent");
+    told.colSpan = 9;
+    spent.append(told);
+    body.append(tr, spent);
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = "Full record";
@@ -98,34 +110,30 @@ import Base from "../layouts/Base.astro";
     button.addEventListener("click", () => {
       const open = button.getAttribute("aria-expanded") === "true";
       button.setAttribute("aria-expanded", String(!open));
-      if (open) return tr.nextElementSibling?.remove();
+      if (open) return body.querySelector(".detail")?.remove();
       const detail = document.createElement("tr");
       detail.className = "detail";
       const td = document.createElement("td");
-      td.colSpan = 8;
+      td.colSpan = 9;
       const pre = document.createElement("pre");
       pre.textContent = JSON.stringify(record, null, 2);
       td.append(pre);
       detail.append(td);
-      tr.after(detail);
+      body.append(detail);
     });
     received.append(button);
-    return tr;
+    return body;
   }
 
   function show(records: Row[]) {
     const arrived = records.filter((r) => !seen.has(r.id));
-    const body = byId("rows");
+    const table = byId("rows") as HTMLTableElement;
     // oldest of the new ones first, each put on top, so the newest ends up first
     for (const row of [...arrived].reverse()) {
       seen.add(row.id);
-      body.prepend(line(row, !first));
+      table.tHead!.after(line(row, !first));
     }
-    while (body.querySelectorAll("tr:not(.detail)").length > 100) {
-      const last = body.lastElementChild!;
-      last.remove();
-      if (last.classList.contains("detail")) body.lastElementChild!.remove();
-    }
+    while (table.tBodies.length > 100) table.tBodies[table.tBodies.length - 1].remove();
     byId("box").hidden = seen.size === 0;
     byId("empty").hidden = seen.size > 0;
     first = false;
@@ -183,8 +191,11 @@ import Base from "../layouts/Base.astro";
   .data th, .data td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
   .data th { color: var(--muted); font-weight: 600; white-space: nowrap; }
   .data .num { text-align: right; }
-  .data tr:last-child td { border-bottom: 0; }
-  .data tr.fresh td { animation: arrived 2.4s cubic-bezier(.16, 1, .3, 1); }
+  .data tbody tr:not(:last-child) td { border-bottom: 0; }
+  .data tbody:last-child tr:last-child td { border-bottom: 0; }
+  .data .agents td { padding-top: 0; color: var(--muted); }
+  .data .agents td::before { content: attr(data-name) ": "; }
+  .data tbody.fresh td { animation: arrived 2.4s cubic-bezier(.16, 1, .3, 1); }
   .data pre { margin: 0; max-height: 340px; overflow: auto; font-size: .76rem; line-height: 1.55; }
   .data .when { white-space: nowrap; }
   .data .when button { display: block; margin-top: 4px; }
@@ -198,12 +209,13 @@ import Base from "../layouts/Base.astro";
   @media (max-width: 700px) {
     .data thead { display: none; }
     .data table, .data tbody, .data tr, .data td { display: block; width: 100%; }
-    .data tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    .data tbody { border-bottom: 1px solid var(--line); padding: 8px 0; }
     .data td { display: flex; justify-content: space-between; gap: 16px; border: 0; padding: 3px 14px; text-align: right; }
     .data td::before { content: attr(data-name); color: var(--muted); text-align: left; margin-right: auto; }
     .data .when button { display: inline-block; margin: 0; order: 1; }
-    .data .detail td { display: block; text-align: left; }
+    .data .detail td, .data .agents td { display: block; text-align: left; padding-top: 3px; }
     .data .detail td::before { content: none; }
+    .data .agents td::before { content: attr(data-name) ": "; }
   }
-  @media (prefers-reduced-motion: reduce) { .data tr.fresh td { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .data tbody.fresh td { animation: none; } }
 </style>

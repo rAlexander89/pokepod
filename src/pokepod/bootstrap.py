@@ -432,11 +432,14 @@ class Session:
         if (reviewing and row.get("outcome") == "merged" and (found.get(worklog.PLAN) or found.get(worklog.WORK))
                 and not found.get(worklog.REVIEW) and self._c.clock() - (row.get("closed_at") or 0) < 86400):
             return None
-        used = {"qa_planner": 0, "qa": 0, "work_review": 0}
-        names = {"qa_planner": "qa_planner", "qa": "qa", "retro": "work_review"}
+        used: dict[str, tuple[int, int]] = {}
         for run in self._c.usage_log().run_usage():
-            if run.key == row["ticket_key"] and str(run.role) in names and run.tokens:
-                used[names[str(run.role)]] += run.tokens.new_input + run.tokens.output + run.tokens.cache_write
+            if run.key != row["ticket_key"]:
+                continue
+            name = "work_review" if str(run.role) == "retro" else str(run.role)
+            runs, tokens = used.get(name, (0, 0))
+            spent = run.tokens.new_input + run.tokens.output + run.tokens.cache_write if run.tokens else 0
+            used[name] = (runs + 1, tokens + spent)
         return worklog.public(found, used)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:

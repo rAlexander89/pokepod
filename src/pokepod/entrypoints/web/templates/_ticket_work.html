@@ -6,6 +6,7 @@
   {% if review %}<div class="item"><b>{{ work_words.verdicts[review.verdict] }}</b> <span class="meta">review after merging</span>
     <div>{{ review.summary }}</div>
     {% for m in review.missed if m %}<div class="meta">Missed: {{ m }}</div>{% endfor %}</div>{% endif %}
+  {% if plan and plan.by %}<div class="item meta">Plan recorded by {{ plan.by|capitalize }}</div>{% endif %}
   {% if plan %}{% for s in plan.steps %}{% set n = loop.index %}
   <div class="item"><b>{{ n }}. {{ s.what }}</b> <span class="meta">{{ work_words.categories[s.category] }}</span>
     {% for d in (did.steps if did else []) if d.step == n %}<div>Dev, {{ d.outcome|replace('_', ' ') }}: {{ d.what }}</div>{% endfor %}

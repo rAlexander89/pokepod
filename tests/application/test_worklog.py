@@ -120,10 +120,12 @@ def test_what_is_shared_has_counts_and_listed_words_only():
              worklog.QA_PLAN: worklog.qa_plan([{"category": "ui", "what": secret, "how": secret}], secret),
              worklog.REVIEW: worklog.review("shortcut", secret, [{"step": 1, "judgement": "wrong", "why": secret}],
                                             [secret], "useful", planned)}
-    shared = rules.telemetry_payload(rules.SAMPLE_ROW, worklog.public(found, {"qa": 5}), True)
+    shared = rules.telemetry_payload(rules.SAMPLE_ROW, worklog.public(
+        {**found, worklog.PLAN: {**planned, "by": "staff"}}, {"qa": (1, 5), secret: (1, 1)}), True)
     assert secret not in json.dumps(shared) and shared["schema"] == 2 and shared["public"] is True
-    assert shared["work"]["kinds"] == [{"kind": "logic", "planned": 1, "done": 1, "changed": 0, "not_needed": 0, "added": 0,
-                                       "judged_not_needed": 1}]
+    assert shared["work"]["plan_by"] == "staff" and shared["work"]["agents"] == [{"agent": "qa", "runs": 1, "tokens": 5}]
+    assert shared["work"]["kinds"] == [{"kind": "logic", "planner_planned": 1, "dev_done": 1, "dev_changed": 0,
+                                       "dev_not_needed": 0, "dev_added": 0, "review_not_needed": 1}]
     first = rules.telemetry_payload(rules.SAMPLE_ROW)
     assert first["schema"] == 1 and "work" not in first and "public" not in first
 

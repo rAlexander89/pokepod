@@ -14,7 +14,11 @@ const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
 const WORK_KINDS = ["infra", "api", "data", "logic", "helpers", "ui", "state", "tests", "docs", "investigation"];
 const VERDICTS = ["right_sized", "too_big", "too_small", "shortcut"];
 const QA_VERDICTS = ["useful", "too_big", "missed_something", "none"];
-const COUNTS = ["planned", "done", "changed", "not_needed", "added", "judged_not_needed"];
+// each count is named for who it came from
+const COUNTS = ["planner_planned", "dev_done", "dev_changed", "dev_not_needed", "dev_added", "review_not_needed"];
+const PLANNERS = ["intake", "product", "staff"];
+const AGENTS = ["intake", "product", "staff", "estimator", "dev", "pr_review", "perf_review", "performance",
+  "qa_planner", "qa", "pr_agent", "work_review", "triage"];
 const MAX_TOKENS = 1e10;
 // Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
 export const DAILY_CAP = 5000;
@@ -59,13 +63,17 @@ const tokenRow = exactly({ model, ...Object.fromEntries(KINDS.map((k) => [k, who
 const tokenRows: Check = (v) => Array.isArray(v) && v.length <= 8 && v.every(tokenRow);
 
 const workRow = exactly({ kind: oneOf(WORK_KINDS), ...Object.fromEntries(COUNTS.map((k) => [k, whole(1000)])) });
+// a list with no word in it twice
+const eachOnce = (key: string, max: number, row: Check): Check => (v) => Array.isArray(v) && v.length <= max
+  && v.every(row) && new Set(v.map((r) => (r as Record<string, string>)[key])).size === v.length;
+const agentRow = exactly({ agent: oneOf(AGENTS), runs: whole(1e5), tokens: whole(MAX_TOKENS) });
 const work = exactly({
-  kinds: (v) => Array.isArray(v) && v.length <= WORK_KINDS.length && v.every(workRow)
-    && new Set(v.map((r) => (r as { kind: string }).kind)).size === v.length,
-  verdict: orNull(oneOf(VERDICTS)),
-  qa: exactly({ checks: whole(1000), passed: whole(1000), failed: whole(1000), not_run: whole(1000),
-    verdict: oneOf(QA_VERDICTS) }),
-  agent_tokens: exactly({ qa_planner: whole(MAX_TOKENS), qa: whole(MAX_TOKENS), work_review: whole(MAX_TOKENS) }),
+  plan_by: orNull(oneOf(PLANNERS)),
+  kinds: eachOnce("kind", WORK_KINDS.length, workRow),
+  review_verdict: orNull(oneOf(VERDICTS)),
+  qa: exactly({ planner_checks: whole(1000), qa_passed: whole(1000), qa_failed: whole(1000), qa_not_run: whole(1000),
+    review_verdict: oneOf(QA_VERDICTS) }),
+  agents: eachOnce("agent", AGENTS.length, agentRow),
 });
 
 const first: Record<string, Check> = {
