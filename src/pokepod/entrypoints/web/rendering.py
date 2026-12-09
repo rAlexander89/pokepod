@@ -27,13 +27,18 @@ def badge_counts(app) -> dict[str, int]:
     return counts
 
 
+def alerts_signature(open_now: list[dict]) -> str:
+    """Changes when an alert is raised, read or resolved, so an open page knows to redraw its alerts."""
+    return ",".join(str(n["id"]) for n in open_now if not n.get("seen_at"))
+
+
 def _shared_context(request: Request) -> dict:
     """What every page shows: the open notices, from the notice port the app was built with, for the toast."""
     notices = getattr(request.app.state, "notices", None)
     open_now = notices.open_notices() if notices is not None else []
     unanswered = getattr(request.app.state, "telemetry_unanswered", None)
     freshness = getattr(request.app.state, "freshness", None)
-    return {"freshness": freshness, "open_notice_count": len(open_now), "toast_notices": [with_link(n) for n in open_now if not n.get("seen_at")], "tab_badges": badge_counts(request.app),
+    return {"alerts_sig": alerts_signature(open_now), "freshness": freshness, "open_notice_count": len(open_now), "toast_notices": [with_link(n) for n in open_now if not n.get("seen_at")], "tab_badges": badge_counts(request.app),
             "ask_telemetry": bool(unanswered and unanswered())}
 
 

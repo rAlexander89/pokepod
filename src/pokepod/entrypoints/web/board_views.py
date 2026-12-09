@@ -91,9 +91,8 @@ def mount_board(app: FastAPI, container: Container) -> None:
             **safe, "Content-Disposition": f'attachment; filename="browser-check-{key}-{run_id}.zip"'})
 
     @app.post("/sprints/ticket/{key}/send-back")
-    def send_back(key: str, to: str = Form(...), reason: str = Form(...)):
-        TicketViewModel.send_back(container, key, to, reason)
-        return redirect(f"/sprints/ticket/{key}")
+    def send_back(key: str, to: str = Form(""), reason: str = Form("")):
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.send_back(container, key, to, reason))}")
 
     @app.post("/sprints/ticket/{key}/plan/approve")
     def approve_plan(key: str, note: str = Form(""), confirm: str = Form(""), dev_model: str = Form("")):
@@ -121,9 +120,8 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.send_back_pokerun(container, key, reason))}")
 
     @app.post("/sprints/ticket/{key}/answer")
-    def answer_flag(key: str, answer: str = Form("")):
-        TicketViewModel.answer(container, key, answer)
-        return redirect(f"/sprints/ticket/{key}")
+    def answer_flag(key: str, answer: str = Form(""), seen: str = Form("")):
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.answer(container, key, answer, seen))}")
 
     @app.post("/sprints/ticket/{key}/flag/done")
     def confirm_merged(key: str):
@@ -150,8 +148,11 @@ def mount_board(app: FastAPI, container: Container) -> None:
         return redirect(commands.ticket_url(key, commands.pokerun(key)))
 
     @app.post("/sprints/ticket/{key}/flag/clear")
-    def clear_flag(key: str, flag: str = Form(...)):
-        TicketViewModel.clear_flag(container, key, flag)
+    def clear_flag(key: str, flag: str = Form("")):
+        if flag:
+            TicketViewModel.clear_flag(container, key, flag)
+        else:
+            TicketViewModel.clear_flags(container, key)
         return redirect(f"/sprints/ticket/{key}")
 
     @app.get("/board/outbox", response_class=HTMLResponse)

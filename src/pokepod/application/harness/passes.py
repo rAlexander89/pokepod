@@ -163,7 +163,8 @@ class PassService:
             if planned.flag_needs_human:
                 if not dry_run:
                     self._commands.set_flag(planned.key, "needs-human", "harness", planned.skipped, card=flag_card.of(
-                        "stuck", planned.skipped, "Tell the agent what to do differently, or send the ticket back."))
+                        "question", planned.skipped,
+                        "Tell the agent what to do differently, or send the ticket back. Either way it gets fresh tries."))
             elif planned.skipped is None and not dry_run:
                 if planned.stage == "ready_for_dev":
                     self._commands.move_stage(planned.key, "in_dev", "dev", "dev pickup")

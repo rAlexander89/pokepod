@@ -139,12 +139,16 @@ class RunTools:
     def flag_ticket(self, flag: str, kind: str = "", summary: str = "", ask: str = "", options=(), detail: str = "",
                     who_fixes: str = "") -> dict:
         card = flag_card.make(kind, summary, ask, options, detail, who_fixes)  # refused with what to send instead
-        self._commands.set_flag(self.key, flag, self.role, card["summary"], card=card)
+        if not self._commands.set_flag(self.key, flag, self.role, card["summary"], card=card):
+            return {"already_open": flag, "note": "this exact question is already waiting for the person"}
         return {"flagged": flag}
 
     def clear_flag(self, flag: str, reason: str) -> dict:
         if str(self.role) != "triage":
             raise ValueError("only the triage agent clears flags")
+        if not flag_card.triage_may_clear([f for f in self._commands.open_questions(self.key) if f["flag"] == flag]):
+            raise ValueError("flag not cleared: it waits for the person (a question, an approval, or something they "
+                             "set or have to fix). Leave it, and post a comment if you can help them decide")
         self._commands.clear_flag(self.key, flag, self.role)
         self._commands.add_comment(self.key, self.role, f"Cleared the {flag} flag. {reason}")
         return {"cleared": flag}

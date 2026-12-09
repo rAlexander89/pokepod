@@ -64,7 +64,7 @@ def test_refinement_alternates_and_stops_for_a_person_after_seven_rounds():
 
 def test_a_stage_that_failed_three_times_in_a_row_needs_a_human():
     plan = plan_pass([t("K-1", "pr_open")], {"K-1": facts(failed_in_a_row=3)})
-    assert plan[0].skipped == "run limit reached for this stage; needs a human" and not plan[0].flag_needs_human
+    assert plan[0].skipped == "run limit reached for this stage; needs a human" and plan[0].flag_needs_human
     assert plan[0].to_dict() == {"key": "K-1", "stage": "pr_open", "role": "pr_review",
                                  "skipped": "run limit reached for this stage; needs a human"}
 

@@ -86,12 +86,14 @@ class Ticket:
         self._pending.append(TicketMoved(self.key, at, actor, self.project_key, previous, stage, reason))
         return True
 
-    def flag(self, flag: str, actor: str, reason: str, at: int, card: dict | None = None) -> bool:
-        """Flag the ticket for a human. False if the flag is already set."""
+    def flag(self, flag: str, actor: str, reason: str, at: int, card: dict | None = None, again: bool = False) -> bool:
+        """Flag the ticket for a human. False if the flag is already set, unless `again`: a different question under the
+        same flag is recorded beside the first, never dropped."""
         check_flag(flag)
-        if flag in self.flags:
+        if flag in self.flags and not again:
             return False
-        self.flags.append(flag)
+        if flag not in self.flags:
+            self.flags.append(flag)
         self._pending.append(TicketFlagged(self.key, at, actor, flag, reason))
         if card:
             self._pending.append(FlagDescribed(self.key, at, actor, flag_card.encode(card)))
