@@ -147,6 +147,18 @@ class TelemetryConfig:
 
 
 @dataclass
+class MemoryConfig:
+    """Fix memory: what a person did to unblock a flag, kept on this machine so the next similar flag can start from it."""
+    enabled: bool = True
+    embedder: str = "builtin"  # "builtin" runs here; "remote" sends flag text to remote_endpoint, and only when chosen
+    remote_endpoint: str = ""
+    rescore_runs: int = 2  # runs a flag must stay away before its fix is called "worked" when the ticket has not moved
+    stale_days: int = 90
+    max_records: int = 5000
+    redact: list = field(default_factory=list)  # regular expressions for text to take out before a record is stored
+
+
+@dataclass
 class Config:
     schema_version: int = CONFIG_FORMAT_VERSION
     repos: list[RepoLink] = field(default_factory=list)
@@ -157,6 +169,7 @@ class Config:
     plugins: dict[str, PluginConfig] = field(default_factory=dict)  # plugin name -> its config
     providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
+    memory: MemoryConfig = field(default_factory=MemoryConfig)
 
     def enabled_plugins(self) -> list[str]:
         return [name for name, b in self.plugins.items() if b.enabled]
@@ -327,6 +340,7 @@ class Config:
             "plugins": {name: asdict(b) for name, b in self.plugins.items()},
             "providers": dict(self.providers),
             "telemetry": asdict(self.telemetry),
+            "memory": asdict(self.memory),
         }
 
     @classmethod
@@ -353,6 +367,8 @@ class Config:
             cfg.bots = BotsConfig(**data["bots"])
         if "telemetry" in data:
             cfg.telemetry = TelemetryConfig(**data["telemetry"])
+        if "memory" in data:
+            cfg.memory = MemoryConfig(**{k: v for k, v in data["memory"].items() if k in MemoryConfig.__dataclass_fields__})
         for name, raw in (data.get("plugins") or {}).items():
             cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))

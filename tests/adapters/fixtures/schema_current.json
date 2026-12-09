@@ -13,6 +13,20 @@
    "case_id"
   ]
  },
+ "index fix_memory_fingerprint": {
+  "table": "fix_memory",
+  "columns": [
+   "fingerprint",
+   "fix_key"
+  ]
+ },
+ "index fix_memory_ticket": {
+  "table": "fix_memory",
+  "columns": [
+   "ticket",
+   "verdict"
+  ]
+ },
  "index lifecycle_issue": {
   "table": "lifecycle",
   "columns": [
@@ -144,6 +158,34 @@
   "foreign_keys": [
    "(0, 0, 'eval_case', 'case_id', 'id', 'NO ACTION', 'NO ACTION', 'NONE')"
   ]
+ },
+ "table fix_memory": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'at', 'INTEGER', 1, None, 0)",
+   "(10, 'evidence', 'TEXT', 1, \"''\", 0)",
+   "(11, 'run_id', 'TEXT', 1, \"''\", 0)",
+   "(12, 'how', 'TEXT', 1, None, 0)",
+   "(13, 'text', 'TEXT', 1, \"''\", 0)",
+   "(14, 'settings', 'TEXT', 1, \"'[]'\", 0)",
+   "(15, 'fingerprint', 'TEXT', 1, None, 0)",
+   "(16, 'fix_key', 'TEXT', 1, None, 0)",
+   "(17, 'verdict', 'TEXT', 1, \"'unknown'\", 0)",
+   "(18, 'why', 'TEXT', 1, \"''\", 0)",
+   "(19, 'scored_at', 'INTEGER', 1, '0', 0)",
+   "(2, 'ticket', 'TEXT', 1, None, 0)",
+   "(20, 'no_suggest', 'INTEGER', 1, '0', 0)",
+   "(21, 'embedder', 'TEXT', 1, \"''\", 0)",
+   "(22, 'vector', 'TEXT', 1, \"'[]'\", 0)",
+   "(3, 'flag', 'TEXT', 1, \"''\", 0)",
+   "(4, 'repo', 'TEXT', 1, \"''\", 0)",
+   "(5, 'kind', 'TEXT', 1, None, 0)",
+   "(6, 'role', 'TEXT', 1, \"''\", 0)",
+   "(7, 'stage', 'TEXT', 1, \"''\", 0)",
+   "(8, 'summary', 'TEXT', 1, None, 0)",
+   "(9, 'ask', 'TEXT', 1, \"''\", 0)"
+  ],
+  "foreign_keys": []
  },
  "table lifecycle": {
   "columns": [
