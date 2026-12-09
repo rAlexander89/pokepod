@@ -923,6 +923,9 @@ def cmd_doctor(args) -> int:
     checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
+    if container.apps_to_set_up():
+        print("NOTE   apps: this repo holds several apps and none is set up, so QA may open the wrong one.")
+        print("       Open Apps in Settings (/settings/apps) to choose them.")
     app = container.check_saved_app()
     if app is not None:  # the saved app command still has to start, or QA cannot open the app
         print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])

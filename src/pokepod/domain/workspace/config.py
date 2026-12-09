@@ -84,6 +84,11 @@ class AgentsConfig:
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
+    # The apps in the repo (see domain/workspace/app_registry.py). Empty: app_cmd and app_url are the one app, "default".
+    apps: list = field(default_factory=list)
+    app_answers: dict = field(default_factory=dict)  # shared package -> the app the person chose for changes in it
+    app_notes: dict = field(default_factory=dict)  # app name -> notes saved from what people did to run it
+    apps_skipped: bool = False  # the person was offered "Set up your apps" and chose not to
     auto_run: bool = False  # the loop's master switch: off, nothing starts by itself
     # step -> "auto" or "manual" (see domain/shared/automation.py). Empty with auto_run on means every step, as before.
     automation: dict = field(default_factory=dict)

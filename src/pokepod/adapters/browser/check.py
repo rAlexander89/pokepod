@@ -134,7 +134,8 @@ class BrowserCheck:
         except Exception as e:
             report.update(status="failed", message=f"{e}" or type(e).__name__)
             if isinstance(e, AppStartFailure):  # the branch's own app would not start: the person must fix the command
-                report["app_start"] = {"command": e.command, "state": e.state, "exit_code": e.exit_code, "tail": e.tail}
+                report["app_start"] = {"command": e.command, "state": e.state, "exit_code": e.exit_code, "tail": e.tail,
+                                   "ask": e.ask}
         finally:
             if close is not None:
                 try:

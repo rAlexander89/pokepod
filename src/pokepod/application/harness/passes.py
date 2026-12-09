@@ -117,7 +117,9 @@ class PassService:
                 app_url=s.app_url, bot_domain=s.bot_domain, bot_credentials=s.bot_credentials,
                 runner_secret=self._runner_secret, commands=s.commands_for(role), command_timeout=s.command_timeout,
                 browser={"globs": list(s.frontend_globs), "threshold": s.browser_threshold, "large": s.browser_large_change},
-                app_port=getattr(s, "app_base_port", 0) + slot if getattr(s, "app_base_port", 0) else 0)
+                app_port=getattr(s, "app_base_port", 0) + slot if getattr(s, "app_base_port", 0) else 0,
+                apps=getattr(s, "apps", ()), app_answers=getattr(s, "app_answers", ()), app_notes=getattr(s, "app_notes", ()),
+                account_env=s.app_accounts() if getattr(s, "app_accounts", None) else None)
         except Exception as e:
             self._error(key, role, f"the {role} run could not start: {e}")
             raise

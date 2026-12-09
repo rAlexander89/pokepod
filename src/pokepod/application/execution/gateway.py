@@ -18,7 +18,9 @@ from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
-from pokepod.domain.execution.app_failure import ASK, SUMMARIES, AppStartFailure
+from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeeded, AppLoginMissing, AppStartFailure,
+                                                  NoAppToTest)
+from pokepod.domain.workspace import app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
 
@@ -404,24 +406,77 @@ class RunTools:
 
     def _flag_unstartable(self, run):
         """Run a step that starts the app. If it will not start, the person is asked to set the app command, with what the
-        command printed as the evidence, so the agent cannot approve over it and the person is not told only "timed out"."""
+        command printed as the evidence, so the agent cannot approve over it and the person is not told only "timed out".
+        If the changes reach no app, or only an app marked cannot-be-tested-locally, the step is skipped with the reason and
+        no flag. If they reach several apps and the person has not chosen, the person is asked which."""
         try:
             result = run()
         except AppStartFailure as e:
             raise RuntimeError(self._ask_for_app_command(e)) from e
+        except AppChoiceNeeded as e:
+            raise RuntimeError(self._ask_which_app(e.selection)) from e
+        except NoAppToTest as e:
+            self._record_app_choice(e.selection, str(e))
+            return {"skipped": True, "app": None, "reason": str(e),
+                    "note": "Nothing to start and no browser check is needed for this ticket. Do not flag it. Say so in "
+                            "your plan or comment, with this reason."}
+        except AppLoginMissing as e:
+            raise RuntimeError(self._ask_for_login(e)) from e
         failure = result.get("app_start") if isinstance(result, dict) else None
         if failure:  # the browser check reports it instead of raising
             result["message"] = self._ask_for_app_command(AppStartFailure(
                 result.get("message", ""), command=failure["command"], state=failure["state"],
-                exit_code=failure["exit_code"], tail=failure["tail"]))
+                exit_code=failure["exit_code"], tail=failure["tail"], ask=failure.get("ask", "")))
         return result
 
     def _ask_for_app_command(self, e: AppStartFailure) -> str:
-        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), ASK, detail=str(e), who_fixes="repo",
-                              action="set_app")
+        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), e.ask or ASK, detail=str(e), who_fixes="person",
+                              action="set_app", app=self._chosen_name())
         self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
         return (f"{e}\nThe person has been asked to set the app command for this repo (flag needs-human). "
                 "Do not flag it again; carry on with what does not need the app.")
+
+    def _ask_for_login(self, e: AppLoginMissing) -> str:
+        card = flag_card.make("stuck", f"The {e.app} app has no sign-in account to use.",
+                              f"Set the sign-in account for the {e.app} app", detail=str(e), who_fixes="person",
+                              action="set_app_login", app=e.app)
+        self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        return f"{e}\nThe person has been asked to set it (flag needs-human). Do not flag it again."
+
+    def _ask_which_app(self, sel: dict) -> str:
+        names = sel["candidates"]
+        card = flag_card.make("question", f"Which app should QA test for {self.key}?",
+                              "Choose the app these changes belong to. Your answer is remembered for this package.",
+                              options=names[:app_registry.MAX_ASK], detail=sel["reason"], action="choose_app",
+                              package=sel["package"])
+        self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        return (f"{sel['reason']}\nThe person has been asked which app (flag needs-human). Do not flag it again; "
+                "you cannot approve a front-end change until they answer.")
+
+    def _chosen_name(self) -> str:
+        select = getattr(self._app, "selection", None)
+        chosen = select()["app"] if select else None
+        return chosen["name"] if chosen else ""
+
+    def _record_app_choice(self, sel: dict, why: str = "") -> None:
+        """The run's record of which app was chosen, and why or why not, for the ticket page and the QA plan."""
+        chosen = sel.get("app")
+        what = {"app": chosen["name"] if chosen else None, "reason": why or sel.get("reason", ""),
+                "skipped": bool(sel.get("skip") or (chosen and chosen["untestable"])), "ask": bool(sel.get("ask"))}
+        last = self._commands.last_note(self.key, app_registry.NOTE)
+        if last != json.dumps(what, sort_keys=True):
+            self._commands.record_note(self.key, self.role, app_registry.NOTE, json.dumps(what, sort_keys=True))
+
+    def describe_app(self) -> dict:
+        """Which app these changes belong to and everything an agent needs to run it. Recorded for the ticket."""
+        select = getattr(self._app, "selection", None)
+        if select is None:
+            return {"app": None, "reason": "this repo has one app command: use start_app"}
+        sel = select()
+        self._record_app_choice(sel)
+        chosen = sel["app"]
+        return {**app_registry.describe(chosen, sel["reason"], self._app.notes.get(chosen["name"], []) if chosen else []),
+                "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"]}
 
     def fetch_local(self, path: str) -> dict:
         path = path if path.startswith("/") else "/" + path
@@ -462,13 +517,26 @@ class RunTools:
         checks = [n for e in self._commands.history(self.key)
                   if e.kind == browser_rules.NOTE and e.actor == "qa"
                   and (n := browser_report.read_note(e.detail)) and n["head"] == head]
-        required = self._browser.app_configured and browser_rules.touches_front_end(
-            self._toolbox.changed_files(), self._browser.globs)
+        required = (self._browser.app_configured and browser_rules.touches_front_end(
+            self._toolbox.changed_files(), self._browser.globs) and self._browser_is_possible())
         detail = self._queries.ticket_detail(self.key) or {}
         comments = [c["body"] or "" for c in detail.get("comments", []) if c["author"] == "qa"]
         why = browser_report.refusal(checks, comments, required=required)
         if why:
             raise PermissionError(why)
+
+    def _browser_is_possible(self) -> bool:
+        """False when the changes reach no app, or only an app marked cannot-be-tested-locally: there is nothing to look at.
+        When the person still has to say which app, the check is still required (and they are asked)."""
+        select = getattr(self._app, "selection", None)
+        if select is None:
+            return True
+        sel = select()
+        if sel["ask"]:
+            self._ask_which_app(sel)
+            return True
+        self._record_app_choice(sel)
+        return not (sel["skip"] or sel["app"]["untestable"])
 
     def browser_check(self, targets, viewports=None) -> dict:
         if str(self.role) not in BROWSER_ROLES:
@@ -488,6 +556,8 @@ class RunTools:
             key=self.key, targets=wanted, viewports=names, base=base, head=(label, self._toolbox.head()),
             out_dir=f"{scope.run_dir}/browser" if scope.run_dir else "", base_root=scope.base_root,
             threshold=scope.threshold, large=scope.large))
+        if report.get("skipped"):  # nothing to look at: the reason is the answer, and there is no report to keep
+            return report
         run_id = scope.run_dir.rstrip("/").rsplit("/", 1)[-1] if scope.run_dir else ""
         self._commands.record_note(self.key, self.role, browser_rules.NOTE, browser_report.note(report, run_id))
         return self._told(report)
@@ -511,7 +581,7 @@ class RunTools:
         return out
 
     def bot_login(self) -> dict:
-        return self._app.bot_login()
+        return self._flag_unstartable(self._app.bot_login)
 
     def bot_logout(self) -> dict:
         return self._app.bot_logout()
