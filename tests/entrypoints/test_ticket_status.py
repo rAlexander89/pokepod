@@ -254,7 +254,7 @@ def test_a_flagged_ticket_says_it_waits_for_you_and_offers_the_answer_instead_of
         s.tickets.set_flag("ABC-1", "needs-human", "dev", "scope unclear")
     page = client.get("/sprints/ticket/ABC-1").text
     assert "Waiting for you: this ticket is flagged." in page and "Cannot run" not in page
-    assert page.index('id="needs-you"') < page.index("scope unclear") < page.index("Send answer and clear flag")
+    assert page.index('id="needs-you"') < page.index("scope unclear") < page.index("What happens to it")
 
 
 def test_the_chips_name_their_owner_and_no_chip_says_only_stage(tmp_path):

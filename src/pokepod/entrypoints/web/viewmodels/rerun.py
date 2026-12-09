@@ -5,6 +5,7 @@ from __future__ import annotations
 from pokepod.domain.delivery import rerun
 from pokepod.domain.execution import command_policy
 from pokepod.entrypoints.web import activity
+from pokepod.entrypoints.web.viewmodels.reply import reply_box
 
 STAGES = {"qa": ("ready_for_qa", "qa_approved", "ready_to_dispatch")}
 
@@ -21,7 +22,9 @@ def rerun_control(container, key: str, role: str = "qa") -> dict | None:
            "Work is paused." if paused else
            "A run is going on this ticket." if any(j["ticket"] == key for j in activity.snapshot()["jobs"]) else
            "Pokepod is busy with another run." if activity.snapshot(settings.limits.total)["full"] else "")
-    return {"key": key, "role": role, "why_not": why, "build": " && ".join(settings.build_cmd)}
+    control = {"key": key, "role": role, "why_not": why, "build": " && ".join(settings.build_cmd)}
+    control["reply"] = reply_box(key, str(ticket.stage), flagged=False, rerun=control, sendback=False)  # the stage's own control: one choice
+    return control
 
 
 def _refused(settings, key: str, commands: list[str]) -> str:

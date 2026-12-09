@@ -23,6 +23,7 @@ from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
 from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button
 from pokepod.entrypoints.web.viewmodels.rerun import rerun_control
+from pokepod.entrypoints.web.viewmodels.reply import reply_box
 from pokepod.entrypoints.web.viewmodels.prediction import model_chip, ticket_card, ticket_tokens
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
@@ -148,6 +149,10 @@ def _report_link(summary: str, detail: str) -> str:
     return "/report?" + urlencode({"what": summary, "detail": detail[-1500:]})
 
 
+def flag_reason_of(events: list[dict], t: dict) -> str:
+    return next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else ""
+
+
 def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: str) -> list[dict]:
     """What went wrong with this ticket that a person has not dealt with: open errors and warnings about it, and its
     latest run when that failed. What the flag already says is not said again. `runs` are newest first.
@@ -215,6 +220,7 @@ class TicketViewModel(ViewModel):
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
     button: dict | None = None  # Dispatch, when the ticket is ready for it
     rerun: dict | None = None  # Re-run QA, in the stages where it makes sense
+    reply: dict | None = None  # the one reply box on a flagged ticket: its choices, default and stage menu
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
     planners: dict | None = None  # what intake decided: {product, staff, why, by}
     work: dict = field(default_factory=dict)  # the plan's steps, Dev's account, the QA plan and the review
@@ -305,7 +311,11 @@ class TicketViewModel(ViewModel):
                 card=_with_app_choices(container, key, _card(noise + events, runs)) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
-                sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
+                sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=(rerun := rerun_control(container, key)),
+                reply=reply_box(key, stage, flagged=bool(t["flag_list"]), rerun=rerun if t["flag_list"] else None,
+                                seen=flag_reason_of(events, t),
+                                card=_card(noise + events, runs) if t["flag_list"] else None,
+                                asked_by=next((f["actor"] for f in reversed(s.tickets.open_questions(key))), "")),
                 work=worklog.latest(s.tickets.history(key)),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])

@@ -46,8 +46,8 @@ def test_the_card_reads_label_summary_ask_options_box_help_then_detail(tmp_path)
          options=["One year", "Two years"], detail="Long notes the person can open.")
     page = panel(client)
     marks = ["Decision needed", "The ticket does not say how old.", "What we need from you:", "One year</button>",
-             'name="answer" rows', "the agent reads your answer and runs again", "may stop here again",
-             "moves it to an earlier stage", "Long notes the person can open."]
+             'name="answer" rows', "The agent runs again and reads this.", "Moves it to the stage you pick",
+             "may stop here again", "Long notes the person can open."]
     found = [page.index(m) for m in marks]
     assert found == sorted(found)
     alerts = client.get("/notifications").text
@@ -68,7 +68,7 @@ def test_stuck_says_who_can_fix_it_and_offers_to_report_a_pokepod_problem(tmp_pa
     page = panel(client)
     assert "Who can fix it:" in page and "Report this as a Pokepod issue" in page
     assert 'href="/report?what=An+agent+got+stuck%3A+The+approval' in page and "ABC-1&" not in page
-    assert page.index("Tell the agent something anyway") < page.index('name="answer" rows')
+    assert "Tell the agent something anyway" not in page and page.count("<textarea") == 1  # one message box, whatever the flag
 
 
 def test_a_merge_outside_pokepod_offers_to_move_the_ticket_to_done(tmp_path):

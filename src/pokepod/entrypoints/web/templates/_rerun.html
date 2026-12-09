@@ -1,22 +1,5 @@
-{# rerun: {key, role, why_not, build}. Ask QA to run again, saying what to try. #}
+{# rerun: {key, role, why_not, build, reply}. Ask QA to run again, saying what to try: the same message box as a flag's. #}
 <details class="rerun" style="margin-top:10px">
   <summary><b>Re-run QA</b></summary>
-  <form method="post" action="/sprints/ticket/{{ rerun.key }}/rerun/qa" class="rerun-form" style="display:block;margin-top:8px" data-confirm-title="Re-run QA on {{ rerun.key }}?" data-confirm="QA runs again on the current commit. No command of yours is added." data-confirm-label="Re-run QA">
-    <label style="display:block;font-size:13px;font-weight:600">What should QA try?</label>
-    <textarea name="instruction" rows="2" maxlength="2000" style="width:100%;min-height:0" placeholder="Build the comms project and check which version of System.Text.Json it pulls in"></textarea>
-    <label style="display:block;font-size:13px;font-weight:600;margin-top:6px">Commands it may run, once (one a line)</label>
-    <textarea name="commands" rows="2" style="width:100%;min-height:0;font-family:monospace" placeholder="dotnet build comms/comms.csproj&#10;dotnet list package --include-transitive"></textarea>
-    {% if rerun.build %}<p class="muted" style="font-size:12px;margin:4px 0 0">QA can already run your build command, <code>{{ rerun.build }}</code>, without listing it here.</p>{% endif %}
-    <button style="margin-top:6px"{% if rerun.why_not %} disabled aria-disabled="true"{% endif %}>Re-run QA</button>
-    {% if rerun.why_not %}<span class="muted">{{ rerun.why_not }}</span>{% endif %}
-  </form>
+  {% with r = rerun.reply %}{% include "_reply.html" %}{% endwith %}
 </details>
-<script>
-  // the confirm shows exactly what will run on this machine, as typed
-  document.querySelectorAll('.rerun-form').forEach(function (form) {
-    form.querySelector('[name=commands]').addEventListener('input', function () {
-      var lines = this.value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-      form.dataset.confirm = lines.length ? 'QA will run, on this machine, once: ' + lines.join('  |  ') : 'QA runs again on the current commit. No command of yours is added.';
-    });
-  });
-</script>
