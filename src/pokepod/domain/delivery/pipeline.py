@@ -143,6 +143,7 @@ class TriageFacts:
     idle_after_run: bool = False  # the stage's last run finished, nothing changed since, and no flag explains why
 
 
+RUNS_FAILED = "run limit reached for this stage; needs a human"
 IDLE_SECONDS = 300  # a finished run with no follow-up for this long means the ticket is stuck
 
 
@@ -217,11 +218,11 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
                 actions.append(action)
                 continue
             if automation is not None and run_limit_reached(f.failed_in_a_row):  # the loop does not retry for ever
-                action.skipped = "run limit reached for this stage; needs a human"
+                action.skipped, action.flag_needs_human = RUNS_FAILED, True
                 actions.append(action)
                 continue
         elif run_limit_reached(f.failed_in_a_row):
-            action.skipped = "run limit reached for this stage; needs a human"
+            action.skipped, action.flag_needs_human = RUNS_FAILED, True
             actions.append(action)
             continue
         if t.stage == "ready_for_dev":

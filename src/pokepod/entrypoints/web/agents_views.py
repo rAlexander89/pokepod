@@ -19,6 +19,8 @@ from pokepod.bootstrap import Container
 from pokepod.domain.shared.ticket_key import TicketKey
 from pokepod.domain.tracker import jira_webhook
 from pokepod.entrypoints.web import activity, auto_loop
+from pokepod.entrypoints.web.rendering import alerts_signature
+from pokepod.entrypoints.web.viewmodels.ticket import current_needs
 from pokepod.entrypoints.web.rendering import badge_counts, redirect, render, render_to_string, templates  # noqa: F401
 from pokepod.entrypoints.web.viewmodels.proposed_pr import ProposedPrViewModel
 from pokepod.entrypoints.web.viewmodels.pipeline import (
@@ -186,6 +188,7 @@ def mount_agents(app: FastAPI, container: Container) -> None:
             prev_output = None
             prev_now = None
             prev_badges = None
+            prev_alerts = None
             beats = 0
             while True:
                 msgs: list[dict] = []
@@ -229,6 +232,12 @@ def mount_agents(app: FastAPI, container: Container) -> None:
                                     msgs.append({"type": "flow", "html": flow})
                                     prev_flow = flow
                     prev_cards, prev_cols = cards, cols
+                    notices = getattr(request.app.state, "notices", None)
+                    alerts = {"type": "alerts", "sig": alerts_signature(notices.open_notices() if notices else []),
+                              "needs": current_needs(container, ticket) if ticket else None}
+                    if alerts != prev_alerts:
+                        msgs.append(alerts)
+                        prev_alerts = alerts
                     badges = badge_counts(request.app)
                     if badges != prev_badges:
                         msgs.append({"type": "badges", "counts": badges})

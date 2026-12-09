@@ -66,7 +66,7 @@ TOOLS: list[dict[str, Any]] = [
                                     "options": {"type": "array", "items": {"type": "string"}},
                                     "detail": {"type": "string"},
                                     "who_fixes": {"type": "string", "enum": ["agent", "pokepod", "repo"]}}}},
-    {"name": "clear_flag", "description": "Triage only: clear a flag on the ticket so it can run again, with the reason.",
+    {"name": "clear_flag", "description": "Triage only: clear a flag on the ticket so it can run again, with the reason. Only a stuck flag an agent can get past; questions and approvals wait for the person.",
      "inputSchema": {"type": "object", "required": ["flag", "reason"],
                      "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
                                     "reason": {"type": "string"}}}},

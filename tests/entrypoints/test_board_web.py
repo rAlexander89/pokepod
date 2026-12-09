@@ -126,7 +126,7 @@ def test_answer_records_the_human_reply_and_clears_the_flag(setup):
     assert r.status_code == 303
     c = board_over(db).conn
     body, origin = c.execute("select body, origin from ticket_comment where ticket_key='ABC-1' order by id desc limit 1").fetchone()
-    assert body == "Use /login, redirect is handled there." and origin == "user"
+    assert body == "Answering: scope unclear\nAnswering: which endpoint?\n\nUse /login, redirect is handled there." and origin == "user"
     assert c.execute("select flags from ticket where key='ABC-1'").fetchone()[0] == "[]"
 
 

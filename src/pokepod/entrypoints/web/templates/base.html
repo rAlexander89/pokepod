@@ -319,6 +319,31 @@
     'output': function () { document.dispatchEvent(new Event('pokepod:output')); },
     'now': function (m) { Panels.now(m); },
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
+    'alerts': function (m) {  // a new alert or a new question shows up on the open page, without a reload
+      var stack = document.getElementById('toast-stack'), wrap = document.getElementById('needs-wrap');
+      var toasts = stack && stack.dataset.sig !== m.sig;
+      var needs = wrap && m.needs !== null && wrap.dataset.sig !== m.needs;
+      if (!toasts && !needs) return;
+      fetch(location.href, {headers: {'Accept': 'text/html'}}).then(function (r) { return r.text(); }).then(function (html) {
+        var page = new DOMParser().parseFromString(html, 'text/html');
+        var fresh = page.getElementById('toast-stack');
+        if (toasts && fresh) {
+          stack.querySelectorAll('.toast:not(#job)').forEach(function (el) { el.remove(); });
+          fresh.querySelectorAll('.toast:not(#job)').forEach(function (el) { stack.appendChild(el); });
+          stack.dataset.sig = fresh.dataset.sig;
+        }
+        var next = page.getElementById('needs-wrap');
+        if (!needs || !next) return;
+        var typed = Array.prototype.some.call(wrap.querySelectorAll('textarea'), function (t) { return t.value.trim(); });
+        if (typed) {  // never wipe what the person is writing
+          if (!wrap.querySelector('.needs-changed')) wrap.insertAdjacentHTML('afterbegin',
+            '<div class="callout needs-changed">This question changed while you were writing. Copy your text, then reload.</div>');
+          return;
+        }
+        wrap.innerHTML = next.innerHTML; wrap.dataset.sig = next.dataset.sig;
+        document.dispatchEvent(new Event('htmx:afterSwap'));
+      }).catch(function () {});
+    },
     'badges': function (m) {  // the counts on plugin tabs
       document.querySelectorAll('[data-badge]').forEach(function (el) {
         var n = m.counts[el.dataset.badge] || 0;
@@ -407,7 +432,7 @@
 })();
 </script>
 <style>.submit-hint { font-size:12px; color:var(--muted, #777); margin-left:8px; }</style>
-<div id="toast-stack" aria-live="polite">
+<div id="toast-stack" aria-live="polite" data-sig="{{ alerts_sig }}">
   <div id="job" class="toast job" role="status" hidden></div>
   {% for n in toast_notices or [] if not (n.ticket and n.kind != 'info' and path == '/sprints/ticket/' ~ n.ticket) %}
   <div class="toast {{ n.kind }}">

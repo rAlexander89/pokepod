@@ -47,7 +47,7 @@ def test_the_card_reads_label_summary_ask_options_box_help_then_detail(tmp_path)
     page = panel(client)
     marks = ["Decision needed", "The ticket does not say how old.", "What we need from you:", "One year</button>",
              'name="answer" rows', "the agent reads your answer and runs again", "may stop here again",
-             "moves the ticket to an earlier stage", "Long notes the person can open."]
+             "moves it to an earlier stage", "Long notes the person can open."]
     found = [page.index(m) for m in marks]
     assert found == sorted(found)
     alerts = client.get("/notifications").text

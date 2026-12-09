@@ -69,15 +69,15 @@ class NotificationLog(NoticeSink, NoticeQueries):
         finally:
             conn.close()
 
-    def resolve_ticket_run(self, source: str, ticket: str) -> int:
+    def resolve_ticket_run(self, source: str, ticket: str, kind: str = "error") -> int:
         if not source or not ticket:
             return 0
         conn = connect(self._db)
         try:
             with conn:
                 cur = conn.execute(
-                    "update notification set acknowledged_at = ? where source = ? and ticket = ? and kind = 'error' "
-                    "and acknowledged_at is null", (int(self._clock()), source, ticket))
+                    "update notification set acknowledged_at = ? where source = ? and ticket = ? and kind = ? "
+                    "and acknowledged_at is null", (int(self._clock()), source, ticket, kind))
             return cur.rowcount
         finally:
             conn.close()

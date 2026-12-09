@@ -51,6 +51,45 @@ def encode(card: dict) -> str:
     return json.dumps(card, sort_keys=True)
 
 
+def _decoded(detail: str) -> dict | None:
+    try:
+        card = json.loads(detail or "")
+    except ValueError:
+        return None
+    return card if isinstance(card, dict) and card.get("kind") in LABELS else None
+
+
+def open_flags(history) -> list[dict]:
+    """What is still being asked, oldest first, as {flag, actor, reason, card}, from the ticket's history (oldest first).
+    One flag can hold several questions: clearing it closes all of them."""
+    found: list[dict] = []
+    for e in history:
+        if e.kind == "flag":
+            found.append({"flag": e.to_value, "actor": str(e.actor), "reason": e.detail or "", "card": None})
+        elif e.kind == "unflag":
+            found = [f for f in found if f["flag"] != e.from_value]
+        elif e.kind == NOTE and found:
+            card = _decoded(e.detail)
+            if card and card.get("summary") == found[-1]["reason"]:
+                found[-1]["card"] = card
+    return found
+
+
+def triage_may_clear(entries: list[dict]) -> bool:
+    """Triage clears only what an agent can get past. A question, an approval, anything a person set or has to fix
+    stays until the person has seen it."""
+    return all(f["actor"] != "user" and (f["card"] is None or (
+        f["card"]["kind"] == "stuck" and f["card"].get("who_fixes") == "agent" and not f["card"].get("action")))
+        for f in entries)
+
+
+def question(entry: dict) -> str:
+    """One open flag in words: what was wrong and what was asked."""
+    card = entry["card"] or {}
+    said = card.get("summary") or " ".join(entry["reason"].split())[:SUMMARY_MAX] or entry["flag"]
+    return f"{said} (Asked: {card['ask']})" if card.get("ask") else said
+
+
 def for_flag(events, reason: str) -> dict | None:
     """The card of the flag whose reason is `reason`, from newest-first (kind, detail) pairs; None for a free-text flag."""
     for kind, detail in events:

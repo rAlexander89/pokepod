@@ -20,6 +20,12 @@ from pokepod.domain.board.ticket import (
 )
 
 
+def is_new_question(uow, key: str, flag: str, reason: str) -> bool:
+    """A reason not already open under this flag."""
+    return bool(reason) and not any(f["flag"] == str(flag) and f["reason"] == reason
+                                        for f in flag_card.open_flags(uow.tickets.history(key)))
+
+
 class TicketCommands:
     def __init__(self, unit_of_work: Callable[[], BoardUnitOfWork], clock: Callable[[], float],
                  events: EventBus | None = None, *,
@@ -86,16 +92,24 @@ class TicketCommands:
             ticket = self._load(uow, key)
             return queue_transition(uow, key, ticket.project_key, stage, actor, self._now())
 
-    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True, card: dict | None = None) -> None:
+    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True, card: dict | None = None) -> bool:
+        """False when this very question is already open."""
         check_flag(flag)
         with self._uow() as uow:
             ticket = self._load(uow, key)
             reason = card["summary"] if card else reason
-            changed = ticket.flag(flag, actor, reason, self._now(), card)
+            changed = ticket.flag(flag, actor, reason, self._now(), card, again=is_new_question(uow, key, flag, reason))
             if changed:
                 self._save(uow, ticket)
         if changed and announce:  # False where the caller raises its own alert for this
             self._on_flag(key, str(flag), actor, flag_card.headline(card) if card else reason)
+        return changed
+
+    def open_questions(self, key: str) -> list[dict]:
+        """What the ticket is still asking, oldest first (see flag_card.open_flags)."""
+        ticket = self.get(key)
+        flags = set(ticket.flags) if ticket else set()
+        return [f for f in flag_card.open_flags(self.history(key)) if f["flag"] in flags]
 
     def clear_flag(self, key: str, flag: str, actor: str) -> None:
         if actor not in ("user", "triage"):
@@ -105,7 +119,7 @@ class TicketCommands:
             changed = ticket.clear_flag(flag, actor, self._now())
             if changed:
                 self._save(uow, ticket)
-        if changed:
+        if changed and all(f["actor"] == "user" for f in self.open_questions(key)):  # nothing else is waiting
             self._on_flag(key, str(flag), actor, "")
 
     def add_comment(self, key: str, author: str, body: str, origin: str = "agent") -> int:

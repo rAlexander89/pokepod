@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from pokepod.application.board.tickets import is_new_question
 from pokepod.domain.board import flag_card
 from pokepod.application.ports.board import BoardUnitOfWork
 from pokepod.application.events import EventBus
@@ -32,7 +33,8 @@ from pokepod.domain.tracker.outbox_rules import RETRYABLE  # noqa: F401
 
 class OutboxService:
     def __init__(self, unit_of_work: Callable[[], BoardUnitOfWork], clock: Callable[[], float],
-                 events: EventBus | None = None):
+                 events: EventBus | None = None, on_flag: Callable[[str, str, str, str], None] = lambda *a: None):
+        self._on_flag = on_flag
         self._uow = unit_of_work
         self._clock = clock
         self._events = events or EventBus()
@@ -62,6 +64,8 @@ class OutboxService:
         now = int(self._clock())
         result: dict[str, Any] = {"need": [], "send": [], "decided": {}}
 
+        flagged: list[tuple[str, str]] = []
+
         def count(status: str) -> None:
             result["decided"][status] = result["decided"].get(status, 0) + 1
 
@@ -86,13 +90,17 @@ class OutboxService:
                     card = flag_card.of("stuck", decision.flag_reason,
                                         "Move the ticket in Jira yourself, or fix the status mapping, then clear this flag.",
                                         who_fixes="repo")
-                    if ticket.flag("needs-human", Actor.OUTBOX, card["summary"], now, card):
+                    if ticket.flag("needs-human", Actor.OUTBOX, card["summary"], now, card,
+                                   again=is_new_question(uow, key, "needs-human", card["summary"])):
                         self._events.publish(uow.tickets.save(ticket), uow)
+                        flagged.append((key, flag_card.headline(card)))
                 if decision.status == outbox_rules.OutboxStatus.SENDING:
                     result["send"].append({"id": item["id"], "key": key, "transition_id": decision.transition_id,
                                            "to_status": uow.mappings.status_for(item["project_key"],
                                                                                 item["target_stage"])})
                 count(decision.status)
+        for key, said in flagged:
+            self._on_flag(key, "needs-human", str(Actor.OUTBOX), said)
         return result
 
     def ack(self, results: list[dict]) -> dict:

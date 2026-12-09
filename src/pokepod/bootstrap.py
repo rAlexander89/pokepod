@@ -313,7 +313,8 @@ class Session:
         self.pause = SqlitePauseState(conn)
         self.agent_runs = SqliteAgentRuns(conn)
         self.sync = SqliteBoardSync(conn)
-        self.outbox = OutboxService(lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events)
+        self.outbox = OutboxService(lambda: SqliteBoardUnitOfWork(conn), container.clock, container.events,
+                                    on_flag=container.announce_flag)
 
     # --- what depends on the linked repo -----------------------------------------------------------
 
@@ -812,11 +813,10 @@ class Container:
     def announce_flag(self, key: str, flag: str, actor: str, reason: str) -> None:
         """Tell the person a ticket needs them; take the alert away once it no longer does. A flag they set themselves
         is no news to them."""
-        if flag != "needs-human":
-            return
         try:
             if not reason:
                 self._notice_log.resolve_ticket_run("needs you", key)
+                self._notice_log.resolve_ticket_run("PokeRun", key, kind="warning")  # it said the same as the flag
             elif actor != "user":
                 labelled = reason.startswith(tuple(f"{label}: " for label in flag_card.LABELS.values()))
                 said = f"{key} · {reason}" if labelled else f"{key} needs your input: {reason}"

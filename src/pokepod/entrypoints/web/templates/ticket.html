@@ -95,6 +95,7 @@ history.replaceState(null, '', location.pathname);
 </div>
 </section>
 
+<div id="needs-wrap" data-sig="{{ needs_sig }}">
 {% if ticket.flag_list %}
 <section class="callout" id="needs-you" style="margin:0 0 14px;scroll-margin-top:12px">
   {% set what = (flag_reason or '')|role_words %}
@@ -107,10 +108,10 @@ history.replaceState(null, '', location.pathname);
     <div class="muted" style="font-size:12px;margin-top:4px">Opens a public GitHub issue with the summary filled in. Check it before you submit.</div></div>{% endif %}
   {% if card.options or card.action == 'move_done' %}
   <div class="row flag-options" style="margin-top:8px">
-    {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><button>{{ o }}</button></form>{% endfor %}
+    {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><input type="hidden" name="seen" value="{{ flag_reason }}"><button>{{ o }}</button></form>{% endfor %}
     {% if card.action == 'move_done' %}
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/done" style="margin:0"><button class="primary">Move to Done</button></form>
-    <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/clear" style="margin:0"><input type="hidden" name="flag" value="{{ ticket.flag_list[0] }}"><button>Leave it</button></form>
+    <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/clear" style="margin:0"><button>Leave it</button></form>
     {% endif %}
   </div>
   {% endif %}
@@ -120,6 +121,8 @@ history.replaceState(null, '', location.pathname);
   <div style="margin-top:4px;font-weight:600">{{ what|headline }}</div>
   {% if what|trim != what|headline %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ what }}</pre></details>{% endif %}
   {% endif %}
+  {% if also_asked %}<div class="flag-also" style="margin-top:8px"><b>Also waiting for you</b> (your answer goes to all of them):
+    <ul style="margin:4px 0 0 18px">{% for q in also_asked %}<li>{{ q|role_words }}</li>{% endfor %}</ul></div>{% endif %}
   {% for p in problems %}
   <div style="margin-top:8px">
     <div style="font-weight:600">{{ p.summary }}</div>
@@ -131,6 +134,7 @@ history.replaceState(null, '', location.pathname);
   {% set aside = card and (card.kind == 'stuck' or card.action) %}
   {% if aside %}<details class="flag-answer" style="margin-top:10px"><summary class="muted">Tell the agent something anyway</summary>{% endif %}
   <form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin-top:10px;display:block">
+    <input type="hidden" name="seen" value="{{ flag_reason }}">
     <textarea name="answer" rows="2" required placeholder="Answer the agent here. It reads this on its next run." style="width:100%;min-height:0;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
     <div class="row" style="margin-top:8px">
       <button class="{{ '' if aside else 'primary' }}">Send answer and clear flag</button> <span class="submit-hint" data-submit-hint></span>
@@ -143,13 +147,13 @@ history.replaceState(null, '', location.pathname);
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/rerun-pokerun" style="margin:0"><button>Re-run PokeRun</button></form>
     {% endif %}
     <form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/clear" style="margin:0">
-      <input type="hidden" name="flag" value="{{ ticket.flag_list[0] }}"><button>Clear flag without answering</button>
+      <button>Clear flag without answering</button>
     </form>
   </div>
   <ul class="muted flag-help" style="font-size:12px;margin:8px 0 0;padding-left:18px">
     <li>Send answer and clear flag: the agent reads your answer and runs again.</li>
     <li>Clear flag without answering: the agent runs again with no new information, and may stop here again.</li>
-    <li>Send this ticket back: moves the ticket to an earlier stage.</li>
+    <li>Send this ticket back: moves it to an earlier stage with your reason, and clears the flag.</li>
   </ul>
   <details style="margin-top:10px">
     <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
@@ -180,6 +184,7 @@ history.replaceState(null, '', location.pathname);
   {% endfor %}
 </section>
 {% endif %}
+</div>
 
 {% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}
 

@@ -82,7 +82,7 @@ def test_answering_a_flag_comments_and_clears_it_but_an_empty_answer_does_nothin
     assert TicketViewModel.load(seeded, "ABC-1").ticket["flag_list"] == ["needs-human"]
     TicketViewModel.answer(seeded, "ABC-1", "Use /login.")
     vm = TicketViewModel.load(seeded, "ABC-1")
-    assert vm.ticket["flag_list"] == [] and vm.comments[-1]["body"] == "Use /login."
+    assert vm.ticket["flag_list"] == [] and vm.comments[-1]["body"] == "Answering: scope unclear\n\nUse /login."
 
 
 def test_sending_a_ticket_back_needs_an_allowed_stage_and_a_reason(seeded):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -97,6 +98,25 @@ def _tail(path: str, limit: int = 3000) -> str:
         return ""
 
 
+def _replying(asked: list[dict], text: str) -> str:
+    """The comment an agent reads: what was asked, then what the person said. A flag they set themselves asked nothing."""
+    questions = [flag_card.question(f) for f in asked if f["actor"] != "user"]
+    return "".join(f"Answering: {q}\n" for q in questions) + ("\n" if questions else "") + text
+
+
+def needs_signature(flags, asked: list[dict]) -> str:
+    """Changes when what the ticket asks changes, so an open page knows to redraw it."""
+    said = f"{','.join(flags)}|{len(asked)}|{asked[-1]['reason'] if asked else ''}"
+    return hashlib.sha1(said.encode()).hexdigest()[:12]
+
+
+def current_needs(container, key: str) -> str | None:
+    """The signature of what the ticket asks right now, for the live stream; None for a ticket that is not there."""
+    with container.session() as s:
+        ticket = s.tickets.get(key)
+        return None if ticket is None else needs_signature(ticket.flags, s.tickets.open_questions(key))
+
+
 def _card(events: list[dict], runs: list[dict]) -> dict | None:
     """The newest flag's card, with its label, who can fix it, and the link that reports a Pokepod problem."""
     reason = next((e["detail"] for e in events if e["kind"] == "flag"), "")  # `events` are newest first
@@ -146,6 +166,8 @@ class TicketViewModel(ViewModel):
     events: list = field(default_factory=list)
     noise_count: int = 0
     flag_reason: str = ""
+    also_asked: list = field(default_factory=list)
+    needs_sig: str = ""
     card: dict | None = None  # what the flag asks; None for an old free-text flag
     outbox_items: list = field(default_factory=list)
     runs: list = field(default_factory=list)
@@ -260,6 +282,8 @@ class TicketViewModel(ViewModel):
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 card=_card(noise + events, runs) if t["flag_list"] else None,
+                also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
+                needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
@@ -292,16 +316,25 @@ class TicketViewModel(ViewModel):
 
     @staticmethod
     def send_back(container, key: str, to: str, reason: str) -> None:
-        """Send a ticket back to an earlier stage with a reason. The pipeline restarts from there."""
+        """Send a ticket back to an earlier stage with a reason, and clear its flags so the pipeline restarts from
+        there. Returns what to tell the person."""
         text = reason.strip()
-        if to not in SEND_BACK_STAGES or not text:
-            return
+        if to not in SEND_BACK_STAGES:
+            return "Not sent back: choose a stage."
+        if not text:
+            return "Not sent back: say what is wrong first."
         try:
             with container.session() as s:
-                s.tickets.add_comment(key, "user", f"Sent back to {to}: {text}", origin="user")
-                s.tickets.move_stage(key, to, "user", f"sent back: {text[:120]}")
-        except BoardError:
-            pass
+                if s.tickets.get(key) is None:
+                    return f"There is no ticket {key}."
+                asked = s.tickets.open_questions(key)
+                s.tickets.move_stage(key, to, "user", f"sent back: {text[:120]}")  # refused: nothing else changes
+                s.tickets.add_comment(key, "user", _replying(asked, f"Sent back to {to}: {text}"), origin="user")
+                for flag in list(s.tickets.get(key).flags):
+                    s.tickets.clear_flag(key, flag, "user")
+        except BoardError as e:
+            return f"Not sent back: {e}"
+        return "Sent back. The agent reads your reason on its next run."
 
     @staticmethod
     def approve_plan(container, key: str, note: str, confirm: str, dev_model: str = "") -> str:
@@ -357,16 +390,31 @@ class TicketViewModel(ViewModel):
         return "Sent back to QA. QA reads your reason on its next run."
 
     @staticmethod
-    def answer(container, key: str, answer: str) -> None:
-        """The human's answer to a flagged question: it becomes a comment the next run reads, and the flags
-        clear, so the pipeline can continue."""
+    def answer(container, key: str, answer: str, seen: str = "") -> str:
+        """The human's answer to a flagged question: it becomes a comment the next run reads, with the question it
+        answers, and the flags clear, so the pipeline can continue. `seen` is the question on the page it was written
+        on: a newer one is not cleared unread. Returns what to tell the person."""
         text = answer.strip()
         if not text:
-            return
+            return "Nothing sent: the answer was empty."
         with container.session() as s:
-            s.tickets.add_comment(key, "user", text, origin="user")
-            for flag in list(s.tickets.get(key).flags):
+            ticket = s.tickets.get(key)
+            if ticket is None:
+                return f"There is no ticket {key}."
+            asked = s.tickets.open_questions(key)
+            if not ticket.flags:
+                s.tickets.add_comment(key, "user", text, origin="user")
+                return "This ticket was no longer flagged. Your answer is saved as a comment."
+            said = " ".join(seen.split())
+            if said and asked and " ".join(asked[-1]["reason"].split()) != said:
+                s.tickets.add_comment(key, "user", f"Answering: {said}\n\n{text}", origin="user")
+                return "A new question arrived while you were writing. Your answer is saved; read the new one."
+            s.tickets.add_comment(key, "user", _replying(asked, text), origin="user")
+            own = {f["flag"] for f in asked if f["actor"] == "user"} - {f["flag"] for f in asked if f["actor"] != "user"}
+            for flag in [f for f in ticket.flags if f not in own] or list(ticket.flags):
                 s.tickets.clear_flag(key, flag, "user")
+            left = s.tickets.get(key).flags
+        return f"Answer sent. Your own {', '.join(left)} flag is still on." if left else "Answer sent. The agent reads it on its next run."
 
     @staticmethod
     def set_performance_review(container, key: str, needed: bool) -> str:

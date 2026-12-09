@@ -184,6 +184,14 @@ class PipelineService:
     def _work_runs(self, key: str):
         return run_history.without_triage(self._runs.runs_for(key))
 
+    def _tries(self, key: str):
+        """The runs that count toward the retry limits: those since the person last cleared a flag or moved the ticket.
+        Their answer gives the agents fresh tries."""
+        since = max((e.at for e in self._commands.history(key)
+                     if str(e.actor) == "user" and e.kind in ("unflag", "stage")), default=None)
+        runs = self._work_runs(key)
+        return runs if since is None else [r for r in runs if r.started_at > since]
+
     def plan_triage(self, now: int | None = None, automation: Automation | None = None) -> list[rules.PlannedAction]:
         """The tickets triage should look at: flagged by an agent, or idle after a run that ended without a verdict.
         Empty while paused."""
@@ -246,8 +254,8 @@ class PipelineService:
             refinement_role=self.refinement_role(key) if in_refinement else None,
             finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
             else self._finished_and_unchanged(key, stage),
-            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            product_rounds=run_history.product_rounds(self._tries(key)) if in_refinement else 0,
+            failed_in_a_row=run_history.failed_in_a_row(self._tries(key), stage),
             owned=self.owned(key, stage), replanning=self._replanning(key, stage),
             research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
@@ -336,8 +344,8 @@ class PipelineService:
         return rules.idle_reason(rules.IdleFacts(
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,
-            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            product_rounds=run_history.product_rounds(self._tries(key)) if in_refinement else 0,
+            failed_in_a_row=run_history.failed_in_a_row(self._tries(key), stage),
             automation=self._automation, owned=self.owned(key, stage), replanning=self._replanning(key, stage),
             research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), self._queries.stage_by_key()))
