@@ -36,7 +36,7 @@ def make(kind: str, summary: str, ask: str = "", options=(), detail: str = "", w
         who_fixes = who_fixes or "agent"
         if who_fixes not in FIXERS:
             raise ValueError(f"flag not set: who_fixes must be one of {', '.join(FIXERS)}")
-    return {"kind": kind, "summary": summary, "ask": ask[:300], "options": [o[:60] for o in options],
+    return {"kind": kind, "summary": summary, "ask": ask[:300], "options": [o[:300] for o in options],
             "detail": str(detail).strip()[:4000], "who_fixes": who_fixes if kind == "stuck" else "",
             "action": action if action in ACTIONS else "", "app": str(app)[:40], "package": str(package)[:120]}
 

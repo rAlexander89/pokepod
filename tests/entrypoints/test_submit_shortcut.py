@@ -29,7 +29,8 @@ def test_every_textarea_form_has_a_hint_or_opts_out():
         for f in forms_with_textareas(path.read_text()):
             seen += 1
             assert "data-submit-hint" in f or "data-no-shortcut" in f, f"{path.name}: {f[:90]}"
-    assert seen >= 8 and any(p.name == "form.html" for p in TEMPLATES)
+    # the flag's answer, re-run and send-back boxes are now one reply box
+    assert seen >= 7 and any(p.name == "form.html" for p in TEMPLATES)
 
 
 @pytest.fixture

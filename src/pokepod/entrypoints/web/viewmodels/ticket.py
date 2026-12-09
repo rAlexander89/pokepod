@@ -24,6 +24,7 @@ from pokepod.domain.shared import browser as browser_rules
 from pokepod.domain.workspace import app_registry
 from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button
 from pokepod.entrypoints.web.viewmodels.rerun import rerun_control
+from pokepod.entrypoints.web.viewmodels.reply import reply_box
 from pokepod.entrypoints.web.viewmodels.prediction import model_chip, ticket_card, ticket_tokens
 from pokepod.entrypoints.web.viewmodels.status import BOOKKEEPING, comment_source, event_source, for_ticket as status_for_ticket
 from pokepod.domain.delivery.roles import STAGE_ROLE
@@ -162,10 +163,41 @@ def _with_app_choices(container, key: str, card: dict | None) -> dict | None:
     return {**card, "candidates": found + typed}
 
 
+SAVED = " Saved. I will check whether it worked."
+
+
+def _remember(s, key: str, asked: list[dict], how: str, text: str = "") -> bool:
+    """Keep what the person did about these flags, in fix memory, before the flags clear. It never fails what they were
+    doing: with memory off, or on any trouble, nothing is saved and this says so."""
+    try:
+        ticket = s.tickets.get(key)
+        runs = s.agent_runs.runs_for(key)  # newest first
+        run_id = Path(runs[0].output_path).parent.name if runs else ""
+        return bool(s.fix_memory().resolved(key=key, stage=str(ticket.stage), asked=asked, how=how, text=text, run_id=run_id))
+    except Exception:
+        return False
+
+
+def _with_seen_before(container, card: dict | None) -> dict | None:
+    """Earlier flags like this one and what fixed them, from fix memory on this machine, for the card to show."""
+    if not card:
+        return card
+    try:
+        with container.session() as s:
+            seen = s.fix_memory().seen_before(summary=card["summary"], ask=card.get("ask", ""), evidence=card.get("detail", ""))
+    except Exception:
+        seen = []
+    return {**card, "seen": seen}
+
+
 def _report_link(summary: str, detail: str) -> str:
     """The Report a problem page with this problem filled in. The ticket's key is not in it, and the text was hidden
     of tokens already; the person reads and edits it there before anything goes to GitHub."""
     return "/report?" + urlencode({"what": summary, "detail": detail[-1500:]})
+
+
+def flag_reason_of(events: list[dict], t: dict) -> str:
+    return next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else ""
 
 
 def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: str) -> list[dict]:
@@ -236,6 +268,7 @@ class TicketViewModel(ViewModel):
     output: RunOutputViewModel | None = None  # the panel with one run's timeline
     button: dict | None = None  # Dispatch, when the ticket is ready for it
     rerun: dict | None = None  # Re-run QA, in the stages where it makes sense
+    reply: dict | None = None  # the one reply box on a flagged ticket: its choices, default and stage menu
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
     planners: dict | None = None  # what intake decided: {product, staff, why, by}
     work: dict = field(default_factory=dict)  # the plan's steps, Dev's account, the QA plan and the review
@@ -323,10 +356,14 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
-                card=_with_app_choices(container, key, _card(noise + events, runs)) if t["flag_list"] else None,
+                card=_with_seen_before(container, _with_app_choices(container, key, _card(noise + events, runs))) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
-                sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
+                sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=(rerun := rerun_control(container, key)),
+                reply=reply_box(key, stage, flagged=bool(t["flag_list"]), rerun=rerun if t["flag_list"] else None,
+                                seen=flag_reason_of(events, t),
+                                card=_card(noise + events, runs) if t["flag_list"] else None,
+                                asked_by=next((f["actor"] for f in reversed(s.tickets.open_questions(key))), "")),
                 work=worklog.latest(s.tickets.history(key)),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
@@ -372,6 +409,7 @@ class TicketViewModel(ViewModel):
                     return f"There is no ticket {key}."
                 asked = s.tickets.open_questions(key)
                 s.tickets.move_stage(key, to, "user", f"sent back: {text[:120]}")  # refused: nothing else changes
+                _remember(s, key, asked, "sent_back", text)
                 s.tickets.add_comment(key, "user", _replying(asked, f"Sent back to {to}: {text}"), origin="user")
                 for flag in list(s.tickets.get(key).flags):
                     s.tickets.clear_flag(key, flag, "user")
@@ -453,13 +491,15 @@ class TicketViewModel(ViewModel):
                 s.tickets.add_comment(key, "user", f"Answering: {said}\n\n{text}", origin="user")
                 return "A new question arrived while you were writing. Your answer is saved; read the new one."
             s.tickets.add_comment(key, "user", _replying(asked, text), origin="user")
+            saved = _remember(s, key, asked, "answered", text)
             own = {f["flag"] for f in asked if f["actor"] == "user"} - {f["flag"] for f in asked if f["actor"] != "user"}
             for flag in [f for f in ticket.flags if f not in own] or list(ticket.flags):
                 s.tickets.clear_flag(key, flag, "user")
             left = s.tickets.get(key).flags
             card = (asked[-1].get("card") or {}) if asked else {}
         _keep_what_was_said_about_apps(container, card, text)
-        return f"Answer sent. Your own {', '.join(left)} flag is still on." if left else "Answer sent. The agent reads it on its next run."
+        said = f"Answer sent. Your own {', '.join(left)} flag is still on." if left else "Answer sent. The agent reads it on its next run."
+        return said + (SAVED if saved else "")
 
     @staticmethod
     def set_app(container, key: str, command: str, skip: bool = False) -> str:
@@ -480,15 +520,17 @@ class TicketViewModel(ViewModel):
             container.save_app(command)
             container.app_attempts.pop(key, None)
             done = f"Saved: agents start the app with `{command}`."
+        saved = False
         with container.session() as s:
             ticket = s.tickets.get(key)
             if ticket is not None:
                 s.tickets.add_comment(key, "user", f"{done} Run this again.", origin="user")
                 asked = s.tickets.open_questions(key)
+                saved = _remember(s, key, asked, "answered", done)
                 own = {f["flag"] for f in asked if f["actor"] == "user"} - {f["flag"] for f in asked if f["actor"] != "user"}
                 for flag in [f for f in ticket.flags if f not in own] or list(ticket.flags):
                     s.tickets.clear_flag(key, flag, "user")
-        return done + " The flag is cleared."
+        return done + " The flag is cleared." + (SAVED if saved else "")
 
     @staticmethod
     def set_performance_review(container, key: str, needed: bool) -> str:
@@ -524,6 +566,7 @@ class TicketViewModel(ViewModel):
             ticket = s.tickets.get(key)
             if not ticket or not ticket.flags or not card or card["action"] != "move_done":
                 return "Nothing to move: this ticket has no such flag."
+            _remember(s, key, s.tickets.open_questions(key), "chose", "Confirmed it was merged outside Pokepod; moved to Done")
             for flag in list(ticket.flags):
                 s.tickets.clear_flag(key, flag, "user")
             s.tickets.move_stage(key, "done", "harness", "you confirmed it was merged outside Pokepod")
@@ -533,6 +576,8 @@ class TicketViewModel(ViewModel):
     def clear_flags(container, key: str) -> None:
         with container.session() as s:
             ticket = s.tickets.get(key)
+            if ticket:
+                _remember(s, key, s.tickets.open_questions(key), "cleared")
             for flag in list(ticket.flags if ticket else ()):
                 s.tickets.clear_flag(key, flag, "user")
 
@@ -540,6 +585,7 @@ class TicketViewModel(ViewModel):
     def clear_flag(container, key: str, flag: str) -> None:
         try:
             with container.session() as s:
+                _remember(s, key, [f for f in s.tickets.open_questions(key) if f["flag"] == flag], "cleared")
                 s.tickets.clear_flag(key, flag, "user")
         except BoardError:
             pass

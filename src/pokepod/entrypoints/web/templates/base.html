@@ -407,13 +407,15 @@
         if (toasts && raised) Ping.play();
         var next = page.getElementById('needs-wrap');
         if (!needs || !next) return;
-        var typed = Array.prototype.some.call(wrap.querySelectorAll('textarea'), function (t) { return t.value.trim(); });
+        var typed = Array.prototype.some.call(wrap.querySelectorAll('textarea:not([data-reply] textarea)'), function (t) { return t.value.trim(); });  // the reply box keeps its own draft
         if (typed) {  // never wipe what the person is writing
           if (!wrap.querySelector('.needs-changed')) wrap.insertAdjacentHTML('afterbegin',
             '<div class="callout needs-changed">This question changed while you were writing. Copy your text, then reload.</div>');
           return;
         }
+        if (window.ReplyBox) ReplyBox.save();
         wrap.innerHTML = next.innerHTML; wrap.dataset.sig = next.dataset.sig;
+        if (window.ReplyBox) ReplyBox.init();
         if (next.querySelector('#needs-you')) Ping.play();  // it now asks something (clearing it is silent)
         document.dispatchEvent(new Event('htmx:afterSwap'));
       }).catch(function () {});
@@ -471,6 +473,81 @@
     var i = document.createElement('input'); i.type = 'hidden'; i.name = 'confirm'; i.value = 'yes'; f.appendChild(i);
     f.dataset.confirmed = '1'; f.submit();
   });
+})();
+</script>
+<script>
+// The reply box on a ticket: one message box, and a choice of what happens to it. Each choice keeps its own route and field
+// (data-route, data-field on the radio); this sets the form to match. The draft (text, choice, stage, commands) is kept in
+// sessionStorage per ticket, so a card that re-renders while someone types, or a reload, does not lose it.
+window.ReplyBox = (function () {
+  function forms() { return Array.prototype.slice.call(document.querySelectorAll('form[data-reply]')); }
+  function radios(f) { return Array.prototype.slice.call(f.querySelectorAll('input[type=radio][name=how]')); }
+  function box(f) { return f.querySelector('textarea'); }
+  function storeKey(f) { return 'reply:' + f.dataset.reply + ':' + (f.closest('details.rerun') ? 'stage' : 'card'); }
+  function chosen(f) { var r = radios(f).filter(function (x) { return x.checked; })[0]; return r ? r.value : f.dataset.default; }
+  function apply(f) {
+    var id = chosen(f), r = radios(f).filter(function (x) { return x.value === id; })[0]; if (!r) return;
+    f.action = '/sprints/ticket/' + f.dataset.reply + '/' + r.dataset.route;
+    var t = box(f);
+    if (r.dataset.field) t.name = r.dataset.field; else t.removeAttribute('name');
+    t.required = !!r.dataset.required;
+    ['confirmTitle', 'confirm', 'confirmLabel'].forEach(function (k) { if (r.dataset[k]) f.dataset[k] = r.dataset[k]; else delete f.dataset[k]; });
+    f.querySelectorAll('[data-for]').forEach(function (el) {
+      var on = el.dataset['for'] === id; el.hidden = !on;
+      el.querySelectorAll('input,select').forEach(function (i) { if (i.hasAttribute('data-commands')) return; i.disabled = !on; });
+    });
+    var ask = f.querySelector('[data-clear-ask]'); if (ask) ask.hidden = true;
+  }
+  function save() {
+    forms().forEach(function (f) {
+      try {
+        var to = f.querySelector('select[name=to]'), cmds = f.querySelector('[data-commands]');
+        sessionStorage.setItem(storeKey(f), JSON.stringify({text: box(f).value, how: chosen(f), to: to ? to.value : '', cmds: cmds ? cmds.value : ''}));
+      } catch (e) {}
+    });
+  }
+  function init() {
+    forms().forEach(function (f) {
+      var d = null; try { d = JSON.parse(sessionStorage.getItem(storeKey(f)) || 'null'); } catch (e) {}
+      if (d) {
+        box(f).value = d.text || '';
+        radios(f).forEach(function (r) { if (r.value === d.how && !r.disabled) r.checked = true; });
+        var to = f.querySelector('select[name=to]'); if (to && d.to) to.value = d.to;
+        var cmds = f.querySelector('[data-commands]'); if (cmds && d.cmds) cmds.value = d.cmds;
+      }
+      apply(f);
+    });
+  }
+  function choose(f, id) { radios(f).forEach(function (r) { r.checked = r.value === id; }); apply(f); save(); }
+  document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('form[data-reply]')) save(); });
+  document.addEventListener('change', function (e) {
+    var f = e.target.closest && e.target.closest('form[data-reply]'); if (!f) return;
+    if (e.target.name === 'how') apply(f);
+    save();
+  });
+  document.addEventListener('click', function (e) {
+    var o = e.target.closest && e.target.closest('[data-fill]');
+    if (o) {  // a suggested answer fills the box and picks Answer; it never sends by itself
+      var f = document.getElementById('reply-' + o.dataset.fillFor); if (!f) return;
+      box(f).value = o.dataset.fill; choose(f, 'answer'); box(f).focus(); return;
+    }
+    var f2 = e.target.closest && e.target.closest('form[data-reply]'); if (!f2) return;
+    if (e.target.closest('[data-clear-as-answer]')) { choose(f2, 'answer'); f2.requestSubmit(); }
+    if (e.target.closest('[data-clear-drop]')) { f2.dataset.dropOk = '1'; f2.requestSubmit(); }
+  });
+  document.addEventListener('submit', function (e) {  // capture: runs before the confirm dialog and the shortcut handler
+    var f = e.target; if (!f.matches || !f.matches('form[data-reply]')) return;
+    var id = chosen(f), t = box(f);
+    if (id === 'clear' && t.value.trim() && !f.dataset.dropOk) {  // a typed message is never dropped silently
+      e.preventDefault(); e.stopImmediatePropagation(); f.querySelector('[data-clear-ask]').hidden = false; return;
+    }
+    var cmds = f.querySelector('[data-commands]'), hidden = f.querySelector('input[type=hidden][name=commands]');
+    if (cmds && hidden) hidden.value = id === 'rerun' ? cmds.value.split(';').map(function (c) { return c.trim(); }).filter(Boolean).join('\n') : '';
+    if (hidden) hidden.disabled = id !== 'rerun';
+    try { sessionStorage.removeItem(storeKey(f)); } catch (err) {}
+  }, true);
+  document.addEventListener('DOMContentLoaded', init); document.addEventListener('htmx:afterSwap', init);
+  return {init: init, save: save};
 })();
 </script>
 <script>

@@ -37,41 +37,41 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
+            "get_ticket", "move_ticket", "find_past_fixes", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
             "squash_branch", "post_comment", "describe_app", "start_app", "fetch_local", "stop_app", "browser_check",
             "request_perf_check"),
     },
     "perf_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
+            "get_ticket", "get_diff", "find_past_fixes", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
     },
     "pr_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
+            "get_ticket", "get_diff", "find_past_fixes", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
     },
     "qa": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "move_ticket", "flag_ticket", "run_tests", "run_command", "approve_ticket",
+            "get_ticket", "get_diff", "move_ticket", "find_past_fixes", "flag_ticket", "run_tests", "run_command", "approve_ticket",
             "post_comment", "describe_app", "start_app", "fetch_local", "screenshot_page", "inspect_interaction",
             "measure_scroll", "stop_app", "browser_check"),
     },
     "product": {
         "builtin_tools": ["Read", "Glob", "Grep"],
-        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "move_ticket", "post_comment", "flag_ticket"),
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket"),
     },
     # Triage reads a stuck ticket, writes its diagnosis, and sends the ticket back to an earlier stage.
     "triage": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "post_comment", "flag_ticket", "clear_flag"),
+            "get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket", "clear_flag"),
     },
     "staff": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "post_comment", "flag_ticket", "link_blocking", "set_order"),
+            "get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket", "link_blocking", "set_order"),
     },
     # The PR agent is the point of contact with the source control. It reads the diff and the reviewers' words and answers
     # through gateway tools only: no shell, no edits, no commits. It never pushes or merges.
@@ -79,7 +79,7 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
             "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
-            "post_comment", "flag_ticket"),
+            "post_comment", "find_past_fixes", "flag_ticket"),
     },
     # The QA planner reads the change and records what to check. The work reviewer reads a merged ticket and records its
     # judgement. Neither changes anything.
@@ -105,7 +105,7 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "performance": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "run_tests", "run_command", "commit", "post_comment", "flag_ticket",
+            "get_ticket", "get_diff", "run_tests", "run_command", "commit", "post_comment", "find_past_fixes", "flag_ticket",
             "approve_ticket", "start_app", "fetch_local", "stop_app"),
     },
 }
