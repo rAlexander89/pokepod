@@ -114,13 +114,17 @@ def _word(value, vocabulary) -> str:
     return value if value in vocabulary else "other"
 
 
-def telemetry_payload(row: dict) -> dict:
+def telemetry_payload(row: dict, work: dict | None = None, public: bool = False) -> dict:
     """What is sent about one finished prediction. `row` is a stored prediction. Built field by field: nothing in the row
-    is copied across whole, and no free text is read at all."""
+    is copied across whole, and no free text is read at all.
+
+    `work` is `worklog.public(...)`: planned against done. With it the record is schema 2, and says whether the person
+    agreed that it may be listed on pokepod.ai. Without it, it is the schema 1 record people first agreed to."""
     prediction, result = row.get("prediction") or {}, row.get("result") or {}
     percent = row.get("difference_pct")
     return {
-        "schema": TELEMETRY_SCHEMA,
+        **({} if work is None else {"work": work, "public": bool(public)}),
+        "schema": TELEMETRY_SCHEMA if work is None else TELEMETRY_SCHEMA + 1,
         # about the plan: who wrote it, what writing it took, and its shape. Never a word of it.
         "plan": {"model": _public(str(row.get("plan_model", ""))),
                  "tokens": _public_tokens((row.get("planning") or {}).get("tokens")),
@@ -160,4 +164,16 @@ SAMPLE_ROW = {
                           {"model": "claude-opus-5-5", "new_input": 22000, "output": 14000, "cache_write": 30000,
                            "cache_read": 400000}]},
     "difference": 56000, "difference_pct": 47.5,
+}
+SAMPLE_WORK = {
+    "plan_by": "staff",
+    "kinds": [{"kind": "logic", "planner_planned": 2, "dev_done": 1, "dev_changed": 1, "dev_not_needed": 0, "dev_added": 0,
+               "review_not_needed": 0},
+              {"kind": "investigation", "planner_planned": 1, "dev_done": 0, "dev_changed": 0, "dev_not_needed": 1,
+               "dev_added": 0, "review_not_needed": 1}],
+    "review_verdict": "too_big",
+    "qa": {"planner_checks": 2, "qa_passed": 2, "qa_failed": 0, "qa_not_run": 0, "review_verdict": "useful"},
+    "agents": [{"agent": "product", "runs": 1, "tokens": 14000}, {"agent": "staff", "runs": 1, "tokens": 29000},
+               {"agent": "dev", "runs": 2, "tokens": 174000}, {"agent": "qa_planner", "runs": 1, "tokens": 9000},
+               {"agent": "qa", "runs": 1, "tokens": 41000}, {"agent": "work_review", "runs": 1, "tokens": 12000}],
 }

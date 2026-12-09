@@ -29,3 +29,5 @@ When you are unsure about one, say it is needed: a skipped planner who was neede
 4. Call `record_intake` once with `product`, `staff`, `performance_review` and `note`. Staff, if it runs, can change your performance answer.
    - If you skip both, `note` is the plan the person approves and Dev builds from. Write what is wrong or wanted, the files and lines to change, what to change, and how to test it.
    - Otherwise `note` is one or two sentences saying why you chose as you did.
+
+**Record the steps.** With product and staff both false, also call `record_plan` with the one or two steps of your plan.

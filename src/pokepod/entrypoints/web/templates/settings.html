@@ -119,6 +119,20 @@
   </form>
 </div>
 {% endif %}
+{% if qa_planner_on is defined %}
+<div class="panel" id="work-checks" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Right-sizing the work</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">Planners, Dev and QA always record what they planned and did. These two agents each add
+    one run per ticket. The numbers are on the <a href="/usage#work">Tokens</a> page.</p>
+  <form method="post" action="/settings/work-checks" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 8px">
+      <input type="checkbox" name="qa_planner" value="yes" {% if qa_planner_on %}checked{% endif %}>Before QA, decide what to check</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="work_review" value="yes" {% if work_review_on %}checked{% endif %}>After a merge, review whether the plan and the work were the right size</label>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
 {% if prediction_on is defined %}
 <div class="panel" id="prediction" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Token prediction</b><span class="muted" style="font-size:12px">core</span></div>
@@ -134,9 +148,9 @@
     <button class="primary">Save</button>
   </form>
   <form method="post" action="/telemetry" class="row" style="margin-top:14px;gap:10px;align-items:center">
-    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
-    <button name="answer" value="{{ 'no' if telemetry_consent == 'yes' else 'yes' }}">Turn sharing {{ 'off' if telemetry_consent == 'yes' else 'on' }}</button>
-    <a href="/telemetry">See exactly what is sent</a>
+    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}{{ ', listed publicly' if telemetry_share == 'public' else '' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
+    {% if telemetry_consent == 'yes' %}<button name="answer" value="no">Turn sharing off</button>{% endif %}
+    <a href="/telemetry">{{ 'Change what is shared' if telemetry_consent == 'yes' else 'See what would be sent and choose' }}</a>
   </form>
 </div>
 {% endif %}

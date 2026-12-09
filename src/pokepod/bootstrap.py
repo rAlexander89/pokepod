@@ -23,6 +23,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
@@ -44,7 +45,11 @@ from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
 from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
+from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
+from pokepod.application.execution import eval_share
+from pokepod.application.execution.eval_runs import EvalLab
 from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
 from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from pokepod.adapters.contracts.items import BoardItemSource
@@ -369,7 +374,7 @@ class Session:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
                                runs=self.agent_runs, workspace=self._workspace(s),
                                plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval,
-                               intake=s.intake,
+                               intake=s.intake, qa_planner=s.qa_planner, work_review=s.work_review,
                                automation=s.automation)
 
     def forge_for_url(self, url: str) -> Forge:
@@ -400,6 +405,29 @@ class Session:
             usage=self._c.usage_log(), predictions=self.predictions(s))
 
     @property
+    def eval_store(self) -> SqliteEvals:
+        return SqliteEvals(self.conn)
+
+    def eval_lab(self, s: Settings, access: bool = False) -> EvalLab:
+        """Runs of dev on a person's own cases, in throwaway checkouts of the linked repo."""
+        runner = self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin())
+        return EvalLab(store=self.eval_store, runner=runner, trees=ScratchTrees(s.repo_path(), s.runs_dir / "evals" / "trees"),
+                       role_prompt=self.prompt_library().role_prompt, runs_dir=s.runs_dir,
+                       db_path=str(s.runs_dir / "evals" / "scratch.sqlite"), clock=self._c.clock,
+                       test_runner=run_scratch_tests, access=access)
+
+    def eval_preview(self) -> list[dict]:
+        """What sharing the eval results made so far would send, exactly."""
+        return eval_share.preview(self.eval_store)
+
+    def share_evals(self, s: Settings) -> int:
+        """Send those results, once, with a one-time anonymous id. Returns how many runs went."""
+        o = self._c.overrides
+        return eval_share.share(store=self.eval_store, endpoint=s.telemetry_endpoint, now=self._c.clock,
+                                post=o.telemetry_post or post_json, register=o.telemetry_register or register,
+                                get_token=o.telemetry_token or fetch_token, deactivate=o.telemetry_deactivate or deactivate)
+
+    @property
     def prediction_store(self) -> SqlitePredictions:
         return SqlitePredictions(self.conn)
 
@@ -418,7 +446,28 @@ class Session:
                             post=self._c.overrides.telemetry_post or post_json, now=self._c.clock,
                             get_token=self._c.overrides.telemetry_token or fetch_token,
                             register=self._c.overrides.telemetry_register or register,
-                            deactivate=self._c.overrides.telemetry_deactivate or deactivate)
+                            deactivate=self._c.overrides.telemetry_deactivate or deactivate,
+                            share=s.telemetry_share, shared_at=s.telemetry_shared_at,
+                            work_for=lambda row: self._shared_work(row, s.work_review))
+
+    def _shared_work(self, row: dict, reviewing: bool) -> dict | None:
+        """The planned-against-done counts for a finished ticket; None while its work review is still expected (a day at
+        most). A plan that was redone has none: the records on the ticket belong to the newer plan."""
+        if row.get("outcome") == "replaced":
+            return worklog.public({})
+        found = worklog.latest(self.tickets.history(row["ticket_key"]))
+        if (reviewing and row.get("outcome") == "merged" and (found.get(worklog.PLAN) or found.get(worklog.WORK))
+                and not found.get(worklog.REVIEW) and self._c.clock() - (row.get("closed_at") or 0) < 86400):
+            return None
+        used: dict[str, tuple[int, int]] = {}
+        for run in self._c.usage_log().run_usage():
+            if run.key != row["ticket_key"]:
+                continue
+            name = "work_review" if str(run.role) == "retro" else str(run.role)
+            runs, tokens = used.get(name, (0, 0))
+            spent = run.tokens.new_input + run.tokens.output + run.tokens.cache_write if run.tokens else 0
+            used[name] = (runs + 1, tokens + spent)
+        return worklog.public(found, used)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager
@@ -730,17 +779,23 @@ class Container:
         c.set_intake(enabled)
         self.save_config(c)
 
+    def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
+        c = self.config()
+        c.set_work_checks(qa_planner, work_review)
+        self.save_config(c)
+
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
         c.set_token_prediction(enabled, rotate_planning)
         self.save_config(c)
 
     def telemetry_unanswered(self) -> bool:
-        return not self.config().telemetry.consent
+        asked = self.config().telemetry
+        return not asked.consent or (asked.consent == "yes" and not asked.share)
 
-    def set_telemetry_consent(self, yes: bool) -> None:
+    def set_telemetry_consent(self, yes: bool, public: bool = False) -> None:
         c = self.config()
-        c.set_telemetry_consent(yes, int(self.clock()))
+        c.set_telemetry_consent(yes, int(self.clock()), public)
         self.save_config(c)  # the person's answer first: nothing after it may stop "off" from being off
         if not yes:
             try:
@@ -748,6 +803,12 @@ class Container:
                     s.prediction_store.retire_instance()
             except Exception:
                 pass  # silent, as all of sharing is; with sharing off the id is not used
+
+    def share_evals(self) -> int:
+        """Share the eval results not yet shared, because the person asked just now. Raises EvalError, saying why, if it fails."""
+        s = self.settings()
+        with self.session() as session:
+            return session.share_evals(s)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
@@ -946,10 +1007,13 @@ class Container:
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             intake=c.agents.intake is True,
+            qa_planner=c.agents.qa_planner is True,
+            work_review=c.agents.work_review is True,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
             usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
             telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
+            telemetry_share=c.telemetry.share, telemetry_shared_at=c.telemetry.shared_at,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
             commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1),
@@ -1159,9 +1223,13 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_agent("estimator", key)
 
+        def work_review(key: str) -> None:
+            with self.session() as session:
+                session.passes(s).run_agent("retro", key)
+
         def intake(key: str) -> None:
             with self.session() as session:
                 session.passes(s).run_agent("intake", key)
 
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake)
+                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake, review=work_review)

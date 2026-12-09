@@ -16,7 +16,7 @@ from pokepod.domain.board import flag_card
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
-from pokepod.domain.delivery import intake
+from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
@@ -88,10 +88,63 @@ class RunTools:
             if self._commands.get(self.key).stage == "qa_approved":
                 return {"moved_to": stage, "note": "your approval already moved it there"}
             self._require_browser_check()
+        self._require_record(stage)
         self._commands.move_stage(self.key, stage, self.role, reason)
         if stage == "plan_review":
             self._notify(f"{self.key}: the plan is ready for you to approve", "plan_review")
         return {"moved_to": stage, **out}
+
+    # --- what was planned, what was done, and whether it was worth it -------------------------
+
+    def _require_record(self, to: str) -> None:
+        """A hand-off waits for its record: without it nobody can say later whether the work was the right size."""
+        role = str(self.role)
+        if role in ("staff", "product") and to in ("plan_review", "ready_for_dev"):
+            if not worklog.latest(self._commands.history(self.key)).get(worklog.PLAN):
+                raise ValueError("record the plan first: call record_plan with its steps, then move the ticket")
+        elif role == "dev" and to == "pr_open":
+            if not worklog.latest(worklog.since_stage(self._commands.history(self.key), "in_dev")).get(worklog.WORK):
+                raise ValueError("record your work first: call record_work, then move the ticket")
+        elif role == "qa" and to in ("qa_approved", "in_dev"):
+            round_ = worklog.latest(worklog.since_stage(self._commands.history(self.key), "ready_for_qa"))
+            if round_.get(worklog.QA_PLAN) and not round_.get(worklog.QA_RESULTS):
+                raise ValueError("record the results first: call record_qa_results with one result for each check")
+
+    def _record(self, roles: tuple[str, ...], kind: str, data: dict) -> None:
+        if str(self.role) not in roles:
+            raise PermissionError(f"only {' or '.join(roles)} may record this")
+        self._commands.record_note(self.key, self.role, kind, worklog.encode(data))
+
+    def record_plan(self, steps) -> dict:
+        data = {**worklog.plan(steps), "by": str(self.role)}
+        self._record(("staff", "product", "intake"), worklog.PLAN, data)
+        return {"recorded": len(data["steps"])}
+
+    def record_work(self, steps, note: str = "") -> dict:
+        data = worklog.work(steps, worklog.latest(self._commands.history(self.key)).get(worklog.PLAN), note)
+        if self._toolbox is not None:
+            data["head"] = self._toolbox.head()
+        self._record(("dev",), worklog.WORK, data)
+        return {"recorded": len(data["steps"])}
+
+    def record_qa_plan(self, checks, note: str = "") -> dict:
+        data = worklog.qa_plan(checks, note)
+        self._record(("qa_planner",), worklog.QA_PLAN, data)
+        return {"recorded": len(data["checks"])}
+
+    def record_qa_results(self, results) -> dict:
+        planned = worklog.latest(self._commands.history(self.key)).get(worklog.QA_PLAN)
+        if not planned:
+            raise ValueError("there is no QA plan on this ticket: nothing to record results against")
+        data = worklog.qa_results(results, planned)
+        self._record(("qa",), worklog.QA_RESULTS, data)
+        return {"recorded": len(data["results"])}
+
+    def record_review(self, verdict: str, summary: str, steps=None, missed=None, qa_verdict: str = "none") -> dict:
+        planned = worklog.latest(self._commands.history(self.key)).get(worklog.PLAN)
+        self._record(("retro",), worklog.REVIEW,
+                     worklog.review(verdict, summary, steps, missed, qa_verdict, planned))
+        return {"recorded": verdict}
 
     def set_performance_review(self, needed: bool, reason: str) -> dict:
         """Staff, having planned the work, says whether it gets a performance review."""
@@ -210,6 +263,7 @@ class RunTools:
                         f"starting with {stray[0][:70]!r}. Use request_changes and say which commits to remove.")
         if str(self.role) == "qa":
             self._require_browser_check()
+            self._require_record("qa_approved")
         head = self._toolbox.head()
         self._commands.record_approval(self.key, self.role, head)
         stage = self._commands.get(self.key).stage

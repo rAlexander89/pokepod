@@ -4,7 +4,8 @@
 {% block content %}
 <div class="page-head"><div><h1>{{ key }} tokens</h1>
 <p class="muted">{{ n(overall.total_input) }} in and {{ n(overall.output) }} out, over {{ overall.runs }} runs and {{ rounds|length }} round(s).
-A round starts each time dev picks the ticket up again. <a href="/usage">All tickets</a></p></div></div>
+A round starts each time dev picks the ticket up again. <a href="/sprints/ticket/{{ key }}">Open the ticket</a> · <a href="/usage">All tickets</a></p></div></div>
+{% if record %}{% with work = record %}{% include "_ticket_work.html" %}{% endwith %}{% endif %}
 <h2>By sprint</h2>
 {{ sprints(by_sprint) }}
 <h2>By agent</h2>

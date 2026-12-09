@@ -264,6 +264,7 @@ history.replaceState(null, '', location.pathname);
 
 <div class="cols">
   <div>
+    {% if work %}{% include "_ticket_work.html" %}{% endif %}
     <h2>Internal pull request {{ chip('Pokepod', 'pokepod', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The branch on this machine that Pokepod's own agents review. Nothing here is on GitHub.</p>
     <div hx-get="/sprints/ticket/{{ ticket.key }}/pr-card" hx-trigger="load" hx-swap="innerHTML">
@@ -379,7 +380,6 @@ history.replaceState(null, '', location.pathname);
     </div>
   </div>
 </div>
-</div>
 <details class="panel" id="tokens" style="margin-top:16px">
   <summary><b>Tokens</b> <span class="muted">{% if tokens.row %}predicted {{ tokens.row.predicted_total }}{% if tokens.standing.state in ('over', 'under') %}, {{ tokens.standing.state }} by {{ tokens.row.percent }}{% else %}, {{ tokens.standing.state }}{% endif %}{% else %}not predicted yet{% endif %}</span></summary>
   {% if tokens.row %}
@@ -396,6 +396,6 @@ history.replaceState(null, '', location.pathname);
     {% for m in tokens.shares %}<tr><td>{{ m.model }}</td><td>{{ m.share }}</td><td>{{ m.new_input }}</td><td>{{ m.output }}</td><td>{{ m.cache_write }}</td><td>{{ m.cache_read }}</td></tr>{% endfor %}</table>{% endif %}
   {% else %}<p class="muted">No run has reported tokens yet.</p>{% endif %}
   {% if tokens.unmeasured %}<p class="muted">{{ tokens.unmeasured }} run(s) reported no count.</p>{% endif %}
-  <p style="margin:10px 0 0"><a href="/usage/ticket/{{ ticket.key }}">Full usage for this ticket</a> · <a href="/usage#predictions">All predictions</a></p>
+  <p style="margin:10px 0 0"><a href="/usage/{{ ticket.key }}">Full usage for this ticket</a> · <a href="/usage#predictions">All predictions</a></p>
 </details>
 {% endblock %}

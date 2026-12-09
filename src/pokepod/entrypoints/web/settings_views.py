@@ -52,6 +52,12 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
         return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
 
+    @app.post("/settings/work-checks")
+    async def save_work_checks(request: Request):
+        form = await request.form()
+        container.set_work_checks(form.get("qa_planner") == "yes", form.get("work_review") == "yes")
+        return RedirectResponse(f"/settings?msg={quote('Saved.')}#work-checks", status_code=303)
+
     @app.post("/settings/prediction")
     async def save_prediction(request: Request):
         form = await request.form()
@@ -77,13 +83,14 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     @app.post("/telemetry")
     async def answer_telemetry(request: Request):
         answer = str((await request.form()).get("answer", ""))
-        if answer not in ("yes", "no"):
+        if answer not in ("yes", "private", "no"):
             return RedirectResponse("/telemetry", status_code=303)
-        container.set_telemetry_consent(answer == "yes")
+        container.set_telemetry_consent(answer != "no", public=answer == "yes")
         # in the background and silent: get this copy's id, or end it, without making the person wait
         container.send_telemetry_in_background(container.settings())
-        msg = ("Thank you. Records of tickets that finish from now on may be shared." if answer == "yes"
-               else "Nothing will be shared.")
+        msg = {"yes": "Thank you. Records of tickets that finish from now on are shared and may be listed on pokepod.ai/data.",
+               "private": "Thank you. Records of tickets that finish from now on are shared, and not listed publicly.",
+               "no": "Nothing will be shared."}[answer]
         return RedirectResponse(f"/telemetry?msg={quote(msg)}", status_code=303)
 
     @app.post("/settings/project")

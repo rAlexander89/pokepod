@@ -80,6 +80,16 @@ PROFILES: dict[str, dict[str, list[str]]] = {
             "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
             "post_comment", "flag_ticket"),
     },
+    # The QA planner reads the change and records what to check. The work reviewer reads a merged ticket and records its
+    # judgement. Neither changes anything.
+    "qa_planner": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "get_diff", "record_qa_plan"),
+    },
+    "retro": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "get_diff", "record_review"),
+    },
     # Intake reads a new ticket and records which planners and reviews it needs. It changes nothing else.
     "intake": {
         "builtin_tools": ["Read", "Glob", "Grep"],
@@ -103,6 +113,10 @@ PROFILES["dev"]["allowed_tools"] += _tools("switch_model")
 for _role in ("qa", "dev", "perf_review"):
     PROFILES[_role]["allowed_tools"] += _tools("run_build")
 PROFILES["staff"]["allowed_tools"] += _tools("set_performance_review")
+for _role in ("staff", "product", "intake"):
+    PROFILES[_role]["allowed_tools"] += _tools("record_plan")
+PROFILES["dev"]["allowed_tools"] += _tools("record_work")
+PROFILES["qa"]["allowed_tools"] += _tools("record_qa_results")
 
 # Read-only git history (log, blame, show, the branch's commits) for every role but product.
 for _role, _spec in PROFILES.items():

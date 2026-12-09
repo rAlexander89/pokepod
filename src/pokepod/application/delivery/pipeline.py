@@ -14,7 +14,7 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.delivery import pipeline as rules, intake
+from pokepod.domain.delivery import pipeline as rules, intake, worklog
 from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
 from pokepod.domain.board.events import perf_review_needed
@@ -29,10 +29,12 @@ HARNESS = "harness"
 
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
-                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True, intake: bool = False,
+                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True, intake: bool = False, qa_planner: bool = False,
+                 work_review: bool = False,
                  plan_approval: bool = True, automation: Automation | None = None):
         self._automation = automation  # only to explain why a ticket waits; a pass is planned with what it is given
         self._intake = intake
+        self._qa_planner, self._work_review = qa_planner, work_review
         self._plan_first = plan_for_ready_tickets  # a ticket Jira marks Ready for Dev is planned here before dev
         self._plan_approval = plan_approval
         self._commands = commands
@@ -261,6 +263,7 @@ class PipelineService:
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
             if stage == "ready_for_dev" else (),
             awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
+            first_role="qa_planner" if self.awaiting_qa_plan(key, stage) else None,
         )
 
     # --- intake: step 0 -----------------------------------------------------------------------
@@ -290,6 +293,34 @@ class PipelineService:
             return None
         return next((r["key"] for r in self._queries.pipeline_rows()
                      if r["sprint_state"] == "active" and not r["flags"] and self.awaiting_intake(r["key"], r["stage"])), None)
+
+    # --- the QA planner, before QA; the work review, after the merge ---------------------------
+
+    def awaiting_qa_plan(self, key: str, stage: str) -> bool:
+        """The ticket has just arrived for QA and nobody has said what to check. After two runs without a plan it steps
+        aside, and QA decides for itself."""
+        if not self._qa_planner or stage != "ready_for_qa":
+            return False
+        round_ = worklog.since_stage(self._commands.history(key), "ready_for_qa")
+        if any(e.kind == worklog.QA_PLAN for e in round_):
+            return False
+        arrived = next((e.at for e in round_ if e.kind == "stage"), 0)
+        return sum(str(r.role) == "qa_planner" and r.started_at >= arrived for r in self._runs.runs_for(key)) < 2
+
+    def next_review(self) -> str | None:
+        """A merged ticket with something to judge and no judgement yet. One at a time, and never more than two tries."""
+        if not self._work_review or self._pause.is_paused():
+            return None
+        for row in self._queries.pipeline_rows():
+            key = row["key"]
+            if self._commands.last_note(key, review.ENDED) != "merged":
+                continue
+            found = worklog.latest(self._commands.history(key))
+            if (found.get(worklog.REVIEW) or not (found.get(worklog.PLAN) or found.get(worklog.WORK))
+                    or sum(str(r.role) == "retro" for r in self._runs.runs_for(key)) >= 2):
+                continue
+            return key
+        return None
 
     def planners(self, key: str) -> dict | None:
         """What intake decided for this ticket, or None."""
@@ -327,6 +358,8 @@ class PipelineService:
             return self.refinement_role(key)
         if stage in PR_AGENT_STAGES:
             return str(PR_AGENT_ROLE) if self._pr_work(key, stage) else None
+        if self.awaiting_qa_plan(key, stage):
+            return "qa_planner"
         role = STAGE_ROLE.get(stage)
         return str(role) if role else None
 
@@ -340,7 +373,8 @@ class PipelineService:
         stage = row["stage"]
         in_refinement = stage in REFINEMENT_STAGES
         role = (self.refinement_role(key) if in_refinement
-                else PR_AGENT_ROLE if stage in PR_AGENT_STAGES else STAGE_ROLE.get(stage))
+                else PR_AGENT_ROLE if stage in PR_AGENT_STAGES
+                else "qa_planner" if self.awaiting_qa_plan(key, stage) else STAGE_ROLE.get(stage))
         return rules.idle_reason(rules.IdleFacts(
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,

@@ -13,7 +13,9 @@
   <div class="tile"><i class="sage">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
   <div class="tile"><i class="sand">{{ icon('queue') }}</i><span><b>Read from cache</b>{{ n(overall.cache_read) }}</span></div>
 </div>
-<h2>Total</h2>
+<nav class="jump" aria-label="On this page"><a href="#work">Plan against work</a><a href="/evals">Your evals</a><a href="#spend">Token totals</a>{% if planning_models %}<a href="#planning">Planning models</a>{% endif %}{% if predictions %}<a href="#predictions">Predictions</a>{% endif %}</nav>
+{% include "_work_numbers.html" %}
+<h2 id="spend">Total</h2>
 {{ totals("", [overall]) }}
 <h2>By sprint</h2>
 {{ sprints(by_sprint) }}
@@ -24,6 +26,7 @@
 <h2>By ticket</h2>
 {{ tickets(by_ticket) }}
 {% endif %}
+{% if not overall.runs %}{% include "_work_numbers.html" %}{% endif %}
 {% if planning_models %}
 <h2 id="planning">Which model plans best, by kind of ticket</h2>
 <p class="muted">Averages count new input, output and cache writes. A few tickets say little: wait for more before deciding.</p>

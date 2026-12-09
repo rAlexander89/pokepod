@@ -15,7 +15,7 @@ from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.execution.prediction import PredictionError
 from pokepod.domain.board.events import PERF_NOTE, last_build, perf_review_needed
-from pokepod.domain.delivery import intake
+from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery import pokerun as pokerun_rules
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
@@ -198,6 +198,8 @@ class TicketViewModel(ViewModel):
     rerun: dict | None = None  # Re-run QA, in the stages where it makes sense
     problems: list = field(default_factory=list)  # run_problems: shown at the top of the page
     planners: dict | None = None  # what intake decided: {product, staff, why, by}
+    work: dict = field(default_factory=dict)  # the plan's steps, Dev's account, the QA plan and the review
+    work_words: dict = field(default_factory=lambda: {"categories": worklog.CATEGORIES, "verdicts": worklog.VERDICTS})
     can_replan: bool = False  # intake skipped a planner and nothing is built yet: the person may ask for both
     build: dict | None = None  # the last build an agent ran: {ok, command, head}
     perf_needed: bool = True
@@ -285,6 +287,7 @@ class TicketViewModel(ViewModel):
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
+                work=worklog.latest(s.tickets.history(key)),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
                                 and stage in ("backlog", "in_refinement", "plan_review")),

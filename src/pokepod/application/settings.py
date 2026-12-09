@@ -35,12 +35,16 @@ class Settings:
     automation: Automation = Automation()  # which steps the loop starts by itself; nothing, unless a person chose
     plan_approval: bool = True  # staff's finished plan waits for a person; False sends it straight to dev
     intake: bool = True  # step 0: an agent decides which planners each new ticket needs
+    qa_planner: bool = True  # before QA, an agent decides what to check
+    work_review: bool = True  # after a merge, an agent judges the plan, the work and the test plan
     plan_for_ready_tickets: bool = True  # a ticket synced as Ready for Dev is planned here first
     pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
     plan_model_rotation: bool = True  # staff's planning model changes from ticket to ticket
     usage_prediction: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""  # "": not asked; "yes" or "no"
     telemetry_consented_at: int = 0
+    telemetry_share: str = ""  # "public" or "private" once the newer question is answered
+    telemetry_shared_at: int = 0
     telemetry_endpoint: str = ""  # empty: nothing is sent
     pr_replies: str = "ask"  # "ask": replies and branch updates wait for the person; "auto": the PR agent sends them
     bot_domain: str = ""  # empty when bots are off

@@ -36,7 +36,7 @@ def test_a_ticket_names_its_model_and_both_models_it_used(tmp_path):
     assert f"Model: Dev · {SONNET} (was {HAIKU})" in head
     section = page.split('id="tokens"')[1]
     assert HAIKU in section and SONNET in section and "By model" in section
-    assert "over by +150.0%" in section and 'href="/usage/ticket/ABC-1"' in section
+    assert "over by +150.0%" in section and 'href="/usage/ABC-1"' in section
     assert "not predicted yet" in client.get("/sprints/ticket/ABC-2").text.split('id="tokens"')[1]
 
 

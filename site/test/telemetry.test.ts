@@ -11,7 +11,7 @@ const sample = JSON.parse(readFileSync(new URL("../src/data/sample.json", import
 // a real SQLite built from the migrations, with D1's few methods over it
 function database(accepted = 0) {
   const sqlite = new DatabaseSync(":memory:");
-  for (const name of ["0001_telemetry.sql", "0002_tokens.sql"]) {
+  for (const name of ["0001_telemetry.sql", "0002_tokens.sql", "0003_public.sql"]) {
     sqlite.exec(readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8"));
   }
   if (accepted) sqlite.prepare("insert into telemetry_day values (date('now'), ?)").run(accepted);
@@ -19,6 +19,7 @@ function database(accepted = 0) {
   const statement = (sql: string, values: unknown[] = []) => ({
     first: async () => sqlite.prepare(sql).get(...(values as [])) ?? null,
     run: async () => { sqlite.prepare(sql).run(...(values as [])); },
+    all: async () => ({ results: sqlite.prepare(sql).all(...(values as [])) }),
   });
   const prepare = (sql: string) => {
     statements.push(sql);
@@ -182,4 +183,82 @@ test("turning sharing off ends that id and its tokens, and says nothing about wh
 
 test("the entry file exports only the app: the Workers runtime refuses to start otherwise", () => {
   assert.deepEqual(Object.keys(entry), ["default"]);
+});
+
+// --- the public list and the downloads ---------------------------------------------------------
+
+const read = (env: object, path: string, headers: Record<string, string> = {}) => app.request(path, { headers }, env);
+type Listed = { month: string | null; truncated: boolean; records: { id: number; day: string; record: Record<string, unknown> }[] };
+
+test("only records their sender chose to list can be read back", async () => {
+  const db = database();
+  for (const body of [sample.payload, { ...sample.work, public: false }, sample.work]) {
+    assert.equal((await send(db, body)).status, 204);
+  }
+  for (const path of ["/v1/data/recent", "/v1/data/this-month"]) {
+    const listed = (await (await read(db, path)).json()) as Listed;
+    assert.equal(listed.records.length, 1);
+    assert.equal(listed.records[0].record.schema, 2);
+    assert.ok(!("public" in listed.records[0].record));
+  }
+  assert.equal(((await (await read(db, "/v1/data/last-month")).json()) as Listed).records.length, 0);
+});
+
+test("a record with free text where counts go is refused", async () => {
+  const db = database();
+  const work = sample.work.work;
+  for (const bad of [{ ...work, note: "hello" }, { ...work, review_verdict: "my customer" },
+    { ...work, agents: [{ agent: "acme", runs: 1, tokens: 1 }] },
+    { ...work, kinds: [{ ...work.kinds[0], kind: "secret" }] }, { ...work, kinds: [work.kinds[0], work.kinds[0]] }]) {
+    assert.equal((await send(db, { ...sample.work, work: bad })).status, 400);
+  }
+});
+
+test("however often it is asked, the records are read once per time limit", async () => {
+  const db = database();
+  assert.equal((await send(db, sample.work)).status, 204);
+  const first = await read(db, "/v1/data/recent");
+  await first.text();
+  for (let i = 0; i < 20; i++) await (await read(db, "/v1/data/recent")).text();
+  assert.equal(db.statements.filter((s) => s.includes("from telemetry where public")).length, 1);
+  const again = await read(db, "/v1/data/recent", { "if-none-match": first.headers.get("etag") ?? "" });
+  assert.equal(again.status, 304);
+});
+
+test("parameters are refused and a sender over its limit is turned away before the database", async () => {
+  const db = database();
+  assert.equal((await read(db, "/v1/data/recent?x=1")).status, 400);
+  const full = { limit: async () => ({ success: false }) };
+  const env = { ...db, READS: full, DOWNLOADS: full };
+  for (const path of ["/v1/data/recent", "/v1/data/this-month", "/v1/data/last-month"]) {
+    assert.equal((await read(env, path)).status, 429);
+  }
+  assert.equal(db.statements.length, 0);
+});
+
+test("the list holds the latest hundred, newest first, and a month's file holds them all", async () => {
+  const db = database();
+  const insert = db.sqlite.prepare(
+    "insert into telemetry (public, received_day, schema_version, nature, area, outcome, plan_model, plan_version, "
+    + "plan_length, predicted_dev_model, actual_dev_model, model_switches, sent_back, unmeasured_runs, payload) "
+    + "values (1, date('now'), 2, 'ui', 'ui', 'merged', 'other', 1, 0, 'other', 'other', 0, 0, 0, ?)");
+  for (let n = 0; n < 1201; n++) insert.run(JSON.stringify({ n, public: true }));
+  const latest = (await (await read(db, "/v1/data/recent")).json()) as Listed;
+  assert.equal(latest.records.length, 100);
+  assert.equal(latest.records[0].record.n, 1200);
+  const file = await read(db, "/v1/data/this-month");
+  assert.match(file.headers.get("content-disposition") ?? "", /attachment; filename="pokepod-metrics-\d{4}-\d{2}\.json"/);
+  const month = (await file.json()) as Listed;
+  assert.equal(month.records.length, 1201);
+  assert.equal(month.truncated, false);
+});
+
+test("by hand, every number can be read with the agent it came from", async () => {
+  const db = database();
+  assert.equal((await send(db, sample.work)).status, 204);
+  const staff = db.sqlite.prepare("select runs, tokens from telemetry_agents where agent = 'staff'").get();
+  assert.deepEqual({ ...staff }, { runs: 1, tokens: 29000 });
+  const looked = db.sqlite.prepare(
+    "select plan_by, planner_planned, dev_not_needed, review_not_needed from telemetry_steps where kind = 'investigation'").get();
+  assert.deepEqual({ ...looked }, { plan_by: "staff", planner_planned: 1, dev_not_needed: 1, review_not_needed: 1 });
 });

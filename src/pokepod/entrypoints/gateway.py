@@ -30,6 +30,7 @@ from typing import Any
 
 from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, RunTools
 from pokepod.bootstrap import Container
+from pokepod.domain.delivery import worklog
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
@@ -39,6 +40,8 @@ from pokepod.domain.execution.gateway_rules import (  # noqa: F401  (the gateway
 )
 
 PROTOCOL = "2024-11-05"
+
+_CATEGORY = {"type": "string", "enum": list(worklog.CATEGORIES), "description": "what kind of work"}
 
 TOOLS: list[dict[str, Any]] = [
     {"name": "get_ticket", "description": "Read the ticket this run is working on.",
@@ -182,6 +185,34 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": {"type": "object", "required": ["product", "staff", "performance_review", "note"], "properties": {
          "product": {"type": "boolean"}, "staff": {"type": "boolean"}, "performance_review": {"type": "boolean"},
          "note": {"type": "string"}}}},
+    {"name": "record_plan", "description": "Planners: record the plan as its steps, before moving the ticket. Investigation "
+     "the developer still has to do is a step too. Record again to replace it.",
+     "inputSchema": {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array", "items": {
+         "type": "object", "required": ["category", "what"], "properties": {"category": _CATEGORY, "what": {"type": "string"},
+         "files": {"type": "array", "items": {"type": "string"}}}}}}}},
+    {"name": "record_work", "description": "Dev only: before moving the ticket to review, record what happened to every plan "
+     "step (done, changed, not_needed) and, as step 0 with outcome added, anything the plan did not ask for.",
+     "inputSchema": {"type": "object", "required": ["steps"], "properties": {"note": {"type": "string"}, "steps": {
+         "type": "array", "items": {"type": "object", "required": ["step", "outcome", "what"], "properties": {
+             "step": {"type": "integer"}, "outcome": {"type": "string", "enum": list(worklog.DONE)}, "category": _CATEGORY,
+             "what": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}}}}}}},
+    {"name": "record_qa_plan", "description": "QA planner only: record what QA should check and how.",
+     "inputSchema": {"type": "object", "required": ["checks"], "properties": {"note": {"type": "string"}, "checks": {
+         "type": "array", "items": {"type": "object", "required": ["category", "what", "how"], "properties": {
+             "category": _CATEGORY, "what": {"type": "string"}, "how": {"type": "string"}}}}}}},
+    {"name": "record_qa_results", "description": "QA only: how each of the QA planner's checks went (check 0 for one you "
+     "added). Required before approving or sending back.",
+     "inputSchema": {"type": "object", "required": ["results"], "properties": {"results": {"type": "array", "items": {
+         "type": "object", "required": ["check", "outcome"], "properties": {"check": {"type": "integer"},
+         "outcome": {"type": "string", "enum": list(worklog.QA_OUTCOMES)}, "what": {"type": "string"}}}}}}},
+    {"name": "record_review", "description": "Work reviewer only: judge a merged ticket's plan, work and test plan.",
+     "inputSchema": {"type": "object", "required": ["verdict", "summary"], "properties": {
+         "verdict": {"type": "string", "enum": list(worklog.VERDICTS)}, "summary": {"type": "string"},
+         "steps": {"type": "array", "items": {"type": "object", "required": ["step", "judgement"], "properties": {
+             "step": {"type": "integer"}, "judgement": {"type": "string", "enum": list(worklog.JUDGEMENTS)},
+             "why": {"type": "string"}}}},
+         "missed": {"type": "array", "items": {"type": "string"}},
+         "qa_verdict": {"type": "string", "enum": list(worklog.QA_VERDICTS)}}}},
     {"name": "set_performance_review", "description": "Staff only: say whether this ticket gets a performance review.",
      "inputSchema": {"type": "object", "required": ["needed", "reason"],
                      "properties": {"needed": {"type": "boolean"}, "reason": {"type": "string"}}}},
@@ -329,6 +360,22 @@ class Gateway:
     def record_prediction(self, args: dict) -> dict:
         return self._run(lambda t: t.record_prediction(args["nature"], args["area"], args["dev_model"], args["tokens"],
                                                        args["reasoning"]))
+
+    def record_plan(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_plan(args.get("steps")))
+
+    def record_work(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_work(args.get("steps"), args.get("note", "")))
+
+    def record_qa_plan(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_qa_plan(args.get("checks"), args.get("note", "")))
+
+    def record_qa_results(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_qa_results(args.get("results")))
+
+    def record_review(self, args: dict) -> dict:
+        return self._run(lambda t: t.record_review(args["verdict"], args["summary"], args.get("steps"),
+                                                   args.get("missed"), args.get("qa_verdict", "none")))
 
     def record_intake(self, args: dict) -> dict:
         return self._run(lambda t: t.record_intake(args["product"] is True, args["staff"] is True, args["note"],

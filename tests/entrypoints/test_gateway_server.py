@@ -377,7 +377,7 @@ def test_the_gateway_refuses_a_rewrite_from_any_other_role(db, tmp_path):
 # --- read-only git history ------------------------------------------------------------------------------------------------
 
 HISTORY_TOOLS = ("git_log", "git_blame", "git_show", "git_branch_commits")
-HISTORY_ROLES = {"staff", "dev", "performance", "qa", "pr_review", "perf_review", "pr_agent", "triage"}
+HISTORY_ROLES = {"staff", "dev", "performance", "qa", "pr_review", "perf_review", "pr_agent", "triage", "qa_planner", "retro"}
 
 
 def test_the_history_tools_are_granted_to_the_listed_roles_and_not_to_product():

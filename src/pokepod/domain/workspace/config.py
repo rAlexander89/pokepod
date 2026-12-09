@@ -73,6 +73,8 @@ class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
     intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
+    qa_planner: bool = True  # before QA, an agent decides what to check
+    work_review: bool = True  # after a merge, an agent judges whether the plan and the work were the right size
     github_check_minutes: int = 2  # how often dispatched pull requests are read for merges
     polling: dict = field(default_factory=dict)  # poller name -> {"minutes", "on"}: what a person changed
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
@@ -139,6 +141,8 @@ class PluginConfig:
 class TelemetryConfig:
     consent: str = ""  # "": not asked yet; "yes" or "no"
     consented_at: int = 0  # only tickets that finish after this are ever sent
+    share: str = ""  # "public": may be listed on pokepod.ai; "private": not; "": agreed before either was asked
+    shared_at: int = 0  # tickets that finish after this carry the planned-against-done counts
     endpoint: str = "https://pokepod.ai/v1/telemetry"  # where it goes, once the person says yes. Empty: never sent
 
 
@@ -218,16 +222,24 @@ class Config:
     def set_intake(self, enabled: bool) -> None:
         self.agents = replace(self.agents, intake=bool(enabled))
 
+    def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
+        self.agents = replace(self.agents, qa_planner=bool(qa_planner), work_review=bool(work_review))
+
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))
         if rotate_planning is not None:
             self.agents = replace(self.agents, plan_model_rotation=bool(rotate_planning))
 
-    def set_telemetry_consent(self, yes: bool, at: int) -> None:
-        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed."""
-        if yes and self.telemetry.consent == "yes":
+    def set_telemetry_consent(self, yes: bool, at: int, public: bool = False) -> None:
+        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed. Changing
+        between public and private counts only for tickets that finish from now on."""
+        if not yes:
+            self.telemetry = replace(self.telemetry, consent="no", consented_at=0, share="", shared_at=0)
             return
-        self.telemetry = replace(self.telemetry, consent="yes" if yes else "no", consented_at=at if yes else 0)
+        share = "public" if public else "private"
+        first = self.telemetry.consented_at if self.telemetry.consent == "yes" else at
+        since = self.telemetry.shared_at if self.telemetry.share == share else at
+        self.telemetry = replace(self.telemetry, consent="yes", consented_at=first, share=share, shared_at=since)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         self.agents = replace(self.agents, pokerun_approval=bool(enabled))
