@@ -13,10 +13,13 @@ import shlex
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from pokepod.adapters.env import app_start
 
 
 def _state_file(state_dir: Path, name: str) -> Path:
@@ -75,21 +78,17 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float =
     if current and current["running"]:
         return current
     port = _free_port()
-    proc = subprocess.Popen(shlex.split(app_cmd.replace("{port}", str(port))), cwd=repo,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    command = app_cmd.replace("{port}", str(port))
+    log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
+    proc = app_start.launch(shlex.split(command), cwd=repo, env=app_start.environment(port=port), log_fd=log_fd)
+    os.close(log_fd)
     url = f"http://127.0.0.1:{port}"
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"the app exited during startup (code {proc.returncode})")
-        try:
-            urllib.request.urlopen(url + "/", timeout=2).close()
-            break
-        except Exception:
-            time.sleep(0.5)
-    else:
-        proc.kill()
-        raise RuntimeError(f"the app did not answer on {url} within {int(timeout)}s")
+    try:
+        app_start.wait_for(proc, url, command=command, log_path=log_path, timeout=timeout)
+    except app_start.StartFailure:
+        if proc.poll() is None:
+            proc.kill()
+        raise
     state_dir.mkdir(parents=True, exist_ok=True)
     st = {"name": name, "pid": proc.pid, "port": port, "url": url, "repo": str(repo), "started_at": int(time.time())}
     _state_file(state_dir, name).write_text(json.dumps(st, indent=2) + "\n")

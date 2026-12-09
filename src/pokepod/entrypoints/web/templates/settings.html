@@ -89,6 +89,28 @@
 </div>
 {% endif %}
 {% if polling is defined %}
+<div class="panel" id="sound" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Sound</h2>
+  <p class="muted">A soft pop when something needs you: a new flag, question, approval or error. It plays on this device only, nothing is sent, and your browser makes it so it starts after you first click or type on a page.</p>
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <label><input type="checkbox" id="sound-on"> Play a sound when I am needed</label>
+    <label>Volume <select id="sound-volume"><option value="soft">Soft</option><option value="normal">Normal</option></select></label>
+    <button type="button" id="sound-test">Play a sample</button>
+    <span class="muted" id="sound-note" role="status"></span>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {  // the player is defined by the page's own script, after this
+  var on = document.getElementById('sound-on'), vol = document.getElementById('sound-volume'), note = document.getElementById('sound-note');
+  var p = window.PokepodSound.prefs(); on.checked = p.on; vol.value = p.volume;
+  on.addEventListener('change', function () { window.PokepodSound.set({on: on.checked}); });
+  vol.addEventListener('change', function () { window.PokepodSound.set({volume: vol.value}); });
+  document.getElementById('sound-test').addEventListener('click', function () {
+    note.textContent = window.PokepodSound.play(true) ? '' : 'Your browser is holding the sound back. Click anywhere on the page and try again.';
+  });
+});
+</script>
+
 <div class="panel" id="polling" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Polling</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">What Pokepod checks in the background. None of it calls a model, and it carries on while work is paused.</p>
