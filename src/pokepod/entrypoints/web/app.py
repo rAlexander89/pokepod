@@ -24,6 +24,28 @@ from pokepod.entrypoints.web.viewmodels.runs import RunsViewModel, RunStatusView
 from pokepod.entrypoints.web.viewmodels.usage import SprintUsageViewModel, TicketUsageViewModel, UsageViewModel
 
 
+def _mtime(path) -> int:
+    import os
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _cached(read, key, seconds: float = 30.0):
+    """`read`, remembered until `key()` changes (the config file was saved) or a while passes: every page asks, and the
+    answer changes when a person saves something."""
+    import time
+    held: list = [0.0, None, None]
+
+    def get():
+        now, k = time.monotonic(), key()
+        if held[1] is None or k != held[2] or now - held[0] > seconds:
+            held[0], held[1], held[2] = now, read(), k
+        return held[1]
+    return get
+
+
 def create_app(
     config_path: Path | None = None,
     db_path: Path | None = None,
@@ -47,7 +69,8 @@ def create_app(
 
     @app.get("/")
     def root():
-        return redirect("/runs")
+        # an install with nothing in it starts with setup, not an empty board
+        return redirect("/setup" if container.setup_service().snapshot()["new"] else "/runs")
 
     # --- links ---------------------------------------------------------------
 
@@ -193,6 +216,7 @@ def create_app(
     app.state.freshness = container.freshness
     app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
     app.state.apps_to_set_up = container.apps_to_set_up  # and says so, once, when a repo's apps are not set up
+    app.state.setup_summary = _cached(lambda: container.setup_service().snapshot(), lambda: _mtime(container.config_path))  # "Setup: N of 10", and the one notice
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings
     mount_settings(app, container)
@@ -200,6 +224,8 @@ def create_app(
     mount_evals(app, container)
     from pokepod.entrypoints.web.report_views import mount_report
     mount_report(app, container)
+    from pokepod.entrypoints.web.setup_views import mount_setup
+    mount_setup(app, container)
     from pokepod.entrypoints.web.apps_views import mount_apps
     mount_apps(app, container)
     from pokepod.entrypoints.web.memory_views import mount_memory

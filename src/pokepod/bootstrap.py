@@ -53,6 +53,8 @@ from pokepod.adapters.persistence.sqlite.fix_memory import SqliteFixMemory
 from pokepod.adapters.memory import embedders as memory_embedders
 from pokepod.adapters.config import changes as config_changes
 from pokepod.application.board.fix_memory import FixMemory
+from pokepod.application.workspace.setup import CheckResult, SetupService
+from pokepod.domain.workspace import setup_steps
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
 from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
 from pokepod.application.execution import eval_share
@@ -1002,6 +1004,57 @@ class Container:
 
     def browser_checks_off(self) -> bool:
         return self.config().agents.app_cmd.strip() == find_tests.OFF
+
+    # --- setup (issue 101) ------------------------------------------------------------------
+
+    def source_control_options(self) -> list[str]:
+        """Every source control a person can choose for a repo: the installed ones, the core's built-in ones still in use,
+        then local git. Nothing is preselected."""
+        installed = sorted(self.plugins.registry.providers.get("SourceControl", {}))
+        return installed + [n for n in ("gitlab",) if n not in installed] + ["local"]
+
+    def setup_service(self) -> SetupService:
+        """The setup steps' states and checks. Saving a step still goes through the methods Settings uses."""
+        return SetupService(load=self.config, save=self.save_config, facts=self._setup_facts,
+                            tests={"machine": self._check_machine, "jira": self._check_boards, "repos": self._check_repos,
+                                   "apps": self._check_apps})
+
+    def _setup_facts(self, c) -> setup_steps.Facts:
+        missing = tuple(r.name for r in c.repos if not os.path.isdir(os.path.expanduser(r.path)))
+        found_test = bool(_found_test_command(c))
+        needs = candidates = False
+        if c.repos and not missing:
+            needs, candidates = self.apps_to_set_up(), bool(self.app_choices()["candidates"])
+        return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates)
+
+    def _check_machine(self) -> CheckResult:
+        checks = self.machine_checks.run_checks(claude_code_access=self.config().model.claude_code_access)
+        failed = [ch for ch in checks if ch.failed]
+        return CheckResult(not failed, "; ".join(f"{ch.name}: {getattr(ch, 'detail', '') or 'failed'}" for ch in failed),
+                           tuple((ch.status, ch.name, ch.detail) for ch in checks))
+
+    def _check_boards(self) -> CheckResult:
+        boards = self.config().boards
+        if not boards:
+            return CheckResult(True, "no board linked yet")
+        bad = []
+        for b in boards:
+            r = self.check_board(b, self.issue_reader())
+            if not r.ok:
+                bad.append(f"board {b.ref}: {r.detail}")
+        return CheckResult(not bad, "; ".join(bad))
+
+    def _check_repos(self) -> CheckResult:
+        bad = []
+        for r in self.config().repos:
+            result = self.check_repo(r)
+            if not result.ok:
+                bad.append(f"{r.name}: {result.detail}")
+        return CheckResult(not bad, "; ".join(bad))
+
+    def _check_apps(self) -> CheckResult:
+        app = self.check_saved_app()
+        return CheckResult(True, "no app command is saved") if app is None else CheckResult(bool(app["ok"]), app["message"])
 
     def check_saved_app(self) -> dict | None:
         """Start the saved app command again, or None when none is saved (or checks are off). For `pokepod doctor`."""

@@ -41,6 +41,7 @@ class SettingsViewModel(ViewModel):
     command_roles: list = field(default_factory=list)  # run_command per role: [{role, on, text, entries}]
     command_presets: list = field(default_factory=list)  # ready-made entries this repo's files suggest
     command_howto: str = ""
+    setup: dict = field(default_factory=dict)  # where setup stands: rows, done, total
 
     @classmethod
     def load(cls, container, message: str = "", failed: bool = False) -> "SettingsViewModel":
@@ -68,7 +69,10 @@ class SettingsViewModel(ViewModel):
         problems = [f"{c.name}: {c.detail}" for c in checks if c.failed and c.name in ("claude cli", "claude login")]
         roles = [{"role": role, "on": bool(entries), "entries": entries, "text": command_policy.entries_to_text(entries)}
                  for role, entries in container.command_grants().items()]
-        return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
+        snap = container.setup_service().snapshot()
+        setup = {"done": snap["done"], "total": snap["total"], "left": len(snap["left"]),
+                 "rows": [{"id": x.step.id, "title": x.step.title, "state": x.state, "reason": x.reason} for x in snap["statuses"]]}
+        return cls(boxes=boxes, message=message, failed=failed, claude_access=access, setup=setup,
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container), automation=_automation(container),

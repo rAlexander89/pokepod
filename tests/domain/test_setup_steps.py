@@ -122,3 +122,20 @@ def test_a_repo_cannot_be_given_no_source_control():
     cfg.add_repo("api", "/code/api")
     with pytest.raises(ConfigError):
         cfg.set_repo_forge("api", "")
+
+
+def test_a_new_installs_defaults_must_be_confirmed_but_an_install_in_use_keeps_its_own():
+    fresh = Config()
+    fresh.set_automation("autopilot")  # what a new install starts with
+    fresh.plugins["x"] = __import__("pokepod.domain.workspace.config", fromlist=["PluginConfig"]).PluginConfig(enabled=True)
+    assert state(fresh, "automation").state == st.NOT_STARTED and state(fresh, "integrations").state == st.NOT_STARTED
+    fresh.add_board("jira", "12")  # in use now, but setup began in the stepper: still not chosen
+    fresh.setup.started = True
+    assert state(fresh, "automation").state == st.NOT_STARTED
+    fresh.confirm_setup_step("automation")
+    assert state(fresh, "automation").state == st.DONE
+    old = Config()  # an install that predates setup, in use, with its own values
+    old.add_board("jira", "12")
+    old.set_automation("manual")
+    old.plugins["x"] = fresh.plugins["x"]
+    assert state(old, "automation").state == st.DONE and state(old, "integrations").state == st.DONE

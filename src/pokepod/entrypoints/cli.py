@@ -358,9 +358,7 @@ LOCAL_ONLY = "local"  # plain git with no hosted remote: the one choice that nee
 def source_control_options(container) -> list[str]:
     """Every source control the user can choose: the installed ones, then the core's built-in ones still in use,
     then local git. Nothing is preselected."""
-    installed = sorted(container.plugins.registry.providers.get("SourceControl", {}))
-    built_in = [name for name in ("gitlab",) if name not in installed]  # the core's own forges, until their plugins exist
-    return installed + built_in + [LOCAL_ONLY]
+    return container.source_control_options()
 
 
 def _source_control(c, interactive: bool, options: list[str], forge: str | None, host: str | None

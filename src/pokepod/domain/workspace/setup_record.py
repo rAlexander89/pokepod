@@ -14,6 +14,7 @@ class SetupRecord:
     broken: dict = field(default_factory=dict)  # step id -> why the last check failed
     finished: bool = False  # Finish was pressed
     dismissed: bool = False  # the notice was dismissed; the checklist stays in Settings
+    started: bool = False  # setup began in the stepper, on an install that had nothing: its defaults were not chosen
 
     def is_empty(self) -> bool:
-        return not (self.skipped or self.confirmed or self.broken or self.finished or self.dismissed)
+        return not (self.skipped or self.confirmed or self.broken or self.finished or self.dismissed or self.started)

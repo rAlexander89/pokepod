@@ -407,7 +407,8 @@ class Config:
             cfg.setup = SetupRecord(skipped=[str(x) for x in raw.get("skipped", [])],
                                     confirmed=[str(x) for x in raw.get("confirmed", [])],
                                     broken={str(k): str(v) for k, v in (raw.get("broken") or {}).items()},
-                                    finished=bool(raw.get("finished", False)), dismissed=bool(raw.get("dismissed", False)))
+                                    finished=bool(raw.get("finished", False)), dismissed=bool(raw.get("dismissed", False)),
+                                    started=bool(raw.get("started", False)))
         for name, raw in (data.get("plugins") or {}).items():
             cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))

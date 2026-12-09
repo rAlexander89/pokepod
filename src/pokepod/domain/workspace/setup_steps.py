@@ -83,6 +83,12 @@ def _repos(cfg: Config, facts: Facts) -> tuple[str, str]:
     return DONE, ""
 
 
+def _chosen_by_default(cfg: Config) -> bool:
+    """An install that predates setup, or was already in use: what it has was its own, so valid values count as chosen.
+    A new install starts on autopilot with the bundled plugins on, which nobody chose, so there the person must confirm."""
+    return not cfg.setup.started and not is_new(cfg)
+
+
 def _computed(step_id: str, cfg: Config, facts: Facts) -> tuple[str, str]:
     a, s = cfg.agents, cfg.setup
     if step_id == "machine":
@@ -102,10 +108,11 @@ def _computed(step_id: str, cfg: Config, facts: Facts) -> tuple[str, str]:
     if step_id == "agent_commands":
         return (DONE, "") if a.commands or "agent_commands" in s.confirmed else (NOT_STARTED, "")
     if step_id == "automation":
-        chosen = a.auto_run or bool(a.automation) or a.max_concurrent_runs != 1 or "automation" in s.confirmed
-        return (DONE, "") if chosen else (NOT_STARTED, "")
+        chosen = "automation" in s.confirmed or (_chosen_by_default(cfg) and (a.auto_run or bool(a.automation)))
+        return (DONE, "") if chosen or a.max_concurrent_runs != 1 and _chosen_by_default(cfg) else (NOT_STARTED, "")
     if step_id == "integrations":
-        return (DONE, "") if cfg.enabled_plugins() or "integrations" in s.confirmed else (NOT_STARTED, "")
+        on = "integrations" in s.confirmed or (_chosen_by_default(cfg) and bool(cfg.enabled_plugins()))
+        return (DONE, "") if on else (NOT_STARTED, "")
     if step_id == "sharing":
         return (DONE, "") if cfg.telemetry.consent in ("yes", "no") else (NOT_STARTED, "")
     return NOT_STARTED, ""

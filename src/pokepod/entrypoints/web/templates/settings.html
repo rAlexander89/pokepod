@@ -6,6 +6,16 @@
 <p class="muted">Each box belongs to a plugin and holds the values it uses. Secrets are saved but never shown again; leave a
   secret blank to keep the one that is saved.</p>
 {% if message %}<p class="{{ 'error' if failed else 'ok' }}">{{ message }}</p>{% endif %}
+{% if setup %}
+<div class="panel" id="setup" style="margin:0 0 14px;max-width:760px">
+  <div class="row between" style="gap:10px;flex-wrap:wrap"><b>Setup: {{ setup.done }} of {{ setup.total }} done</b>
+    <form method="post" action="/setup/run-again" style="margin:0"><button class="primary">Run setup again</button></form></div>
+  <p class="muted" style="margin:8px 0">Opens the steps with your current values filled in, and checks again that what is saved still works.</p>
+  <ul style="margin:0;padding:0;list-style:none;display:grid;gap:4px">
+    {% for r in setup.rows %}<li class="row between" style="gap:10px"><span>{{ chip(r.state, state={'done': 'good', 'needs attention': 'bad'}.get(r.state, 'neutral'), compact=true, title=r.reason or r.state) }} {{ r.title }}{% if r.reason %} <span class="muted">{{ r.reason }}</span>{% endif %}</span><a href="/setup/{{ r.id }}">Redo</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
 <div class="panel" id="claude-code-access" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Claude Code access</b><span class="muted" style="font-size:12px">core</span></div>
   <div style="margin-top:2px" class="{{ 'ok' if claude_access else 'bad' }}">{{ 'On: agents can run.' if claude_access else 'Off: agents will not run until you turn this on.' }}</div>

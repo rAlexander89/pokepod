@@ -222,7 +222,7 @@
         <a href="/runs" class="{% if sec == 'activity' and not path.startswith('/usage') %}on{% endif %}">{{ icon('activity') }}Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
       </nav>
       <div class="sidecard">{% block sidecard %}{% endblock %}</div>
-      <nav class="nav foot" aria-label="Settings and help"><a href="/report" class="{% if path.startswith('/report') %}on{% endif %}">{{ icon('flag') }}Report a problem</a><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
+      <nav class="nav foot" aria-label="Settings and help">{% if setup_progress %}<a href="/setup" class="{% if path.startswith('/setup') %}on{% endif %}">{{ icon('settings') }}{{ setup_progress }}</a>{% endif %}<a href="/report" class="{% if path.startswith('/report') %}on{% endif %}">{{ icon('flag') }}Report a problem</a><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
     </aside>
     <div class="work"><main>
       {% if sec == 'activity' and not path.startswith('/usage') %}
@@ -238,7 +238,13 @@
         <a href="/settings/predictions" class="{% if path.startswith('/settings/predictions') %}on{% endif %}">Predictions</a>
       </nav>
       {% endif %}
-      {% if ask_apps and not path.startswith('/settings/apps') %}
+      {% if setup_notice and not path.startswith('/setup') %}
+      <div class="callout" role="region" aria-label="Setup" style="margin:0 0 14px">
+        <b>{{ setup_notice }}.</b> <a href="/setup">Continue</a>
+        <form method="post" action="/setup/dismiss" style="display:inline;margin:0 0 0 8px"><button type="submit">Not now</button></form>
+      </div>
+      {% endif %}
+      {% if ask_apps and not path.startswith('/settings/apps') and not path.startswith('/setup') %}
       <div class="callout" role="region" aria-label="Apps" style="margin:0 0 14px">
         <b>Set up your apps.</b> <span class="muted">This repo holds several apps, so QA cannot tell which one to open.</span>
         <a href="/settings/apps#set-up">Choose them</a>
