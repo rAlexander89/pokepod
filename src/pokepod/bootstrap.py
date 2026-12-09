@@ -721,6 +721,7 @@ class Container:
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
                  plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
+        self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
         self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
         self.clock = clock

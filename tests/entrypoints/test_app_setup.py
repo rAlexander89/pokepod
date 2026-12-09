@@ -181,3 +181,83 @@ def test_without_a_terminal_find_only_lists(tmp_path, monkeypatch, capsys):
     assert cli.cmd_app(args(container, "find", monkeypatch)) == 0
     out = capsys.readouterr().out
     assert "pnpm --filter link run start" in out and "!" in out and container.config().agents.app_cmd == ""
+
+
+# --- the flag card: the way an existing install gets out of "the app will not start" ---------------
+
+from pokepod.domain.board import flag_card
+from tests.builders import payload, set_stage, sync, ticket
+
+
+def card_client(tmp_path):
+    """A ticket QA flagged with "set the app command", over a repo whose root script is `sst dev`."""
+    container = make_container(tmp_path, repo=sst_repo(tmp_path))
+    with container.session() as s:
+        sync(s.conn, payload(tickets=[ticket("ABC-1")]))
+        set_stage(s.conn, "ABC-1", "ready_for_qa")
+        card = flag_card.make("stuck", "The app asked a question.", "Set the app command and URL for this repo",
+                              detail="Stage name: ", who_fixes="repo", action="set_app")
+        s.tickets.set_flag("ABC-1", "needs-human", "qa", card["summary"])
+        s.tickets.record_note("ABC-1", "qa", flag_card.NOTE, flag_card.encode(card))
+    client = TestClient(create_app(container.config_path, container.db_path, plugins=container.plugins),
+                        base_url="http://127.0.0.1")
+    return container, client
+
+
+def flags(container):
+    with container.session() as s:
+        return list(s.tickets.get("ABC-1").flags)
+
+
+def test_the_card_lists_the_candidates_each_with_a_try_and_save_button(tmp_path):
+    _, client = card_client(tmp_path)
+    page = html.unescape(client.get("/sprints/ticket/ABC-1").text)
+    panel = page.split('id="app-commands"')[1].split("</section>")[0]
+    assert panel.count("Try it and save") >= 3 and "pnpm --filter link run start" in panel
+    assert "Needs care:" in panel and "stage name" in panel and "skip browser checks" in panel
+    assert panel.index("pnpm --filter link run start") < panel.index("pnpm run start")  # the plain one first
+
+
+def test_a_try_that_fails_keeps_the_flag_and_the_other_candidates_and_shows_the_output(tmp_path, monkeypatch):
+    container, client = card_client(tmp_path)
+    prover(monkeypatch, [BAD])
+    client.post("/sprints/ticket/ABC-1/app", data={"command": "pnpm run start"}, follow_redirects=False)
+    assert flags(container) == ["needs-human"] and container.config().agents.app_cmd == ""
+    page = html.unescape(client.get("/sprints/ticket/ABC-1").text)
+    panel = page.split('id="app-commands"')[1].split("</section>")[0]
+    assert "It did not start the app" in panel and "Stage name:" in panel
+    assert "pnpm --filter link run start" in panel  # the others are still offered
+
+
+def test_a_try_that_works_saves_the_command_clears_the_flag_and_tells_the_next_run(tmp_path, monkeypatch):
+    container, client = card_client(tmp_path)
+    prover(monkeypatch, [OK])
+    client.post("/sprints/ticket/ABC-1/app", data={"command": "pnpm --filter link run start"}, follow_redirects=False)
+    assert container.config().agents.app_cmd == "pnpm --filter link run start" and flags(container) == []
+    assert "Saved: agents start the app with" in html.unescape(client.get("/sprints/ticket/ABC-1").text)  # the next run reads it
+
+
+def test_skip_from_the_card_saves_the_choice_and_clears_the_flag(tmp_path):
+    container, client = card_client(tmp_path)
+    client.post("/sprints/ticket/ABC-1/app", data={"skip": "yes"}, follow_redirects=False)
+    assert container.browser_checks_off() and flags(container) == []
+    assert 'id="browser-off"' in client.get("/sprints/ticket/ABC-1").text
+
+
+def test_an_empty_try_does_nothing(tmp_path):
+    container, client = card_client(tmp_path)
+    client.post("/sprints/ticket/ABC-1/app", data={"command": "  "}, follow_redirects=False)
+    assert flags(container) == ["needs-human"] and container.config().agents.app_cmd == ""
+
+
+def test_with_no_command_saved_the_run_time_guess_skips_what_needs_credentials(tmp_path):
+    from pokepod import bootstrap
+    container = make_container(tmp_path, repo=sst_repo(tmp_path))
+    assert bootstrap._app_command(container.config()).startswith("pnpm --filter link run start")
+    root_only = make_repo(tmp_path / "other")
+    (root_only / "package.json").write_text(json.dumps({"scripts": {"dev": "cdk watch", "start": "sst dev"}}))
+    (tmp_path / "x").mkdir()
+    (tmp_path / "y").mkdir()
+    assert bootstrap._app_command(make_container(tmp_path / "x", repo=root_only).config()) == ""
+    typed = make_container(tmp_path / "y", repo=root_only, app_cmd="make go")
+    assert bootstrap._app_command(typed.config()) == "make go"  # what a person typed always wins

@@ -106,7 +106,30 @@ history.replaceState(null, '', location.pathname);
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
   {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}">Report this as a Pokepod issue</a>
     <div class="muted" style="font-size:12px;margin-top:4px">Shows you the text of a public GitHub issue first. Nothing is sent until you submit it there.</div></div>{% endif %}
-  {% if card.action == 'set_app' %}<div style="margin-top:8px"><a class="btn primary" href="/settings#app_cmd">Set the app command and URL</a></div>{% endif %}
+  {% if card.action == 'set_app' %}
+  <div id="app-commands" style="margin-top:8px">
+    <b>Commands found in your repo</b> <span class="muted" style="font-size:12px">likeliest first. "Try it and save" starts it the way agents will, and saves it only if the app answers.</span>
+    <ul class="list" style="margin:6px 0 0">
+      {% for c in card.candidates %}
+      <li style="display:grid;gap:4px">
+        <form method="post" action="/sprints/ticket/{{ ticket.key }}/app" class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin:0">
+          <input type="hidden" name="command" value="{{ c.command }}">
+          <code>{{ c.command }}</code> <button class="{% if loop.first and not c.concerns %}primary{% endif %}">Try it and save</button>
+          {% if c.note %}<span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}{{ c.note }}</span>{% endif %}
+        </form>
+        {% if c.failed %}<details open><summary class="muted" style="font-size:12px">It did not start the app</summary><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;margin:0;font-size:12px">{{ c.failed }}</pre></details>{% endif %}
+      </li>
+      {% else %}<li class="muted">No start command found in the repo's scripts, Makefile or compose files.</li>{% endfor %}
+    </ul>
+    <form method="post" action="/sprints/ticket/{{ ticket.key }}/app" class="row" style="gap:8px;margin:8px 0 0;flex-wrap:wrap">
+      <input name="command" placeholder="Or type your own command ({port} is replaced)" style="flex:1;min-width:220px" aria-label="Your own app command"> <button>Try it and save</button>
+    </form>
+    <form method="post" action="/sprints/ticket/{{ ticket.key }}/app" style="margin:8px 0 0">
+      <input type="hidden" name="skip" value="yes"><button>This repo has no app Pokepod can start: skip browser checks</button>
+    </form>
+    <div style="margin-top:6px"><a href="/settings/app">More choices, and the address of an app you keep running</a></div>
+  </div>
+  {% endif %}
   {% if card.options or card.action == 'move_done' %}
   <div class="row flag-options" style="margin-top:8px">
     {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><input type="hidden" name="seen" value="{{ flag_reason }}"><button>{{ o }}</button></form>{% endfor %}

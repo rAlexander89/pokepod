@@ -131,6 +131,17 @@ def _card(events: list[dict], runs: list[dict]) -> dict | None:
             "report": report}
 
 
+def _with_app_choices(container, key: str, card: dict | None) -> dict | None:
+    """A flag that asks for the app command also lists the commands found in the repo, best first, and what happened to
+    the ones already tried from this card."""
+    if not card or card.get("action") != "set_app":
+        return card
+    failed = {a["command"]: a["message"] for a in container.app_attempts.get(key, [])}
+    found = [{**c, "failed": failed.get(c["command"], "")} for c in container.app_choices()["candidates"]]
+    typed = [{"command": c, "failed": m} for c, m in failed.items() if c not in {x["command"] for x in found}]
+    return {**card, "candidates": found + typed}
+
+
 def _report_link(summary: str, detail: str) -> str:
     """The Report a problem page with this problem filled in. The ticket's key is not in it, and the text was hidden
     of tokens already; the person reads and edits it there before anything goes to GitHub."""
@@ -291,7 +302,7 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
-                card=_card(noise + events, runs) if t["flag_list"] else None,
+                card=_with_app_choices(container, key, _card(noise + events, runs)) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
@@ -426,6 +437,35 @@ class TicketViewModel(ViewModel):
                 s.tickets.clear_flag(key, flag, "user")
             left = s.tickets.get(key).flags
         return f"Answer sent. Your own {', '.join(left)} flag is still on." if left else "Answer sent. The agent reads it on its next run."
+
+    @staticmethod
+    def set_app(container, key: str, command: str, skip: bool = False) -> str:
+        """The person's answer to "set the app command": try the command the way agents will and save it only if the app
+        answers, or turn browser checks off for the repo. Either clears the flag; a failure keeps it, with the output."""
+        if skip:
+            container.skip_browser_checks()
+            done = "Browser checks are off for this repo."
+        else:
+            command = command.strip()
+            if not command:
+                return "Nothing tried: there was no command."
+            result = container.prove_app(command)
+            if not result["ok"]:
+                kept = [a for a in container.app_attempts.get(key, []) if a["command"] != command]
+                container.app_attempts[key] = [*kept, {"command": command, "message": result["message"]}]
+                return "That command did not start the app. Its output is on the card; try another."
+            container.save_app(command)
+            container.app_attempts.pop(key, None)
+            done = f"Saved: agents start the app with `{command}`."
+        with container.session() as s:
+            ticket = s.tickets.get(key)
+            if ticket is not None:
+                s.tickets.add_comment(key, "user", f"{done} Run this again.", origin="user")
+                asked = s.tickets.open_questions(key)
+                own = {f["flag"] for f in asked if f["actor"] == "user"} - {f["flag"] for f in asked if f["actor"] != "user"}
+                for flag in [f for f in ticket.flags if f not in own] or list(ticket.flags):
+                    s.tickets.clear_flag(key, flag, "user")
+        return done + " The flag is cleared."
 
     @staticmethod
     def set_performance_review(container, key: str, needed: bool) -> str:
