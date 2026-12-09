@@ -123,6 +123,11 @@ def mount_board(app: FastAPI, container: Container) -> None:
     def answer_flag(key: str, answer: str = Form(""), seen: str = Form("")):
         return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.answer(container, key, answer, seen))}")
 
+    @app.post("/sprints/ticket/{key}/app")
+    def set_app_command(key: str, command: str = Form(""), skip: str = Form("")):
+        notice = TicketViewModel.set_app(container, key, command, skip == "yes")
+        return redirect(f"/sprints/ticket/{key}?notice={quote(notice)}")
+
     @app.post("/sprints/ticket/{key}/flag/done")
     def confirm_merged(key: str):
         return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.confirm_merged(container, key))}")

@@ -13,6 +13,7 @@
         </select>
       </label>
     </form>
+    <a href="/settings/app" class="muted" style="font-size:12px">How its app starts</a>
     <form hx-post="/links/repo/remove" hx-target="#links" hx-swap="innerHTML" hx-confirm="Unlink {{ r.name }}?">
       <input type="hidden" name="name" value="{{ r.name }}">
       <button class="danger">Remove</button>

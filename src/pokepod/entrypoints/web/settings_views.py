@@ -6,7 +6,7 @@ import json
 import time
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from pokepod.bootstrap import Container
@@ -14,6 +14,7 @@ from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
 from pokepod.entrypoints.web.viewmodels import polling
+from pokepod.entrypoints.web.viewmodels.app_setup import AppSetupViewModel
 from pokepod.entrypoints.web.viewmodels.prediction import PredictionsViewModel, TelemetryViewModel, export_records
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
@@ -100,6 +101,35 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")),
                                        None if install is None else str(install), None if build is None else str(build))
         return RedirectResponse(f"/settings?msg={quote('Saved. The next run uses these commands.')}#project", status_code=303)
+
+    @app.get("/settings/app", response_class=HTMLResponse)
+    def app_setup_page(request: Request):
+        return render(request, AppSetupViewModel.load(container))
+
+    @app.post("/settings/app/try", response_class=HTMLResponse)
+    def try_app_command(request: Request, command: str = Form(""), app_cmd: str = Form(""), url: str = Form(""),
+                        app_url: str = Form("")):
+        """Start the command once, as agents will, and show what happened. Nothing is saved here."""
+        command, url = (command or app_cmd).strip(), (url or app_url).strip()
+        if not command:  # Settings' Try it with an empty box: try what Pokepod would guess
+            found = container.app_choices()["candidates"]
+            command = found[0]["command"] if found else ""
+        if not command:
+            return render(request, AppSetupViewModel.load(container, message="There is no command to try. Type one."))
+        return render(request, AppSetupViewModel.load(container, command, url, container.prove_app(command, url)))
+
+    @app.post("/settings/app/save")
+    def save_app_command(request: Request, command: str = Form(""), url: str = Form("")):
+        try:
+            container.save_app(command, url)
+        except ValueError as e:
+            return render(request, AppSetupViewModel.load(container, command, url, message=str(e)))
+        return RedirectResponse(f"/settings?msg={quote('Saved. Agents start the app with that command.')}#project", status_code=303)
+
+    @app.post("/settings/app/skip")
+    def skip_browser_checks():
+        container.skip_browser_checks()
+        return RedirectResponse(f"/settings?msg={quote('Saved. Browser checks are off for this repo.')}#project", status_code=303)
 
     @app.post("/settings/pokerun")
     async def save_pokerun_approval(request: Request):
