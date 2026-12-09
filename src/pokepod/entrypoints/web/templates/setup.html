@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Set up Pokepod{% endblock %}
+{% set tone = {'done': 'good', 'needs attention': 'bad', 'skipped': 'neutral', 'not started': 'neutral'} %}
+{% set short = {'done': 'done', 'needs attention': 'check', 'skipped': 'skipped', 'not started': 'to do'} %}
+{% macro field(label, name, value='', hint='', ph='', area=false) %}
+<label style="display:block;margin:0 0 10px"><b>{{ label }}</b>{% if hint %} <span class="muted">{{ hint }}</span>{% endif %}<br>
+{% if area %}<textarea name="{{ name }}" rows="2" placeholder="{{ ph }}" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">{{ value }}</textarea>
+{% else %}<input name="{{ name }}" value="{{ value }}" placeholder="{{ ph }}" style="width:100%;box-sizing:border-box">{% endif %}</label>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>{% if new %}Welcome. Let's set up Pokepod{% else %}Set up Pokepod{% endif %}</h1>
+  <p class="muted" role="status">Setup: {{ done }} of {{ total }} done. Nothing changes until you press Save, and nothing is sent anywhere. <a href="/settings#setup">Back to Settings</a></p>
+</div></div>
+{% if message %}<p class="{{ 'error' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ message }}</p>{% endif %}
+<div class="setup-grid" style="display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr);gap:20px;align-items:start">
+  <nav aria-label="Setup steps" class="setup-steps"><ol style="list-style:none;margin:0;padding:0;display:grid;gap:4px">
+    {% for s in steps %}<li><a href="/setup/{{ s.id }}" {% if s.current %}aria-current="step"{% endif %} style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;text-decoration:none;{% if s.current %}background:var(--panel-strong,rgba(0,0,0,.06));font-weight:600{% endif %}"><span>{{ s.n }}. {{ s.title }}</span><span style="flex:none">{{ chip(short[s.state], state=tone[s.state], compact=true, title=s.reason or s.state) }}</span></a></li>{% endfor %}
+  </ol></nav>
+  <section class="panel" aria-labelledby="step-title" style="margin:0">
+    <p class="muted" style="margin:0;font-size:12px">Step {{ step.n }} of {{ total }} {{ chip(step.state, state=tone[step.state], compact=true) }}</p>
+    <h2 id="step-title" style="margin:4px 0 6px">{{ step.title }}</h2>
+    <p style="margin:0 0 12px">{{ step.why }}</p>
+    {% if step.reason %}<p class="error" role="alert" style="margin:0 0 12px">Needs attention: {{ step.reason }}</p>{% endif %}
+
+    {% if confirm %}
+    <div class="callout" role="alertdialog" aria-label="Confirm the change" style="margin:0 0 14px">
+      <b>This changes what is saved now.</b>
+      <ul style="margin:6px 0">{% for key, old, new in confirm.changes %}<li>{{ key }}: <code>{{ old }}</code> becomes <code>{{ new }}</code></li>{% endfor %}</ul>
+      <form method="post" action="/setup/{{ step.id }}/save" class="row" style="gap:8px;margin:0">
+        {% for k, v in confirm.hidden %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <input type="hidden" name="confirm" value="yes"><button class="primary">Yes, change it</button>
+        <a class="btn" href="/setup/{{ step.id }}">Keep what is saved</a>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if result %}
+    <div class="panel" role="status" style="margin:0 0 14px">
+      <p style="margin:0 0 6px"><b>{{ 'It works.' if result.ok else 'It did not work.' }}</b>{% if result.message and not result.ok %} {{ result.message }}{% endif %}</p>
+      {% if result.lines %}<ul style="margin:0;padding-left:18px">{% for status, name, detail in result.lines %}<li>{{ chip(status, state={'ok': 'good', 'warn': 'warn', 'fail': 'bad'}.get(status, 'neutral'), compact=true) }} <b>{{ name }}</b> <span class="muted">{{ detail }}</span></li>{% endfor %}</ul>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if step.id == 'machine' %}
+      <p class="muted">The checks: git, your Claude login, the browser for page checks, and <code>gh</code> for GitHub. Each failure says what to do.</p>
+    {% elif step.id == 'jira' %}
+      <p>{% if data.boards %}Linked: {% for b in data.boards %}<b>{{ b.label or b.ref }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}No board is linked yet.{% endif %}</p>
+      <p class="muted">Pokepod reads Jira through the Atlassian MCP in your Claude session. In Claude Code, connect the Atlassian (Jira) MCP and sign in, then link the board here.</p>
+      <form method="post" action="/setup/jira/save">{{ field('Jira board id or address', 'ref', '', '', '12') }}{{ field('Label', 'label', '', '(optional)') }}<button class="primary">Save the board</button></form>
+    {% elif step.id == 'repos' %}
+      <form method="post" action="/setup/repos/save">
+      {% for r in data.repos %}
+        <fieldset style="border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ r.name }}</b> <span class="muted">{{ r.path }}</span></legend>
+          <label>Source control <select name="forge_{{ r.name }}"><option value="" {% if not r.forge %}selected{% endif %}>Choose one</option>{% for o in data.options %}<option value="{{ o }}" {% if r.forge == o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
+          {{ field('Where it pushes', 'remote_' ~ r.name, r.remote, '(org/repo, optional)') }}{{ field('Host', 'host_' ~ r.name, r.host, '(GitLab only)') }}
+        </fieldset>{% endfor %}
+        <fieldset style="border:1px dashed var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ 'Add another repo' if data.repos else 'Link a repo' }}</b></legend>
+          {{ field('Name', 'new_name', '', '(lowercase)', 'api') }}{{ field('Folder on this machine', 'new_path', '', '', '~/code/api') }}
+          <label>Source control <select name="new_forge"><option value="">Choose one</option>{% for o in data.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select></label>
+          {{ field('Where it pushes', 'new_remote', '', '(org/repo, optional)') }}{{ field('Host', 'new_host', '', '(GitLab only)') }}
+        </fieldset>
+        <button class="primary">Save</button> <span class="muted" style="font-size:12px">A repo is never saved with no source control, and never silently "local".</span>
+      </form>
+    {% elif step.id == 'commands' %}
+      <form method="post" action="/setup/commands/save">
+        {{ field('Test command', 'test_cmd', data.test_cmd, '(found in your repo: ' ~ (data.found or 'nothing') ~ ')', data.runs) }}
+        {{ field('Install command', 'install_cmd', data.install_cmd, '(found: ' ~ (data.install_found or 'nothing to install') ~ ')') }}
+        {{ field('Build commands', 'build_cmd', data.build_cmd, '(one per line, optional)', 'pnpm build', true) }}
+        <button class="primary">Save</button> <span class="muted" style="font-size:12px">An empty box leaves a command as it is. Clear one in Settings.</span>
+      </form>
+      {% if data.found and not data.test_cmd %}<form method="post" action="/setup/commands/confirm" style="margin-top:10px"><button>Use <code>{{ data.found }}</code>, found in my repo</button></form>{% endif %}
+    {% elif step.id == 'apps' %}
+      {% if data.apps %}<p>Saved apps: {% for a in data.apps %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% elif data.app_cmd %}<p>App command: <code>{{ data.app_cmd }}</code></p>{% endif %}
+      {% if data.needs_setup %}<p class="error">This repo holds several apps and none is set up, so QA could open the wrong one.</p>{% endif %}
+      <p class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="/settings/apps">Open Apps: discover, try and save</a>
+        <a class="btn" href="/settings/app">Pick a start command</a></p>
+      <p class="muted">Apps asks, for each app, how you sign in locally (variable names, never the account itself), where the feature lives, and what it needs.</p>
+      <form method="post" action="/setup/apps/save" style="margin-top:8px"><input type="hidden" name="action" value="none"><button>This repo has no app Pokepod can test</button> <span class="muted" style="font-size:12px">Browser checks are off for it, and QA does not flag it.</span></form>
+    {% elif step.id == 'agent_commands' %}
+      {% if data.roles %}<ul>{% for r in data.roles %}<li><b>{{ r.role }}</b>: {{ r.patterns|join(', ') }}</li>{% endfor %}</ul>{% else %}<p>No role may run commands. That is the default, and QA cannot run a typecheck.</p>{% endif %}
+      <p class="muted">Each role may run only the patterns you allow, with no network and no credentials unless you say so. Nothing here turns any on: you do that, in Agent commands.</p>
+      <p class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="/settings#agent-commands">Open Agent commands</a>
+        <form method="post" action="/setup/agent_commands/confirm" style="margin:0"><button>Leave them off for now</button></form></p>
+    {% elif step.id == 'automation' %}
+      <form method="post" action="/setup/automation/save">
+        <fieldset style="border:0;padding:0;margin:0 0 10px"><legend><b>How automatic</b></legend>
+        {% for key, label in [('manual', 'Manual'), ('autopilot', 'Autopilot between my decisions')] %}
+          <label style="display:block;margin:4px 0"><input type="radio" name="preset" value="{{ key }}" {% if data.preset == key %}checked{% endif %}> <b>{{ label }}</b> <span class="muted">{{ data.consequences[key] }}</span></label>{% endfor %}
+        </fieldset>
+        {{ field('Runs at once', 'total', data.total, '(1 is the safe default: one run at a time, nothing shares a port)') }}
+        <button class="primary">Save</button> <span class="muted" style="font-size:12px">Plan approval and dispatch always stay yours.</span>
+      </form>
+    {% elif step.id == 'integrations' %}
+      <p>{% if data.enabled %}Enabled: {{ data.enabled|join(', ') }}.{% else %}No plugin is enabled.{% endif %} Loaded now: {{ data.loaded|join(', ') or 'none' }}.</p>
+      <p class="muted">Turn a plugin on with <code>pokepod plugins enable NAME</code>, then run <code>pokepod upgrade</code> to create its tables. PR reviews come from the <code>pr-review</code> plugin.</p>
+      <form method="post" action="/setup/integrations/confirm"><button>Keep these as they are</button></form>
+    {% elif step.id == 'sharing' %}
+      <p>{% if data.consent == 'yes' %}You chose to share{% if data.share %} ({{ data.share }}){% endif %}.{% elif data.consent == 'no' %}You chose not to share.{% else %}Nothing is shared until you choose.{% endif %}</p>
+      <p class="muted">If you say yes, only counts of tokens and finished work are sent: no code, ticket text, names or paths. <a href="/telemetry">See exactly what</a>.</p>
+      <form method="post" action="/setup/sharing/save"><fieldset style="border:0;padding:0;margin:0 0 10px">
+        <label style="display:block;margin:4px 0"><input type="radio" name="answer" value="no" {% if data.consent == 'no' %}checked{% endif %}> <b>No.</b> Share nothing.</label>
+        <label style="display:block;margin:4px 0"><input type="radio" name="answer" value="private" {% if data.consent == 'yes' and data.share == 'private' %}checked{% endif %}> <b>Yes, privately.</b> Not listed publicly.</label>
+        <label style="display:block;margin:4px 0"><input type="radio" name="answer" value="yes" {% if data.consent == 'yes' and data.share == 'public' %}checked{% endif %}> <b>Yes, and list it</b> on pokepod.ai/data.</label>
+      </fieldset><button class="primary">Save</button></form>
+    {% elif step.id == 'summary' %}
+      <table style="width:100%;border-collapse:collapse"><tbody>{% for r in data.rows %}
+        <tr><td style="padding:4px 8px 4px 0"><a href="/setup/{{ r.id }}">{{ r.title }}</a></td><td>{{ chip(r.state, state=tone[r.state], compact=true) }}</td><td class="muted">{{ r.reason or r.costs }}</td></tr>{% endfor %}</tbody></table>
+      <form method="post" action="/setup/finish" style="margin-top:14px"><button class="primary">Finish</button> <span class="muted" style="font-size:12px">You can run setup again from Settings at any time.</span></form>
+    {% endif %}
+
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      {% if prev %}<a class="btn" href="/setup/{{ prev }}">Back</a>{% endif %}
+      {% if step.testable %}<form method="post" action="/setup/{{ step.id }}/test" style="margin:0"><button>Test it</button></form>{% endif %}
+      {% if next %}<a class="btn" href="/setup/{{ next }}">Next</a>
+      <form method="post" action="/setup/{{ step.id }}/skip" style="margin:0" title="{{ step.skip_costs and 'If you skip it: ' ~ step.skip_costs }}"><button>Skip for now</button></form>{% endif %}
+    </div>
+    {% if step.skip_costs and next %}<p class="muted" style="font-size:12px;margin:6px 0 0">If you skip it: {{ step.skip_costs }}.</p>{% endif %}
+  </section>
+</div>
+<style>@media (max-width: 720px) { .setup-grid { grid-template-columns: minmax(0, 1fr) !important; } .setup-steps { order: 2; } }</style>
+{% endblock %}

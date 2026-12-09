@@ -1,0 +1,213 @@
+"""The setup stepper: where each step stands, the current step's controls, and what a save would change.
+
+A step's controls show what is saved now and change nothing until Save. A save that would overwrite a value shows old and
+new and waits for a yes. Saves go through the same Container methods Settings uses."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from pokepod.domain.workspace import setup_steps as steps
+from pokepod.domain.workspace.config import ConfigError
+from pokepod.entrypoints.web.viewmodels.base import ViewModel
+
+ORDER = list(steps.IDS)
+CONSEQUENCES = {"manual": "Nothing starts by itself. You start every step.",
+                "autopilot": "You start research, approve the plan and dispatch. Everything between runs by itself."}
+
+
+def _next(step_id: str) -> str:
+    i = ORDER.index(step_id)
+    return ORDER[min(i + 1, len(ORDER) - 1)]
+
+
+def _prev(step_id: str) -> str:
+    return ORDER[max(ORDER.index(step_id) - 1, 0)]
+
+
+@dataclass
+class SetupViewModel(ViewModel):
+    template = "setup.html"
+    active = "settings"
+    step: dict = field(default_factory=dict)
+    steps: list = field(default_factory=list)
+    done: int = 0
+    total: int = 10
+    new: bool = False
+    message: str = ""
+    failed: bool = False
+    result: dict | None = None  # what "Test it" found
+    confirm: dict | None = None  # {changes, hidden}: a save that would overwrite waits for a yes
+    data: dict = field(default_factory=dict)
+    prev: str = ""
+    next: str = ""
+    finished: bool = False
+
+    @classmethod
+    def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, result=None, confirm=None
+             ) -> "SetupViewModel":
+        snap = container.setup_service().snapshot()
+        sts = snap["statuses"]
+        current = step_id if step_id in steps.IDS else snap["resume"]
+        rows = [{"id": s.step.id, "title": s.step.title, "state": s.state, "reason": s.reason, "n": i + 1,
+                 "current": s.step.id == current} for i, s in enumerate(sts)]
+        status = next(s for s in sts if s.step.id == current)
+        step = {"id": current, "n": ORDER.index(current) + 1, "title": status.step.title, "why": status.step.why,
+                "state": status.state, "reason": status.reason, "testable": bool(status.step.test),
+                "skip_costs": status.step.skip_costs}
+        return cls(step=step, steps=rows, done=snap["done"], total=snap["total"], new=snap["new"], message=message,
+                   failed=failed, result=result, confirm=confirm, data=_data(container, current, sts),
+                   prev=_prev(current) if current != ORDER[0] else "", next=_next(current) if current != ORDER[-1] else "",
+                   finished=snap["finished"])
+
+
+def _data(container, step_id: str, sts) -> dict:
+    c = container.config()
+    if step_id == "jira":
+        return {"boards": [{"ref": b.ref, "label": b.label} for b in c.boards]}
+    if step_id == "repos":
+        return {"repos": [{"name": r.name, "path": r.path, "forge": r.forge, "host": r.host, "remote": r.remote}
+                          for r in c.repos], "options": container.source_control_options()}
+    if step_id == "commands":
+        return container.project_commands()
+    if step_id == "apps":
+        view = container.apps_view()
+        return {"apps": view["apps"], "found": len(view["found"]), "needs_setup": view["needs_setup"],
+                "skipped": view["skipped"], "has_repo": bool(c.repos), "app_cmd": c.agents.app_cmd}
+    if step_id == "agent_commands":
+        return {"roles": [{"role": r, "patterns": [e["pattern"] for e in entries]} for r, entries in sorted(c.agents.commands.items())]}
+    if step_id == "automation":
+        return {"preset": "autopilot" if c.agents.auto_run else "manual", "total": c.agents.max_concurrent_runs,
+                "consequences": CONSEQUENCES}
+    if step_id == "integrations":
+        return {"enabled": c.enabled_plugins(), "loaded": sorted(container.plugins.manifests)}
+    if step_id == "sharing":
+        return {"consent": c.telemetry.consent, "share": c.telemetry.share}
+    if step_id == "summary":
+        return {"rows": [{"title": s.step.title, "id": s.step.id, "state": s.state, "reason": s.reason,
+                          "costs": s.step.skip_costs if s.state in (steps.NOT_STARTED, steps.ATTENTION, steps.SKIPPED) else ""}
+                         for s in sts[:-1]]}
+    return {}
+
+
+class SetupSave:
+    """A save: refused with a message, held for a confirm, or applied. Returns (message, failed, confirm)."""
+
+    @staticmethod
+    def run(container, step_id: str, form: dict, yes: bool) -> tuple[str, bool, dict | None]:
+        try:
+            old, new, apply = _plan(container, step_id, form)
+        except (ConfigError, ValueError) as e:
+            return str(e), True, None
+        if not yes and (changed := steps.changes(old, new)):
+            hidden = [(k, v) for k, v in form.items() if k != "confirm"]
+            return "", False, {"changes": changed, "hidden": hidden}
+        try:
+            return apply(), False, None
+        except (ConfigError, ValueError) as e:
+            return str(e), True, None
+
+
+def _plan(container, step_id: str, form: dict):
+    """(old values, new values, what applies them), or a refusal. Nothing is changed here."""
+    c = container.config()
+    if step_id == "jira":
+        ref = str(form.get("ref", "")).strip()
+        if not ref:
+            raise ValueError("Give the Jira board's id or address.")
+
+        def add():
+            cfg = container.config()
+            cfg.add_board("jira", ref, str(form.get("label", "")).strip())
+            container.save_config(cfg)
+            return "Saved. The board is linked."
+        return {}, {"board": ref}, add
+    if step_id == "repos":
+        return _plan_repos(container, c, form)
+    if step_id == "commands":
+        have = container.project_commands()
+        new = {k: str(form.get(k, "")).strip() for k in ("test_cmd", "install_cmd", "build_cmd")}
+        new = {k: v for k, v in new.items() if v}  # an empty box leaves a command as it is; Settings clears one
+        if not new:
+            raise ValueError("Type a command to save one, or press Skip for now.")
+
+        def save():
+            container.set_project_commands(test_cmd=new.get("test_cmd"), install_cmd=new.get("install_cmd"),
+                                           build_cmd=new.get("build_cmd"))
+            return "Saved. The next run uses these commands."
+        return {k: have.get(k, "") for k in new}, new, save
+    if step_id == "apps":
+        if form.get("action") != "none":
+            raise ValueError("Open Apps to add the apps to test, or choose that there is no app to test.")
+        saved = c.agents.app_cmd.strip()
+
+        def none():
+            container.set_project_commands(app_cmd="none")
+            return "Saved. Browser checks are off for this repo."
+        return ({"app_cmd": saved} if saved else {}), {"app_cmd": "none"}, none
+    if step_id == "automation":
+        preset = str(form.get("preset", ""))
+        if preset not in ("manual", "autopilot"):
+            raise ValueError("Choose how automatic Pokepod should be.")
+        try:
+            total = max(1, min(32, int(str(form.get("total", "1") or "1"))))
+        except ValueError:
+            raise ValueError("The number of runs at once must be a whole number.") from None
+        chosen = bool(c.agents.auto_run or c.agents.automation or c.agents.max_concurrent_runs != 1)
+        old = {"how automatic": "autopilot" if c.agents.auto_run else "manual", "runs at once": c.agents.max_concurrent_runs} if chosen else {}
+
+        def save():
+            container.set_automation(preset)
+            container.set_concurrency(total, c.agents.max_concurrent)
+            return "Saved."
+        return old, {"how automatic": preset, "runs at once": total}, save
+    if step_id == "sharing":
+        answer = str(form.get("answer", ""))
+        if answer not in ("yes", "private", "no"):
+            raise ValueError("Choose yes or no. Nothing is shared until you do.")
+        old = {"sharing": c.telemetry.consent + (f" ({c.telemetry.share})" if c.telemetry.share else "")} if c.telemetry.consent else {}
+
+        def save():
+            container.set_telemetry_consent(answer != "no", public=answer == "yes")
+            if answer != "no":
+                container.send_telemetry_in_background(container.settings())
+            return "Saved. Nothing will be shared." if answer == "no" else "Saved. Records of tickets that finish from now on are shared."
+        return old, {"sharing": answer}, save
+    raise ValueError("This step has nothing to save here. Use its buttons.")
+
+
+def _plan_repos(container, c, form):
+    options = container.source_control_options()
+    existing = {r.name: r for r in c.repos}
+    edits: dict[str, tuple[str, str, str]] = {}
+    for name, r in existing.items():
+        forge = str(form.get(f"forge_{name}", "")).strip()
+        if not forge:
+            if not r.forge:
+                raise ValueError(f"Choose the source control for {name}. A repo is never saved with none.")
+            continue
+        if forge not in options:
+            raise ValueError(f"{forge!r} is not an option. Choose one of: {', '.join(options)}.")
+        edits[name] = (forge, str(form.get(f"host_{name}", "")).strip(), str(form.get(f"remote_{name}", "")).strip())
+    new_name, new_path = str(form.get("new_name", "")).strip(), str(form.get("new_path", "")).strip()
+    new_forge = str(form.get("new_forge", "")).strip()
+    if new_name or new_path:
+        if not (new_name and new_path):
+            raise ValueError("To add a repo, give its name and its folder.")
+        if new_forge not in options:
+            raise ValueError(f"Choose the source control for {new_name}. A repo is never saved with none.")
+    if not existing and not new_name:
+        raise ValueError("Link a repo: give its name and folder, and say where its code is hosted.")
+    old = {f"{n} source control": existing[n].forge for n, e in edits.items() if existing[n].forge and e[0] != existing[n].forge}
+    new = {f"{n} source control": e[0] for n, e in edits.items() if f"{n} source control" in old}
+
+    def save():
+        cfg = container.config()
+        for name, (forge, host, remote) in edits.items():
+            cfg.set_repo_forge(name, forge, host, remote)
+        if new_name:
+            cfg.add_repo(new_name, new_path, str(form.get("new_remote", "")).strip(), forge=new_forge,
+                         host=str(form.get("new_host", "")).strip())
+        container.save_config(cfg)
+        return "Saved."
+    return old, new, save
