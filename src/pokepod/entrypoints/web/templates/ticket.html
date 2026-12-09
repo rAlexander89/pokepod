@@ -104,8 +104,8 @@ history.replaceState(null, '', location.pathname);
   <div class="flag-summary" style="margin-top:6px;font-weight:600">{{ card.summary|role_words }}</div>
   {% if card.ask %}<div class="flag-ask" style="margin-top:6px"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
-  {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}" target="_blank" rel="noopener">Report this as a Pokepod issue</a>
-    <div class="muted" style="font-size:12px;margin-top:4px">Opens a public GitHub issue with the summary filled in. Check it before you submit.</div></div>{% endif %}
+  {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}">Report this as a Pokepod issue</a>
+    <div class="muted" style="font-size:12px;margin-top:4px">Shows you the text of a public GitHub issue first. Nothing is sent until you submit it there.</div></div>{% endif %}
   {% if card.options or card.action == 'move_done' %}
   <div class="row flag-options" style="margin-top:8px">
     {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><input type="hidden" name="seen" value="{{ flag_reason }}"><button>{{ o }}</button></form>{% endfor %}
@@ -129,6 +129,7 @@ history.replaceState(null, '', location.pathname);
     {% if p.full and p.full != p.summary %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ p.full }}</pre></details>{% endif %}
     {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss" style="margin-top:6px"><button>Dismiss</button></form>{% endif %}
     {% if p.failed_run %}<a href="#live-output">See what the run did</a>{% endif %}
+    {% if p.report %}<div style="margin-top:6px"><a href="{{ p.report }}">Report this as a Pokepod problem</a></div>{% endif %}
   </div>
   {% endfor %}
   {% set aside = card and (card.kind == 'stuck' or card.action) %}
@@ -180,6 +181,7 @@ history.replaceState(null, '', location.pathname);
     {% if p.full and p.full != p.summary %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ p.full }}</pre></details>{% endif %}
     {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss" style="margin-top:6px"><button>Dismiss</button></form>{% endif %}
     {% if p.failed_run %}<a href="#live-output">See what the run did</a>{% endif %}
+    {% if p.report %}<div style="margin-top:6px"><a href="{{ p.report }}">Report this as a Pokepod problem</a></div>{% endif %}
   </div>
   {% endfor %}
 </section>

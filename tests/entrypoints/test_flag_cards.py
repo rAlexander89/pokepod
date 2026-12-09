@@ -67,7 +67,7 @@ def test_stuck_says_who_can_fix_it_and_offers_to_report_a_pokepod_problem(tmp_pa
     flag(container, kind="stuck", summary="The approval could not be recorded.", who_fixes="pokepod")
     page = panel(client)
     assert "Who can fix it:" in page and "Report this as a Pokepod issue" in page
-    assert "github.com/rAlexander89/pokepod/issues/new?title=The+approval" in page and "ABC-1&" not in page
+    assert 'href="/report?what=An+agent+got+stuck%3A+The+approval' in page and "ABC-1&" not in page
     assert page.index("Tell the agent something anyway") < page.index('name="answer" rows')
 
 

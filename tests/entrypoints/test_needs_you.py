@@ -76,6 +76,10 @@ def test_a_run_that_failed_or_could_not_start_is_on_its_ticket(tmp_path):
     page = client.get("/sprints/ticket/ABC-2").text
     panel = page.split('id="needs-you"')[1].split("</section>")[0]
     assert "A problem on this ticket" in panel and "no app command" in panel and "can move to" not in panel
+    # each problem can be reported: the link goes to the preview page with its words, and never carries the ticket key
+    links = [l for l in panel.split('href="') if l.startswith("/report?")]
+    assert len(links) == 2 and all("ABC-2" not in l.split('"')[0] for l in links)
+    assert any("not+signed+in" in l for l in links)
     assert "The Dev agent run failed (exit 1)." in panel and "claude: not signed in" in panel and "\x1b" not in panel
     assert "no app command" not in client.get("/sprints/ticket/ABC-1").text.split("</section>")[1]  # its own ticket only
 
