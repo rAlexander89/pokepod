@@ -18,6 +18,7 @@ from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
+from pokepod.domain.execution.app_failure import ASK, SUMMARIES, AppStartFailure
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
 
@@ -399,7 +400,28 @@ class RunTools:
     # --- the running app --------------------------------------------------------------------
 
     def start_app(self) -> dict:
-        return self._app.start_app()
+        return self._flag_unstartable(self._app.start_app)
+
+    def _flag_unstartable(self, run):
+        """Run a step that starts the app. If it will not start, the person is asked to set the app command, with what the
+        command printed as the evidence, so the agent cannot approve over it and the person is not told only "timed out"."""
+        try:
+            result = run()
+        except AppStartFailure as e:
+            raise RuntimeError(self._ask_for_app_command(e)) from e
+        failure = result.get("app_start") if isinstance(result, dict) else None
+        if failure:  # the browser check reports it instead of raising
+            result["message"] = self._ask_for_app_command(AppStartFailure(
+                result.get("message", ""), command=failure["command"], state=failure["state"],
+                exit_code=failure["exit_code"], tail=failure["tail"]))
+        return result
+
+    def _ask_for_app_command(self, e: AppStartFailure) -> str:
+        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), ASK, detail=str(e), who_fixes="repo",
+                              action="set_app")
+        self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        return (f"{e}\nThe person has been asked to set the app command for this repo (flag needs-human). "
+                "Do not flag it again; carry on with what does not need the app.")
 
     def fetch_local(self, path: str) -> dict:
         path = path if path.startswith("/") else "/" + path
@@ -462,10 +484,10 @@ class RunTools:
         base = self._toolbox.compare_base(approved[-1] if approved else "")
         label = branch_for(self.key) + (" plus uncommitted changes" if self._toolbox.uncommitted() else "")
         scope = self._browser
-        report = self._app.browser_check(
+        report = self._flag_unstartable(lambda: self._app.browser_check(
             key=self.key, targets=wanted, viewports=names, base=base, head=(label, self._toolbox.head()),
             out_dir=f"{scope.run_dir}/browser" if scope.run_dir else "", base_root=scope.base_root,
-            threshold=scope.threshold, large=scope.large)
+            threshold=scope.threshold, large=scope.large))
         run_id = scope.run_dir.rstrip("/").rsplit("/", 1)[-1] if scope.run_dir else ""
         self._commands.record_note(self.key, self.role, browser_rules.NOTE, browser_report.note(report, run_id))
         return self._told(report)

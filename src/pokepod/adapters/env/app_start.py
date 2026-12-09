@@ -16,18 +16,15 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from pokepod.domain.execution.app_failure import AppStartFailure
+
 TAIL_LINES = 20
 QUIET_SECONDS = 15  # still running and silent for this long is called out as silent
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _ASKING = re.compile(r"(\?|:|\(y/n\)|\[y/N\]|\[Y/n\])\s*$", re.I)
 
 
-class StartFailure(RuntimeError):
-    """The app did not come up. `state` is "exited", "asking", "silent" or "slow"."""
-
-    def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str):
-        super().__init__(message)
-        self.command, self.state, self.exit_code, self.tail = command, state, exit_code, tail
+StartFailure = AppStartFailure  # defined in the domain so the application layer can name it
 
 
 def environment(base: dict | None = None, port: int | None = None) -> dict:

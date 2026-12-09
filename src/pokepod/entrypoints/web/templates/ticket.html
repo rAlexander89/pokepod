@@ -106,6 +106,7 @@ history.replaceState(null, '', location.pathname);
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
   {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}">Report this as a Pokepod issue</a>
     <div class="muted" style="font-size:12px;margin-top:4px">Shows you the text of a public GitHub issue first. Nothing is sent until you submit it there.</div></div>{% endif %}
+  {% if card.action == 'set_app' %}<div style="margin-top:8px"><a class="btn primary" href="/settings#app_cmd">Set the app command and URL</a></div>{% endif %}
   {% if card.options or card.action == 'move_done' %}
   <div class="row flag-options" style="margin-top:8px">
     {% for o in card.options %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/answer" style="margin:0"><input type="hidden" name="answer" value="{{ o }}"><input type="hidden" name="seen" value="{{ flag_reason }}"><button>{{ o }}</button></form>{% endfor %}
