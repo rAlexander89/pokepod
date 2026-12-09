@@ -47,6 +47,15 @@ const source = "https://github.com/rAlexander89/pokepod";
     <p>This is a whole record, as it would be sent:</p>
     <pre tabindex="0"><code>{JSON.stringify(sample.evals, null, 2)}</code></pre>
 
+    <h2>Fix memory</h2>
+    <p>When you resolve a flag, Pocket Pod keeps a note on your machine: what the flag was, what you did (your answer, the
+      option you chose, or a setting you changed), and later whether it worked. The next similar flag can then start from
+      it. These notes and the numbers used to find similar ones stay on your machine. They are never part of the records
+      above, never part of shared eval results, and never sent anywhere. Keys, tokens, passwords and email addresses are
+      taken out before a note is saved, a setting whose name looks like a secret is saved with no value, and you can search,
+      edit, hide, export or delete every note in Settings. The one exception is a choice you make yourself: you may point it
+      at a remote embedding service, and then the text of a flag is sent to the address you typed.</p>
+
     <h2>What the server keeps</h2>
     <p>The record, and the day it arrived, with no IP address, user agent, account or ID on it, so we cannot tell which
       records came from the same person. Apart from the records, it keeps a fingerprint of each random ID, the days it was

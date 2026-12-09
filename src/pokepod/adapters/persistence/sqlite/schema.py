@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod import plugin_api as api
-from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, lifecycle, migrations, pause, predictions, runs, usage
+from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, pause, predictions, runs, usage
 from pokepod.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
@@ -322,6 +322,13 @@ def _step_16(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _step_17(conn: sqlite3.Connection) -> None:
+    """Fix memory: what a person did to unblock a flag, with a vector for finding it again."""
+    for statement in fix_memory.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -339,6 +346,7 @@ CORE = Namespace("core", (
     Step(14, "a prediction holds the token its record is shared with", _step_14),
     Step(15, "a notice can be seen, and old review alerts get their link", _step_15),
     Step(16, "eval cases and results", _step_16),
+    Step(17, "fix memory", _step_17),
 ))
 
 

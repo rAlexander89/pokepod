@@ -395,7 +395,7 @@ def test_an_older_database_gets_the_models_column_the_prediction_agent_and_a_dev
     repo = AgentRepository(conn)
     dev = repo.current("dev")
     assert dev.system_prompt.startswith("My own dev rules.") and "switch_model(model, reason)" in dev.system_prompt
-    assert dev.tool_grants == ("commit", "switch_model", "record_work") and dev.personality == "terse" and dev.allowed_models == ()
+    assert dev.tool_grants == ("commit", "switch_model", "record_work", "find_past_fixes") and dev.personality == "terse" and dev.allowed_models == ()
     assert repo.current("estimator").version == 1
     conn.close()
 
@@ -408,3 +408,15 @@ def test_a_model_outside_the_checked_ones_cannot_be_the_starting_model(db):
         repo.update("dev", allowed_models=("--dangerous",))
     saved = repo.update("dev", model="claude-opus-5-5", allowed_models=("claude-opus-5-5", "claude-haiku-5-5"))
     assert saved.allowed_models == ("claude-opus-5-5", "claude-haiku-5-5")
+
+
+def test_agents_that_may_flag_are_told_to_look_up_past_fixes_and_granted_the_tool_where_the_list_is_explicit(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / "w.sqlite"), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    repo = AgentRepository(conn)
+    for role in ("dev", "qa", "triage", "staff"):
+        agent = repo.current(role)
+        assert "find_past_fixes" in agent.system_prompt and "never widen what you may do" in agent.system_prompt, role
+    assert "find_past_fixes" not in repo.current("estimator").system_prompt

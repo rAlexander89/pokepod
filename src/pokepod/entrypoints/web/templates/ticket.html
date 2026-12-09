@@ -104,6 +104,28 @@ history.replaceState(null, '', location.pathname);
   <div class="flag-summary" style="margin-top:6px;font-weight:600">{{ card.summary|role_words }}</div>
   {% if card.ask %}<div class="flag-ask" style="margin-top:6px"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
+  {% if card.seen %}
+  <div id="seen-before" style="margin-top:8px">
+    <b>Seen before:</b> {{ card.seen|map(attribute='counts.total')|max }} similar flag{{ '' if (card.seen|map(attribute='counts.total')|max) == 1 else 's' }}.
+    <span class="muted" style="font-size:12px">From fix memory on this machine: what people did, and whether it worked.</span>
+    <ul class="list" style="margin:6px 0 0">
+      {% for m in card.seen %}
+      <li style="display:block;padding:8px 0">
+        <div><b>What fixed it:</b> {{ m.did }}</div>
+        <div style="margin-top:4px">{{ chip(m.record, state='good' if m.counts.worked > m.counts.failed else 'warn') }}
+          <span class="muted" style="font-size:12px">{{ m.age }}{% if m.may_be_out_of_date %} · may be out of date{% endif %}{% if m.other_repo %} · from another repo{% endif %}{% if m.verdict == 'did_not_work' %} · it did not work last time{% endif %}</span></div>
+        {% if m.apply %}
+        <form method="post" action="/settings/memory/apply" style="margin:6px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="hidden" name="record" value="{{ m.id }}"><input type="hidden" name="back" value="/sprints/ticket/{{ ticket.key }}">
+          <label style="font-size:13px"><input type="checkbox" name="confirm" value="yes" required> Change {% for c in m.apply %}<code>{{ c.key }}</code> to <code>{{ c.new }}</code>{{ ', ' if not loop.last }}{% endfor %}</label>
+          <button>Apply</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
   {% if card.report %}<div style="margin-top:8px"><a class="btn" href="{{ card.report }}">Report this as a Pokepod issue</a>
     <div class="muted" style="font-size:12px;margin-top:4px">Shows you the text of a public GitHub issue first. Nothing is sent until you submit it there.</div></div>{% endif %}
   {% if card.action == 'set_app' %}

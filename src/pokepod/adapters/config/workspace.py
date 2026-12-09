@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from pokepod.adapters.config import changes
 from pokepod.domain.workspace.config import (  # noqa: F401
     BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, PluginConfig, Config,
     ConfigError, ModelConfig, RepoLink, bundled_plugins,
@@ -66,6 +67,13 @@ def load(path: Path) -> Config:
 
 
 def save(cfg: Config, path: Path) -> None:
+    after = cfg.to_dict()
+    try:
+        before = json.loads(path.read_text()) if path.exists() else None
+    except (OSError, ValueError):
+        before = None
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(cfg.to_dict(), indent=2) + "\n")
+    tmp.write_text(json.dumps(after, indent=2) + "\n")
     tmp.replace(path)
+    if before is not None:  # for fix memory: what a person changed while a flag was open
+        changes.record(path, before, after)

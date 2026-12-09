@@ -16,6 +16,7 @@ import threading
 import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
@@ -48,6 +49,10 @@ from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
+from pokepod.adapters.persistence.sqlite.fix_memory import SqliteFixMemory
+from pokepod.adapters.memory import embedders as memory_embedders
+from pokepod.adapters.config import changes as config_changes
+from pokepod.application.board.fix_memory import FixMemory
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
 from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
 from pokepod.application.execution import eval_share
@@ -406,6 +411,17 @@ class Session:
             prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
             usage=self._c.usage_log(), predictions=self.predictions(s))
 
+    def fix_memory(self) -> FixMemory:
+        """Fix memory over this session's connection. Records and vectors stay on this machine."""
+        c = self._c
+        cfg = c.config()
+        return FixMemory(
+            store=SqliteFixMemory(self.conn), embedder=memory_embedders.build(cfg.memory.embedder, cfg.memory.remote_endpoint),
+            clock=c.clock, config=cfg.memory, history=self.tickets.history,
+            runs=lambda key: [r.started_at for r in self.agent_runs.runs_for(key)], repo=cfg.repos[0].name if cfg.repos else "",
+            setting_changes=lambda since: config_changes.since(c.config_path, since),
+            last_changed=lambda: config_changes.last_changed(c.config_path))
+
     @property
     def eval_store(self) -> SqliteEvals:
         return SqliteEvals(self.conn)
@@ -715,6 +731,14 @@ def _cached_status(read: Callable[[str], dict], seconds: float = 30.0,
     return status
 
 
+def _score_fixes(session: "Session") -> None:
+    """After a pass, score what fix memory has not settled. Never fails the pass."""
+    try:
+        session.fix_memory().rescore()
+    except Exception:
+        pass
+
+
 class Container:
     def __init__(self, db_path: Path, config_path: Path, *, clock: Callable[[], float] = time.time,
                  log: ActivityLog | None = None, runner_secret: str | None = None,
@@ -790,6 +814,49 @@ class Container:
         c = self.config()
         c.set_claude_code_access(enabled)
         self.save_config(c)
+
+    def set_memory(self, *, enabled: bool, embedder: str, remote_endpoint: str, rescore_runs: str, stale_days: str,
+                   max_records: str, redact: str, confirm_remote: bool) -> str:
+        """Save the fix memory settings. Returns what to tell the person. A remote embedder sends the text of flags to the
+        address typed, so it needs that address and a yes."""
+        c = self.config()
+        m = c.memory
+        if embedder not in ("builtin", "remote"):
+            raise ConfigError("embedder must be builtin or remote")
+        endpoint = remote_endpoint.strip()
+        if embedder == "remote":
+            if not endpoint.startswith(("http://", "https://")):
+                raise ConfigError("a remote embedder needs the address it sends to, starting with http:// or https://")
+            if not confirm_remote and not (m.embedder == "remote" and m.remote_endpoint == endpoint):
+                raise ConfigError("tick the box to confirm: a remote embedder sends the text of your flags to that address")
+        try:
+            runs, days, cap = int(rescore_runs), int(stale_days), int(max_records)
+        except ValueError as e:
+            raise ConfigError("runs, days and the record limit must be whole numbers") from e
+        if not (1 <= runs <= 20 and 1 <= days <= 3650 and 100 <= cap <= 100000):
+            raise ConfigError("runs must be 1 to 20, days 1 to 3650, and the limit 100 to 100000")
+        patterns = [p.strip() for p in redact.splitlines() if p.strip()][:50]
+        c.memory = dataclasses.replace(m, enabled=enabled, embedder=embedder, remote_endpoint=endpoint if embedder == "remote" else "",
+                                       rescore_runs=runs, stale_days=days, max_records=cap, redact=patterns)
+        self.save_config(c)
+        return "Saved."
+
+    def forget_setting_changes(self) -> None:
+        """Delete the log of settings changes fix memory reads (it goes with the memory)."""
+        config_changes.clear(self.config_path)
+
+    def apply_fix(self, record_id: int) -> str:
+        """Apply the setting a past fix changed, through the same call Settings makes. Only project commands and the app
+        address can be applied this way: never a permission and never a secret."""
+        with self.session() as s:
+            record = s.fix_memory().record(record_id)
+        if record is None:
+            return "That record is gone."
+        todo = record["apply"]
+        if not todo:
+            return "Nothing in that fix can be applied here. Do it by hand in Settings."
+        self.set_project_commands(**{c["key"].removeprefix("agents."): c["new"] for c in todo})
+        return "Applied: " + ", ".join(f"{c['key']} is now {c['new']!r}" for c in todo) + "."
 
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
                              install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
@@ -1294,10 +1361,12 @@ class Container:
         def run_pass() -> None:
             with self.session() as session:
                 session.passes(s).run_pass()
+                _score_fixes(session)
 
         def auto_pass() -> None:
             with self.session() as session:
                 session.passes(s).run_pass(automation=s.automation)
+                _score_fixes(session)
 
         def pokerun(key: str) -> None:
             with self.session() as session:
