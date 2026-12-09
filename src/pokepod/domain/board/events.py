@@ -55,6 +55,14 @@ class TicketFlagged(DomainEvent):
 
 
 @dataclass(frozen=True)
+class FlagDescribed(DomainEvent):
+    card: str  # the flag's kind, ask and options, as JSON (see flag_card)
+
+    def record(self) -> TicketEvent:
+        return TicketEvent(self.ticket_key, self.at, self.actor, "flag_card", None, None, self.card)
+
+
+@dataclass(frozen=True)
 class FlagCleared(DomainEvent):
     flag: str
 

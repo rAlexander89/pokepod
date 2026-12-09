@@ -33,7 +33,7 @@ def tools(container, call, role="staff", key="ABC-1"):
 
 
 def needs_input(container):
-    tools(container, lambda t: t.flag_ticket("needs-human", "Which database should this use?"))
+    tools(container, lambda t: t.flag_ticket("needs-human", "question", "Which database should this use?", "Pick one."))
 
 
 def plan_ready(container):

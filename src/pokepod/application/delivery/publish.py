@@ -11,6 +11,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
+from pokepod.domain.board import flag_card
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import PullRequests, Workspace
@@ -349,8 +350,10 @@ class PublishService:
             if outcome == "merged" and stage not in hand_opened.SETTLES:
                 self._commands.record_note(key, HARNESS, review.ENDED, "merged")
                 self._stop_runs(key)
-                self._commands.set_flag(key, "needs-human", HARNESS,
-                                        f"merged outside Pokepod while the ticket was in {stage.replace('_', ' ')}: {url}")
+                said = f"The pull request was merged outside Pokepod while the ticket was in {stage.replace('_', ' ')}."
+                self._commands.set_flag(key, "needs-human", HARNESS, said, card=flag_card.of(
+                    "external", said, "The pull request is already merged. Move this ticket to Done?", action="move_done",
+                    detail=url))
                 out.append((key, "surprise"))
                 continue
             self._commands.record_note(key, HARNESS, "pr", url)
@@ -374,7 +377,9 @@ class PublishService:
             self._commands.move_stage(key, "done", HARNESS, "the org merged the pull request")
             self._commands.add_comment(key, HARNESS, f"The org merged the pull request {url}. This ticket is done.{working}{ran}")
         else:
-            self._commands.set_flag(key, "needs-human", HARNESS, f"the pull request was closed without merging: {url}")
+            said = "The pull request was closed without merging, so work on this ticket stopped."
+            self._commands.set_flag(key, "needs-human", HARNESS, said, card=flag_card.of(
+                "external", said, "Reopen the pull request and clear this flag to carry on, or leave it stopped.", detail=url))
             self._commands.add_comment(
                 key, HARNESS, f"The pull request {url} was closed without merging. Work on this ticket stopped.{working}{ran} "
                               "If it should carry on, reopen the pull request, clear this flag, and the loop continues.")

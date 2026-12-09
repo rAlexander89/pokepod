@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.board import flag_card
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import (
     ApprovalRecorded, DomainEvent, FlagCleared, PerfCheckRequested, SentToJira, TicketBlocked, TicketCommented,
-    TicketFlagged, TicketMoved, TicketReordered,
+    FlagDescribed, TicketFlagged, TicketMoved, TicketReordered,
 )
 from pokepod.domain.board.moves import FLAGS, may_move
 from pokepod.domain.board.stages import STAGES
@@ -85,13 +86,15 @@ class Ticket:
         self._pending.append(TicketMoved(self.key, at, actor, self.project_key, previous, stage, reason))
         return True
 
-    def flag(self, flag: str, actor: str, reason: str, at: int) -> bool:
+    def flag(self, flag: str, actor: str, reason: str, at: int, card: dict | None = None) -> bool:
         """Flag the ticket for a human. False if the flag is already set."""
         check_flag(flag)
         if flag in self.flags:
             return False
         self.flags.append(flag)
         self._pending.append(TicketFlagged(self.key, at, actor, flag, reason))
+        if card:
+            self._pending.append(FlagDescribed(self.key, at, actor, flag_card.encode(card)))
         return True
 
     def clear_flag(self, flag: str, actor: str, at: int) -> bool:

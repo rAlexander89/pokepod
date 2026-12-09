@@ -34,8 +34,8 @@ def test_the_answer_box_comes_first_and_the_failure_is_said_once(tmp_path):
     assert "\x1b" not in page and "[31m" not in page
     live = page.split('id="ticket-live"')[1].split('class="thero"')[0]
     assert "pnpm test" not in live and 'href="#needs-you"' in live and "<button" not in live
-    assert page.count("Clear flag") == 1 and "Show full output" in page and "Re-run PokeRun" in page
-    assert page.count("Send this ticket back") == 1
+    assert page.count(">Clear flag without answering</button>") == 1 and "Show full output" in page and "Re-run PokeRun" in page
+    assert page.count(">Send this ticket back</summary>") == 1
 
 
 def test_links_to_a_flagged_ticket_land_on_the_panel(tmp_path):
