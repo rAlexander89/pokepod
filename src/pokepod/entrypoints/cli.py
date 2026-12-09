@@ -28,6 +28,7 @@ from pokepod.domain.execution.agent_run import AgentRunRequest
 from pokepod.domain.execution import evals
 from pokepod.domain.execution.evals import EvalError
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
+from pokepod.domain.workspace import setup_steps
 from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
 
@@ -391,30 +392,66 @@ def _source_control(c, interactive: bool, options: list[str], forge: str | None,
     return forge, host, remote
 
 
-def cmd_init(args) -> int:
-    container = _container(args)
-    path = _cfg_path(args)
-    interactive = sys.stdin.isatty()
+class _Init:
+    """What the steps of `pokepod init` share: the container, the arguments, and whether a person is at the terminal."""
 
-    # 1. The Atlassian MCP lives in the Claude session, so the user connects it there.
-    print("Step 1: connect the Atlassian MCP.")
+    def __init__(self, args):
+        self.args = args
+        self.container = _container(args)
+        self.path = _cfg_path(args)
+        self.interactive = sys.stdin.isatty()
+        self.service = self.container.setup_service()
+
+    def open(self, step_id: str) -> bool:
+        """False, with a line saying so, when the step is already done: running init again changes nothing it need not."""
+        state = next(x for x in self.service.statuses() if x.step.id == step_id)
+        if state.state == setup_steps.DONE:
+            print("  Already done.")
+            return False
+        if state.reason:
+            print(f"  Needs attention: {state.reason}")
+        return True
+
+
+def _init_machine(ctx: _Init) -> int | None:
+    if not ctx.open("machine"):
+        return None
+    if not ctx.interactive:
+        print("  Run `pokepod doctor` to check this machine.")
+        return None
+    result = ctx.service.check("machine")
+    for status, name, detail in (result.lines if result else ()):
+        print(f"  {status:<5} {name}: {detail}")
+    return None
+
+
+def _init_jira(ctx: _Init) -> int | None:
+    # The Atlassian MCP lives in the Claude session, so the user connects it there.
+    if ctx.container.config().boards and not ctx.args.mcp_connected and ctx.open("jira"):
+        return None
     print("  In Claude Code, connect the Atlassian (Jira) MCP and sign in with your Atlassian account.")
     print("  Then ask Claude to confirm the connection.")
-    if not args.mcp_connected:
-        if not interactive:
+    if not ctx.args.mcp_connected:
+        if not ctx.interactive:
             print("Re-run with --mcp-connected once the MCP is connected.", file=sys.stderr)
             return 2
         if _ask("Is the Atlassian MCP connected? (y/n)", "n").lower() not in ("y", "yes"):
             print("Connect the MCP, then run `pokepod init` again.")
             return 0
+    return None
 
-    # 2. Find the repos the user works on.
+
+def _init_repos(ctx: _Init) -> int | None:
+    args, container, interactive = ctx.args, ctx.container, ctx.interactive
+    if args.pick is None and not args.root and container.config().repos and not ctx.service.statuses()[2].reason:
+        print("  Already done.")
+        return None
     roots = args.root
     if not roots:
         if not interactive:
             print("Pass --root FOLDER to say where your code lives.", file=sys.stderr)
             return 2
-        roots = [_ask("Step 2: folder where you keep your code", "~/code")]
+        roots = [_ask("Folder where you keep your code", "~/code")]
     candidates = container.repo_finder.suggest([Path(r) for r in roots])
     if not candidates:
         print("No git repositories found under " + ", ".join(roots) + ".")
@@ -425,13 +462,12 @@ def cmd_init(args) -> int:
         remote = c.remote or "(no origin)"
         print(f"  {i:>2}. {c.name:<20} {remote:<32} your commits: {c.my_commits}  {c.path}")
 
-    # 3. The user picks the repos to link.
     picks = args.pick
     if picks is None:
         if not interactive:
             print("Re-run with --pick 1,2,... to choose repos to link.")
             return 0
-        picks = _ask("Step 3: which repos do you work on? (numbers, comma-separated)", "")
+        picks = _ask("Which repos do you work on? (numbers, comma-separated)", "")
     chosen: list[int] = []
     for token in picks.replace(" ", "").split(","):
         if not token:
@@ -444,7 +480,7 @@ def cmd_init(args) -> int:
         print("Nothing picked. Run `pokepod init` again when you're ready.")
         return 0
 
-    # 4. Link them, with where each one's code is hosted.
+    # Link them, with where each one's code is hosted.
     cfg = container.config()
     for n in chosen:
         c = candidates[n - 1]
@@ -461,21 +497,46 @@ def cmd_init(args) -> int:
     try:
         container.save_config(cfg)
     except OSError as e:
-        print(f"error: could not save {path}: {e}", file=sys.stderr)
+        print(f"error: could not save {ctx.path}: {e}", file=sys.stderr)
         return 2
+    return None
 
-    if interactive and not container.config().agents.app_cmd.strip():
-        _set_up_app(container, True)
 
-    if getattr(args, "enable_claude_code", False):  # an explicit yes given on the command line
+def _init_commands(ctx: _Init) -> int | None:
+    if not ctx.open("commands"):
+        return None
+    have = ctx.container.project_commands()
+    print(f"  Test command found in your repo: {have['found'] or 'none'}.")
+    if not ctx.interactive:
+        print("  Set it with `pokepod config set agents.test_cmd ...`, or on the Commands step in the web app.")
+        return None
+    typed = _ask("Test command (enter keeps what was found)", have["found"] or "")
+    if typed:
+        ctx.container.set_project_commands(test_cmd=typed)
+    ctx.service.confirm("commands")
+    return None
+
+
+def _init_apps(ctx: _Init) -> int | None:
+    if not ctx.open("apps"):
+        return None
+    if ctx.interactive:
+        _set_up_app(ctx.container, True)
+    else:
+        print("  Run `pokepod app find` in a terminal, or open Apps in Settings (/settings/apps).")
+    return None
+
+
+def _init_agent_commands(ctx: _Init) -> int | None:
+    container, interactive = ctx.container, ctx.interactive
+    if getattr(ctx.args, "enable_claude_code", False):  # an explicit yes given on the command line
         c_ = container.config()
         c_.set_claude_code_access(True)
         container.save_config(c_)
         print("Claude Code access is on.")
     else:
         _offer_claude_code_access(container, interactive=interactive)
-    print("\nNext: `pokepod upgrade`, start the app (see the README), then in Settings set your test command and connect Jira.")
-    print("Then press Sync from Jira on the Board. `pokepod doctor` checks this machine.")
+    print("  Which commands each role may run is off until you allow it: Settings > Agent commands.")
     if interactive:
         c_ = container.config()
         if not c_.bots.enabled:
@@ -483,6 +544,70 @@ def cmd_init(args) -> int:
             if result:
                 c_.bots = BotsConfig(**result)
                 container.save_config(c_)
+    return None
+
+
+def _init_automation(ctx: _Init) -> int | None:
+    if not ctx.open("automation"):
+        return None
+    print("  manual: nothing starts by itself.  autopilot: you start research, approve the plan and dispatch; the rest runs.")
+    if not ctx.interactive:
+        print("  Choose in the web app (Setup, step 7) or Settings. Until then nothing changes.")
+        return None
+    answer = _ask("How automatic? (manual / autopilot)", "manual").lower()
+    if answer in ("manual", "autopilot"):
+        ctx.container.set_automation(answer)
+        ctx.service.confirm("automation")
+    return None
+
+
+def _init_integrations(ctx: _Init) -> int | None:
+    if not ctx.open("integrations"):
+        return None
+    c = ctx.container.config()
+    print(f"  Enabled: {', '.join(c.enabled_plugins()) or 'none'}. Turn one on with `pokepod plugins enable NAME`, then `pokepod upgrade`.")
+    if ctx.interactive:
+        ctx.service.confirm("integrations")
+    return None
+
+
+def _init_sharing(ctx: _Init) -> int | None:
+    if not ctx.open("sharing"):
+        return None
+    print("  Optional: share counts of tokens and finished work (no code, no ticket text) with pokepod.ai. Off until you say yes.")
+    if not ctx.interactive:
+        print("  Choose in the web app (Setup, step 9) or at /telemetry.")
+        return None
+    answer = _ask("Share? (yes / private / no / enter = decide later)", "").lower()
+    if answer in ("yes", "private", "no"):
+        ctx.container.set_telemetry_consent(answer != "no", public=answer == "yes")
+    return None
+
+
+def _init_summary(ctx: _Init) -> int | None:
+    snap = ctx.service.snapshot()
+    for x in snap["statuses"][:-1]:
+        costs = f"  ({x.step.skip_costs})" if x.state in (setup_steps.NOT_STARTED, setup_steps.ATTENTION) and x.step.skip_costs else ""
+        print(f"  {x.state:<16} {x.step.title}{costs}")
+    print(f"\nSetup: {snap['done']} of {snap['total']} done. Run `pokepod init` again, or Run setup again in Settings, to finish.")
+    print("Next: `pokepod upgrade`, start the app (see the README), then press Sync from Jira on the Board.")
+    print("`pokepod doctor` checks this machine.")
+    return None
+
+
+# One handler per step of the shared definition: the web stepper reads the same list, so the two cannot drift.
+INIT_STEPS = {"machine": _init_machine, "jira": _init_jira, "repos": _init_repos, "commands": _init_commands,
+              "apps": _init_apps, "agent_commands": _init_agent_commands, "automation": _init_automation,
+              "integrations": _init_integrations, "sharing": _init_sharing, "summary": _init_summary}
+
+
+def cmd_init(args) -> int:
+    ctx = _Init(args)
+    for n, step in enumerate(setup_steps.STEPS, 1):
+        print(f"\nStep {n} of {len(setup_steps.STEPS)}: {step.title}\n  {step.why}")
+        code = INIT_STEPS[step.id](ctx)
+        if code is not None:
+            return code
     return 0
 
 

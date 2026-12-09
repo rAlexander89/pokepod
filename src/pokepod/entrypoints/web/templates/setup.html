@@ -2,6 +2,7 @@
 {% from "_macros.html" import chip %}
 {% block title %}Set up Pokepod{% endblock %}
 {% set tone = {'done': 'good', 'needs attention': 'bad', 'skipped': 'neutral', 'not started': 'neutral'} %}
+{% set short = {'done': 'done', 'needs attention': 'check', 'skipped': 'skipped', 'not started': 'to do'} %}
 {% macro field(label, name, value='', hint='', ph='', area=false) %}
 <label style="display:block;margin:0 0 10px"><b>{{ label }}</b>{% if hint %} <span class="muted">{{ hint }}</span>{% endif %}<br>
 {% if area %}<textarea name="{{ name }}" rows="2" placeholder="{{ ph }}" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:13px">{{ value }}</textarea>
@@ -14,8 +15,8 @@
 </div></div>
 {% if message %}<p class="{{ 'error' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ message }}</p>{% endif %}
 <div class="setup-grid" style="display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr);gap:20px;align-items:start">
-  <nav aria-label="Setup steps"><ol style="list-style:none;margin:0;padding:0;display:grid;gap:4px">
-    {% for s in steps %}<li><a href="/setup/{{ s.id }}" {% if s.current %}aria-current="step"{% endif %} style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;text-decoration:none;{% if s.current %}background:var(--panel-strong,rgba(0,0,0,.06));font-weight:600{% endif %}"><span>{{ s.n }}. {{ s.title }}</span>{{ chip(s.state, state=tone[s.state], compact=true, title=s.reason or s.state) }}</a></li>{% endfor %}
+  <nav aria-label="Setup steps" class="setup-steps"><ol style="list-style:none;margin:0;padding:0;display:grid;gap:4px">
+    {% for s in steps %}<li><a href="/setup/{{ s.id }}" {% if s.current %}aria-current="step"{% endif %} style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;text-decoration:none;{% if s.current %}background:var(--panel-strong,rgba(0,0,0,.06));font-weight:600{% endif %}"><span>{{ s.n }}. {{ s.title }}</span><span style="flex:none">{{ chip(short[s.state], state=tone[s.state], compact=true, title=s.reason or s.state) }}</span></a></li>{% endfor %}
   </ol></nav>
   <section class="panel" aria-labelledby="step-title" style="margin:0">
     <p class="muted" style="margin:0;font-size:12px">Step {{ step.n }} of {{ total }} {{ chip(step.state, state=tone[step.state], compact=true) }}</p>
@@ -51,11 +52,11 @@
     {% elif step.id == 'repos' %}
       <form method="post" action="/setup/repos/save">
       {% for r in data.repos %}
-        <fieldset style="border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:10px"><legend><b>{{ r.name }}</b> <span class="muted">{{ r.path }}</span></legend>
+        <fieldset style="border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ r.name }}</b> <span class="muted">{{ r.path }}</span></legend>
           <label>Source control <select name="forge_{{ r.name }}"><option value="" {% if not r.forge %}selected{% endif %}>Choose one</option>{% for o in data.options %}<option value="{{ o }}" {% if r.forge == o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
           {{ field('Where it pushes', 'remote_' ~ r.name, r.remote, '(org/repo, optional)') }}{{ field('Host', 'host_' ~ r.name, r.host, '(GitLab only)') }}
         </fieldset>{% endfor %}
-        <fieldset style="border:1px dashed var(--line);border-radius:8px;margin:0 0 10px;padding:10px"><legend><b>{{ 'Add another repo' if data.repos else 'Link a repo' }}</b></legend>
+        <fieldset style="border:1px dashed var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ 'Add another repo' if data.repos else 'Link a repo' }}</b></legend>
           {{ field('Name', 'new_name', '', '(lowercase)', 'api') }}{{ field('Folder on this machine', 'new_path', '', '', '~/code/api') }}
           <label>Source control <select name="new_forge"><option value="">Choose one</option>{% for o in data.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select></label>
           {{ field('Where it pushes', 'new_remote', '', '(org/repo, optional)') }}{{ field('Host', 'new_host', '', '(GitLab only)') }}
@@ -119,5 +120,5 @@
     {% if step.skip_costs and next %}<p class="muted" style="font-size:12px;margin:6px 0 0">If you skip it: {{ step.skip_costs }}.</p>{% endif %}
   </section>
 </div>
-<style>@media (max-width: 720px) { .setup-grid { grid-template-columns: minmax(0, 1fr) !important; } }</style>
+<style>@media (max-width: 720px) { .setup-grid { grid-template-columns: minmax(0, 1fr) !important; } .setup-steps { order: 2; } }</style>
 {% endblock %}
