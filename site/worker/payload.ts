@@ -10,6 +10,11 @@ const OUTCOMES = ["merged", "closed", "abandoned", "replaced"];
 const KINDS = ["new_input", "output", "cache_write", "cache_read"];
 // published model names only; the pattern lets a newer one through without a server change
 const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
+// planned against done, as `worklog.public` in src/pokepod/domain/delivery/worklog.py builds it
+const WORK_KINDS = ["infra", "api", "data", "logic", "helpers", "ui", "state", "tests", "docs", "investigation"];
+const VERDICTS = ["right_sized", "too_big", "too_small", "shortcut"];
+const QA_VERDICTS = ["useful", "too_big", "missed_something", "none"];
+const COUNTS = ["planned", "done", "changed", "not_needed", "added", "judged_not_needed"];
 const MAX_TOKENS = 1e10;
 // Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
 export const DAILY_CAP = 5000;
@@ -20,7 +25,9 @@ export const TOKEN_DAYS = 90; // a ticket can take a long time to finish
 
 export type Tokens = Record<string, string | number>;
 export interface Payload {
-  schema: 1;
+  schema: 1 | 2;
+  public?: boolean; // schema 2 only: the sender chose to have it listed
+  work?: unknown;
   plan: { model: string; tokens: Tokens[]; version: number; length_characters: number };
   nature: string;
   area: string;
@@ -51,7 +58,17 @@ const exactly = (shape: Record<string, Check>): Check => (v) => {
 const tokenRow = exactly({ model, ...Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)])) });
 const tokenRows: Check = (v) => Array.isArray(v) && v.length <= 8 && v.every(tokenRow);
 
-const payload = exactly({
+const workRow = exactly({ kind: oneOf(WORK_KINDS), ...Object.fromEntries(COUNTS.map((k) => [k, whole(1000)])) });
+const work = exactly({
+  kinds: (v) => Array.isArray(v) && v.length <= WORK_KINDS.length && v.every(workRow)
+    && new Set(v.map((r) => (r as { kind: string }).kind)).size === v.length,
+  verdict: orNull(oneOf(VERDICTS)),
+  qa: exactly({ checks: whole(1000), passed: whole(1000), failed: whole(1000), not_run: whole(1000),
+    verdict: oneOf(QA_VERDICTS) }),
+  agent_tokens: exactly({ qa_planner: whole(MAX_TOKENS), qa: whole(MAX_TOKENS), work_review: whole(MAX_TOKENS) }),
+});
+
+const first: Record<string, Check> = {
   schema: (v) => v === 1,
   plan: exactly({ model, tokens: tokenRows, version: whole(1000), length_characters: whole(1e6) }),
   nature: oneOf(NATURES),
@@ -62,7 +79,9 @@ const payload = exactly({
     unmeasured_runs: whole(1e5) }),
   difference_tokens: orNull(signed(MAX_TOKENS)),
   difference_percent: orNull(finite),
-});
+};
+const payload = exactly(first);
+const withWork = exactly({ ...first, schema: (v) => v === 2, public: (v) => typeof v === "boolean", work });
 
 // what the over/under is counted in: cache reads are left out, as in the app
 const counted = (rows: Tokens[]) =>
@@ -78,4 +97,5 @@ function addsUp(p: Payload): boolean {
     && Math.abs(p.difference_percent - (difference * 100) / predicted) <= 0.051;
 }
 
-export const isPayload = (value: unknown): value is Payload => payload(value) && addsUp(value as Payload);
+export const isPayload = (value: unknown): value is Payload =>
+  (payload(value) || withWork(value)) && addsUp(value as Payload);

@@ -107,3 +107,35 @@ def test_the_records_show_on_the_ticket_and_the_tokens_page(tmp_path):
     assert "Plan against work" in numbers and "QA planner" in numbers and "Investigation" in numbers
     assert client.post("/settings/work-checks", data={"qa_planner": "yes"}, follow_redirects=False).status_code == 303
     assert container.settings().qa_planner and not container.settings().work_review
+
+
+def test_what_is_shared_has_counts_and_listed_words_only():
+    import json
+
+    from pokepod.domain.execution import prediction as rules
+    secret = "SECRET-customer-name"
+    planned = worklog.plan([{"category": "logic", "what": secret, "files": [secret]}])
+    found = {worklog.PLAN: planned,
+             worklog.WORK: worklog.work([{"step": 1, "outcome": "done", "what": secret, "files": [secret]}], planned, secret),
+             worklog.QA_PLAN: worklog.qa_plan([{"category": "ui", "what": secret, "how": secret}], secret),
+             worklog.REVIEW: worklog.review("shortcut", secret, [{"step": 1, "judgement": "wrong", "why": secret}],
+                                            [secret], "useful", planned)}
+    shared = rules.telemetry_payload(rules.SAMPLE_ROW, worklog.public(found, {"qa": 5}), True)
+    assert secret not in json.dumps(shared) and shared["schema"] == 2 and shared["public"] is True
+    assert shared["work"]["kinds"] == [{"kind": "logic", "planned": 1, "done": 1, "changed": 0, "not_needed": 0, "added": 0,
+                                       "judged_not_needed": 1}]
+    first = rules.telemetry_payload(rules.SAMPLE_ROW)
+    assert first["schema"] == 1 and "work" not in first and "public" not in first
+
+
+def test_a_yes_to_the_first_wording_is_asked_again_before_anything_is_listed(tmp_path):
+    container, _ = world(tmp_path)
+    config = container.config()
+    config.telemetry.consent, config.telemetry.consented_at = "yes", 5
+    container.save_config(config)
+    assert container.telemetry_unanswered() and container.settings().telemetry_share == ""
+    container.set_telemetry_consent(True, public=False)
+    s = container.settings()
+    assert s.telemetry_share == "private" and s.telemetry_consented_at == 5 and not container.telemetry_unanswered()
+    container.set_telemetry_consent(False)
+    assert container.settings().telemetry_share == ""

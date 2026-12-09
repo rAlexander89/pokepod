@@ -34,6 +34,7 @@ class SettingsViewModel(ViewModel):
     stale_after: int = 4
     prediction_on: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""
+    telemetry_share: str = ""
     pokerun_explain: str = ""
     automation: dict = field(default_factory=dict)  # the Automation box: the preset, a row per step, what is saved
     concurrency: dict = field(default_factory=dict)  # the Concurrency box: total, a row per role, the repo switches
@@ -77,7 +78,7 @@ class SettingsViewModel(ViewModel):
                    polling=polling_rows(container), stale_after=container.config().agents.stale_after_hours,
                    prediction_on=container.settings().usage_prediction,
                    rotation_on=container.settings().plan_model_rotation,
-                   telemetry_consent=container.settings().telemetry_consent,
+                   telemetry_consent=container.settings().telemetry_consent, telemetry_share=container.settings().telemetry_share,
                    pokerun_approval=container.settings().pokerun_approval, pokerun_explain=EXPLAIN)
 
 

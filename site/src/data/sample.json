@@ -167,5 +167,6 @@
       "difference_tokens": 15000,
       "difference_percent": 10.9
     }
-  }
+  },
+  "work": {"work": {"kinds": [{"kind": "logic", "planned": 2, "done": 1, "changed": 1, "not_needed": 0, "added": 0, "judged_not_needed": 0}, {"kind": "investigation", "planned": 1, "done": 0, "changed": 0, "not_needed": 1, "added": 0, "judged_not_needed": 1}], "verdict": "too_big", "qa": {"checks": 2, "passed": 2, "failed": 0, "not_run": 0, "verdict": "useful"}, "agent_tokens": {"qa_planner": 9000, "qa": 41000, "work_review": 12000}}, "public": true, "schema": 2, "plan": {"model": "claude-opus-5-5", "tokens": [{"model": "claude-opus-5-5", "new_input": 21000, "output": 4000, "cache_write": 18000, "cache_read": 160000}], "version": 1, "length_characters": 600}, "nature": "security_fix", "area": "middleware", "outcome": "merged", "predicted": {"dev_model": "claude-sonnet-5-5", "tokens": [{"model": "claude-sonnet-5-5", "new_input": 40000, "output": 18000, "cache_write": 60000, "cache_read": 900000}]}, "actual": {"dev_model": "claude-opus-5-5", "tokens": [{"model": "claude-opus-5-5", "new_input": 22000, "output": 14000, "cache_write": 30000, "cache_read": 400000}, {"model": "claude-sonnet-5-5", "new_input": 38000, "output": 15000, "cache_write": 55000, "cache_read": 800000}], "model_switches": 1, "sent_back": 1, "unmeasured_runs": 0}, "difference_tokens": 56000, "difference_percent": 47.5}
 }

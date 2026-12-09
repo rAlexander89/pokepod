@@ -8,7 +8,10 @@
 <div class="panel" style="margin:0 0 14px;max-width:760px">
   <p style="margin:0 0 8px">When a ticket ends, or is planned again, one small record is sent: what kind of change it was and which part of
   a system it touched (both picked from a fixed list); which model wrote the plan, how long the plan was and how many times it was
-  redone; the models that built it; and the tokens predicted and really used.</p>
+  redone; the models that built it; and the tokens predicted and really used. It also counts, by kind of work, the steps planned,
+  done, skipped and added, the verdict after merging, and how the QA checks went. Counts only, never what a step said.</p>
+  <p style="margin:0 0 8px"><b>Public or private is your choice.</b> A public record is listed on
+  <a href="https://pokepod.ai/data">pokepod.ai/data</a>, where anyone can see and download it. A private one is only used by us.</p>
   <p class="muted" style="margin:0">Never sent:</p>
   <ul style="margin:6px 0 0 18px">{% for item in kept_back %}<li>{{ item }}</li>{% endfor %}</ul>
   <p class="muted" style="margin:8px 0 0">When you turn sharing on, the server gives this copy a random ID, used only to hand out one-time tokens that keep strangers from flooding it. It holds nothing about you and is not stored with any record. Turn sharing off and the ID is deactivated; turn it on again and you get a new one.</p>
@@ -25,8 +28,9 @@
   <pre style="margin:0;max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">{{ payload }}</pre>
 </div>
 <form method="post" action="/telemetry" class="row" style="gap:10px;align-items:center">
-  <button class="primary" name="answer" value="yes">Yes, share these</button>
+  <button class="primary" name="answer" value="yes">Share, and list publicly</button>
+  <button name="answer" value="private">Share privately</button>
   <button name="answer" value="no">No, keep everything here</button>
-  {% if consent %}<span class="muted">Your answer: {{ 'sharing' if consent == 'yes' else 'not sharing' }}. You can change it here at any time.</span>{% endif %}
+  {% if consent %}<span class="muted">Your answer: {% if consent != 'yes' %}not sharing{% elif share == 'public' %}sharing, listed publicly{% elif share == 'private' %}sharing privately{% else %}sharing the older, private record. Choose again to add the work counts{% endif %}. You can change it here at any time.</span>{% endif %}
 </form>
 {% endblock %}

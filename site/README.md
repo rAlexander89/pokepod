@@ -22,7 +22,8 @@ After that, `npm run deploy`.
 
 ## Read the data
 
-There is no web page or endpoint for reading records. Use your Cloudflare sign-in:
+Records their senders chose to list are public: `/data` shows the latest 100 and offers this month and last month as
+files (`/v1/data/recent`, `/v1/data/this-month`, `/v1/data/last-month`). For everything, use your Cloudflare sign-in:
 
 ```bash
 npx wrangler d1 execute pokepod-telemetry --remote --command \
@@ -47,3 +48,11 @@ together.
 
 The endpoint takes no key, because an open-source client cannot keep one. Someone patient can still post believable fake
 records, so treat the numbers as estimates, not proof.
+
+## Keeping the public addresses cheap
+
+The server reads the records at most once per list per time limit (10 seconds for the latest, 1 hour for this month, a day
+for last month) into a snapshot, answers are cached at the edge, no parameters are accepted, and each sender is rate
+limited. A flood still counts as Worker requests. On the free plan that ends in errors, not charges; on a paid plan, add a
+rate limiting rule for `/v1/*` in the Cloudflare dashboard (Security, WAF), which stops requests before they reach the
+Worker.

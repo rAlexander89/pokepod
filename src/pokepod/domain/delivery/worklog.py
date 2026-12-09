@@ -170,6 +170,22 @@ def brief(role: str, history, runs=()) -> str:
     return ""
 
 
+def public(found: dict, agent_tokens: dict | None = None) -> dict:
+    """What may be shared about one ticket's records: counts, and words from the lists above. No `what`, `why`, `how`,
+    file name or note is read."""
+    totals = summarize([found])
+    judged = found.get(REVIEW) or {}
+    qa = totals["qa"]
+    return {
+        "kinds": [{"kind": c["id"], **{k: c[k] for k in ("planned", "done", "changed", "not_needed", "added",
+                                                       "judged_not_needed")}} for c in totals["categories"]],
+        "verdict": judged.get("verdict") if judged.get("verdict") in VERDICTS else None,
+        "qa": {**{k: qa[k] for k in ("checks", "passed", "failed", "not_run")},
+               "verdict": judged.get("qa_plan") if judged.get("qa_plan") in QA_VERDICTS else "none"},
+        "agent_tokens": {name: int((agent_tokens or {}).get(name, 0)) for name in ("qa_planner", "qa", "work_review")},
+    }
+
+
 def summarize(records: list[dict]) -> dict:
     """The numbers over many tickets, each given as `latest` of its history."""
     categories = {c: {"planned": 0, "done": 0, "changed": 0, "not_needed": 0, "added": 0, "judged_not_needed": 0}

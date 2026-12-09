@@ -1,11 +1,11 @@
-// The only server code on pokepod.ai: take a telemetry record, check it, store it. There is no way to read records
-// back over the web.
+// The only server code on pokepod.ai: take a telemetry record, check it, store it. Records their senders chose to list
+// can be read back through data.ts; the rest cannot be read over the web.
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { type DataEnv, mountData } from "./data.ts";
 import { DAILY_CAP, INSTANCE_CAP, isPayload, TOKEN_CAP, TOKEN_DAYS, TOKENS_PER_INSTANCE } from "./payload.ts";
 
-interface Env {
-  DB: D1Database;
+interface Env extends DataEnv {
   LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
@@ -97,16 +97,18 @@ app.post(
     }
     // every value is bound to a placeholder: nothing a sender writes is ever part of the SQL
     await c.env.DB.prepare(
-      "insert or ignore into telemetry (received_day, schema_version, nature, area, outcome, plan_model, plan_version, "
+      "insert or ignore into telemetry (public, received_day, schema_version, nature, area, outcome, plan_model, plan_version, "
       + "plan_length, predicted_dev_model, actual_dev_model, model_switches, sent_back, unmeasured_runs, "
-      + "difference_tokens, difference_percent, payload) values (date('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(body.schema, body.nature, body.area, body.outcome, body.plan.model, body.plan.version,
+      + "difference_tokens, difference_percent, payload) values (?, date('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(body.schema === 2 && body.public ? 1 : 0, body.schema, body.nature, body.area, body.outcome, body.plan.model, body.plan.version,
       body.plan.length_characters, body.predicted.dev_model, body.actual.dev_model, body.actual.model_switches,
       body.actual.sent_back, body.actual.unmeasured_runs, body.difference_tokens, body.difference_percent,
       JSON.stringify(body)).run();
     return c.body(null, 204);
   },
 );
+
+mountData(app as unknown as Hono<{ Bindings: DataEnv }>);
 
 app.all("/v1/*", (c) => c.json({ error: "not found" }, 404));
 

@@ -23,6 +23,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
@@ -418,7 +419,25 @@ class Session:
                             post=self._c.overrides.telemetry_post or post_json, now=self._c.clock,
                             get_token=self._c.overrides.telemetry_token or fetch_token,
                             register=self._c.overrides.telemetry_register or register,
-                            deactivate=self._c.overrides.telemetry_deactivate or deactivate)
+                            deactivate=self._c.overrides.telemetry_deactivate or deactivate,
+                            share=s.telemetry_share, shared_at=s.telemetry_shared_at,
+                            work_for=lambda row: self._shared_work(row, s.work_review))
+
+    def _shared_work(self, row: dict, reviewing: bool) -> dict | None:
+        """The planned-against-done counts for a finished ticket; None while its work review is still expected (a day at
+        most). A plan that was redone has none: the records on the ticket belong to the newer plan."""
+        if row.get("outcome") == "replaced":
+            return worklog.public({})
+        found = worklog.latest(self.tickets.history(row["ticket_key"]))
+        if (reviewing and row.get("outcome") == "merged" and (found.get(worklog.PLAN) or found.get(worklog.WORK))
+                and not found.get(worklog.REVIEW) and self._c.clock() - (row.get("closed_at") or 0) < 86400):
+            return None
+        used = {"qa_planner": 0, "qa": 0, "work_review": 0}
+        names = {"qa_planner": "qa_planner", "qa": "qa", "retro": "work_review"}
+        for run in self._c.usage_log().run_usage():
+            if run.key == row["ticket_key"] and str(run.role) in names and run.tokens:
+                used[names[str(run.role)]] += run.tokens.new_input + run.tokens.output + run.tokens.cache_write
+        return worklog.public(found, used)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager
@@ -741,11 +760,12 @@ class Container:
         self.save_config(c)
 
     def telemetry_unanswered(self) -> bool:
-        return not self.config().telemetry.consent
+        asked = self.config().telemetry
+        return not asked.consent or (asked.consent == "yes" and not asked.share)
 
-    def set_telemetry_consent(self, yes: bool) -> None:
+    def set_telemetry_consent(self, yes: bool, public: bool = False) -> None:
         c = self.config()
-        c.set_telemetry_consent(yes, int(self.clock()))
+        c.set_telemetry_consent(yes, int(self.clock()), public)
         self.save_config(c)  # the person's answer first: nothing after it may stop "off" from being off
         if not yes:
             try:
@@ -957,6 +977,7 @@ class Container:
             pokerun_approval=c.agents.pokerun_approval is True,
             usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
             telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
+            telemetry_share=c.telemetry.share, telemetry_shared_at=c.telemetry.shared_at,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
             commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1),

@@ -168,6 +168,7 @@ class TelemetryViewModel(ViewModel):
     template = "telemetry.html"
     active = "settings"
     consent: str = ""
+    share: str = ""
     has_endpoint: bool = False
     endpoint: str = ""
     sample_ticket: str = ""
@@ -179,10 +180,10 @@ class TelemetryViewModel(ViewModel):
     @classmethod
     def load(cls, container, message: str = "") -> "TelemetryViewModel":
         s = container.settings()
-        return cls(consent=s.telemetry_consent, has_endpoint=bool(s.telemetry_endpoint), endpoint=s.telemetry_endpoint,
+        return cls(consent=s.telemetry_consent, share=s.telemetry_share, has_endpoint=bool(s.telemetry_endpoint), endpoint=s.telemetry_endpoint,
                    sample_ticket=rules.SAMPLE_TICKET, sample_plan=rules.SAMPLE_PLAN,
                    message=message,
-                   payload=json.dumps(rules.telemetry_payload(rules.SAMPLE_ROW), indent=2),
+                   payload=json.dumps(rules.telemetry_payload(rules.SAMPLE_ROW, rules.SAMPLE_WORK, True), indent=2),
                    kept_back=["Your code, diffs and file names", "Ticket keys, titles, descriptions and comments",
                               "The reasons the agents wrote", "Repository, company, branch and user names",
                               "Any model name that is not a published one (sent as \"other\")"])

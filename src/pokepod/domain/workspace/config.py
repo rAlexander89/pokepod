@@ -141,6 +141,8 @@ class PluginConfig:
 class TelemetryConfig:
     consent: str = ""  # "": not asked yet; "yes" or "no"
     consented_at: int = 0  # only tickets that finish after this are ever sent
+    share: str = ""  # "public": may be listed on pokepod.ai; "private": not; "": agreed before either was asked
+    shared_at: int = 0  # tickets that finish after this carry the planned-against-done counts
     endpoint: str = "https://pokepod.ai/v1/telemetry"  # where it goes, once the person says yes. Empty: never sent
 
 
@@ -228,11 +230,16 @@ class Config:
         if rotate_planning is not None:
             self.agents = replace(self.agents, plan_model_rotation=bool(rotate_planning))
 
-    def set_telemetry_consent(self, yes: bool, at: int) -> None:
-        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed."""
-        if yes and self.telemetry.consent == "yes":
+    def set_telemetry_consent(self, yes: bool, at: int, public: bool = False) -> None:
+        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed. Changing
+        between public and private counts only for tickets that finish from now on."""
+        if not yes:
+            self.telemetry = replace(self.telemetry, consent="no", consented_at=0, share="", shared_at=0)
             return
-        self.telemetry = replace(self.telemetry, consent="yes" if yes else "no", consented_at=at if yes else 0)
+        share = "public" if public else "private"
+        first = self.telemetry.consented_at if self.telemetry.consent == "yes" else at
+        since = self.telemetry.shared_at if self.telemetry.share == share else at
+        self.telemetry = replace(self.telemetry, consent="yes", consented_at=first, share=share, shared_at=since)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         self.agents = replace(self.agents, pokerun_approval=bool(enabled))
