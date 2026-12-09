@@ -12,6 +12,7 @@ from typing import Any
 
 from pokepod.domain.shared import automation, concurrency
 from pokepod.domain.shared.roles import SHELL_ROLES
+from pokepod.domain.workspace.setup_record import SetupRecord
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 FORGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -175,6 +176,7 @@ class Config:
     providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
+    setup: SetupRecord = field(default_factory=SetupRecord)
 
     def enabled_plugins(self) -> list[str]:
         return [name for name, b in self.plugins.items() if b.enabled]
@@ -314,6 +316,31 @@ class Config:
             commands.pop(role, None)
         self.agents = replace(self.agents, commands=commands)
 
+    # --- setup -------------------------------------------------------------
+
+    def skip_setup_step(self, step: str) -> None:
+        if step not in self.setup.skipped:
+            self.setup.skipped = [*self.setup.skipped, step]
+
+    def confirm_setup_step(self, step: str) -> None:
+        """The person looked at the step and accepted it as it is. Also ends a skip, and clears a failed check."""
+        if step not in self.setup.confirmed:
+            self.setup.confirmed = [*self.setup.confirmed, step]
+        self.setup.skipped = [x for x in self.setup.skipped if x != step]
+        self.setup.broken = {k: v for k, v in self.setup.broken.items() if k != step}
+
+    def set_setup_broken(self, step: str, reason: str) -> None:
+        self.setup.broken = {**{k: v for k, v in self.setup.broken.items() if k != step}, **({step: reason} if reason else {})}
+
+    def set_repo_forge(self, name: str, forge: str, host: str = "", remote: str = "") -> None:
+        """Say where an already linked repo's code is hosted. Refuses an empty choice: nothing is picked for the person."""
+        if not forge or not FORGE_NAME_RE.match(forge):
+            raise ConfigError("choose a source control for this repo")
+        if not any(r.name == name for r in self.repos):
+            raise ConfigError(f"no linked repo is called {name!r}")
+        self.repos = [replace(r, forge=forge, host=host.strip(), remote=remote.strip() or r.remote) if r.name == name else r
+                      for r in self.repos]
+
     # --- boards ------------------------------------------------------------
 
     def add_board(self, provider: str, ref: str, label: str = "") -> bool:
@@ -346,6 +373,7 @@ class Config:
             "providers": dict(self.providers),
             "telemetry": asdict(self.telemetry),
             "memory": asdict(self.memory),
+            **({"setup": asdict(self.setup)} if not self.setup.is_empty() else {}),  # an untouched config stays as it was
         }
 
     @classmethod
@@ -374,6 +402,12 @@ class Config:
             cfg.telemetry = TelemetryConfig(**data["telemetry"])
         if "memory" in data:
             cfg.memory = MemoryConfig(**{k: v for k, v in data["memory"].items() if k in MemoryConfig.__dataclass_fields__})
+        if "setup" in data:
+            raw = data["setup"] or {}
+            cfg.setup = SetupRecord(skipped=[str(x) for x in raw.get("skipped", [])],
+                                    confirmed=[str(x) for x in raw.get("confirmed", [])],
+                                    broken={str(k): str(v) for k, v in (raw.get("broken") or {}).items()},
+                                    finished=bool(raw.get("finished", False)), dismissed=bool(raw.get("dismissed", False)))
         for name, raw in (data.get("plugins") or {}).items():
             cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))
