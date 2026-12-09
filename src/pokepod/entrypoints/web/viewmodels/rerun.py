@@ -46,6 +46,15 @@ def _drop(container, key: str, role: str) -> None:
             s.tickets.record_note(key, "harness", rerun.TAKEN, f"{role}-cancelled")
 
 
+def remember(s, key: str, instruction: str, commands: list[str]) -> None:
+    """Keep that the person re-ran the agent over an open flag, in fix memory. A re-run with no flag open saves nothing."""
+    from pokepod.entrypoints.web.viewmodels.ticket import _remember
+    asked = s.tickets.open_questions(key)
+    if asked:
+        said = instruction.strip() or "Ran the agent again"
+        _remember(s, key, asked, "reran", said + "".join(f" (allowed once: {c})" for c in commands))
+
+
 def start(container, key: str, instruction: str, typed: str, role: str = "qa") -> str:
     """Record what the person asked and start the run. Returns what to tell them."""
     control = rerun_control(container, key, role)
@@ -58,6 +67,7 @@ def start(container, key: str, instruction: str, typed: str, role: str = "qa") -
     if refused := _refused(settings, key, commands):
         return refused
     with container.session() as s:
+        remember(s, key, instruction, commands)  # before the request: what the flag was, and what the person chose to do
         s.tickets.record_note(key, "user", rerun.REQUEST, rerun.encode(role, instruction, commands))
         said = f"QA re-run requested: {instruction.strip() or 'run QA again'}"
         s.tickets.add_comment(key, "user", said + "".join(f"\nApproved to run once: `{c}`" for c in commands), origin="user")

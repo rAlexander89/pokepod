@@ -162,3 +162,17 @@ def test_nothing_in_fix_memory_is_part_of_telemetry_or_shared_evals():
             assert "fix_memory" not in p.read_text(), p
     sent = (ROOT / "src/pokepod/application/execution/eval_share.py").read_text()
     assert "memory" not in sent
+
+
+def test_re_running_the_agent_over_a_flag_is_a_record_and_a_re_run_with_no_flag_is_not(tmp_path):
+    from pokepod.entrypoints.web.viewmodels import rerun
+    container, client = build(tmp_path)
+    with container.session() as s:
+        rerun.remember(s, "ABC-1", "Use the staging stage", ["pnpm test"])
+    assert rows(container) == []  # nothing was flagged
+    flag(container, **APP)
+    with container.session() as s:
+        rerun.remember(s, "ABC-1", "Use the staging stage", ["pnpm test"])
+    [r] = rows(container)
+    assert r["how"] == "reran" and "Use the staging stage" in r["text"] and "allowed once: pnpm test" in r["text"]
+    assert r["summary"] == APP["summary"]
