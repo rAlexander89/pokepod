@@ -28,7 +28,7 @@ class Step:
 
 
 STEPS: tuple[Step, ...] = (
-    Step("machine", "This machine", "Pokepod needs git, a Claude login, a browser for page checks and, for GitHub, `gh`.",
+    Step("machine", "This machine", "Pokepod needs git, a Claude login, a browser for page checks and, for GitHub, the gh tool.",
          (), test="machine", skip_costs="agents may fail to start, or QA may not be able to open a browser"),
     Step("jira", "Jira", "Pokepod reads your tickets from a Jira board.", ("boards",), test="jira",
          skip_costs="there are no tickets to work on"),
