@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.execution import AppSession, Toolbox
+from pokepod.domain.board import flag_card
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
@@ -135,8 +136,10 @@ class RunTools:
         self._commands.set_order(self.key, int(position), self.role)
         return {"position": int(position)}
 
-    def flag_ticket(self, flag: str, reason: str) -> dict:
-        self._commands.set_flag(self.key, flag, self.role, reason)
+    def flag_ticket(self, flag: str, kind: str = "", summary: str = "", ask: str = "", options=(), detail: str = "",
+                    who_fixes: str = "") -> dict:
+        card = flag_card.make(kind, summary, ask, options, detail, who_fixes)  # refused with what to send instead
+        self._commands.set_flag(self.key, flag, self.role, card["summary"], card=card)
         return {"flagged": flag}
 
     def clear_flag(self, flag: str, reason: str) -> dict:

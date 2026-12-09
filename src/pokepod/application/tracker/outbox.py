@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable
 
+from pokepod.domain.board import flag_card
 from pokepod.application.ports.board import BoardUnitOfWork
 from pokepod.application.events import EventBus
 from pokepod.domain.board.errors import BoardError
@@ -82,7 +83,10 @@ class OutboxService:
                     uow.tickets.set_jira_status(key, decision.synced_jira_status)
                 if decision.flag_reason is not None:
                     ticket = uow.tickets.get(key)
-                    if ticket.flag("needs-human", Actor.OUTBOX, decision.flag_reason, now):
+                    card = flag_card.of("stuck", decision.flag_reason,
+                                        "Move the ticket in Jira yourself, or fix the status mapping, then clear this flag.",
+                                        who_fixes="repo")
+                    if ticket.flag("needs-human", Actor.OUTBOX, card["summary"], now, card):
                         self._events.publish(uow.tickets.save(ticket), uow)
                 if decision.status == outbox_rules.OutboxStatus.SENDING:
                     result["send"].append({"id": item["id"], "key": key, "transition_id": decision.transition_id,

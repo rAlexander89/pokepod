@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from pokepod.domain.board import flag_card
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
@@ -68,7 +69,9 @@ class AgentRunService:
             if parent:
                 self._commands.record_note(key, "harness", "stack", parent)
         except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
-            self._commands.set_flag(key, "blocked", "harness", str(e))
+            self._commands.set_flag(key, "blocked", "harness", str(e), card=flag_card.of(
+                "stuck", f"The run could not start: {e}", "Fix what the detail names, then clear this flag to try again.",
+                who_fixes="repo"))
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
         task += intake.brief(str(role), intake.route(self._commands.history(key)))

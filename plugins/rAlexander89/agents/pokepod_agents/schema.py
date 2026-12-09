@@ -464,6 +464,27 @@ def _dev_knows_the_repo_s_commit_rules(conn: sqlite3.Connection) -> None:
              model, grants, bot_email, int(time.time()), skills, allowed))
 
 
+FLAGS_PARAGRAPH = '**Flags.** `flag_ticket` takes fields, not one long reason: `flag`, `kind`, `summary`, `ask`, `options`, `detail`.\n- `kind`: `question` (a decision only the person can make), `stuck` (you cannot continue because of Pokepod, the environment or the repo; say `who_fixes`: agent, pokepod or repo), `unsafe` (you will not do it without approval), `external` (something outside Pokepod changed).\n- `summary`: one plain sentence saying what is wrong. Good: "The ticket says to delete old records but not how old." Bad: "Reviewed with no blocking findings, but the gateway can\'t match the commit."\n- `ask`: one sentence saying what the person should do or decide; required for a question. Good: "Delete records older than one year, or two?" Bad: "Please advise."\n- `options`: 2 to 4 short choices when the answer is one of them. Everything else goes in `detail`.\n'
+FLAG_ROLES = ('dev', 'perf_review', 'pr_review', 'qa', 'product', 'triage', 'staff', 'pr_agent', 'performance')
+
+
+def _agents_flag_with_fields(conn: sqlite3.Connection) -> None:
+    """A new version of each agent that may flag, saying what a flag's fields are. Its own edits are kept."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d "
+        f"where version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        if role not in FLAG_ROLES or "who_fixes" in prompt:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role, prompt.rstrip() + "\n\n" + FLAGS_PARAGRAPH, personality, template, model,
+             grants, bot_email, int(time.time()), skills, allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -485,4 +506,5 @@ STEPS = (
     (18, "staff says whether a ticket gets a performance review", _staff_decides_performance_review),
     (19, "QA decides whether a change needs a build", _qa_decides_whether_to_build),
     (20, "dev follows the repo's commit rules", _dev_knows_the_repo_s_commit_rules),
+    (21, "agents flag with a kind, a summary and an ask", _agents_flag_with_fields),
 )

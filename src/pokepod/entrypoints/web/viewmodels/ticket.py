@@ -7,7 +7,9 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlencode
 
+from pokepod.domain.board import flag_card
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.execution.prediction import PredictionError
@@ -95,6 +97,21 @@ def _tail(path: str, limit: int = 3000) -> str:
         return ""
 
 
+def _card(events: list[dict], runs: list[dict]) -> dict | None:
+    """The newest flag's card, with its label, who can fix it, and the link that reports a Pokepod problem."""
+    reason = next((e["detail"] for e in events if e["kind"] == "flag"), "")  # `events` are newest first
+    card = flag_card.for_flag([(e["kind"], e["detail"]) for e in events], reason)
+    if card is None:
+        return None
+    run = Path(runs[0]["output_path"]).parent.name if runs and runs[0].get("output_path") else "none"
+    report = ""
+    if card["kind"] == "stuck" and card["who_fixes"] == "pokepod":
+        report = "https://github.com/rAlexander89/pokepod/issues/new?" + urlencode(
+            {"title": card["summary"], "body": f"An agent got stuck.\n\n{card['summary']}\n\nRun: {run}\n"})
+    return {**card, "label": flag_card.LABELS[card["kind"]], "fixer": flag_card.FIXERS.get(card["who_fixes"], ""),
+            "report": report}
+
+
 def run_problems(key: str, notices: list[dict], runs: list[dict], flag_reason: str) -> list[dict]:
     """What went wrong with this ticket that a person has not dealt with: open errors and warnings about it, and its
     latest run when that failed. What the flag already says is not said again. `runs` are newest first.
@@ -129,6 +146,7 @@ class TicketViewModel(ViewModel):
     events: list = field(default_factory=list)
     noise_count: int = 0
     flag_reason: str = ""
+    card: dict | None = None  # what the flag asks; None for an old free-text flag
     outbox_items: list = field(default_factory=list)
     runs: list = field(default_factory=list)
     next_role: str | None = None
@@ -241,6 +259,7 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
+                card=_card(noise + events, runs) if t["flag_list"] else None,
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=rerun_control(container, key),
                 planners=(planned := intake.route(s.tickets.history(key))),
                 can_replan=bool(planned and not (planned["product"] and planned["staff"])
@@ -372,6 +391,21 @@ class TicketViewModel(ViewModel):
         except BoardError as e:
             return str(e)
         return "Product and Staff will both plan this ticket."
+
+    @staticmethod
+    def confirm_merged(container, key: str) -> str:
+        """The person agrees the merge made elsewhere finishes the ticket. Only where the open flag offers that."""
+        with container.session() as s:
+            events = [(e.kind, e.detail) for e in reversed(s.tickets.history(key))]
+            reason = next((d for k, d in events if k == "flag"), "")
+            card = flag_card.for_flag(events, reason)
+            ticket = s.tickets.get(key)
+            if not ticket or not ticket.flags or not card or card["action"] != "move_done":
+                return "Nothing to move: this ticket has no such flag."
+            for flag in list(ticket.flags):
+                s.tickets.clear_flag(key, flag, "user")
+            s.tickets.move_stage(key, "done", "harness", "you confirmed it was merged outside Pokepod")
+        return "Moved to Done."
 
     @staticmethod
     def clear_flags(container, key: str) -> None:

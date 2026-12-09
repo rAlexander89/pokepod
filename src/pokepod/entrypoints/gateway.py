@@ -55,10 +55,17 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "set_order", "description": "Staff only: this ticket's place in the sprint's work order. Lower goes first.",
      "inputSchema": {"type": "object", "required": ["position"],
                      "properties": {"position": {"type": "integer"}}}},
-    {"name": "flag_ticket", "description": "Flag the ticket for a human (needs-human or blocked).",
-     "inputSchema": {"type": "object", "required": ["flag", "reason"],
+    {"name": "flag_ticket", "description": "Flag the ticket for a person (needs-human or blocked). Say what is wrong and what "
+     "you need, in plain words: kind is question (a decision only the person can make; give ask), stuck (you cannot continue "
+     "because of Pokepod, the environment or the repo; give who_fixes), unsafe (you will not do it without approval) or "
+     "external (something outside Pokepod changed). summary is one sentence; everything else goes in detail.",
+     "inputSchema": {"type": "object", "required": ["flag", "kind", "summary"],
                      "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
-                                    "reason": {"type": "string"}}}},
+                                    "kind": {"type": "string", "enum": ["question", "stuck", "unsafe", "external"]},
+                                    "summary": {"type": "string"}, "ask": {"type": "string"},
+                                    "options": {"type": "array", "items": {"type": "string"}},
+                                    "detail": {"type": "string"},
+                                    "who_fixes": {"type": "string", "enum": ["agent", "pokepod", "repo"]}}}},
     {"name": "clear_flag", "description": "Triage only: clear a flag on the ticket so it can run again, with the reason.",
      "inputSchema": {"type": "object", "required": ["flag", "reason"],
                      "properties": {"flag": {"type": "string", "enum": ["needs-human", "blocked"]},
@@ -301,7 +308,8 @@ class Gateway:
         return self._run(lambda t: t.clear_flag(args["flag"], args["reason"]))
 
     def flag_ticket(self, args: dict) -> dict:
-        return self._run(lambda t: t.flag_ticket(args["flag"], args["reason"]))
+        given = {k: args[k] for k in ("kind", "summary", "ask", "options", "detail", "who_fixes") if args.get(k)}
+        return self._run(lambda t: t.flag_ticket(args["flag"], **given))
 
     def run_build(self, _args: dict) -> dict:
         return self._run(lambda t: t.run_build())  # whatever was passed is ignored: the command is the person's

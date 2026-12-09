@@ -125,6 +125,10 @@ def mount_board(app: FastAPI, container: Container) -> None:
         TicketViewModel.answer(container, key, answer)
         return redirect(f"/sprints/ticket/{key}")
 
+    @app.post("/sprints/ticket/{key}/flag/done")
+    def confirm_merged(key: str):
+        return redirect(f"/sprints/ticket/{key}?notice={quote(TicketViewModel.confirm_merged(container, key))}")
+
     @app.post("/sprints/ticket/{key}/rerun/qa")
     def rerun_qa(key: str, instruction: str = Form(""), commands: str = Form(""), confirm: str = Form("")):
         notice = rerun.start(container, key, instruction, commands) if confirm == "yes" else "Not started: confirm it first."

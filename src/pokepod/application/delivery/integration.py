@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 
+from pokepod.domain.board import flag_card
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import BrowserRunner, TestRunner, Workspace
@@ -318,7 +319,8 @@ class IntegrationService:
         return True
 
     def _tell(self, key: str, message: str) -> bool:
-        self._commands.set_flag(key, "needs-human", HARNESS, message, announce=False)
+        card = flag_card.of("stuck", message, "Re-run the PokeRun, or send the ticket back to Dev saying what to change.")
+        self._commands.set_flag(key, "needs-human", HARNESS, message, announce=False, card=card)
         self._commands.add_comment(key, HARNESS, message)
-        self._notices.raise_notice("warning", SOURCE, message, ticket=key, stage="qa_approved")
+        self._notices.raise_notice("warning", SOURCE, flag_card.headline(card), ticket=key, stage="qa_approved")
         return False

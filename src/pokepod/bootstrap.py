@@ -23,6 +23,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.domain.board import flag_card
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
@@ -817,8 +818,9 @@ class Container:
             if not reason:
                 self._notice_log.resolve_ticket_run("needs you", key)
             elif actor != "user":
-                self._notice_log.raise_notice("error", "needs you", f"{key} needs your input: {reason.strip()[:300]}",
-                                              ticket=key)
+                labelled = reason.startswith(tuple(f"{label}: " for label in flag_card.LABELS.values()))
+                said = f"{key} · {reason}" if labelled else f"{key} needs your input: {reason}"
+                self._notice_log.raise_notice("error", "needs you", said.strip()[:300], ticket=key)
         except Exception:
             pass  # an alert never stops the work that raised it
 

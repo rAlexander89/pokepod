@@ -11,6 +11,7 @@ from pokepod import plugin_api as api
 from pokepod.application.events import EventBus
 from pokepod.application.ports.board import BoardUnitOfWork
 from pokepod.application.tracker.handlers import queue_transition
+from pokepod.domain.board import flag_card
 from pokepod.domain.board import events
 from pokepod.domain.board.events import TicketEvent
 from pokepod.domain.board.errors import BoardError
@@ -85,15 +86,16 @@ class TicketCommands:
             ticket = self._load(uow, key)
             return queue_transition(uow, key, ticket.project_key, stage, actor, self._now())
 
-    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True) -> None:
+    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True, card: dict | None = None) -> None:
         check_flag(flag)
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            changed = ticket.flag(flag, actor, reason, self._now())
+            reason = card["summary"] if card else reason
+            changed = ticket.flag(flag, actor, reason, self._now(), card)
             if changed:
                 self._save(uow, ticket)
         if changed and announce:  # False where the caller raises its own alert for this
-            self._on_flag(key, str(flag), actor, reason)
+            self._on_flag(key, str(flag), actor, flag_card.headline(card) if card else reason)
 
     def clear_flag(self, key: str, flag: str, actor: str) -> None:
         if actor not in ("user", "triage"):
