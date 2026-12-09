@@ -36,6 +36,17 @@ const source = "https://github.com/rAlexander89/pokepod";
     <p>This is the whole of what would be sent. None of those words are in it:</p>
     <pre tabindex="0"><code>{JSON.stringify(sample.work, null, 2)}</code></pre>
 
+    <h2>Eval results</h2>
+    <p>Pocket Pod lets you build your own set of test tasks from your own tickets and issues, run its agents on them, and
+      compare setups, for example before and after changing an agent's prompt. That all stays on your machine. If you
+      choose, you can share the results, with no sign-in and no name. Sharing evals is a separate choice from the one above,
+      it is off until you turn it on, and a shared result is listed on <a href="/data">Data collected</a> like a public record.</p>
+    <p>A result is one run. It says what kind of work it was, which model ran, which agents had their prompt changed (only
+      that it was changed, never the words), whether the tests passed, and the tokens used. Never the task, the prompt, the
+      names you gave your setups, your code or any file name. The server refuses anything outside the fixed lists, as above.</p>
+    <p>This is a whole record, as it would be sent:</p>
+    <pre tabindex="0"><code>{JSON.stringify(sample.evals, null, 2)}</code></pre>
+
     <h2>What the server keeps</h2>
     <p>The record, and the day it arrived, with no IP address, user agent, account or ID on it, so we cannot tell which
       records came from the same person. Apart from the records, it keeps a fingerprint of each random ID, the days it was

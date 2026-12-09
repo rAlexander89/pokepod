@@ -35,6 +35,25 @@ import Base from "../layouts/Base.astro";
       <p id="empty" hidden>No public records yet. They appear here when someone who chose to share publicly finishes a ticket.</p>
       <noscript><p>The live list needs JavaScript. The downloads work without it.</p></noscript>
     </section>
+
+    <section aria-label="Latest eval results">
+      <h2>Eval results</h2>
+      <p class="note">People run their own tests of Pocket Pod's agents on their own tasks and can share how they went. Each
+        row is one run: the kind of work, the model, whether the agent's prompt was changed, whether it passed, and the tokens.
+        Never the task, the prompt or any code. <a href="/privacy">What an eval record holds</a>.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Eval results table" hidden id="evalbox">
+        <table id="evalrows">
+          <thead>
+            <tr>
+              <th scope="col">Received</th><th scope="col">Change</th><th scope="col">Model</th>
+              <th scope="col">Prompt changed for</th><th scope="col">Result</th>
+              <th scope="col" class="num">Used</th><th scope="col">Plan</th>
+            </tr>
+          </thead>
+        </table>
+      </div>
+      <p id="evalempty" hidden>No eval results yet. They appear here when someone chooses to share a run of their own evals.</p>
+    </section>
   </div>
 </Base>
 
@@ -58,7 +77,12 @@ import Base from "../layouts/Base.astro";
   const words = (value: string) => value.replaceAll("_", " ");
   const used = (rows: Tokens[]) => rows.reduce((sum, r) => sum + r.new_input + r.output + r.cache_write, 0);
   const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+  type EvalRecord = {
+    nature: string; model: string; changed_roles: string[]; passed: boolean | number | null;
+    tokens: { new_input: number; output: number; cache_write: number }; plan_steps: number; steps_not_needed: number;
+  };
   const seen = new Set<number>();
+  const seenEvals = new Set<number>();
   let since = Date.now();
   let timer = 0;
   let first = true;
@@ -125,6 +149,34 @@ import Base from "../layouts/Base.astro";
     return body;
   }
 
+  function evalLine({ day, record }: { id: number; day: string; record: EvalRecord }, fresh: boolean) {
+    const body = document.createElement("tbody");
+    if (fresh) body.className = "fresh";
+    const tr = document.createElement("tr");
+    const result = record.passed === null ? "not checked" : record.passed ? "passed" : "failed";
+    const plan = record.plan_steps ? `${record.steps_not_needed} of ${record.plan_steps} steps not needed` : "none recorded";
+    tr.append(
+      cell(new Date(day).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" }), "Received", "when"),
+      cell(words(record.nature), "Change"), cell(words(record.model), "Model"),
+      cell(record.changed_roles.length ? record.changed_roles.map(words).join(", ") : "none", "Prompt changed for"),
+      cell(result, "Result"), cell(short.format(used([record.tokens])), "Used", "num"), cell(plan, "Plan"));
+    body.append(tr);
+    return body;
+  }
+
+  function showEvals(records: { id: number; day: string; record: EvalRecord }[]) {
+    const table = byId("evalrows") as HTMLTableElement;
+    const arrived = records.filter((r) => !seenEvals.has(r.id));
+    const quiet = seenEvals.size === 0; // the first load is not "arriving"
+    for (const row of [...arrived].reverse()) {
+      seenEvals.add(row.id);
+      table.tHead!.after(evalLine(row, !quiet));
+    }
+    while (table.tBodies.length > 100) table.tBodies[table.tBodies.length - 1].remove();
+    byId("evalbox").hidden = seenEvals.size === 0;
+    byId("evalempty").hidden = seenEvals.size > 0;
+  }
+
   function show(records: Row[]) {
     const arrived = records.filter((r) => !seen.has(r.id));
     const table = byId("rows") as HTMLTableElement;
@@ -149,7 +201,8 @@ import Base from "../layouts/Base.astro";
     }
     let wait = EVERY;
     try {
-      const answer = await fetch("/v1/data/recent");
+      const [answer, evals] = await Promise.all([fetch("/v1/data/recent"), fetch("/v1/data/evals").catch(() => null)]);
+      if (evals?.ok) showEvals(((await evals.json()) as { records: { id: number; day: string; record: EvalRecord }[] }).records);
       if (!answer.ok) throw new Error(String(answer.status));
       show(((await answer.json()) as { records: Row[] }).records);
       byId("state").textContent = `Live. Checked at ${new Date().toLocaleTimeString()}.`;
@@ -179,7 +232,10 @@ import Base from "../layouts/Base.astro";
   .data h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin-bottom: 18px; }
   .data .intro { grid-column: 1 / -1; }
   .data section { grid-column: 1; grid-row: 2; min-width: 0; }
-  .data aside { grid-column: 2; grid-row: 2; display: grid; gap: 10px; text-align: center; position: sticky; top: 20px; }
+  .data section + section { grid-row: 3; }
+  .data section h2 { font-size: 1.3rem; margin: 8px 0 6px; }
+  .data section .note { color: var(--muted); font-size: .9rem; margin: 0 0 12px; }
+  .data aside { grid-column: 2; grid-row: 2 / span 2; display: grid; gap: 10px; text-align: center; position: sticky; top: 20px; }
   .data aside h2 { font-size: 1.12rem; text-align: left; margin: 0; }
   .data aside p { text-align: left; color: var(--muted); font-size: .85rem; margin: 6px 0 0; }
   .data .status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
@@ -205,6 +261,7 @@ import Base from "../layouts/Base.astro";
     .data { grid-template-columns: minmax(0, 1fr); }
     .data aside { grid-column: 1; grid-row: 2; position: static; }
     .data section { grid-row: 3; }
+    .data section + section { grid-row: 4; }
   }
   @media (max-width: 700px) {
     .data thead { display: none; }

@@ -22,6 +22,8 @@ const AGENTS = ["intake", "product", "staff", "estimator", "dev", "pr_review", "
 const MAX_TOKENS = 1e10;
 // Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
 export const DAILY_CAP = 5000;
+export const EVAL_DAILY_CAP = 20000; // eval runs taken in a day
+export const EVAL_BATCH = 100; // runs in one post
 export const TOKEN_CAP = 20000; // tokens handed out in a day
 export const INSTANCE_CAP = 1000; // new ids in a day
 export const TOKENS_PER_INSTANCE = 100; // tokens one copy may ask for in a day
@@ -107,3 +109,26 @@ function addsUp(p: Payload): boolean {
 
 export const isPayload = (value: unknown): value is Payload =>
   (payload(value) || withWork(value)) && addsUp(value as Payload);
+
+// Eval results, as `evals.public` builds them. Names of variants, case text and prompt text have no place in it.
+const ROLES = ["intake", "product", "staff", "dev", "qa_planner", "qa", "retro"];
+const evalRun = exactly({
+  nature: oneOf(NATURES),
+  model,
+  changed_roles: (v) => Array.isArray(v) && v.length <= ROLES.length && v.every(oneOf(ROLES)) && new Set(v).size === v.length,
+  passed: (v) => v === null || typeof v === "boolean",
+  tokens: exactly(Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)]))),
+  plan_steps: whole(1000),
+  steps_not_needed: whole(1000),
+});
+const evalBatch = exactly({
+  schema: (v) => v === 3,
+  runs: (v) => Array.isArray(v) && v.length >= 1 && v.length <= EVAL_BATCH && v.every(evalRun),
+});
+
+export interface EvalRun {
+  nature: string; model: string; changed_roles: string[]; passed: boolean | null; tokens: Record<string, number>;
+  plan_steps: number; steps_not_needed: number;
+}
+export const isEvalBatch = (value: unknown): value is { schema: 3; runs: EvalRun[] } =>
+  evalBatch(value) && (value as { runs: EvalRun[] }).runs.every((r) => r.steps_not_needed <= r.plan_steps);

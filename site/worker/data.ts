@@ -15,12 +15,14 @@ export const LATEST = 100;
 export const PER_PART = 500;
 export const MAX_PARTS = 40; // 20,000 records in one month's download; the file says when there were more
 
-interface List { name: "recent" | "this-month" | "last-month"; ttl: number; download: boolean }
+interface List { name: "recent" | "this-month" | "last-month" | "evals"; ttl: number; download: boolean }
 export const LISTS: List[] = [
   { name: "recent", ttl: 10, download: false },
   { name: "this-month", ttl: 3600, download: true },
   { name: "last-month", ttl: 86400, download: true },
+  { name: "evals", ttl: 10, download: false }, // the latest eval runs people shared; no month files
 ];
+const isMonth = (list: List) => list.name === "this-month" || list.name === "last-month";
 
 interface State { claimed_at: number; build: number; parts: number; period: string }
 
@@ -29,20 +31,27 @@ export const monthStart = (now: Date, back: number) =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 10);
 
 const periodOf = (list: List, now: Date) =>
-  list.name === "recent" ? "" : monthStart(now, list.name === "this-month" ? 0 : 1).slice(0, 7);
+  isMonth(list) ? monthStart(now, list.name === "this-month" ? 0 : 1).slice(0, 7) : "";
 
 // the database writes each row as JSON itself, so no record is parsed here
 const ROW = "json_object('id', id, 'day', received_day, 'record', json(json_remove(payload, '$.public'))) as row";
 
+// an eval run as JSON, written by the database like the others
+const EVAL_ROW = "json_object('id', id, 'day', received_day, 'record', json_object('nature', nature, 'model', model, "
+  + "'changed_roles', json(changed_roles), 'passed', case when passed is null then null else passed = 1 end, "
+  + "'tokens', json_object('new_input', new_input, 'output', output, 'cache_write', cache_write, 'cache_read', cache_read), "
+  + "'plan_steps', plan_steps, 'steps_not_needed', steps_not_needed)) as row";
+
 async function pages(db: D1Database, list: List, now: Date): Promise<{ parts: string[]; more: boolean }> {
-  const month = list.name !== "recent";
+  const month = isMonth(list);
   const back = list.name === "last-month" ? 1 : 0;
   const size = month ? PER_PART : LATEST;
   const parts: string[] = [];
   let before = Number.MAX_SAFE_INTEGER;
   for (let part = 0; part < (month ? MAX_PARTS : 1); part++) {
     const query = db.prepare(
-      `select id, ${ROW} from telemetry where public = 1 and id < ?`
+      list.name === "evals" ? `select id, ${EVAL_ROW} from eval_run where id < ? order by id desc limit ?`
+      : `select id, ${ROW} from telemetry where public = 1 and id < ?`
       + (month ? " and received_day >= ? and received_day < ?" : "") + " order by id desc limit ?",
     );
     const bound = month
