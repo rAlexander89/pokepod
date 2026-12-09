@@ -36,6 +36,10 @@ class NoticeQueries(Protocol):
 
     def acknowledge(self, notice_id: int) -> bool: ...
 
+    def has_raised(self, source: str) -> bool:
+        """Whether a notice from this source was ever raised, acknowledged or not."""
+        ...
+
     def acknowledge_all(self) -> int:
         """Acknowledge every open notice. The records stay. Returns how many were open."""
         ...

@@ -117,3 +117,40 @@ def test_other_causes_are_named(status, body, log, location, exited, cause):
 
 def test_a_page_that_came_back_is_ok():
     assert app_render.classify(200, "<h1>hi</h1>")["ok"] and app_render.classify(302, location="/home")["ok"]
+
+
+# --- a repo with several apps and none set up (issue 100) ---
+
+RCC = [reg.app("refi-idp-web", root="idp/web", command="pnpm --filter @loanpal/refi-idp-web run dev"),
+       reg.app("link", root="apps/link", command="pnpm --filter @loanpal/link run start --port {port}"),
+       reg.app("idp-api", root="idp/api", command="pnpm --filter idp-api run dev")]
+
+
+def test_unset_view_says_the_apps_are_guesses_and_marks_the_one_the_changes_point_at():
+    view = reg.unset_view(RCC, ["apps/link/src/calculators.tsx"])
+    assert view["configured"] is False and view["ask"] is True and view["app"] is None and view["skip"] is False
+    assert view["pointed"] == "link" and "guesses" in view["guesses"]
+    assert [(c["name"], c["points_here"]) for c in view["candidates"]] == [("refi-idp-web", False), ("link", True), ("idp-api", False)]
+    assert "the changes point at link" in view["reason"]
+
+
+def test_unset_view_with_changes_in_no_app_points_at_nothing_and_still_asks():
+    view = reg.unset_view(RCC, ["docs/readme.md"])
+    assert view["pointed"] is None and view["ask"] is True and not any(c["points_here"] for c in view["candidates"])
+
+
+def test_a_check_on_another_app_than_the_changes_point_at_is_called_that():
+    used = reg.app("default", command="pnpm --filter @loanpal/refi-idp-web run dev --port {port}")
+    wrong = reg.wrong_app(used, RCC, ["apps/link/src/x.tsx"])
+    assert wrong == {"tested": "refi-idp-web", "pointed": ["link"]}
+    right = reg.app("default", command="pnpm --filter @loanpal/link run start")
+    assert reg.wrong_app(right, RCC, ["apps/link/src/x.tsx"]) is None
+    by_folder = reg.app("idp", root="idp/web", command="anything")
+    assert reg.wrong_app(by_folder, RCC, ["apps/link/src/x.tsx"])["tested"] == "refi-idp-web"
+
+
+def test_no_claim_when_the_app_is_not_one_of_the_candidates_or_no_app_is_affected():
+    unknown = reg.app("default", command="make serve")
+    assert reg.wrong_app(unknown, RCC, ["apps/link/src/x.tsx"]) is None
+    used = reg.app("default", command="pnpm --filter @loanpal/refi-idp-web run dev")
+    assert reg.wrong_app(used, RCC, ["docs/readme.md"]) is None

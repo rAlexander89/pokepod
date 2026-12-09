@@ -18,8 +18,8 @@ from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
-from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeeded, AppLoginMissing, AppStartFailure,
-                                                  NoAppToTest)
+from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeeded, AppLoginMissing, AppsNotSetUp,
+                                                  AppStartFailure, NoAppToTest)
 from pokepod.domain.workspace import app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
@@ -39,11 +39,21 @@ class BrowserScope:
     large: float | None = None
 
 
+@dataclass(frozen=True)
+class AppFacts:
+    """What the gateway knows about the repo's apps, to tell whether a browser check was of the right one."""
+    candidates: tuple = ()  # app entries found in the repo (domain/workspace/app_registry.candidates_by_app)
+    legacy_command: str = ""  # the one command a repo with no registry starts
+    workspace: object = None  # () -> the repo's workspace packages
+    text: object = None  # () -> the ticket's title and description
+
+
 class RunTools:
     def __init__(self, *, role: str, key: str, commands: TicketCommands, queries: BoardQueries,
                  toolbox: Toolbox, app: AppSession, desk=None, plan_approval: bool = True, notify=None,
                  grant: command_policy.Grant | None = None, browser: BrowserScope | None = None, predictions=None,
-                 memory=None):
+                 memory=None, app_facts: AppFacts | None = None):
+        self._app_facts = app_facts or AppFacts()
         self._memory_factory = memory  # builds the fix memory when a tool first needs it
         self._predictions_factory = predictions  # builds the prediction service when a prediction tool is first used
         self._browser = browser or BrowserScope()
@@ -434,6 +444,8 @@ class RunTools:
                             "your plan or comment, with this reason."}
         except AppLoginMissing as e:
             raise RuntimeError(self._ask_for_login(e)) from e
+        except AppsNotSetUp as e:
+            raise RuntimeError(self._ask_to_set_up_apps(e.view)) from e
         failure = result.get("app_start") if isinstance(result, dict) else None
         if failure:  # the browser check reports it instead of raising
             result["message"] = self._ask_for_app_command(AppStartFailure(
@@ -454,6 +466,22 @@ class RunTools:
                               action="set_app_login", app=e.app)
         self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
         return f"{e}\nThe person has been asked to set it (flag needs-human). Do not flag it again."
+
+    def _ask_to_set_up_apps(self, view: dict) -> str:
+        """The repo holds several apps and none is set up. One flag for the person, naming the app the changes point at, and
+        a message that tells the agent not to test a guess."""
+        names = ", ".join(c["name"] for c in view["candidates"])
+        pointed = view.get("pointed") or ""
+        card = flag_card.make("stuck", "Apps are not set up for this repo, so QA did not open one in a browser.",
+                              "Set up your apps", detail=(f"The changes point at {pointed}. " if pointed else "")
+                              + f"Apps found, none set up: {names}. A browser check on a guess can test the wrong app.",
+                              who_fixes="person", action="set_apps", app=pointed)
+        self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        return ("apps are not set up for this repo, so no app was started: the candidates are guesses and a check on the "
+                "wrong one would look like a pass. The person has been asked to set up their apps (flag needs-human)"
+                + (f"; the changes point at {pointed}" if pointed else "")
+                + ". Do not flag it again. Say in your plan and comment that apps are not set up, and carry on with what "
+                "needs no browser: read the diff, run the tests, run what you are allowed to run.")
 
     def _ask_which_app(self, sel: dict) -> str:
         names = sel["candidates"]
@@ -486,9 +514,11 @@ class RunTools:
             return {"app": None, "reason": "this repo has one app command: use start_app"}
         sel = select()
         self._record_app_choice(sel)
+        if sel.get("configured") is False:  # several apps, none set up: every candidate is a guess
+            return {k: sel[k] for k in ("configured", "ask", "app", "skip", "reason", "candidates", "pointed", "guesses")}
         chosen = sel["app"]
         return {**app_registry.describe(chosen, sel["reason"], self._app.notes.get(chosen["name"], []) if chosen else []),
-                "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"]}
+                "configured": True, "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"]}
 
     def fetch_local(self, path: str) -> dict:
         path = path if path.startswith("/") else "/" + path
@@ -544,6 +574,8 @@ class RunTools:
         if select is None:
             return True
         sel = select()
+        if sel.get("configured") is False:
+            return False  # nothing can be opened: the person is asked to set up their apps when a tool needs one
         if sel["ask"]:
             self._ask_which_app(sel)
             return True
@@ -571,8 +603,29 @@ class RunTools:
         if report.get("skipped"):  # nothing to look at: the reason is the answer, and there is no report to keep
             return report
         run_id = scope.run_dir.rstrip("/").rsplit("/", 1)[-1] if scope.run_dir else ""
+        wrong = self._wrong_app()
+        if wrong:  # it ran, but on an app the ticket does not change: that is not a pass of the right app
+            report["wrong_app"] = wrong
+            report["summary"] = browser_report.wrong_app_words(wrong)
         self._commands.record_note(self.key, self.role, browser_rules.NOTE, browser_report.note(report, run_id))
         return self._told(report)
+
+    def _wrong_app(self) -> dict | None:
+        """{tested, pointed} when the browser check ran on an app other than the ones the changes point at."""
+        facts = self._app_facts
+        candidates = list(facts.candidates)
+        if not candidates:
+            return None
+        select = getattr(self._app, "selection", None)
+        sel = select() if select else None
+        used = sel["app"] if sel else (app_registry.app(app_registry.DEFAULT, command=facts.legacy_command)
+                                       if facts.legacy_command else None)
+        try:
+            changed = self._toolbox.changed_files()
+        except Exception:
+            changed = []
+        return app_registry.wrong_app(used, candidates, changed, facts.workspace() if facts.workspace else {},
+                                      facts.text() if facts.text else "")
 
     def _told(self, report: dict) -> dict:
         """The report as the agent reads it: the verdict first, then what is new, then where the images are."""
@@ -587,7 +640,12 @@ class RunTools:
                                 **({k: f"{report['dir']}/{s[k]}" for k in ("before", "after", "diff") if s[k]}
                                    if s["changed"] or report["status"] == "no_base" else {"changed": False})}
                                for t in report["targets"] for s in t["shots"]]}
-        if str(self.role) == "qa":
+        if report.get("wrong_app"):
+            out["wrong_app"] = report["wrong_app"]
+            out["next"] = ("This check was NOT of the app the ticket changes. It is not a pass: record the browser checks "
+                           "the plan asked for as not_run in record_qa_results, say so in your comment, and ask for the "
+                           "apps to be set up; do not approve on it.")
+        elif str(self.role) == "qa":
             out["next"] = ("Put comment_line in your comment. New errors or a large change block approve_ticket until "
                            f"fixed, or explained in a comment line starting '{browser_report.marker(report['id'])}'.")
         return out

@@ -14,8 +14,8 @@ from pokepod.entrypoints.web.viewmodels.apps import AppsViewModel, entry
 
 def mount_apps(app: FastAPI, container: Container) -> None:
     @app.get("/settings/apps", response_class=HTMLResponse)
-    def apps_page(request: Request):
-        return render(request, AppsViewModel.load(container))
+    def apps_page(request: Request, candidate: str = ""):
+        return render(request, AppsViewModel.load(container, candidate=candidate))
 
     @app.post("/settings/apps/try", response_class=HTMLResponse)
     async def try_app(request: Request):

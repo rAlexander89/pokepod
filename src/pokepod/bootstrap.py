@@ -25,7 +25,7 @@ from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
-from pokepod.domain.board import flag_card
+from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace import app_candidates, app_registry
 from pokepod.adapters.env.app_probe import prove as prove_app_command
@@ -675,13 +675,33 @@ def _found(c, finder) -> str:
     return finder(repo_file_names(repo), _root_text(repo))
 
 
+def _candidate_apps(c) -> list[dict]:
+    """The apps found in the first linked repo, one for each workspace folder with a plain start command: guesses."""
+    if not c.repos:
+        return []
+    repo = os.path.expanduser(c.repos[0].path)
+    names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
+    return app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
+                                          app_registry.packages(names, read, listdir))
+
+
+def _unset_apps(c) -> list[dict]:
+    """The candidate apps when the repo holds several and nobody has set up the apps or typed one command or address: then
+    one guessed command for the whole repo would test whatever app comes first. [] in every other case."""
+    if app_registry.parse(c.agents.apps) or c.agents.app_cmd.strip() or c.agents.app_url.strip():
+        return []
+    found = _candidate_apps(c)
+    return found if len(found) >= 2 else []
+
+
 def _app_command(c) -> str:
     """The command that starts the app: the person's, or the repo's own. "none" turns it off, and with the address of
-    an app they keep running there is nothing to start."""
+    an app they keep running there is nothing to start. In a repo with several apps and none set up there is no command:
+    the first plain script is a guess, not the app a ticket needs."""
     typed = c.agents.app_cmd.strip()
     if typed:
         return "" if typed == find_tests.OFF else c.agents.app_cmd
-    return "" if c.agents.app_url else _guessed_app(c)
+    return "" if c.agents.app_url or _unset_apps(c) else _guessed_app(c)
 
 
 def _account_variables(apps) -> dict[str, str]:
@@ -907,7 +927,7 @@ class Container:
         c = self.config()
         have = _apps(c)
         view = {"apps": have, "registered": bool(app_registry.parse(c.agents.apps)), "found": [], "repo": "",
-                "skipped": c.agents.apps_skipped, "needs_setup": self.apps_to_set_up()}
+                "skipped": c.agents.apps_skipped, "needs_setup": self.apps_to_set_up(), "unset": bool(_unset_apps(c))}
         if c.repos:
             repo = os.path.expanduser(c.repos[0].path)
             names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
@@ -928,15 +948,43 @@ class Container:
         """True when the repo holds several plain apps and nobody has set up the apps or typed one command: the case where
         guessing one command for the whole repo picks the wrong app."""
         c = self.config()
-        if c.agents.apps_skipped or app_registry.parse(c.agents.apps) or c.agents.app_cmd.strip() or c.agents.app_url.strip():
+        return not c.agents.apps_skipped and bool(_unset_apps(c))
+
+    def apps_waiting(self) -> int:
+        """How many tickets have an open flag that is waiting on the apps being set up."""
+        if not self.apps_unset():
+            return 0
+        waiting = 0
+        with self.session() as s:
+            for row in s.queries.counts()["flagged"]:
+                for q in s.tickets.open_questions(row["key"]):
+                    if q.get("card") and flag_cause.APPS in flag_cause.causes(q["card"], apps_unset=True):
+                        waiting += 1
+                        break
+        return waiting
+
+    def announce_apps_setup(self) -> bool:
+        """Tell the person once, in Needs you, that the repo's apps are not set up: for an install that already works and
+        will not have saved any. Dismissing the notice does not set anything up, so the Settings checklist stays. Returns
+        whether a notice was raised."""
+        unset = self.apps_unset()
+        if not unset or self._notice_log.has_raised("apps"):
             return False
-        if not c.repos:
-            return False
-        repo = os.path.expanduser(c.repos[0].path)
-        names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
-        found = app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
-                                               app_registry.packages(names, read, listdir))
-        return len(found) >= 2
+        waiting = self.apps_waiting()
+        said = (f"{len(unset)} apps found in this repo and none is set up, so QA does not open any of them: a guess could be "
+                f"the wrong app." + (f" {waiting} ticket{'s' if waiting != 1 else ''} already wait{'s' if waiting == 1 else ''} on it."
+                                     if waiting else ""))
+        self._notice_log.raise_notice("warning", "apps", said, href="/settings/apps#set-up", link_text="Set up your apps")
+        return True
+
+    def app_candidates(self) -> list[dict]:
+        """The apps found in the linked repo, for naming the one a flag is about."""
+        return _candidate_apps(self.config())
+
+    def apps_unset(self) -> list[dict]:
+        """The candidate apps while the repo holds several and none is set up, whether or not the person said "not now":
+        until then agents do not test a guess, and the Settings checklist says so."""
+        return _unset_apps(self.config())
 
     def upsert_app(self, entry: dict, replacing: str = "") -> None:
         """Add or replace one app in the registry. The first save starts the registry from what runs today, so nothing that
@@ -1024,7 +1072,7 @@ class Container:
         found_test = bool(_found_test_command(c))
         needs = candidates = False
         if c.repos and not missing:
-            needs, candidates = self.apps_to_set_up(), bool(self.app_choices()["candidates"])
+            needs, candidates = bool(self.apps_unset()), bool(self.app_choices()["candidates"])
         return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates)
 
     def _check_machine(self) -> CheckResult:
@@ -1080,7 +1128,7 @@ class Container:
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
                 "build_cmd": "\n".join(build_commands(a.build_cmd)),
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
-                "app_found": _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
+                "app_found": "" if _unset_apps(c) else _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
     def set_intake(self, enabled: bool) -> None:
         c = self.config()
@@ -1317,7 +1365,8 @@ class Container:
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
-            apps=tuple(_apps(c)), app_answers=tuple(sorted(dict(c.agents.app_answers).items())),
+            apps=tuple(_apps(c)), apps_unset=tuple(_unset_apps(c)), app_candidates=tuple(_candidate_apps(c)),
+            app_answers=tuple(sorted(dict(c.agents.app_answers).items())),
             app_notes=tuple((k, tuple(map(str, v))) for k, v in sorted(dict(c.agents.app_notes).items())),
             app_accounts=lambda apps=tuple(_apps(c)): _account_variables(apps),
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),

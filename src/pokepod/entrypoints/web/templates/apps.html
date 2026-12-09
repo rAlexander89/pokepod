@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip %}
 {% block title %}Apps{% endblock %}
-{% macro app_form(a, replacing='', open=false) %}
+{% macro app_form(a, replacing='', open=false, focus=false) %}
 <form method="post" action="/settings/apps/save" class="panel" style="display:grid;gap:8px;max-width:900px;margin:0 0 12px">
   <input type="hidden" name="replacing" value="{{ replacing }}">
   <div class="row" style="gap:10px;flex-wrap:wrap">
@@ -13,7 +13,7 @@
     <label style="flex:1;min-width:200px"><b>Address</b> <span class="muted">(only if the command has no {port})</span><br><input name="url" value="{{ a.url }}" placeholder="http://127.0.0.1:3000" style="width:100%;box-sizing:border-box"></label>
     <label style="flex:1;min-width:200px"><b>Where the feature lives</b> <span class="muted">(a route; also checked)</span><br><input name="route" value="{{ a.route }}" placeholder="/calculators" style="width:100%;box-sizing:border-box"></label>
   </div>
-  <div class="row" style="gap:10px;flex-wrap:wrap">
+  <div class="row" {% if focus %}id="sign-in"{% endif %} style="gap:10px;flex-wrap:wrap;scroll-margin-top:12px">
     <label style="flex:1;min-width:200px"><b>Sign-in email: variable name</b><br><input name="email_env" value="{{ a.email_env }}" placeholder="LINK_TEST_EMAIL" style="width:100%;box-sizing:border-box"></label>
     <label style="flex:1;min-width:200px"><b>Sign-in password: variable name</b><br><input name="password_env" value="{{ a.password_env }}" placeholder="LINK_TEST_PASSWORD" style="width:100%;box-sizing:border-box"></label>
   </div>
@@ -38,9 +38,11 @@
 {% if not repo %}
 <div class="panel"><p style="margin:0">No repo is linked yet. Link one on <a href="/links">Links</a>, then come back.</p></div>
 {% else %}
-{% if needs_setup %}
-<div class="panel" id="set-up" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Set up your apps.</b> This repo holds several apps and no command is set, so Pokepod would start one guess for every ticket. Add the apps below, try each, and save.</p>
-<form method="post" action="/settings/apps/skip" style="margin:0"><button>Not now</button></form></div>
+{% if unset %}
+<div class="panel" id="set-up" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Set up your apps.</b> This repo holds several apps and none is set up, so QA does not open any of them: a guess could be the wrong app, and a check on it would look like a pass. Save at least one app below (try it first), or say there is no app Pokepod can test.</p>
+<div class="row" style="gap:8px;flex-wrap:wrap">
+<form method="post" action="/settings/app/skip" style="margin:0"><button>This repo has no app Pokepod can test</button></form>
+{% if needs_setup %}<form method="post" action="/settings/apps/skip" style="margin:0"><button>Not now</button></form>{% else %}<span class="muted">You chose "not now": this stays on the Settings checklist.</span>{% endif %}</div></div>
 {% endif %}
 {% if tried and tried.result %}
 <div class="panel" id="result" style="max-width:900px;margin:0 0 14px">
@@ -61,19 +63,19 @@
 
 <h2>Apps agents may start</h2>
 {% if apps %}{% for a in apps %}
-<details {% if loop.first and apps|length == 1 %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b>
+<details {% if (loop.first and apps|length == 1) or a.name == candidate %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b>
   <span class="muted">{{ a.root or 'repo root' }}</span>
   {% if a.untestable %}{{ chip('cannot be tested locally', state='warn') }}{% endif %}
   {% for n in a.needs %}{{ chip('needs ' ~ n, state='neutral') }}{% endfor %}
   {% if not registered %}<span class="muted" style="font-size:12px">the one command a repo always had</span>{% endif %}</summary>
-  {{ app_form(a, replacing=a.name) }}
+  {{ app_form(a, replacing=a.name, focus=(a.name == candidate)) }}
 </details>
 {% endfor %}{% else %}<p class="muted">No app is set up. Add one below, or let QA skip browser checks.</p>{% endif %}
 
 {% if found %}
 <h2>Found in {{ repo }}</h2>
 <p class="muted" style="max-width:900px">Plain local web servers Pokepod found. Check each, try it, and save the ones that are apps.</p>
-{% for a in found %}<details style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }} · <code>{{ a.command }}</code></span></summary>{{ app_form(a) }}</details>{% endfor %}
+{% for a in found %}<details {% if a.name == candidate %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }} · <code>{{ a.command }}</code></span>{% if a.name == candidate %} {{ chip('the changes point here', state='good') }}{% endif %}</summary>{{ app_form(a, focus=(a.name == candidate)) }}</details>{% endfor %}
 {% endif %}
 
 <h2>Add an app</h2>

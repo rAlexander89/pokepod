@@ -217,6 +217,11 @@ def create_app(
     app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
     app.state.apps_to_set_up = container.apps_to_set_up  # and says so, once, when a repo's apps are not set up
     app.state.setup_summary = _cached(lambda: container.setup_service().snapshot(), lambda: _mtime(container.config_path))  # "Setup: N of 10", and the one notice
+    app.state.apps_unset = container.apps_unset  # and while they are not, on the Settings and Links checklists
+    try:  # an install that already works has saved no apps: say so once in Needs you
+        container.announce_apps_setup()
+    except Exception:
+        pass  # a notice that cannot be raised changes nothing
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings
     mount_settings(app, container)

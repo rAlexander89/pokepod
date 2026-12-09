@@ -139,3 +139,11 @@ def test_a_new_installs_defaults_must_be_confirmed_but_an_install_in_use_keeps_i
     old.set_automation("manual")
     old.plugins["x"] = fresh.plugins["x"]
     assert state(old, "automation").state == st.DONE and state(old, "integrations").state == st.DONE
+
+
+def test_not_now_on_several_apps_is_skipped_and_never_done():
+    cfg = Config()
+    cfg.agents.apps_skipped = True
+    assert state(cfg, "apps", st.Facts(apps_to_set_up=True, app_candidates=True)).state == st.SKIPPED
+    cfg.set_project_commands(app_cmd="pnpm dev")
+    assert state(cfg, "apps").state == st.DONE

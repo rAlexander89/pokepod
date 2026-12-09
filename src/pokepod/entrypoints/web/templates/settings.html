@@ -76,6 +76,9 @@
 <div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds these in your repo; type only to change one. They run on this machine as you.</p>
+  {% if apps_unset_list %}<div class="callout" id="apps-checklist" role="status" style="margin:10px 0 0"><b>Apps: not set up ({{ apps_unset_list|length }} found)</b>
+    <span class="muted">{{ apps_unset_list|map(attribute='name')|join(', ') }}. QA does not open any of them until you set up at least one: a guess can be the wrong app.</span>
+    <a href="/settings/apps#set-up">Set up your apps</a></div>{% endif %}
   <p style="margin:8px 0 0"><a href="/settings/apps">Apps</a> <span class="muted">for a repo with several apps: QA opens the one a ticket changes.</span></p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
@@ -251,8 +254,14 @@ document.addEventListener('DOMContentLoaded', function () {  // the player is de
     <input type="hidden" name="role" value="{{ r.role }}">
     <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px">{{ r.role|role_name }}
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
-    <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
+    <textarea name="patterns" rows="{{ [r.text.splitlines()|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
+    {% if allow_add and allow_add.role == r.role %}
+    <input type="hidden" name="added" value="{{ allow_add.pattern }}">
+    <label class="callout" style="display:block;margin:8px 0 0"><input type="checkbox" name="confirm" value="yes" required>
+      <b>Allow {{ r.role|role_name }} to run <code>{{ allow_add.pattern }}</code>.</b>
+      <span class="muted">An agent asked for it. It runs in the ticket's worktree with no tokens or cloud credentials, and nothing is saved until you tick this and save.</span></label>
+    {% endif %}
     <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   {% if command_presets %}

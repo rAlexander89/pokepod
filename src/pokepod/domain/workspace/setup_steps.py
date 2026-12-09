@@ -60,7 +60,7 @@ class Facts:
     """What the config alone cannot say, read cheaply by the caller."""
     missing_paths: tuple[str, ...] = ()  # linked repos whose folder is gone
     test_found: bool = False  # a test command can be found in the repo
-    apps_to_set_up: bool = False  # several apps and none saved (#100)
+    apps_to_set_up: bool = False  # the repo holds several apps and none is saved (#100): QA opens none until then
     app_candidates: bool = False  # the repo has an app the finder recognises
 
 
@@ -101,9 +101,9 @@ def _computed(step_id: str, cfg: Config, facts: Facts) -> tuple[str, str]:
         typed = a.test_cmd.strip() not in UNSET_TEST_COMMANDS
         return (DONE, "") if typed or facts.test_found or "commands" in s.confirmed else (NOT_STARTED, "")
     if step_id == "apps":
-        if facts.apps_to_set_up:
-            return NOT_STARTED, ""
-        saved = bool(a.apps) or bool(a.app_cmd.strip()) or bool(a.app_url.strip()) or a.apps_skipped
+        if facts.apps_to_set_up:  # several apps and none saved: "not now" leaves it skipped, never done (#100)
+            return (SKIPPED, "") if a.apps_skipped else (NOT_STARTED, "")
+        saved = bool(a.apps) or bool(a.app_cmd.strip()) or bool(a.app_url.strip())
         return (DONE, "") if saved or facts.app_candidates else (NOT_STARTED, "")
     if step_id == "agent_commands":
         return (DONE, "") if a.commands or "agent_commands" in s.confirmed else (NOT_STARTED, "")

@@ -52,8 +52,7 @@ def cmd_link_repo(args) -> int:
     if c.add_repo(args.name, args.repo_path):
         container.save_config(c)
         print(f"linked repo {args.name} at {args.repo_path}")
-        if sys.stdin.isatty() and not container.config().agents.app_cmd.strip():
-            _set_up_app(container, True)
+        _offer_apps(container, sys.stdin.isatty())
     else:
         print(f"repo {args.name} already linked")
     return 0
@@ -520,9 +519,8 @@ def _init_commands(ctx: _Init) -> int | None:
 def _init_apps(ctx: _Init) -> int | None:
     if not ctx.open("apps"):
         return None
-    if ctx.interactive:
-        _set_up_app(ctx.container, True)
-    else:
+    _offer_apps(ctx.container, ctx.interactive)  # a repo with several apps is never left unconfigured silently
+    if not ctx.interactive:
         print("  Run `pokepod app find` in a terminal, or open Apps in Settings (/settings/apps).")
     return None
 
@@ -618,6 +616,87 @@ def _show_candidates(found: list[dict]) -> None:
         print(f"       from {c['source']}: {c['note']}")
 
 
+def _offer_apps(container, interactive: bool) -> int:
+    """After a repo is linked: a repo with several apps is never left unconfigured silently. A single-app repo gets the one
+    command flow, as before."""
+    if container.apps_unset():
+        return _set_up_apps(container, interactive)
+    if interactive and not container.config().agents.app_cmd.strip():
+        return _set_up_app(container, True)
+    return 0
+
+
+def _set_up_apps(container, interactive: bool) -> int:
+    """The repo holds several apps and none is set up. Show them, and do not finish until the person has saved at least one
+    (started, shown, confirmed), said there is no app Pokepod can test (saved), or skipped it for now (which leaves "Apps: not
+    set up" on the Settings checklist). Each app's sign-in and where its feature lives are asked while it is on screen."""
+    found = container.apps_unset()
+    print(f"\nThis repo holds {len(found)} apps, and QA does not open any of them until at least one is set up: a guess "
+          "could be the wrong app, and a check on it would look like a pass.")
+    for i, a in enumerate(found, 1):
+        print(f"  {i}. {a['name']}  ({a['root'] or 'repo root'})  {a['command']}")
+    if not interactive:
+        print(f"Apps: not set up ({len(found)} found). Run `pokepod app find` in a terminal, or open /settings/apps#set-up.")
+        return 0
+    try:
+        return _choose_apps(container, found)
+    except EOFError:  # the terminal went away: that is "skip for now", said out loud, not a silent finish
+        container.skip_apps_setup()
+        print("\nNo answer: skipped for now. Apps stay \"not set up\" on the Settings checklist.")
+        return 0
+
+
+def _choose_apps(container, found: list[dict]) -> int:
+    saved, empty = [], 0
+    while True:
+        answer = _ask("Which app to set up? (a number; n = this repo has no app Pokepod can test; s = skip for now"
+                      + ("; d = done" if saved else "") + ")", "").strip().lower()
+        if answer in ("d", "done") and saved:
+            print(f"Saved {len(saved)} app{'s' if len(saved) != 1 else ''}: {', '.join(saved)}.")
+            return 0
+        if answer in ("n", "no"):
+            container.skip_browser_checks()
+            print("Saved: this repo has no app Pokepod can test. QA will not flag UI tickets over it.")
+            return 0
+        if answer in ("s", "skip") or (not answer and empty >= 1):
+            container.skip_apps_setup()
+            print("Skipped for now. Apps stay \"not set up\" on the Settings checklist, and QA opens no app until you set one up.")
+            return 0
+        if not answer:
+            empty += 1
+            print("This is not finished: pick an app, n, or s.")
+            continue
+        if not answer.isdigit() or not 1 <= int(answer) <= len(found):
+            print("That is not one of the numbers above.")
+            continue
+        app = found[int(answer) - 1]
+        if app["name"] in saved:
+            print("That one is saved already.")
+            continue
+        route = _ask(f"Where in {app['name']} do you see a change? A route such as /calculators (enter to skip)", "").strip()
+        print(f"Starting `{app['command']}` (up to a minute) ...")
+        result = container.prove_app(app["command"], route=route)
+        if not result["ok"]:
+            print(result["message"], file=sys.stderr)
+            print("Pick another app, or n / s.")
+            continue
+        print(f"{app['name']} answered at {result['url']} and its pages rendered.")
+        print(f"First screenshot: {result['screenshot']}" if result["screenshot"] else "No screenshot: no browser could be started.")
+        if _ask("Is this your app? (y/n)", "n").lower() not in ("y", "yes"):
+            print("Not saved.")
+            continue
+        email = _ask("How do you sign in locally? Name of the environment variable that holds the test email (enter for none)", "").strip()
+        password = _ask("Name of the variable that holds the test password (enter for none)", "").strip() if email else ""
+        needs = [n.strip() for n in _ask("Does it need cloud credentials, a login, or a database? (cloud, login, database; enter for none)", "").replace(",", " ").split()]
+        try:
+            container.upsert_app({**app, "route": route, "email_env": email, "password_env": password, "needs": needs})
+        except ValueError as e:
+            print(f"Not saved: {e}", file=sys.stderr)
+            continue
+        saved.append(app["name"])
+        print(f"Saved {app['name']}. More? Pick another number, or d when done.")
+
+
 def _set_up_app(container, interactive: bool) -> int:
     """Find the commands that might start the repo's app, let the person pick one, start it to prove it answers, show the
     first screenshot and ask. Nothing is saved until the app answered and the person said yes."""
@@ -668,6 +747,8 @@ def _set_up_app(container, interactive: bool) -> int:
 def cmd_app(args) -> int:
     container = _container(args)
     if args.app_cmd == "find":
+        if container.apps_unset():
+            return _set_up_apps(container, sys.stdin.isatty())
         return _set_up_app(container, sys.stdin.isatty())
     if args.app_cmd == "skip":
         container.skip_browser_checks()
@@ -713,7 +794,8 @@ def cmd_outbox(args) -> int:
 
 
 def cmd_status(args) -> int:
-    with _container(args).session() as session:
+    container = _container(args)
+    with container.session() as session:
         status = board_status(session.queries, time.time())
     run, age, counts = status["last_sync"], status["age_seconds"], status
     if run is None:
@@ -730,6 +812,12 @@ def cmd_status(args) -> int:
         print(f"flagged: {f['key']} {f['flags']}")
     for u in counts["unmapped_stages"]:
         print(f"blocked: {u['project_key']} stage {u['stage']!r}: {u['reason']}")
+    unset = container.apps_unset()
+    if unset:
+        waiting = container.apps_waiting()
+        print(f"apps: not set up ({len(unset)} found: {', '.join(a['name'] for a in unset)}); QA opens none of them"
+              + (f"; {waiting} ticket{'s' if waiting != 1 else ''} waiting" if waiting else "")
+              + ". Set them up at /settings/apps#set-up")
     return 0
 
 
@@ -1046,9 +1134,11 @@ def cmd_doctor(args) -> int:
     checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
-    if container.apps_to_set_up():
-        print("NOTE   apps: this repo holds several apps and none is set up, so QA may open the wrong one.")
-        print("       Open Apps in Settings (/settings/apps) to choose them.")
+    unset = container.apps_unset()
+    if unset:  # a failing check, not a note: until an app is saved QA opens none of them
+        print(f"FAILED apps: this repo holds {len(unset)} apps ({', '.join(a['name'] for a in unset)}) and none is set up, "
+              "so QA does not open any of them.")
+        print("       Open Settings > Apps (/settings/apps#set-up) and save at least one, or run `pokepod app find`.")
     app = container.check_saved_app()
     if app is not None:  # the saved app command still has to start, or QA cannot open the app
         print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
@@ -1057,7 +1147,7 @@ def cmd_doctor(args) -> int:
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
-    count = len(failed) + (1 if app is not None and not app["ok"] else 0)
+    count = len(failed) + (1 if app is not None and not app["ok"] else 0) + (1 if unset else 0)
     if count:
         print(f"\n{count} check(s) failed.", file=sys.stderr)
         return 1
@@ -1366,6 +1456,8 @@ def cmd_upgrade(args) -> int:
             print(f"config {cfg_path}: format {cu.from_version} -> {cu.to_version}; backup: {cu.backup}")
     if not report.steps:
         print(f"{path}: up to date")
+        if not args.dry_run:
+            _announce_apps(args)
         return 0
     for namespace, version, name in report.steps:
         print(f"  {namespace} {version}: {name}")
@@ -1375,7 +1467,20 @@ def cmd_upgrade(args) -> int:
         if report.backup:
             print(f"backup: {report.backup}")
         print(f"{len(report.steps)} step(s) applied to {path}")
+        _announce_apps(args)
     return 0
+
+
+def _announce_apps(args) -> None:
+    """After an upgrade: an install with several apps and none set up is told once, in Needs you and here."""
+    try:
+        container = _container(args)
+        if container.announce_apps_setup():
+            print("Apps: this repo holds several apps and none is set up. See Needs you, or open /settings/apps#set-up.")
+        elif container.apps_unset():
+            print("Apps: not set up. QA does not open an app until you set up at least one (/settings/apps#set-up).")
+    except Exception:
+        pass  # an upgrade never fails over a notice
 
 
 def cmd_lock(args) -> int:

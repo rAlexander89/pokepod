@@ -104,6 +104,8 @@ history.replaceState(null, '', location.pathname);
   <div class="flag-summary" style="margin-top:6px;font-weight:600">{{ card.summary|role_words }}</div>
   {% if card.ask %}<div class="flag-ask" style="margin-top:6px"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
+  {% for a in card.actions %}<div class="flag-action" style="margin-top:8px"><a class="btn primary" href="{{ a.href }}">{{ a.label }}</a>
+    <span class="muted" style="font-size:12px;margin-left:8px">{{ a.note }}</span></div>{% endfor %}
   {% if card.seen %}
   <div id="seen-before" style="margin-top:8px">
     <b>Seen before:</b> {{ card.seen|map(attribute='counts.total')|max }} similar flag{{ '' if (card.seen|map(attribute='counts.total')|max) == 1 else 's' }}.
@@ -267,7 +269,7 @@ history.replaceState(null, '', location.pathname);
 {% endif %}
 
 {% if pokerun %}{% include "_pokerun.html" %}{% endif %}
-{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% elif app_choice and app_choice.skipped %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">QA did not open an app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Change this</a></p>{% elif app_choice and app_choice.app %}<p class="muted" id="app-chosen" style="margin:0 0 14px;font-size:13px">QA tests the <b>{{ app_choice.app }}</b> app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Apps</a></p>{% endif %}
+{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% elif apps_unset_list %}<p class="muted" id="apps-unset" style="margin:0 0 14px;font-size:13px">Apps are not set up for this repo ({{ apps_unset_list|map(attribute='name')|join(', ') }} found), so QA does not open one for this ticket: a guess could be the wrong app. <a href="/settings/apps#set-up">Set up your apps</a></p>{% elif app_choice and app_choice.skipped %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">QA did not open an app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Change this</a></p>{% elif app_choice and app_choice.app %}<p class="muted" id="app-chosen" style="margin:0 0 14px;font-size:13px">QA tests the <b>{{ app_choice.app }}</b> app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Apps</a></p>{% endif %}
 
 {% if not ticket.flag_list and reply %}
 <details style="margin-bottom:12px">
