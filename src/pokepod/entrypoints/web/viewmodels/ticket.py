@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
-from pokepod.domain.board import flag_card
+from pokepod.domain.board import flag_card, flag_cause
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
 from pokepod.domain.execution.prediction import PredictionError
@@ -150,6 +150,20 @@ def _card(events: list[dict], runs: list[dict]) -> dict | None:
         report = "/report?" + urlencode({"what": f"An agent got stuck: {card['summary']}", "detail": f"Run: {run}"})
     return {**card, "label": flag_card.LABELS[card["kind"]], "fixer": flag_card.FIXERS.get(card["who_fixes"], ""),
             "report": report}
+
+
+def _with_causes(container, card: dict | None) -> dict | None:
+    """Who can fix this flag and what the person can press, decided by Pokepod from the cause and not from what the agent
+    claimed. Recomputed on every page load, so a flag raised before a fix existed shows the new actions at once."""
+    if not card:
+        return card
+    unset = container.apps_unset()
+    found = flag_cause.causes(card, apps_unset=bool(unset))
+    if not found:
+        return {**card, "causes": [], "actions": []}
+    return {**card, "causes": found, "fixer": flag_card.FIXERS[flag_cause.fixer(found, card["who_fixes"])], "report": "",
+            "actions": flag_cause.actions(found, card, unset or container.app_candidates()),
+            "options": flag_cause.options_left(found, card["options"])}
 
 
 def _with_app_choices(container, key: str, card: dict | None) -> dict | None:
@@ -352,17 +366,18 @@ class TicketViewModel(ViewModel):
                     f"Moved {(moved['from_value'] or '').replace('_', ' ')} to {(moved['to_value'] or '').replace('_', ' ')} by {moved['actor']}."))
                 if history:
                     fallback = f"No {history} events."
+            card = _with_causes(container, _card(noise + events, runs)) if t["flag_list"] else None
             return cls(
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
-                card=_with_seen_before(container, _with_app_choices(container, key, _card(noise + events, runs))) if t["flag_list"] else None,
+                card=_with_seen_before(container, _with_app_choices(container, key, card)) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=(rerun := rerun_control(container, key)),
                 reply=reply_box(key, stage, flagged=bool(t["flag_list"]), rerun=rerun if t["flag_list"] else None,
                                 seen=flag_reason_of(events, t),
-                                card=_card(noise + events, runs) if t["flag_list"] else None,
+                                card=card,
                                 asked_by=next((f["actor"] for f in reversed(s.tickets.open_questions(key))), "")),
                 work=worklog.latest(s.tickets.history(key)),
                 planners=(planned := intake.route(s.tickets.history(key))),

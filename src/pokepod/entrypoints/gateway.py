@@ -28,8 +28,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from pokepod.application.execution.app_router import AppRouter
-from pokepod.application.execution.gateway import BROWSER_ROLES, BrowserScope, RunTools
+from pokepod.application.execution.app_router import AppRouter, UnsetApps
+from pokepod.application.execution.gateway import BROWSER_ROLES, AppFacts, BrowserScope, RunTools
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import worklog
 from pokepod.domain.workspace import app_registry
@@ -268,6 +268,9 @@ class Scope:
             state = {}
         self.apps = app_registry.parse(state.get("apps")) if isinstance(state, dict) else []
         self.app_answers = dict(state.get("answers") or {}) if isinstance(state, dict) else {}
+        # the repo holds several apps and none is set up: they are guesses, so no app is started from them (issue 100)
+        self.apps_unset = app_registry.parse(state.get("unset")) if isinstance(state, dict) else []
+        self.app_candidates = app_registry.parse(state.get("candidates")) if isinstance(state, dict) else []
         self.app_notes = dict(state.get("notes") or {}) if isinstance(state, dict) else {}
         self.bot_email = env.get("POKEPOD_BOT_EMAIL", "")  # this run's app account
         self.bot_credentials = Path(env["POKEPOD_BOT_CREDENTIALS"]) if env.get("POKEPOD_BOT_CREDENTIALS") else None
@@ -319,14 +322,19 @@ class Gateway:
                 install_cmd=install_cmd, bot_email=scope.bot_email, bot_credentials=scope.bot_credentials,
                 bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host, **more)
 
-        if scope.apps:
-            packages = {}
+        packages = {}
 
-            def workspace() -> dict:
-                if not packages and scope.worktree is not None:
-                    packages.update(self._container.workspace_packages(scope.worktree))
-                return packages
+        def workspace() -> dict:
+            if not packages and scope.worktree is not None:
+                packages.update(self._container.workspace_packages(scope.worktree))
+            return packages
 
+        self._app_facts = AppFacts(candidates=tuple(scope.app_candidates), legacy_command=scope.app_cmd, workspace=workspace,
+                                   text=self._ticket_text)
+        if scope.apps_unset:  # several apps, none set up: nothing is started from a guess
+            self._app = UnsetApps(candidates=scope.apps_unset, changed=lambda: self._toolbox.changed_files(),
+                                  text=self._ticket_text, packages=workspace)
+        elif scope.apps:
             self._app = AppRouter(
                 apps=scope.apps, answers=scope.app_answers, notes=scope.app_notes, changed=lambda: self._toolbox.changed_files(),
                 text=self._ticket_text, packages=workspace,
@@ -355,7 +363,7 @@ class Gateway:
             return call(RunTools(role=self.scope.role, key=self.scope.key, commands=s.tickets, queries=s.queries,
                                  toolbox=self._toolbox, app=self._app, desk=s.review_desk,
                                  plan_approval=self._container.settings().plan_approval, notify=self._notify,
-                                 grant=self._grant, browser=self.scope.browser,
+                                 grant=self._grant, browser=self.scope.browser, app_facts=self._app_facts,
                                  predictions=lambda: s.predictions(self._container.settings()),
                                  memory=s.fix_memory))
 

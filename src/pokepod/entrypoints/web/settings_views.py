@@ -21,8 +21,9 @@ from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
 def mount_settings(app: FastAPI, container: Container) -> None:
     @app.get("/settings", response_class=HTMLResponse)
-    def settings_page(request: Request, msg: str = "", failed: int = 0):
-        return render(request, SettingsViewModel.load(container, msg[:300], bool(failed)))
+    def settings_page(request: Request, msg: str = "", failed: int = 0, commands_role: str = "", commands_add: str = ""):
+        return render(request, SettingsViewModel.load(container, msg[:300], bool(failed), commands_role[:40],
+                                                      commands_add))
 
     @app.post("/settings/claude-code")
     async def save_claude_code_access(request: Request):
@@ -174,6 +175,8 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     async def save_agent_commands(request: Request):
         form = await request.form()
         role = str(form.get("role", ""))
+        if form.get("added") and form.get("confirm") != "yes":  # a command a flag asked for is saved only once it is ticked
+            return _back(f"Not saved: tick the box to allow {role} to run {form.get('added')}.", True)
         try:
             container.set_agent_commands(role, str(form.get("patterns", "")))
         except ConfigError as e:  # a role that may never have a shell, or a pattern that could never run: nothing is saved

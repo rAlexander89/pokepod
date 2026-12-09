@@ -18,18 +18,21 @@ class AppsViewModel(ViewModel):
     found: list = field(default_factory=list)  # apps in the repo that are not set up yet
     registered: bool = False  # false: the one command a repo always had, shown as the app "default"
     needs_setup: bool = False
+    unset: bool = False  # several apps found and none set up, whether or not the person said "not now"
+    candidate: str = ""  # an app a flag pointed at: its form opens
     tried: dict = field(default_factory=dict)  # the app that was tried, as the form held it, plus `result`
     message: str = ""
     needs: tuple = app_registry.NEEDS
 
     @classmethod
-    def load(cls, container, tried: dict | None = None, message: str = "") -> "AppsViewModel":
+    def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "") -> "AppsViewModel":
         view = container.apps_view()
         shown = dict(tried or {})
         if shown.get("result"):
             shown["result"] = {**shown["result"], "picture": picture(shown["result"].get("screenshot", ""))}
         return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
-                   needs_setup=view["needs_setup"], tried=shown, message=message)
+                   needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
+                   message=message)
 
 
 def entry(form) -> dict:

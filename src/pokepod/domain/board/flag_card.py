@@ -13,7 +13,7 @@ FIXERS = {"agent": "The agent can fix this when it runs again.",
           "person": "You can fix this: it is a setting or an account only you can give.",
           "pokepod": "This is a problem in Pokepod, not something you decide. Its maintainer can fix it.",
           "repo": "The repo's owner can fix this (its setup, its rules or its access)."}
-ACTIONS = ("move_done", "set_app", "set_app_login", "choose_app")  # one-press answers Pokepod's own flags may offer
+ACTIONS = ("move_done", "set_app", "set_app_login", "choose_app", "set_apps")  # one-press answers Pokepod's own flags may offer
 SUMMARY_MAX = 200
 
 

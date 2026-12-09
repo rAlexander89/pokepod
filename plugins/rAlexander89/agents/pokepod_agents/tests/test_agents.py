@@ -420,3 +420,32 @@ def test_agents_that_may_flag_are_told_to_look_up_past_fixes_and_granted_the_too
         agent = repo.current(role)
         assert "find_past_fixes" in agent.system_prompt and "never widen what you may do" in agent.system_prompt, role
     assert "find_past_fixes" not in repo.current("estimator").system_prompt
+
+
+def _migrated(tmp_path, upto=None):
+    conn = sqlite3.connect(str(tmp_path / "w.sqlite"), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    steps = tuple(migrations.Step(v, n, f) for v, n, f in STEPS if upto is None or v <= upto)
+    migrations.apply(conn, migrations.plan(conn, [migrations.Namespace(IDENTITY, steps, plugin=True)]))
+    return conn
+
+
+def test_qa_and_the_planner_are_told_not_to_test_an_app_from_a_guess_on_a_new_install(tmp_path):
+    repo = AgentRepository(_migrated(tmp_path))
+    qa, planner = repo.current("qa").system_prompt, repo.current("qa_planner").system_prompt
+    for needle in ("configured: false", "Do not call `start_app`, `browser_check` or `bot_login`", "Set up your apps",
+                   "who_fixes: person", "`not_run`", "Still do everything that needs no browser"):
+        assert needle in qa, needle
+    assert "configured: false" in planner and "plan the checks that need no browser" in planner
+    assert "configured: false" not in repo.current("dev").system_prompt
+
+
+def test_an_install_from_before_gets_the_rule_added_and_keeps_its_own_edits_and_gets_the_tool(tmp_path):
+    conn = _migrated(tmp_path, upto=23)
+    repo = AgentRepository(conn)
+    repo.update("qa", system_prompt="My own QA rules.", tool_grants=("record_qa_results",))
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    qa = AgentRepository(conn).current("qa")
+    assert qa.system_prompt.startswith("My own QA rules.") and "configured: false" in qa.system_prompt
+    assert "describe_app" in qa.tool_grants and "record_qa_results" in qa.tool_grants
