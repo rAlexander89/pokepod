@@ -17,7 +17,7 @@ ROLES = ("intake", "product", "staff", "dev", "qa_planner", "qa", "retro")
 CHECKS = ("tests", "judge")
 NATURES = tuple(prediction.NATURES)
 MIN_RUNS = 3  # fewer runs of a variant than this say little: a model's answer varies from run to run
-MAX_RESULTS = 200  # in one shared record
+MAX_RESULTS = 100  # in one shared record: the most the server takes in one post
 MAX_TOKENS = 10 ** 10
 
 

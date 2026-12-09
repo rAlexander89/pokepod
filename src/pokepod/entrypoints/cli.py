@@ -253,6 +253,36 @@ def cmd_eval_results(args, container, sess, s) -> int:
     return 0
 
 
+@_eval_cmd
+def cmd_eval_share(args, container, sess, s) -> int:
+    posts = sess.eval_preview()
+    if not posts:
+        print("nothing to share: no runs, or all of them were shared already")
+        return 0
+    runs = sum(len(p["runs"]) for p in posts)
+    print("This is exactly what would be sent, and all of it. No name, no sign-in, no task or prompt text:\n")
+    print(json.dumps(posts[0] if len(posts) == 1 else posts, indent=2))
+    if not s.telemetry_endpoint:
+        print("\nNo server address is set, so there is nowhere to send it.", file=sys.stderr)
+        return 2
+    print(f"\n{runs} run(s) to {s.telemetry_endpoint.rstrip('/')}/evals. They will be listed publicly on pokepod.ai/data.")
+    if not args.yes:
+        try:
+            go = _ask("Share them? [y/N]", "n").lower() in ("y", "yes")
+        except EOFError:
+            go = False
+        if not go:
+            print("not shared")
+            return 0
+    try:
+        sent = sess.share_evals(s)
+    except EvalError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"shared {sent} run(s)")
+    return 0
+
+
 def cmd_route(args) -> int:
     labels = {"hotfix"} if args.hotfix else set()
     with _container(args).session() as s:
@@ -902,6 +932,11 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     common(es)
     es.add_argument("--against", nargs=2, metavar=("A", "B"), help="also list the cases two variants both ran")
     es.set_defaults(func=cmd_eval_results)
+
+    esh = esub.add_parser("share", help="show exactly what would be sent, and share the results if you say yes")
+    common(esh)
+    esh.add_argument("--yes", action="store_true", help="do not ask first")
+    esh.set_defaults(func=cmd_eval_share)
 
     rt = sub.add_parser("route", help="show which agent owns a ticket status")
     rt.add_argument("status")

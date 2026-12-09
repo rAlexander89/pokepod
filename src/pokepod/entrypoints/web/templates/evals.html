@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Evals{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Evals</h1>
+<p class="muted">Your own test tasks, and runs of the Dev agent on them. Everything here stays on this machine unless you share it below.
+<a href="/usage">Tokens</a></p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+
+{% if not cases %}
+<div class="panel">
+  <p style="margin-top:0"><b>No cases yet.</b> A case is a task, the commit to start from, and a test that says if it was done. Add one, or turn a fixed GitHub issue into one, then run Dev on it under a name, change its prompt, and compare.</p>
+<pre>pokepod eval add --title "Fix the login 500" --brief-file task.txt --start COMMIT --test-cmd "pytest tests/test_login.py"
+pokepod eval add --from-issue-file evals/cases/issue-12.json
+pokepod eval run --variant base --repeat 3
+pokepod eval run --variant terse --dev-prompt-file my-dev.md
+pokepod eval results</pre>
+  <p class="muted" style="margin-bottom:0">A run works in a throwaway copy of your repo. It never touches your board, your branches or your main checkout, and it asks before it spends tokens.</p>
+</div>
+{% else %}
+<h2>Setups side by side</h2>
+{% if not variants %}<p class="muted">No runs yet. Run <code>pokepod eval run --variant NAME</code>.</p>{% else %}
+<div class="table-scroll"><table><tr><th>Setup</th><th style="width:30%">Passed</th><th class="num">Checked runs</th><th class="num">Tokens per run</th><th class="num">Runs</th></tr>
+  {% for v in variants %}<tr><td>{{ v.variant }}{% if not v.enough %} <span class="muted" title="One run says little: a model's answer varies. Run each case a few times.">too few runs</span>{% endif %}</td>
+    <td>{% if v.pass_rate is none %}<span class="muted">not checked</span>{% else %}<div class="row" style="flex-wrap:nowrap"><span class="meter" role="img" aria-label="{{ '{:.0%}'.format(v.pass_rate) }} passed"><i class="ok" style="width:{{ (v.pass_rate * 100)|round(1) }}%"></i></span><span class="muted" style="font-size:12px">{{ "{:.0%}".format(v.pass_rate) }}</span></div>{% endif %}</td>
+    <td class="num">{{ v.checked }}</td><td class="num">{{ "{:,}".format(v.mean_tokens) }}</td><td class="num">{{ v.runs }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted" style="margin:8px 0 0">Fewer than {{ min_runs }} checked runs of a setup say little. Compare setups only on cases both ran: <code>pokepod eval results --against A B</code>.</p>
+{% endif %}
+
+<h2>Cases</h2>
+<div class="table-scroll"><table><tr><th class="num">#</th><th>Task</th><th>Kind</th><th>Checked by</th><th class="num">Runs</th><th>Last run</th></tr>
+  {% for c in cases %}<tr><td class="num">{{ c.id }}</td><td>{{ c.title }}</td><td>{{ c.nature|replace('_', ' ') }}</td><td>{{ 'tests' if c.check == 'tests' else 'a judge' }}</td><td class="num">{{ c.runs }}</td>
+    <td>{% if not c.has_runs %}<span class="muted">not run</span>{% elif c.last is none %}{{ chip('not checked') }}{% elif c.last %}{{ chip('passed', state='good') }}{% else %}{{ chip('failed', state='bad') }}{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+<h2 id="share">Share your results</h2>
+<div class="panel">
+  <p style="margin-top:0">Optional, and only when you press the button. No sign-in and no name: a share uses a one-time anonymous id that ends straight after. Shared runs are listed publicly on pokepod.ai/data and help improve Pocket Pod.</p>
+  {% if not unshared_runs %}
+    <p class="muted" style="margin-bottom:0">Nothing to share: no runs yet, or all of them were shared already.</p>
+  {% else %}
+    <p><b>{{ unshared_runs }} run{{ '' if unshared_runs == 1 else 's' }}</b> would be sent{% if endpoint %} to <code>{{ endpoint }}/evals</code>{% endif %}. This is all of it: the kind of work, the model, which agents had a changed prompt (not the words), pass or fail, and tokens. Not your tasks, prompts, setup names, code or file names.</p>
+    <details class="more"><summary style="cursor:pointer;text-decoration:underline">Show exactly what would be sent</summary><pre tabindex="0">{{ preview }}</pre></details>
+    {% if not can_send %}<p class="muted">No server address is set, so there is nowhere to send results.</p>{% else %}
+    <form method="post" action="/evals/share" class="row" style="margin-top:12px">
+      <label><input type="checkbox" name="confirm" value="yes"> I have read what would be sent and want to share it</label>
+      <button type="submit">Share {{ unshared_runs }} run{{ '' if unshared_runs == 1 else 's' }}</button>
+    </form>{% endif %}
+  {% endif %}
+</div>
+{% endblock %}

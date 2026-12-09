@@ -94,7 +94,11 @@ Everything here stays on your machine. Cases and runs are stored in your own dat
 A run checks out the repo at the case's commit in a throwaway worktree, gives dev the task, then runs the test command
 (after copying in any hidden test files from the fix commit, which dev never sees). It never touches the board, a ticket's
 branch or your main checkout. Only dev is replayed for now, so plan-step counts stay at zero. A case with no test command
-is not scored; it is kept for a judge. Fewer than 3 checked runs of a variant are marked as too few to say much.
+is not scored; it is kept for a judge.
+
+Sharing is optional, one share at a time, with no sign-in and no name: `pokepod eval share`, or the button on the Evals page. Both
+show exactly what would be sent first. A share uses a one-time anonymous id that ends straight after, so nothing links one share
+to another. Shared runs are listed at pokepod.ai/data. Case text, prompt text, setup names and code are never in it. Fewer than 3 checked runs of a variant are marked as too few to say much.
 
 Built: the records (plan steps by category, Dev's work log, QA plan and results, the review after merge), the QA planner and work review agents, and the numbers on the Tokens page (`domain/delivery/worklog.py`).
-Not built: replaying the planners and QA, the judge, an Evals page, sharing results, and calibrating the review agent against your own answers.
+Not built: replaying the planners and QA, the judge, and calibrating the review agent against your own answers.

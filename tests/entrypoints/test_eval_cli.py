@@ -41,3 +41,10 @@ def test_run_spends_nothing_when_nobody_answers(home, capsys, monkeypatch):
     assert main(["eval", "run", "--variant", "base", "--repeat", "1"]) == 0
     out = capsys.readouterr().out
     assert "1 run(s) of dev as 'base'" in out and "not run" in out
+
+
+
+def test_share_with_nothing_to_share_says_so(home, capsys):
+    main(["eval", "add", "--title", "t", "--brief", "b", "--start", home, "--test-cmd", "true"])
+    assert main(["eval", "share"]) == 0
+    assert "nothing to share" in capsys.readouterr().out

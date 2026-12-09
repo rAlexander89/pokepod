@@ -48,6 +48,7 @@ from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
 from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
+from pokepod.application.execution import eval_share
 from pokepod.application.execution.eval_runs import EvalLab
 from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
 from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
@@ -414,6 +415,17 @@ class Session:
                        role_prompt=self.prompt_library().role_prompt, runs_dir=s.runs_dir,
                        db_path=str(s.runs_dir / "evals" / "scratch.sqlite"), clock=self._c.clock,
                        test_runner=run_scratch_tests, access=access)
+
+    def eval_preview(self) -> list[dict]:
+        """What sharing the eval results made so far would send, exactly."""
+        return eval_share.preview(self.eval_store)
+
+    def share_evals(self, s: Settings) -> int:
+        """Send those results, once, with a one-time anonymous id. Returns how many runs went."""
+        o = self._c.overrides
+        return eval_share.share(store=self.eval_store, endpoint=s.telemetry_endpoint, now=self._c.clock,
+                                post=o.telemetry_post or post_json, register=o.telemetry_register or register,
+                                get_token=o.telemetry_token or fetch_token, deactivate=o.telemetry_deactivate or deactivate)
 
     @property
     def prediction_store(self) -> SqlitePredictions:
@@ -791,6 +803,12 @@ class Container:
                     s.prediction_store.retire_instance()
             except Exception:
                 pass  # silent, as all of sharing is; with sharing off the id is not used
+
+    def share_evals(self) -> int:
+        """Share the eval results not yet shared, because the person asked just now. Raises EvalError, saying why, if it fails."""
+        s = self.settings()
+        with self.session() as session:
+            return session.share_evals(s)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
