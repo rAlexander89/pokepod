@@ -327,6 +327,51 @@
       });
     }
   };
+  // A soft, round "pop-ping" when something needs the person. Made in the browser (no file, nothing sent); the choice
+  // is kept on this device. A browser only lets a page make sound after the person has touched it, so it arms on that.
+  var Ping = (function () {
+    var KEY = 'pokepod.sound', ctx = null, last = 0;
+    function prefs() {
+      try { var p = JSON.parse(localStorage.getItem(KEY) || '{}'); return {on: p.on !== false, volume: p.volume === 'normal' ? 'normal' : 'soft'}; }
+      catch (e) { return {on: true, volume: 'soft'}; }
+    }
+    function arm() {
+      try {
+        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+      } catch (e) { ctx = null; }
+    }
+    ['pointerdown', 'keydown'].forEach(function (n) { window.addEventListener(n, arm, {passive: true}); });
+    function note(freq, drop, start, length, peak, out) {
+      var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + start;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(freq * drop, t + length * 0.6);  // the quick fall is what makes it a pop
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + length + 0.05);
+    }
+    function play(force) {
+      var p = prefs();
+      if (!force && !p.on) return false;
+      if (!ctx || ctx.state !== 'running') { arm(); if (!ctx || ctx.state !== 'running') return false; }
+      var now = Date.now();
+      if (!force && now - last < 2000) return false;  // several things at once is one sound
+      last = now;
+      var level = p.volume === 'normal' ? 0.32 : 0.14;
+      var lp = ctx.createBiquadFilter(), master = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 2200; master.gain.value = level;
+      lp.connect(master); master.connect(ctx.destination);
+      note(560, 0.62, 0, 0.17, 1, lp);       // the pop
+      note(840, 0.97, 0.1, 0.42, 0.55, lp);  // a gentle ping after it
+      return true;
+    }
+    return {play: play, prefs: prefs, set: function (next) {
+      try { localStorage.setItem(KEY, JSON.stringify(Object.assign(prefs(), next))); } catch (e) {}
+    }};
+  })();
+  window.PokepodSound = Ping;
   var handlers = {
     'column.update': function (m) { Board.columnUpdate(m); },
     'card.add': function (m) { Board.cardAdd(m); },
@@ -341,6 +386,8 @@
     'alerts': function (m) {  // a new alert or a new question shows up on the open page, without a reload
       var stack = document.getElementById('toast-stack'), wrap = document.getElementById('needs-wrap');
       var toasts = stack && stack.dataset.sig !== m.sig;
+      var known = stack ? stack.dataset.sig.split(',') : [];
+      var raised = m.sig.split(',').some(function (id) { return id && known.indexOf(id) < 0; });  // dismissing one is not new
       var needs = wrap && m.needs !== null && wrap.dataset.sig !== m.needs;
       if (!toasts && !needs) return;
       fetch(location.href, {headers: {'Accept': 'text/html'}}).then(function (r) { return r.text(); }).then(function (html) {
@@ -351,6 +398,7 @@
           fresh.querySelectorAll('.toast:not(#job)').forEach(function (el) { stack.appendChild(el); });
           stack.dataset.sig = fresh.dataset.sig;
         }
+        if (toasts && raised) Ping.play();
         var next = page.getElementById('needs-wrap');
         if (!needs || !next) return;
         var typed = Array.prototype.some.call(wrap.querySelectorAll('textarea'), function (t) { return t.value.trim(); });
@@ -360,6 +408,7 @@
           return;
         }
         wrap.innerHTML = next.innerHTML; wrap.dataset.sig = next.dataset.sig;
+        if (next.querySelector('#needs-you')) Ping.play();  // it now asks something (clearing it is silent)
         document.dispatchEvent(new Event('htmx:afterSwap'));
       }).catch(function () {});
     },
