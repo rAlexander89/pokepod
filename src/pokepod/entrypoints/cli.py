@@ -25,6 +25,8 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
 from pokepod.domain.delivery.routing import route
 from pokepod.domain.execution.agent_run import AgentRunRequest
+from pokepod.domain.execution import evals
+from pokepod.domain.execution.evals import EvalError
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
 from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
@@ -148,6 +150,106 @@ def cmd_usage(args) -> int:
         recorded, missing = container.backfill_usage()
         print(f"backfilled {recorded} run(s) from their logs; {missing} have no token count")
     print(format_audit(ledger.audit(), ledger.largest_calls()))
+    return 0
+
+
+def _eval_cmd(fn):
+    """An eval command gets the container, an open session and the settings for the linked repo."""
+    def wrapper(args) -> int:
+        container = _container(args)
+        s = _settings_for(args, container)
+        with container.session() as sess:
+            return fn(args, container, sess, s)
+    return wrapper
+
+
+@_eval_cmd
+def cmd_eval_add(args, container, sess, s) -> int:
+    try:
+        if args.from_issue_file:
+            raw = _load_json(args.from_issue_file)
+            files = raw.get("tests") or []
+            test_cmd = args.test_cmd or f"{shlex.quote(args.python)} -W ignore -m pytest -q -p no:cacheprovider " + " ".join(
+                shlex.quote(f) for f in files)
+            fields = dict(title=raw["title"], brief=raw.get("body") or raw["title"], start=raw["start"],
+                          check="tests" if files else "judge", test_cmd=test_cmd if files else "", nature=args.nature,
+                          hidden={"commit": raw["fix"], "files": files} if files else None)
+            source = f"issue {raw['issue']}"
+        else:
+            if not (args.title and args.start):
+                print("error: give --title and --start, or --from-issue-file", file=sys.stderr)
+                return 2
+            brief = Path(args.brief_file).read_text() if args.brief_file else (args.brief or "")
+            fields = dict(title=args.title, brief=brief, start=args.start, check="tests" if args.test_cmd else "judge",
+                          test_cmd=args.test_cmd or "", nature=args.nature)
+            source = "typed"
+        case_id = sess.eval_lab(s).add_case(source, **fields)
+    except (EvalError, KeyError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"case {case_id} added")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_list(args, container, sess, s) -> int:
+    cases = sess.eval_store.cases()
+    results = sess.eval_store.results()
+    for c in cases:
+        n = sum(1 for r in results if r["case_id"] == c["id"])
+        print(f"{c['id']:>3}  {c['check']:<5}  {n:>3} run(s)  {c['nature']:<12} {c['title'][:60]}")
+    print(f"\n{len(cases)} case(s), {len(results)} run(s)")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_run(args, container, sess, s) -> int:
+    lab = sess.eval_lab(s, access=container.config().model.claude_code_access)
+    ids = args.case or [c["id"] for c in sess.eval_store.cases()]
+    if not ids:
+        print("error: no cases; add some with `pokepod eval add`", file=sys.stderr)
+        return 2
+    dev_prompt = Path(args.dev_prompt_file).read_text() if args.dev_prompt_file else None
+    plan = lab.plan(ids, args.repeat, args.variant)
+    cost = ("no earlier run of this variant to estimate from" if plan["per_run"] is None
+            else f"about {plan['per_run']:,} tokens per run, {plan['total']:,} in all, from earlier runs")
+    print(f"{plan['runs']} run(s) of dev as {args.variant!r}: {cost}.")
+    print("Each run uses your model tokens. Nothing on your board or branches is touched.")
+    if not args.yes:
+        try:
+            go = _ask("Go ahead? [y/N]", "n").lower() in ("y", "yes")
+        except EOFError:
+            go = False  # nobody to ask: spend nothing
+        if not go:
+            print("not run")
+            return 0
+    for _ in range(args.repeat):
+        for case_id in ids:
+            try:
+                out = lab.run(case_id, variant=args.variant, model=args.model or s.model,
+                              dev_prompt=dev_prompt, timeout=float(args.timeout))
+            except (EvalError, RuntimeError, ProviderNotAllowed) as e:
+                print(f"case {case_id}: {e}", file=sys.stderr)
+                continue
+            verdict = {True: "passed", False: "failed", None: "not checked"}[out["passed"]]
+            print(f"case {case_id}: {verdict}, {evals.spent(out['tokens']):,} tokens, {out['seconds']:.0f}s")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_results(args, container, sess, s) -> int:
+    results = sess.eval_store.results()
+    if not results:
+        print("no runs yet")
+        return 0
+    for row in evals.compare(results):
+        rate = "-" if row["pass_rate"] is None else f"{row['pass_rate']:.0%}"
+        note = "" if row["enough"] else "  (too few checked runs to say much)"
+        print(f"{row['variant']:<20} pass {rate:>4} of {row['checked']} checked  {row['mean_tokens']:>9,} tokens/run"
+              f"  {row['runs']} run(s){note}")
+    if args.against:
+        a, b = args.against
+        print(f"\nCases both ran: {', '.join(map(str, evals.same_cases(results, a, b))) or 'none'}")
     return 0
 
 
@@ -764,6 +866,42 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     us.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     us.add_argument("--backfill", action="store_true", help="first record tokens for past runs, from their logs")
     us.set_defaults(func=cmd_usage)
+
+    ev = sub.add_parser("eval", help="your own eval cases and runs of the agents on them")
+    esub = ev.add_subparsers(dest="what", required=True)
+
+    def common(sp):
+        sp.add_argument("--repo", default=None, help="which linked repo (needed when several are linked)")
+        sp.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
+
+    ea = esub.add_parser("add", help="add a case: a task, the commit to start from, and how to check it")
+    common(ea)
+    ea.add_argument("--title")
+    ea.add_argument("--brief", help="the task text")
+    ea.add_argument("--brief-file", help="the task text, from a file")
+    ea.add_argument("--start", help="the commit the agent starts from")
+    ea.add_argument("--test-cmd", dest="test_cmd", default=None, help="passes when the work is right; without it a judge decides")
+    ea.add_argument("--nature", default="other", help="kind of work, for your own sorting and for sharing")
+    ea.add_argument("--from-issue-file", help="a case file written by evals/harvest_issues.py verify")
+    ea.add_argument("--python", default=sys.executable, help="the Python that runs an issue case's tests")
+    ea.set_defaults(func=cmd_eval_add)
+    el = esub.add_parser("list", help="the cases and how many runs each has")
+    common(el)
+    el.set_defaults(func=cmd_eval_list)
+    er = esub.add_parser("run", help="run dev on cases, as a named variant; asks first, shows the expected cost")
+    common(er)
+    er.add_argument("--variant", required=True, help="a name for this setup, e.g. base or terse-prompt")
+    er.add_argument("--case", type=int, action="append", help="a case id (repeat for several; default all)")
+    er.add_argument("--repeat", type=int, default=3, help="runs per case: one run says little (default 3)")
+    er.add_argument("--model", default=None)
+    er.add_argument("--dev-prompt-file", help="try this text as dev's prompt instead of the current one")
+    er.add_argument("--timeout", type=float, default=1800)
+    er.add_argument("--yes", action="store_true", help="do not ask first")
+    er.set_defaults(func=cmd_eval_run)
+    es = esub.add_parser("results", help="variants side by side: pass rate and tokens per run")
+    common(es)
+    es.add_argument("--against", nargs=2, metavar=("A", "B"), help="also list the cases two variants both ran")
+    es.set_defaults(func=cmd_eval_results)
 
     rt = sub.add_parser("route", help="show which agent owns a ticket status")
     rt.add_argument("status")

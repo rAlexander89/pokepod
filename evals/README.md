@@ -80,5 +80,21 @@ Without these, two runs cannot be compared:
 3. The judge, on demand.
 4. The replay runner (`pokepod eval run`), starting with the proven bug cases. It shows the expected cost and asks first.
 
+## Your own evals: `pokepod eval`
+
+Everything here stays on your machine. Cases and runs are stored in your own database.
+
+    pokepod eval add --title "Fix the login 500" --brief-file task.txt --start <commit> --test-cmd "pytest tests/x.py"
+    pokepod eval add --from-issue-file evals/cases/issue-12.json     # a case `harvest_issues.py verify` proved
+    pokepod eval list
+    pokepod eval run --variant base --repeat 3                        # shows the expected cost, asks first
+    pokepod eval run --variant terse --dev-prompt-file my-dev.md      # the same cases with your own dev prompt
+    pokepod eval results --against base terse
+
+A run checks out the repo at the case's commit in a throwaway worktree, gives dev the task, then runs the test command
+(after copying in any hidden test files from the fix commit, which dev never sees). It never touches the board, a ticket's
+branch or your main checkout. Only dev is replayed for now, so plan-step counts stay at zero. A case with no test command
+is not scored; it is kept for a judge. Fewer than 3 checked runs of a variant are marked as too few to say much.
+
 Built: the records (plan steps by category, Dev's work log, QA plan and results, the review after merge), the QA planner and work review agents, and the numbers on the Tokens page (`domain/delivery/worklog.py`).
-Not built: the replay runner and calibrating the review agent against your own answers.
+Not built: replaying the planners and QA, the judge, an Evals page, sharing results, and calibrating the review agent against your own answers.

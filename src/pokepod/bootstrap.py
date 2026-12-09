@@ -45,7 +45,10 @@ from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
 from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
+from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
+from pokepod.application.execution.eval_runs import EvalLab
 from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
 from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from pokepod.adapters.contracts.items import BoardItemSource
@@ -399,6 +402,18 @@ class Session:
             runner=self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin()),
             prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
             usage=self._c.usage_log(), predictions=self.predictions(s))
+
+    @property
+    def eval_store(self) -> SqliteEvals:
+        return SqliteEvals(self.conn)
+
+    def eval_lab(self, s: Settings, access: bool = False) -> EvalLab:
+        """Runs of dev on a person's own cases, in throwaway checkouts of the linked repo."""
+        runner = self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin())
+        return EvalLab(store=self.eval_store, runner=runner, trees=ScratchTrees(s.repo_path(), s.runs_dir / "evals" / "trees"),
+                       role_prompt=self.prompt_library().role_prompt, runs_dir=s.runs_dir,
+                       db_path=str(s.runs_dir / "evals" / "scratch.sqlite"), clock=self._c.clock,
+                       test_runner=run_scratch_tests, access=access)
 
     @property
     def prediction_store(self) -> SqlitePredictions:

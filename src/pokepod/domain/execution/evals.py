@@ -25,7 +25,21 @@ class EvalError(ValueError):
     """A case or result that cannot be accepted. The message says why."""
 
 
-def case(title: str, brief: str, start: str, check: str, test_cmd: str = "", nature: str = "other") -> dict:
+def _hidden(hidden: dict | None) -> dict:
+    """Test files the agent never sees: copied in from a later commit after it has finished, then the test command runs."""
+    if not hidden:
+        return {}
+    files = hidden.get("files")
+    if not str(hidden.get("commit", "")).strip() or not isinstance(files, list) or not files:
+        raise EvalError("hidden tests need a commit and a list of files")
+    for name in files:
+        if not isinstance(name, str) or not name or name.startswith("/") or ".." in name.split("/"):
+            raise EvalError(f"not a path inside the repo: {name!r}")
+    return {"commit": str(hidden["commit"]).strip(), "files": list(files)}
+
+
+def case(title: str, brief: str, start: str, check: str, test_cmd: str = "", nature: str = "other",
+         hidden: dict | None = None) -> dict:
     title, brief, start, test_cmd = title.strip(), brief.strip(), start.strip(), test_cmd.strip()
     if not title or not brief:
         raise EvalError("a case needs a title and the task text")
@@ -38,7 +52,7 @@ def case(title: str, brief: str, start: str, check: str, test_cmd: str = "", nat
     if nature not in NATURES:
         nature = "other"
     return {"title": title[:200], "brief": brief[:20000], "start": start, "check": check, "test_cmd": test_cmd[:500],
-            "nature": nature}
+            "nature": nature, "hidden": _hidden(hidden)}
 
 
 def result(*, case_id: int, variant: str, model: str, changed_roles: list[str], passed: bool | None, tokens: dict,
