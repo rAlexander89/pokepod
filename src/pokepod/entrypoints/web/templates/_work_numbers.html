@@ -1,0 +1,23 @@
+<h2 id="work">Plan against work</h2>
+{% if not work %}<p class="muted">Nothing recorded yet. Numbers appear as planners and Dev work on new tickets.</p>{% else %}
+<p class="muted">{{ work.planned_tickets }} ticket(s) planned, {{ work.logged_tickets }} with Dev's account, {{ work.reviewed_tickets }} reviewed after merging.
+A few tickets say little: wait for more before changing anything.</p>
+<table><tr><th>Cost of</th><th>Runs</th><th>Tokens</th><th>Share of all</th></tr>
+  {% for c in work.cost %}<tr><td>{{ c.name }}</td><td>{{ c.runs }}</td><td>{{ n(c.tokens) }}</td><td>{{ c.share }}</td></tr>{% endfor %}</table>
+{% if work.categories %}
+<h3>Plan steps by kind of work</h3>
+<table><tr><th>Kind</th><th>Planned</th><th>Done as planned</th><th>Changed</th><th>Dev: not needed</th><th>Review: not needed</th><th>Added, not planned</th></tr>
+  {% for c in work.categories %}<tr><td>{{ c.name }}</td><td>{{ c.planned }}</td><td>{{ c.done }}</td><td>{{ c.changed }}</td><td>{{ c.not_needed }}</td><td>{{ c.judged_not_needed }}</td><td>{{ c.added }}</td></tr>{% endfor %}</table>
+{% endif %}
+{% if work.reviewed_tickets %}
+<h3>Verdicts after merging</h3>
+<table><tr>{% for id, name in verdict_names.items() %}<th>{{ name }}</th>{% endfor %}</tr>
+  <tr>{% for id in verdict_names %}<td>{{ work.verdicts[id] }}</td>{% endfor %}</tr></table>
+{% endif %}
+{% if work.qa.tickets %}
+<h3>QA planner</h3>
+<table><tr><th>Tickets</th><th>Checks planned</th><th>Passed</th><th>Failed (caught)</th><th>Not run</th><th>Judged useful</th><th>Too big</th><th>Missed something</th></tr>
+  <tr><td>{{ work.qa.tickets }}</td><td>{{ work.qa.checks }}</td><td>{{ work.qa.passed }}</td><td>{{ work.qa.failed }}</td><td>{{ work.qa.not_run }}</td>
+    <td>{{ work.qa.verdicts.useful }}</td><td>{{ work.qa.verdicts.too_big }}</td><td>{{ work.qa.verdicts.missed_something }}</td></tr></table>
+{% endif %}
+{% endif %}

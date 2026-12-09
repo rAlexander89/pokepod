@@ -52,6 +52,12 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
         return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
 
+    @app.post("/settings/work-checks")
+    async def save_work_checks(request: Request):
+        form = await request.form()
+        container.set_work_checks(form.get("qa_planner") == "yes", form.get("work_review") == "yes")
+        return RedirectResponse(f"/settings?msg={quote('Saved.')}#work-checks", status_code=303)
+
     @app.post("/settings/prediction")
     async def save_prediction(request: Request):
         form = await request.form()

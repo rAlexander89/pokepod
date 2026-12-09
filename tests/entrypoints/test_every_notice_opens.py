@@ -37,6 +37,7 @@ def needs_input(container):
 
 
 def plan_ready(container):
+    tools(container, lambda t: t.record_plan([{"category": "logic", "what": "add search"}]))
     tools(container, lambda t: t.move_ticket("plan_review", "agreed"))
 
 

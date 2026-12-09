@@ -80,4 +80,5 @@ Without these, two runs cannot be compared:
 3. The judge, on demand.
 4. The replay runner (`pokepod eval run`), starting with the proven bug cases. It shows the expected cost and asks first.
 
-Not built: the runner, the judge, the new records.
+Built: the records (plan steps by category, Dev's work log, QA plan and results, the review after merge), the QA planner and work review agents, and the numbers on the Tokens page (`domain/delivery/worklog.py`).
+Not built: the replay runner and calibrating the review agent against your own answers.

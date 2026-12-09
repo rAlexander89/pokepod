@@ -73,6 +73,8 @@ class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
     intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
+    qa_planner: bool = True  # before QA, an agent decides what to check
+    work_review: bool = True  # after a merge, an agent judges whether the plan and the work were the right size
     github_check_minutes: int = 2  # how often dispatched pull requests are read for merges
     polling: dict = field(default_factory=dict)  # poller name -> {"minutes", "on"}: what a person changed
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
@@ -217,6 +219,9 @@ class Config:
 
     def set_intake(self, enabled: bool) -> None:
         self.agents = replace(self.agents, intake=bool(enabled))
+
+    def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
+        self.agents = replace(self.agents, qa_planner=bool(qa_planner), work_review=bool(work_review))
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))

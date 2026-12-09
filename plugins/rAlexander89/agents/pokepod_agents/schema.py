@@ -485,6 +485,50 @@ def _agents_flag_with_fields(conn: sqlite3.Connection) -> None:
              grants, bot_email, int(time.time()), skills, allowed))
 
 
+# Step 22: each role records its part, and two agents join: the QA planner and the work reviewer.
+WORK_PARAGRAPHS = {
+    'staff': '**Record the plan.** Before you move the ticket, call `record_plan` with the plan as its steps, each with a category. Plan only what the ticket needs: a step that changes nothing is cost, and a review after the merge will say so.',
+    'product': '**Record the plan.** When you are the one handing the ticket on (Staff was skipped), call `record_plan` with the plan as its steps, each with a category, before you move it.',
+    'intake': '**Record the steps.** With product and staff both false, also call `record_plan` with the one or two steps of your plan.',
+    'dev': '**Record your work.** Before you move the ticket to review, call `record_work`: what happened to every plan step (done, changed, not_needed) and, as step 0 with outcome `added`, anything you did that the plan did not ask for. Be honest about steps that were not needed and shortcuts you found; nobody is marked down for it.',
+    'qa': "**The QA plan.** When the brief lists the QA planner's checks, run those and not more than the change needs, then call `record_qa_results` with a result for each before you approve or send back.",
+}
+WORK_TOOLS = {"staff": "record_plan", "product": "record_plan", "intake": "record_plan", "dev": "record_work",
+              "qa": "record_qa_results"}
+
+
+def _agents_record_their_work(conn: sqlite3.Connection) -> None:
+    """A new version of each agent that records its part, keeping its own edits; then the two new agents."""
+    rows = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d "
+        f"where version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchall()
+    for (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills,
+         allowed) in (tuple(r) for r in rows):
+        tool = WORK_TOOLS.get(role)
+        if not tool:
+            continue
+        granted = json.loads(grants or "[]")
+        needs_tool = bool(granted) and tool not in granted  # an explicit list: without it the hand-off could never happen
+        if tool in prompt and not needs_tool:
+            continue
+        conn.execute(
+            f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+            "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (agent_id, version + 1, name, role,
+             prompt if tool in prompt else prompt.rstrip() + "\n\n" + WORK_PARAGRAPHS[role], personality, template, model,
+             json.dumps([*granted, tool]) if needs_tool else grants, bot_email, int(time.time()), skills, allowed))
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] not in ("qa_planner", "retro"):
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
+            "values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]', '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -507,4 +551,5 @@ STEPS = (
     (19, "QA decides whether a change needs a build", _qa_decides_whether_to_build),
     (20, "dev follows the repo's commit rules", _dev_knows_the_repo_s_commit_rules),
     (21, "agents flag with a kind, a summary and an ask", _agents_flag_with_fields),
+    (22, "each role records its part; the QA planner and the work reviewer join", _agents_record_their_work),
 )

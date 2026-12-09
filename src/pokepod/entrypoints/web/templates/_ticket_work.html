@@ -1,0 +1,21 @@
+{# work: the newest record of each kind (see domain/delivery/worklog) #}
+{% set plan = work.get('plan_steps') %}{% set did = work.get('work_log') %}{% set qa = work.get('qa_plan') %}
+{% set qa_done = work.get('qa_results') %}{% set review = work.get('work_review') %}
+<h2 id="work">Plan and work</h2>
+<div class="panel">
+  {% if review %}<div class="item"><b>{{ work_words.verdicts[review.verdict] }}</b> <span class="meta">review after merging</span>
+    <div>{{ review.summary }}</div>
+    {% for m in review.missed if m %}<div class="meta">Missed: {{ m }}</div>{% endfor %}</div>{% endif %}
+  {% if plan %}{% for s in plan.steps %}{% set n = loop.index %}
+  <div class="item"><b>{{ n }}. {{ s.what }}</b> <span class="meta">{{ work_words.categories[s.category] }}</span>
+    {% for d in (did.steps if did else []) if d.step == n %}<div>Dev, {{ d.outcome|replace('_', ' ') }}: {{ d.what }}</div>{% endfor %}
+    {% for j in (review.steps if review else []) if j.step == n and j.judgement != 'needed' %}<div class="meta">Review: {{ j.judgement|replace('_', ' ') }}. {{ j.why }}</div>{% endfor %}
+  </div>{% endfor %}{% endif %}
+  {% for d in (did.steps if did else []) if d.step == 0 %}<div class="item"><b>Added, not planned:</b> {{ d.what }} <span class="meta">{{ work_words.categories[d.category] }}</span></div>{% endfor %}
+  {% if did and did.note %}<div class="item meta">Dev's note: {{ did.note }}</div>{% endif %}
+  {% if qa %}<div class="item"><b>QA plan</b>
+    {% for c in qa.checks %}{% set n = loop.index %}<div>{{ n }}. {{ c.what }}
+      {% for r in (qa_done.results if qa_done else []) if r.check == n %}<span class="meta">{{ r.outcome|replace('_', ' ') }}</span>{% endfor %}
+      <div class="meta">{{ c.how }}</div></div>{% endfor %}
+    {% if qa.note %}<div class="meta">Left out: {{ qa.note }}</div>{% endif %}</div>{% endif %}
+</div>

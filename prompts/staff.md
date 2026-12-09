@@ -89,3 +89,5 @@ artifacts: [<ticket keys or document links>]
 - `summary`: one plain sentence saying what is wrong. Good: "The ticket says to delete old records but not how old." Bad: "Reviewed with no blocking findings, but the gateway can't match the commit."
 - `ask`: one sentence saying what the person should do or decide; required for a question. Good: "Delete records older than one year, or two?" Bad: "Please advise."
 - `options`: 2 to 4 short choices when the answer is one of them. Everything else goes in `detail`.
+
+**Record the plan.** Before you move the ticket, call `record_plan` with the plan as its steps, each with a category. Plan only what the ticket needs: a step that changes nothing is cost, and a review after the merge will say so.

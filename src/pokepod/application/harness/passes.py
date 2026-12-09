@@ -100,6 +100,9 @@ class PassService:
     def next_intake(self) -> str | None:
         return self._pipeline.next_intake()
 
+    def next_review(self) -> str | None:
+        return self._pipeline.next_review()
+
     def note_auto_start(self, key: str, what: str) -> None:
         self._commands.record_note(key, "harness", "auto_start", what)
 

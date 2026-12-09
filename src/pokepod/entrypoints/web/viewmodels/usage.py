@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 
+from pokepod.domain.delivery import worklog
 from pokepod.domain.execution.usage import UsageTotal, rounds, summarize, total
 from pokepod.entrypoints.web.pipeline import role_name, stage_name
 from pokepod.entrypoints.web.viewmodels.prediction import by_planning_model, recent
@@ -29,6 +30,25 @@ def _by_sprint(runs: list, names: dict[str, str]) -> list:
     return out
 
 
+PLANNING_ROLES = ("intake", "product", "staff")
+
+
+def work_numbers(s, runs: list) -> dict | None:
+    """Plan against work across every ticket that recorded one, with what planning, QA planning and review cost."""
+    records = [worklog.latest(s.tickets.history(r["key"])) for r in s.queries.pipeline_rows()]
+    numbers = worklog.summarize([r for r in records if r])
+    if not any(r for r in records):
+        return None
+    used = {name: total([r for r in runs if str(r.role) in roles]) for name, roles in (
+        ("Planning", PLANNING_ROLES), ("Dev", ("dev",)), ("QA planner", ("qa_planner",)), ("QA", ("qa",)),
+        ("Work review", ("retro",)))}
+    everything = total(runs)
+    spent = everything.total_input + everything.output
+    numbers["cost"] = [{"name": n, "runs": t.runs, "tokens": t.total_input + t.output,
+                        "share": f"{(t.total_input + t.output) / spent:.0%}" if spent else "-"} for n, t in used.items()]
+    return numbers
+
+
 @dataclass
 class UsageViewModel(ViewModel):
     template = "usage.html"
@@ -40,6 +60,8 @@ class UsageViewModel(ViewModel):
     by_sprint: list = field(default_factory=list)  # (sprint id, total)
     planning_models: list = field(default_factory=list)  # by kind of ticket and planning model
     predictions: list = field(default_factory=list)  # the newest token predictions against what was used
+    work: dict | None = None  # plan against work, and the QA planner's record
+    verdict_names: dict = field(default_factory=lambda: dict(worklog.VERDICTS))
 
     @classmethod
     def load(cls, container) -> "UsageViewModel":
@@ -47,8 +69,9 @@ class UsageViewModel(ViewModel):
         runs = ledger.run_usage()
         with container.session() as s:
             predictions, planning = recent(s), by_planning_model(s)
+            numbers = work_numbers(s, runs)
         return cls(
-            predictions=predictions, planning_models=planning,
+            work=numbers, predictions=predictions, planning_models=planning,
             overall=total(runs),
             by_sprint=_by_sprint(runs, ledger.sprint_names()),
             by_agent=summarize(runs, lambda r: role_name(r.role)),

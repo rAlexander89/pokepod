@@ -30,6 +30,7 @@ class BackgroundWork:
     auto_pass: Callable[[], None]  # a pass that starts only what the automation settings allow
     explain: Callable[[str], None] = lambda key: None  # the prediction agent says why a finished ticket was off
     intake: Callable[[str], None] = lambda key: None  # step 0: which planners and reviews a new ticket needs
+    review: Callable[[str], None] = lambda key: None  # after a merge: was the plan and the work the right size
 
 
 class HarnessCycle:
@@ -86,6 +87,14 @@ class HarnessCycle:
         except Exception as e:  # it only saves planning runs: never stop the pass for it
             self._log.log(f"intake did not start: {e}")
 
+    def _start_review(self) -> None:
+        try:
+            key = self._passes.next_review()
+            if key and self._tasks.start(f"work review for {key}", lambda k=key: self._work.review(k)):
+                self._log.log(f"{key}: reviewing how the planned work went")
+        except Exception as e:  # it only measures: never stop the pass for it
+            self._log.log(f"the work review did not start: {e}")
+
     def _grade(self) -> None:
         """Grade the predictions of tickets that ended, have the prediction agent say why, and send what may be sent.
         This is bookkeeping: whatever goes wrong in it, the pass carries on."""
@@ -131,6 +140,8 @@ class HarnessCycle:
         self._grade()
         if s.repos and s.claude_code_access and not self._tasks.busy():
             self._start_intake()  # step 0, whatever is automatic: a new ticket is sorted before anyone plans it
+        if s.repos and s.claude_code_access and not self._tasks.busy():
+            self._start_review()  # also whatever is automatic: it only reads a merged ticket
         if not (automation.on and s.repos and s.claude_code_access):
             return still_changed
         if self._tasks.busy():

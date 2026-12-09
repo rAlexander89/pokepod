@@ -99,7 +99,13 @@ class Toolbox:  # RunTools only touches these for other tools
     pass
 
 
+RECORDS = {"plan_steps": '{"steps": [{"category": "logic", "what": "add search", "files": []}]}',
+           "work_log": '{"steps": [{"step": 1, "outcome": "done", "category": "logic", "what": "added", "files": []}]}'}
+
+
 def tools(state, commands, queries, plan_approval, role="staff", notified=None):
+    for kind, detail in RECORDS.items():  # the plan and Dev's account are on the ticket, as a hand-off requires
+        commands.record_note("K-1", role, kind, detail)
     return RunTools(role=role, key="K-1", commands=commands, queries=queries, toolbox=Toolbox(), app=None,
                     plan_approval=plan_approval, notify=(lambda m, s: notified.append((m, s))) if notified is not None else None)
 

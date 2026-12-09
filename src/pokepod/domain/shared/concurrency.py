@@ -17,7 +17,7 @@ TEST_ROLES = ("dev", "perf_review", "qa", "performance")
 
 
 # The roles the Settings page offers a limit for, in the order a ticket meets them.
-ROLES = ("intake", "product", "staff", "dev", "pr_review", "perf_review", "qa", "performance", "pr_agent", "triage", "estimator")
+ROLES = ("intake", "product", "staff", "dev", "pr_review", "perf_review", "qa", "performance", "pr_agent", "triage", "estimator", "qa_planner", "retro")
 
 
 @dataclass(frozen=True)

@@ -114,6 +114,7 @@ class TicketFacts:
     owned: bool = True  # the loop may work on it: see `owned`
     replanning: bool = False  # in refinement because of review feedback on its open pull request
     research_started: bool = False  # a person started this round of planning
+    first_role: str | None = None  # runs before the stage's own role: the QA planner
 
 
 @dataclass
@@ -201,7 +202,7 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
             continue
         f = facts[t.key]
         role = (f.refinement_role if t.stage in REFINEMENT_STAGES
-                else PR_AGENT_ROLE if t.stage in PR_AGENT_STAGES else STAGE_ROLE.get(t.stage))
+                else PR_AGENT_ROLE if t.stage in PR_AGENT_STAGES else f.first_role or STAGE_ROLE.get(t.stage))
         if t.stage in PR_AGENT_STAGES and not f.pr_work:
             continue  # nothing for the PR agent to do: no reviewer is waiting and no draft is missing
         if t.stage not in REFINEMENT_STAGES and f.finished_and_unchanged:

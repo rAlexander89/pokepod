@@ -28,6 +28,8 @@ class SettingsViewModel(ViewModel):
     pokerun_approval: bool = False  # each PokeRun plan waits for a person
     rotation_on: bool = True  # staff's planning model changes from ticket to ticket
     intake_on: bool = True
+    qa_planner_on: bool = True
+    work_review_on: bool = True
     polling: list = field(default_factory=list)
     stale_after: int = 4
     prediction_on: bool = True  # a prediction agent runs after each plan
@@ -71,6 +73,7 @@ class SettingsViewModel(ViewModel):
                    concurrency=_concurrency(container), automation=_automation(container),
                    project=container.project_commands(),
                    intake_on=container.settings().intake,
+                   qa_planner_on=container.settings().qa_planner, work_review_on=container.settings().work_review,
                    polling=polling_rows(container), stale_after=container.config().agents.stale_after_hours,
                    prediction_on=container.settings().usage_prediction,
                    rotation_on=container.settings().plan_model_rotation,

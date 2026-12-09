@@ -24,6 +24,7 @@
 <h2>By ticket</h2>
 {{ tickets(by_ticket) }}
 {% endif %}
+{% include "_work_numbers.html" %}
 {% if planning_models %}
 <h2 id="planning">Which model plans best, by kind of ticket</h2>
 <p class="muted">Averages count new input, output and cache writes. A few tickets say little: wait for more before deciding.</p>

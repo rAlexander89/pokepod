@@ -40,7 +40,7 @@ def test_the_prefix_is_the_engines_prefix_for_this_identity():
 def test_the_standard_agents_are_seeded_as_version_one(db):
     repo = AgentRepository(db)
     ids = [a.agent_id for a in repo.list_current()]
-    assert ids == ["dev", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "staff", "triage"]
+    assert ids == ["dev", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "qa_planner", "retro", "staff", "triage"]
     dev = repo.current("dev")
     assert dev.version == 1 and dev.name == "Dev" and dev.role == "dev"
     assert dev.system_prompt.startswith("# Dev agent: system prompt")
@@ -395,7 +395,7 @@ def test_an_older_database_gets_the_models_column_the_prediction_agent_and_a_dev
     repo = AgentRepository(conn)
     dev = repo.current("dev")
     assert dev.system_prompt.startswith("My own dev rules.") and "switch_model(model, reason)" in dev.system_prompt
-    assert dev.tool_grants == ("commit", "switch_model") and dev.personality == "terse" and dev.allowed_models == ()
+    assert dev.tool_grants == ("commit", "switch_model", "record_work") and dev.personality == "terse" and dev.allowed_models == ()
     assert repo.current("estimator").version == 1
     conn.close()
 

@@ -37,6 +37,8 @@ class Agents:
                     s.tickets.move_stage(key, "ready_for_qa", role, "fast enough")
                 if role == "qa":
                     s.tickets.move_stage(key, "qa_approved", role, "works")
+            elif role == "qa_planner":
+                s.tickets.record_note(key, role, "qa_plan", '{"checks": [{"category": "ui", "what": "it shows", "how": "open /"}]}')
             elif role in ("product", "staff"):
                 s.tickets.add_comment(key, role, f"{role} plan")
                 if role == "staff":
@@ -118,8 +120,8 @@ def test_autopilot_runs_an_approved_plan_to_ready_to_dispatch_with_no_click_and_
     w.approved_plan()
     w.cycle(12)
     assert w.stage() == "ready_to_dispatch"
-    assert w.roles()[:4] == ["dev", "pr_review", "perf_review", "qa"] and "PokeRun for ABC-1" in w.tasks.started
-    assert set(w.roles()[4:]) <= {"pr_agent"}  # it drafts the pull request, and nothing else
+    assert w.roles()[:5] == ["dev", "pr_review", "perf_review", "qa_planner", "qa"] and "PokeRun for ABC-1" in w.tasks.started
+    assert set(w.roles()[5:]) <= {"pr_agent"}  # it drafts the pull request, and nothing else
     assert w.forge.calls == [] and w.notes("pr") == [] and w.notes("pushed") == []
     marked = w.notes("auto_start")
     assert "pp-dev" in marked

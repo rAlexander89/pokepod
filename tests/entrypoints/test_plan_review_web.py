@@ -113,6 +113,9 @@ def gw(db, cfg, role="staff"):
 
 
 def call(g, name, args):
+    if name == "move_ticket":  # a planner records the plan before handing it on
+        g.handle({"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {
+            "name": "record_plan", "arguments": {"steps": [{"category": "logic", "what": "add search"}]}}})
     return g.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})["result"]
 
 
