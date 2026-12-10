@@ -252,6 +252,8 @@ def create_app(
     mount_memory(app, container)
     from pokepod.entrypoints.web.reinstall_views import mount_reinstall
     mount_reinstall(app, container)
+    from pokepod.entrypoints.web.updates_views import mount_updates
+    mount_updates(app, container)
     from pokepod.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)

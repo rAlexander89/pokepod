@@ -37,3 +37,14 @@ def _no_real_telemetry(monkeypatch):
     monkeypatch.setattr(bootstrap, "fetch_token", refuse)
     monkeypatch.setattr(bootstrap, "register", refuse)
     monkeypatch.setattr(bootstrap, "deactivate", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_release_lookup(monkeypatch):
+    """No test may ask GitHub for the list of releases. A test of the lookup hands the adapter its own `urlopen`."""
+    from pokepod.adapters.forge import github_releases
+
+    def refuse(request, timeout):
+        raise AssertionError("tests may not ask GitHub for releases")
+
+    monkeypatch.setattr(github_releases, "_real_open", refuse)

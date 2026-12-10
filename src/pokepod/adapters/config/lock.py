@@ -21,6 +21,23 @@ def core_version() -> str:
         return "0+unknown"
 
 
+def source_version() -> str:
+    """The version the source tree says (pyproject.toml, the one place it is written), or '' when there is no source tree
+    beside the code (a wheel). It differs from `core_version` right after a checkout moved and before the reinstall."""
+    from pokepod.domain.workspace import release
+    for parent in Path(__file__).resolve().parents:
+        pyproject = parent / "pyproject.toml"
+        if pyproject.is_file():
+            try:
+                text = pyproject.read_text(encoding="utf-8")
+            except OSError:
+                return ""
+            if 'name = "pokepod"' in text:
+                return release.pyproject_version(text)
+            return ""
+    return ""
+
+
 def write_lock(path: Path, *, core: str, plugin_api: str, plugins: Mapping[str, tuple[str, str, str]]) -> None:
     """`plugins` maps each loaded plugin to (its version, the plugin API range it declared, its source URL)."""
     data = {

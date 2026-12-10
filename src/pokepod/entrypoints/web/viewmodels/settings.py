@@ -33,6 +33,7 @@ class SettingsViewModel(ViewModel):
     work_review_on: bool = True
     polling: list = field(default_factory=list)
     stale_after: int = 4
+    version_installed: str = ""
     prediction_on: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""
     telemetry_share: str = ""
@@ -96,6 +97,7 @@ class SettingsViewModel(ViewModel):
                    intake_on=container.settings().intake,
                    qa_planner_on=container.settings().qa_planner, work_review_on=container.settings().work_review,
                    polling=polling_rows(container), stale_after=container.config().agents.stale_after_hours,
+                   version_installed=container.version_facts()["installed"],
                    prediction_on=container.settings().usage_prediction,
                    rotation_on=container.settings().plan_model_rotation,
                    telemetry_consent=container.settings().telemetry_consent, telemetry_share=container.settings().telemetry_share,

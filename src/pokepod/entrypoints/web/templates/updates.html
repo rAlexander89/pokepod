@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Updates{% endblock %}
+{% block content %}
+{% if running and running.running %}<meta http-equiv="refresh" content="3">{% endif %}
+<div class="page-head"><div><h1>Updates</h1>
+<p class="muted">Which version you run, whether a newer one is out, and the steps to get it. Nothing is installed unless you type the word below. <a href="/settings">Settings</a></p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">Your version</h2>
+  <p style="margin:0 0 6px"><b>Pokepod {{ installed }}</b> <span class="muted">{{ kind }}</span></p>
+  {% if stale_source %}<p>{{ chip('Restart needed', 'pokepod', 'warn') }} The code on disk says {{ stale_source }}, but this install still reports {{ installed }}. Run the install step again, then restart Pokepod. <span class="muted">Command: <code>pokepod update --to v{{ stale_source }}</code></span></p>{% endif %}
+  <p class="muted" style="margin:0">Last look for a newer version: {{ last }}.{% if last_error %} It failed: {{ last_error }}{% endif %}</p>
+  <form method="post" action="/settings/updates/check" style="margin-top:8px"><button type="submit">Check now</button>
+    <span class="muted" style="font-size:12px">One request to GitHub's public list of releases. Nothing about you or this machine is sent.</span></form>
+  <form method="post" action="/settings/updates/daily" style="margin-top:8px">
+    <label><input type="checkbox" name="daily" value="yes" {% if daily %}checked{% endif %} onchange="this.form.submit()"> Look once a day, and tell me in Needs you when a newer version is out</label>
+    <noscript><button type="submit">Save</button></noscript>
+  </form>
+</div>
+
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">The newest release</h2>
+  {% if verdict == 'newer' %}
+    <p>{{ chip('Newer', 'pokepod', 'warn') }} <b>{{ latest_tag }}</b> is out. {% if latest_url %}<a href="{{ latest_url }}" rel="noopener">Release notes on GitHub</a>{% endif %}</p>
+    {% if changes %}<ul>{% for c in changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+    {% if not steps %}<form method="get" action="/settings/updates"><input type="hidden" name="plan" value="1"><button type="submit">Show the steps</button></form>{% endif %}
+  {% elif verdict == 'same' %}
+    <p>{{ chip('Up to date', 'pokepod', 'good') }} {{ latest_tag }} is the newest release and you run it.</p>
+  {% elif verdict == 'older' or verdict == 'unknown' %}
+    <p>{{ chip('Unreleased build', 'pokepod', 'muted') }} You run a build that is not a published release. The newest release is {{ latest_tag or 'not known yet' }}.</p>
+  {% elif verdict == 'none' %}
+    <p class="muted">No release has been published yet.</p>
+  {% else %}
+    <p class="muted">Press <b>Check now</b> to see whether a newer version is out.</p>
+  {% endif %}
+</div>
+
+{% if steps or refusals or notes %}
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">What it would do{% if target %} to reach {{ target }}{% endif %}</h2>
+  {% for r in refusals %}<p>{{ chip('Blocked', 'pokepod', 'bad') }} {{ r }}</p>{% endfor %}
+  {% for n in notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% if steps %}
+  <ol>{% for s in steps %}<li>{{ s.label }}{% if s.command %}<div><code style="word-break:break-all">{{ s.command }}</code></div>{% endif %}</li>{% endfor %}</ol>
+  <p class="muted" style="font-size:12px">Your repositories are not touched. The same steps run from a terminal with <code>pokepod update</code>. Afterwards, restart Pokepod to run the new version.</p>
+  {% if not refusals %}
+  <form method="post" action="/settings/updates/run" style="display:grid;gap:8px">
+    <input type="hidden" name="to" value="{{ target }}">
+    <label>Type <b>{{ word }}</b> to run these steps <input name="confirm" autocomplete="off" aria-label="Type {{ word }} to confirm" style="width:12em"></label>
+    <div><button type="submit">Update</button></div>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+
+{% if running %}
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">{% if running.running %}Updating to {{ running.to }}…{% elif running.code == 0 %}Updated to {{ running.to }}{% else %}The update did not finish{% endif %}</h2>
+  {% if not running.running and running.code == 0 %}<p>{{ chip('Restart Pokepod', 'pokepod', 'warn') }} Stop this server and start it again to run the new version. Background work stays paused until you do.</p>{% endif %}
+  {% if not running.running and running.code != 0 %}<p>{{ chip('Not finished', 'pokepod', 'bad') }} The log below says which step failed and how to go back.</p>{% endif %}
+  <pre style="margin:0;white-space:pre-wrap;max-height:360px;overflow:auto">{{ running.log }}</pre>
+</div>
+{% endif %}
+{% endblock %}

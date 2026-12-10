@@ -1,0 +1,5 @@
+{"kind":"active","projects":[{"key":"ABC","name":"Example","statuses":[{"name":"To Do","category":"new","source":"observed"},{"name":"In Progress","category":"indeterminate","source":"observed"}]}],
+"sprints":[{"id":"101","board_id":"7","name":"Sprint 4","state":"active","goal":null,"start_date":1763000000,"end_date":1763600000,"complete_date":null}],
+"tickets":[{"key":"ABC-1","project_key":"ABC","jira_id":"10001","summary":"Add search","description":"d","acceptance":"a","issue_type":"Story","priority":"High","points":null,"assignee_id":"712020:abc","status":"In Progress","status_category":"indeterminate","labels":["api"],"sprint_id":"101","updated":1763100000},
+{"key":"ABC-2","project_key":"ABC","jira_id":"10002","summary":"Fix login","description":"d","acceptance":"a","issue_type":"Bug","priority":"Low","points":null,"assignee_id":"712020:abc","status":"To Do","status_category":"new","labels":[],"sprint_id":"101","updated":1763100001}],
+"comments":[{"ticket_key":"ABC-1","jira_comment_id":"20001","author":"Ana","body":"keep the old endpoint","created":1763050000,"updated":null}]}
