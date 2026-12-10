@@ -351,7 +351,8 @@ class Gateway:
             return self._container.app_session(
                 role=scope.role, key=scope.key, worktree=scope.worktree, app_cmd=app_cmd, app_url=app_url, app_port=scope.app_port,
                 install_cmd=install_cmd, bot_email=scope.bot_email, bot_credentials=scope.bot_credentials,
-                bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host, **more)
+                bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host,
+                login_files=self._container.registry_files_to_decide, **more)
 
         packages = {}
 
@@ -375,7 +376,8 @@ class Gateway:
                 text=self._ticket_text, packages=workspace,
                 make=lambda a: session(a["command"], a["url"], app_name=a["name"], email_env=a["email_env"],
                                        password_env=a["password_env"], start_timeout=a.get("timeout", 0),
-                                       boot_seconds=a.get("boot_seconds", 0),
+                                       boot_seconds=a.get("boot_seconds", 0), login=a.get("login") or {},
+                                       session_file=self._container.session_file(a["name"]), route=a.get("route", ""),
                                        on_boot=lambda took, name=a["name"]: self._container.record_boot(name, took)))
         else:  # the one command a repo always had
             self._app = session(scope.app_cmd, scope.app_url)

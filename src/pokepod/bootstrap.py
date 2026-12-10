@@ -28,8 +28,9 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_boot, app_candidates, app_prereqs, app_registry, app_review
+from pokepod.domain.workspace import app_boot, app_candidates, app_login, app_prereqs, app_registry, app_review, credential_files
 from pokepod.adapters.env import prereqs as env_prereqs
+from pokepod.adapters.browser import session_store
 from pokepod.adapters.env import env_files
 from pokepod.adapters.env.scout_env import MachineEnvironment
 from pokepod.application.workspace.scout import Scout
@@ -1021,11 +1022,11 @@ class Container:
         """An app with how the repo says to run it (`run`: the command, where that came from, the sentence) and each
         prerequisite with its state (`checks`)."""
         if not cand:
-            return {**a, "run": None, "checks": [], "broken": None}
+            return {**a, "run": None, "checks": [], "broken": None, "session": self.session_view(a["name"])}
         run = {"command": cand["command"], "source": (cand["docs"] or {}).get("source", ""),
                "sentence": (cand["docs"] or {}).get("sentence", "")}
         return {**a, "run": run if run["source"] else None, "broken": cand["docs_broken"],
-                "checks": self.checks_for(cand, repo, a.get("profile_ok", ""))}
+                "checks": self.checks_for(cand, repo, a.get("profile_ok", "")), "session": self.session_view(a["name"])}
 
     def checks_for(self, cand: dict, repo: str, confirmed: str = "") -> list[dict]:
         """Each prerequisite of a candidate command with its state, from this machine: a live cloud login, Docker, the
@@ -1125,6 +1126,46 @@ class Container:
         c = self.config()
         c.agents = replace(c.agents, worktree_files={**dict(c.agents.worktree_files or {}), path: decision})
         self.save_config(c)
+
+    def _main_repo(self) -> str:
+        c = self.config()
+        return os.path.expanduser(c.repos[0].path) if c.repos else ""
+
+    def registry_files_to_decide(self) -> list[str]:
+        """The untracked registry login files (`.npmrc`) nobody has decided about: what an install that gets a 401 asks to carry."""
+        repo = self._main_repo()
+        if not repo:
+            return []
+        decided = dict(self.config().agents.worktree_files or {})
+        return [p for p in env_files.untracked(repo) if env_files.kind(p) == "registry" and p not in decided]
+
+    def worktree_files_view(self) -> dict:
+        """For the Apps page: each untracked file a ticket checkout lacks and may be given (env files, registry logins,
+        certificates) with the setting NAMES in it, the person's decision, and the files that are never carried. No values."""
+        repo = self._main_repo()
+        if not repo:
+            return {"files": [], "refused": []}
+        decided = dict(self.config().agents.worktree_files or {})
+        files = []
+        for p in env_files.untracked(repo):
+            held = env_files.names(repo, p)
+            files.append({"path": p, "kind": env_files.kind(p), "holds": held[:60], "decision": decided.get(p, "ask"),
+                          "words": credential_files.describe(p, held)})
+        return {"files": files, "refused": env_files.refused(repo)}
+
+    def decide_worktree_file(self, path: str, decision: str) -> bool:
+        """The person's yes (link or copy) or no on carrying one untracked file. Only a file the main checkout has untracked and
+        that is not refused; recorded in settings and in each app's note."""
+        repo = self._main_repo()
+        if decision not in ("link", "copy", "no") or not repo or path not in env_files.untracked(repo):
+            return False
+        self._set_worktree_file(path, decision)
+        for a in self.scout_apps():
+            try:
+                self._scout().decide_file(a["name"], path, decision)
+            except Exception:
+                continue
+        return True
 
     def scout_apps(self) -> list[dict]:
         """[{name, root}] the scout looks at: each saved app, else each app found in the repo, else the repo itself when it
@@ -1430,7 +1471,7 @@ class Container:
         worked stops working."""
         checked = app_registry.app(**{k: entry.get(k, "" if k not in ("needs",) else ()) for k in
                                       ("name", "root", "command", "url", "needs", "email_env", "password_env", "route",
-                                       "notes", "reason", "profile_ok", "timeout")}, untestable=bool(entry.get("untestable")))
+                                       "notes", "reason", "profile_ok", "timeout", "login")}, untestable=bool(entry.get("untestable")))
         c = self.config()
         before = next((a for a in _apps(c) if a["name"] in (checked["name"], replacing)), None)
         if before and before.get("command") == checked["command"]:  # the same command: what its start took is still true
@@ -1507,6 +1548,67 @@ class Container:
             if saved:
                 self.record_boot(saved["name"], result.get("seconds", 0))
         return result
+
+    # --- a browser session the person saved, for apps QA cannot sign in to by itself ---------------------------------------
+
+    def session_file(self, name: str) -> str:
+        """Where the saved browser session for this app lives (next to the board's database, outside the repo)."""
+        try:
+            return str(session_store.path_for(Path(self.db_path).parent, name))
+        except ValueError:
+            return ""
+
+    def session_view(self, name: str) -> dict:
+        path = self.session_file(name)
+        return session_store.summary(session_store.load(Path(path)) if path else None)
+
+    def forget_session(self, name: str) -> bool:
+        path = self.session_file(name)
+        return bool(path) and session_store.forget(Path(path))
+
+    def signin_app(self, name: str, url: str = "", browse=None) -> dict:
+        """The person signs in once, in a real browser, and Pokepod keeps the cookies for QA. Starts the app when no address
+        is given and the app has none saved. Pokepod never sees the password or a code; the cookies are written to a file only
+        the person can read and are never printed. Records in the app's note how QA signs in."""
+        c = self.config()
+        found = next((a for a in _apps(c) if a["name"] == name), None)
+        if found is None:
+            raise ValueError(f"no app named {name}: see `pokepod app find`")
+        session = None
+        address = url.strip() or found.get("url", "")
+        try:
+            if not address:
+                if not found.get("command") or not c.repos:
+                    raise ValueError("this app has no address and no start command: pass --url http://127.0.0.1:PORT")
+                session = self.app_session(role="qa", worktree=Path(os.path.expanduser(c.repos[0].path)), app_cmd=found["command"],
+                                           app_url=found.get("url", ""), app_port=0, install_cmd=c.agents.install_cmd, app_name=name)
+                address = session.start_app()["url"]
+            state = session_store.sign_in_once(address, browse)
+        finally:
+            if session is not None:
+                session.stop_app()
+        path = Path(self.session_file(name))
+        count = session_store.save(path, state)
+        if not (found.get("login") or {}).get("how"):  # the person made a session: that is how QA signs in from now on
+            self._set_app_login(name, {"how": "session"})
+        self._note_sign_in(found, app_login.words({"how": "session"}, name, False))
+        return {"saved": count, "address": address}
+
+    def _set_app_login(self, name: str, login: dict) -> None:
+        c = self.config()
+        apps = app_registry.parse(c.agents.apps)
+        if not any(a["name"] == name for a in apps):
+            return
+        c.agents = replace(c.agents, apps=[app_registry.app(**{**a, "login": login}) if a["name"] == name else a for a in apps])
+        self.save_config(c)
+
+    def _note_sign_in(self, app: dict, text: str) -> None:
+        try:
+            mine = {"name": app["name"], "root": app.get("root", "")}
+            self._notes_put(mine, scout_rules.merge(self._scout().note(app["name"]), {
+                "app": app["name"], "root": app.get("root", ""), "sign_in": text, "written_at": int(self.clock())}, set()))
+        except Exception:
+            pass
 
     def record_boot(self, name: str, took) -> None:
         """How long this app's start took, so the next wait follows it. The first start is kept; a slower one replaces it."""

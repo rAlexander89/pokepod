@@ -18,7 +18,8 @@ from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
-from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppBusy, AppChoiceNeeded, AppLoginMissing, AppsNotSetUp,
+from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppBusy, AppChoiceNeeded, AppLoginMissing, AppSessionNeeded,
+                                                  AppsNotSetUp,
                                                   AppStartFailure, NoAppToTest)
 from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
@@ -496,10 +497,15 @@ class RunTools:
                             "your plan or comment, with this reason."}
         except AppLoginMissing as e:
             raise RuntimeError(self._ask_for_login(e)) from e
+        except AppSessionNeeded as e:
+            raise RuntimeError(self._ask_for_session(e)) from e
         except AppsNotSetUp as e:
             raise RuntimeError(self._ask_to_set_up_apps(e.view)) from e
         except AppBusy as e:
             raise RuntimeError(self._report_busy(e)) from e
+        needed = result.get("session_needed") if isinstance(result, dict) else None
+        if needed:  # the browser check reports a sign-in only the person can make
+            result["message"] = self._ask_for_session(AppSessionNeeded(needed["app"], needed["why"], needed.get("host", "")))
         failure = result.get("app_start") if isinstance(result, dict) else None
         if failure:  # the browser check reports it instead of raising
             result["message"] = self._ask_for_app_command(AppStartFailure(
@@ -546,6 +552,13 @@ class RunTools:
                               action="set_app_login", app=e.app)
         self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
         return f"{e}\nThe person has been asked to set it (flag needs-human). Do not flag it again."
+
+    def _ask_for_session(self, e: AppSessionNeeded) -> str:
+        """QA cannot sign in alone (a second factor, another site's sign-in, a session that ran out): one flag for the person
+        with exactly what to do. Names and commands only; no value is ever in it."""
+        card = flag_card.make("stuck", e.summary, e.fix, detail=str(e), who_fixes="person", action="set_app_login", app=e.app)
+        self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        return f"{e}\nThe person has been asked (flag needs-human). Do not flag it again, and do not try to sign in another way."
 
     def _ask_to_set_up_apps(self, view: dict) -> str:
         """The repo holds several apps and none is set up. One flag for the person, naming the app the changes point at, and

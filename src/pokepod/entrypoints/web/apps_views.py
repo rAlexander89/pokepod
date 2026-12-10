@@ -69,6 +69,16 @@ def mount_apps(app: FastAPI, container: Container) -> None:
         said = "Saved. New and existing ticket checkouts get it on their next run." if done else "That file was not found in the scout's note."
         return RedirectResponse(f"/settings/apps?msg={quote(said)}#scout", status_code=303)
 
+    @app.post("/settings/apps/files")
+    async def decide_worktree_file(request: Request):
+        """The person's yes or no on carrying one untracked file (an env file, a registry login, a certificate) into ticket
+        checkouts. Never carried without a yes; production files and private keys cannot be chosen at all."""
+        form = await request.form()
+        done = container.decide_worktree_file(str(form.get("path", "")), str(form.get("decision", "")))
+        said = "Saved. New and existing ticket checkouts get it on their next run." if done else (
+            "That file cannot be carried: it is not an untracked file of the repo, or it is never carried.")
+        return RedirectResponse(f"/settings/apps?msg={quote(said)}#files", status_code=303)
+
     @app.post("/settings/apps/scout/note")
     async def edit_scout_note(request: Request):
         form = await request.form()

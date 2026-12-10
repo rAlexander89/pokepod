@@ -48,3 +48,43 @@ def test_an_old_note_that_called_a_missing_tool_a_wrong_script_does_not_keep_the
     assert rules.failed_before(old, command) is False
     kept = {"tried": [{"command": command, "outcome": "wrong_script", "line": "ERR_PNPM_NO_SCRIPT Missing script: dev"}]}
     assert rules.failed_before(kept, command) is True
+
+
+def test_a_registry_401_with_an_untracked_npmrc_asks_to_carry_it_and_records_no_value(tmp_path):
+    from pokepod.adapters.env import env_files
+    token = "npm_S3NTINEL_token_9f8e7d"
+
+    class WithRegistry(Env):
+        def untracked(self):
+            return sorted(str(p.relative_to(self.repo)) for p in self.repo.rglob(".npmrc"))
+
+    env = WithRegistry(tmp_path, [cand()], {".npmrc": f"//npm.acme.test/:_authToken={token}\n"},
+                       start=lambda c, t: "sh: astro: command not found\n")
+    env.install_failure = {"kind": "registry_auth", "line": "ERR_PNPM_FETCH_401 Unauthorized", "fix": "The package registry wants a login."}
+    plain_start = env.start
+    env.start = lambda command, tree: {**plain_start(command, tree), "install": env.install_failure}
+    s, notes = scout(tmp_path, env)
+    s.run(APP)
+    note = notes.get("/r", "link")
+    assert note["carry_files"] == [{"path": ".npmrc", "holds": ["//npm.acme.test/:_authToken"], "decision": "ask"}]
+    assert note["asks"][0].startswith("Registry login needed. `.npmrc` is not tracked by git")
+    assert token not in json.dumps(note)
+    # once the person says yes it is in the checkout the next run installs in, and no longer asked
+    s2, notes2 = scout(tmp_path, env, carried={".npmrc": "link"})
+    s2.run(APP)
+    assert env_files.kind(".npmrc") == "registry" and not any(a.startswith("Registry login needed") for a in notes2.get("/r", "link")["asks"])
+
+
+def test_a_denied_registry_file_is_not_asked_about_again(tmp_path):
+    class WithRegistry(Env):
+        def untracked(self):
+            return sorted(str(p.relative_to(self.repo)) for p in self.repo.rglob(".npmrc"))
+
+    env = WithRegistry(tmp_path, [cand()], {".npmrc": "//npm.acme.test/:_authToken=abc12345\n"})
+    env.install_failure = {"kind": "registry_auth", "line": "ERR_PNPM_FETCH_401", "fix": "The package registry wants a login."}
+    env.start = lambda command, tree: {"ok": False, "message": "x", "tail": "", "install": env.install_failure}
+    s, notes = scout(tmp_path, env, carried={".npmrc": "no"})
+    s.run(APP)
+    note = notes.get("/r", "link")
+    assert note["carry_files"] == [] and not any(a.startswith("Registry login needed") for a in note["asks"])
+    assert note["asks"] == ["The package registry wants a login."]

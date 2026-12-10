@@ -29,6 +29,7 @@ class AppsViewModel(ViewModel):
     runtime: dict = field(default_factory=dict)  # leftover apps, who holds the fixed ports, the rule for the environment agents get
     env_rows: list = field(default_factory=list)  # the last "check what agents get": [{name, state}]
     env_dropped: list = field(default_factory=list)
+    files: dict = field(default_factory=dict)  # untracked files ticket checkouts lack: {files, refused}; names only
     scout: list = field(default_factory=list)  # for each app: the scout's note, its progress, what it asks, the files to decide
 
     @classmethod
@@ -42,7 +43,8 @@ class AppsViewModel(ViewModel):
                    needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
                    message=message, info=info, review=view.get("review", []), scout=container.scout_view() if view["repo"] else [],
                    scout_settings=container.scout_settings(), runtime=container.runtime_view(),
-                   env_rows=env_rows or [], env_dropped=[r["name"] for r in env_rows or [] if r["state"] == "dropped"])
+                   env_rows=env_rows or [], env_dropped=[r["name"] for r in env_rows or [] if r["state"] == "dropped"],
+                   files=container.worktree_files_view() if view["repo"] else {})
 
 
 def entry(form) -> dict:
@@ -52,4 +54,6 @@ def entry(form) -> dict:
             "email_env": form.get("email_env", ""), "password_env": form.get("password_env", ""),
             "needs": [n for n in form.getlist("needs") if n in app_registry.NEEDS] if hasattr(form, "getlist") else [],
             "untestable": form.get("untestable") == "yes", "reason": form.get("reason", ""),
-            "profile_ok": str(form.get("profile_ok", "")).strip(), "timeout": str(form.get("timeout", "")).strip()}
+            "profile_ok": str(form.get("profile_ok", "")).strip(), "timeout": str(form.get("timeout", "")).strip(),
+            "login": {"how": str(form.get("login_how", "")).strip(), "path": form.get("login_path", ""),
+                      "user_field": form.get("login_user", ""), "password_field": form.get("login_password", "")}}

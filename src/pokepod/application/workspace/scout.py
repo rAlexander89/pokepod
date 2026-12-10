@@ -21,7 +21,7 @@ from typing import Callable, Protocol
 
 from pokepod.application.ports.memory import NoteStore
 from pokepod.domain.shared import start_error
-from pokepod.domain.workspace import app_prereqs, scout as rules
+from pokepod.domain.workspace import app_prereqs, credential_files, scout as rules
 
 ATTACH, FAILED, UPGRADE, STALE, MANUAL = "attach", "failed", "upgrade", "stale", "manual"
 PERSON_FIXES = (start_error.MISSING_VAR, start_error.MISSING_FILE, start_error.EXPIRED_LOGIN, start_error.SERVICE_DOWN,
@@ -194,6 +194,13 @@ class Scout:
                 if r["state"] != app_prereqs.MET:
                     self._ask_for_variable(run, name, held, decided=carry)
 
+    def _registry_file(self, held: dict, carry: dict) -> str:
+        """An untracked registry login file (`.npmrc`) the person has not decided about, or "" when there is none to ask for."""
+        for path in held:
+            if credential_files.kind(path) == credential_files.REGISTRY and path not in carry and path not in self._denied:
+                return path
+        return ""
+
     def _ask_for_variable(self, run: dict, name: str, held: dict, decided: dict | None = None) -> None:
         path = next((p for p, names in held.items() if name in names), "")
         if path and path in self._denied:
@@ -203,11 +210,11 @@ class Scout:
         else:
             run["asks"].append(f"Set `{name}` (in your environment or an env file).")
 
-    def _ask_to_carry(self, run: dict, path: str, held: dict) -> None:
+    def _ask_to_carry(self, run: dict, path: str, held: dict, why: str = "") -> None:
         if not any(c["path"] == path for c in run["carry_files"]):
             run["carry_files"].append({"path": path, "holds": held.get(path, [])[:60], "decision": "ask"})
-        run["asks"].append(f"`{path}` is not tracked by git, so ticket checkouts do not have it. Allow Pokepod to link it into "
-                           "them? Agents running there will be able to read it.")
+        run["asks"].append((why + " " if why else "") + f"`{path}` is not tracked by git, so ticket checkouts do not have it. "
+                           "Allow Pokepod to link it into them? Agents running there will be able to read it.")
 
     def _try(self, run: dict, cand: dict, used: int, budget: int, carry: dict, held: dict, secrets: set) -> dict:
         """Start one candidate, and while it fails for something the scout can tell apart, read it and go on. {ok, person, used}."""
@@ -225,7 +232,11 @@ class Scout:
                 run["known_errors"].append({"kind": "install_failed", "name": inst["kind"], "line": line, "fix": inst["fix"],
                                             "at": int(self._clock())})
                 run["tried"].append({"command": command, "outcome": "install_failed", "line": line})
-                run["asks"].append(inst["fix"] or "Install the repo's dependencies by hand once, then try again.")
+                login = self._registry_file(held, carry) if inst["kind"] == "registry_auth" else ""
+                if login:  # the registry wants a login and a login file exists that tickets do not have: that is the question
+                    self._ask_to_carry(run, login, held, "Registry login needed.")
+                else:
+                    run["asks"].append(inst["fix"] or "Install the repo's dependencies by hand once, then try again.")
                 return {"ok": False, "person": True, "used": tries}
             said = res.get("finding") or {}
             if said.get("kind") in ("other_port", "ipv6_only"):  # the start itself saw it listening somewhere it was not told to
