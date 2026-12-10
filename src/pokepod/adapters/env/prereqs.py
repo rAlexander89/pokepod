@@ -94,6 +94,8 @@ class Probe:
         base = Path(os.path.expanduser(self._repo)) / (folder or self._root)
         if not re.fullmatch(r"[\w./-]+", interpreter or "") or not re.fullmatch(r"[\w.]+", module or ""):
             return None
+        if interpreter in ("python", "python3") and (base / ".venv" / "bin" / "python").exists():
+            interpreter = ".venv/bin/python"  # the checkout's own virtualenv is what a start uses (app_start.in_venv)
         program = str(base / interpreter) if "/" in interpreter else interpreter
         got = self._ok([program, "-c", f"import {module}"], timeout=15.0, cwd=str(base) if base.is_dir() else None)
         return None if got is None else got[0] == 0

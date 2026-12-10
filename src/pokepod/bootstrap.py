@@ -749,7 +749,9 @@ def _found_test_command(c) -> str:
     if not c.repos:
         return ""
     repo = os.path.expanduser(c.repos[0].path)
-    return find_tests.find(repo_file_names(repo), _root_text(repo))
+    found = find_tests.find(repo_file_names(repo), _root_text(repo))
+    # a typed install step ("none" too) means no .venv is made here, so the found command cannot count on one
+    return "python3 -m pytest" if found == find_tests.VENV_TEST and c.agents.install_cmd.strip() else found
 
 
 def _folder_names(repo: str) -> Callable[[str], list[str]]:
@@ -844,7 +846,15 @@ def _install_command(c) -> str:
     typed = c.agents.install_cmd.strip()
     if typed:
         return "" if typed == find_tests.OFF else typed
-    return _found(c, lambda names, read: find_tests.install(names))
+    return _found(c, find_tests.install)
+
+
+def _usd(given, before: float) -> float:
+    """A spending cap a person typed: from 0 (no cap) to 10 dollars; anything unreadable keeps what was there."""
+    try:
+        return round(max(0.0, min(10.0, float(given))), 2)
+    except (TypeError, ValueError):
+        return before
 
 
 def _limits(c) -> Limits:
@@ -930,6 +940,9 @@ class _NotesOnDisk:
     def all(self, repo: str) -> list[dict]:
         return self._do(lambda n: n.all(repo))
 
+    def adopt(self, repo: str) -> int:
+        return self._do(lambda n: n.adopt(repo))
+
     def delete(self, repo: str, app: str) -> bool:
         return self._do(lambda n: n.delete(repo, app))
 
@@ -990,6 +1003,7 @@ class Container:
         self._checks_seen: dict[tuple, tuple[float, list]] = {}
         self._scout_desk: ScoutDesk | None = None
         self._scout_run: Scout | None = None
+        self._scout_run_repo = ""
         self._resolution: ResolutionService | None = None
         self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
         self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
@@ -1257,11 +1271,12 @@ class Container:
 
     def scout_desk(self) -> ScoutDesk:
         """The scout and what drives it, one for the process: a run for a repo at a time, with its progress and last results."""
+        scout = self._scout()  # first: a newly linked repo replaces the scout, and the desk with it
         if self._scout_desk is None:
             self._scout_desk = ScoutDesk(
-                scout=self._scout(), apps=self.scout_apps, spawn=lambda work: self._spawn_scout(work), raise_notice=self._notice_log.raise_notice,
+                scout=scout, apps=self.scout_apps, spawn=lambda work: self._spawn_scout(work), raise_notice=self._notice_log.raise_notice,
                 has_raised=self._notice_log.has_raised, set_file=self._set_worktree_file,
-                enabled=lambda: bool(self.config().repos))
+                enabled=lambda: bool(self.config().repos), attach_on=lambda: bool(self.config().agents.scout_on_attach))
         return self._scout_desk
 
     def _spawn_scout(self, work) -> None:
@@ -1329,9 +1344,19 @@ class Container:
         return [{"name": c.repos[0].name, "root": ""}] if raw else []
 
     def _scout(self) -> Scout:
+        repo = self._scout_repo()
+        if self._scout_run is not None and self._scout_run_repo != repo and not self._scout_run.busy:
+            self._scout_run = self._scout_desk = None  # built for another repo, or before one was linked
         if self._scout_run is None:
+            notes = _NotesOnDisk(self.db_path)
+            if repo and Path(self.db_path).exists():
+                try:
+                    notes.adopt(repo)
+                except sqlite3.OperationalError:
+                    pass  # no notes table yet
+            self._scout_run_repo = repo
             self._scout_run = Scout(
-                notes=_NotesOnDisk(self.db_path), env=self._scout_env(), repo=self._scout_repo(), clock=self.clock,
+                notes=notes, env=self._scout_env(), repo=repo, clock=self.clock,
                 attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
                 carried=lambda: dict(self.config().agents.worktree_files or {}),
                 profile_ok=lambda app: next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app), ""),
@@ -1401,17 +1426,19 @@ class Container:
             attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
             brief=lambda app: self._scout().brief(app), tools=tools,
             carried=lambda: dict(self.config().agents.worktree_files or {}),
-            on=lambda: bool(self.config().agents.scout_agent))
+            on=lambda: bool(self.config().agents.scout_agent), max_cost=lambda: float(self.config().agents.scout_max_usd or 0))
 
-    def set_scout_settings(self, attempts, model: str, agent: bool) -> None:
+    def set_scout_settings(self, attempts, model: str, agent: bool, on_attach: bool = True, max_usd=None) -> None:
         c = self.config()
         c.agents = replace(c.agents, scout_attempts=scout_rules.attempts(attempts), scout_agent=bool(agent),
-                           scout_model=model[:80] or c.agents.scout_model)
+                           scout_model=model[:80] or c.agents.scout_model, scout_on_attach=bool(on_attach),
+                           scout_max_usd=_usd(max_usd, c.agents.scout_max_usd))
         self.save_config(c)
 
     def scout_settings(self) -> dict:
         a = self.config().agents
-        return {"attempts": scout_rules.attempts(a.scout_attempts), "model": a.scout_model, "agent": bool(a.scout_agent)}
+        return {"attempts": scout_rules.attempts(a.scout_attempts), "model": a.scout_model, "agent": bool(a.scout_agent),
+                "on_attach": bool(a.scout_on_attach), "max_usd": a.scout_max_usd}
 
     def runtime_view(self) -> dict:
         """For the Apps page: apps an earlier run left running, who holds the fixed ports and who waits, and the rule for
@@ -1870,9 +1897,24 @@ class Container:
         missing = tuple(r.name for r in c.repos if not os.path.isdir(os.path.expanduser(r.path)))
         found_test = bool(_found_test_command(c))
         needs = candidates = False
+        problem = ""
         if c.repos and not missing:
             needs, candidates = bool(self.apps_unset()), bool(self.app_choices()["candidates"])
-        return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates)
+            if not needs:
+                problem = self._app_problem()
+        return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates,
+                                 app_problem=problem)
+
+    def _app_problem(self) -> str:
+        """What stops a saved or found app from starting on this machine, by the prerequisite checks (remembered for half a
+        minute), or "" when nothing does. A row that could not be checked is not a problem."""
+        try:
+            apps = self.apps_view()["apps"]
+        except Exception:
+            return ""
+        missing = [f"{a['name']}: {r['label']} is not met" for a in apps for r in a.get("checks", [])
+                   if r["state"] != app_prereqs.MET and not r.get("unknown") and r.get("kind") not in ("seed", "migrate", "build")]
+        return "; ".join(missing[:3])
 
     def _check_machine(self) -> CheckResult:
         access = self.claude_access()
@@ -2028,6 +2070,8 @@ class Container:
             out = []
             for name, cmd in (("test", c.agents.test_cmd), ("install", c.agents.install_cmd)):
                 word = (cmd or "").split()[:1]
+                if word and word[0].startswith(".venv/"):
+                    continue  # made in each checkout by the install step, so it is not looked for from here
                 if word and cmd.strip() not in setup_steps.UNSET_TEST_COMMANDS and not shutil.which(word[0]):
                     out.append(F("commands", "command_missing", f"The {name} command starts with `{word[0]}`, which is not on this machine."))
             return out
@@ -2219,7 +2263,7 @@ class Container:
         typed = "" if a.test_cmd.strip() in find_tests.UNSET else a.test_cmd
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
                 "build_cmd": "\n".join(build_commands(a.build_cmd)),
-                "install_found": _found(c, lambda names, read: find_tests.install(names)),
+                "install_found": _found(c, find_tests.install),
                 "app_found": "" if _unset_apps(c) else _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
     def set_intake(self, enabled: bool) -> None:

@@ -184,12 +184,20 @@ class Scout:
         if note["outcome"] == "runs":  # it runs now: what stopped an earlier run is history, not a to-do
             note["asks"] = []
         self._notes.put(self._repo, name, note)
-        if outcome != "runs" and self._advise is not None:
+        # a run nobody asked for (attach, upgrade, stale note) asks a model only when the rules could not tell what is wrong;
+        # when a start failed or the person asked, it is asked whenever the app still does not run
+        ask = note["outcome"] != "runs" and (note["outcome"] == "unresolved" or trigger in (FAILED, MANUAL))
+        if ask and self._advise is not None:
+            used = None
+            self.progress[name] = f"Scout is asking a model about {name}: the app does not run yet"
             try:
-                self._advise({"app": app, "trigger": trigger})
+                used = self._advise({"app": app, "trigger": trigger})
             except Exception:
                 pass  # an agent that could not run leaves the note as the rules wrote it
             note = self.note(name) or note
+            if used:
+                note = {**note, "model_used": used}
+                self._notes.put(self._repo, name, note)
         return {"app": name, "trigger": trigger, "outcome": note["outcome"], "note": note, "tried": note["tried"],
                 "asks": note["asks"], "summary": rules.summary(note)}
 

@@ -83,6 +83,10 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         message, failed, confirm = SetupSave.run(container, known(step), form, form.get("confirm") == "yes")
         if failed or confirm:
             return render(request, SetupViewModel.load(container, step, message, failed, confirm=confirm))
+        if step == "jira":  # the board is read before the page moves on: Next is the person's, once they have seen the result
+            result = service().check("jira")
+            shown = {"ok": result.ok, "message": result.message, "lines": list(result.lines)}
+            return render(request, SetupViewModel.load(container, step, message, result=shown))
         service().confirm(step) if step in ("machine", "commands", "automation") else None
         return _to(_next(step), message)
 

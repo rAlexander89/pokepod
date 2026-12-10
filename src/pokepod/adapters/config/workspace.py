@@ -51,11 +51,10 @@ def default_path() -> Path:
 
 def load(path: Path) -> Config:
     """The config in the file, or a new one when there is no file. The plugins that ship with pokepod are on unless the
-    file says `enabled: false` for them. A new one starts on autopilot between the person's decisions; a file keeps what
-    it says, and one that says nothing stays manual, so updating pokepod never starts agents by itself."""
+    file says `enabled: false` for them. A new one is manual: nothing starts by itself until the person chooses it (setup
+    step 7 says exactly that). A file keeps what it says, so updating pokepod never changes how automatic an install is."""
     if not path.exists():
         cfg = Config()
-        cfg.set_automation("autopilot")
     else:
         try:
             cfg = Config.from_dict(json.loads(path.read_text()))

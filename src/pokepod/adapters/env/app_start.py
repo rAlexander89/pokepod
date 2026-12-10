@@ -8,10 +8,12 @@ the last lines it printed, and whether it looked like it was asking something.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod.adapters.env import leftovers
+from pokepod.domain.execution import run_env
 from pokepod.domain.shared import start_error
 from pokepod.domain.execution.app_failure import AppStartFailure
 
@@ -36,7 +39,7 @@ StartFailure = AppStartFailure  # defined in the domain so the application layer
 
 def environment(base: dict | None = None, port: int | None = None) -> dict:
     """The environment a start command runs in: not a terminal, so tools that ask questions fail instead of waiting."""
-    env = dict(os.environ if base is None else base)
+    env = run_env.without_pokepod(os.environ if base is None else base)
     env.update({"CI": "1", "TERM": "dumb", "NO_COLOR": "1", "FORCE_COLOR": "0", "NONINTERACTIVE": "1",
                 "DEBIAN_FRONTEND": "noninteractive", "ASTRO_TELEMETRY_DISABLED": "1", "NEXT_TELEMETRY_DISABLED": "1",
                 "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_AUTO_PIN": "0"})
@@ -67,13 +70,34 @@ def under_wanted_node(command: str, cwd, root: str = "") -> str:
         return command
 
 
+_BARE_PYTHON = re.compile(r"(^|&&\s*)python3?(?=\s)")
+
+
+def in_venv(command: str, cwd) -> str:
+    """A bare `python`/`python3` command run with the checkout's own virtualenv when it has one: the install put the
+    project's packages there, so the system Python would not find them."""
+    if (Path(cwd) / ".venv" / "bin" / "python").exists():
+        return _BARE_PYTHON.sub(lambda m: m.group(1) + ".venv/bin/python", command, count=1)
+    return command
+
+
+def keep_to_itself(env: dict, cwd) -> dict:
+    """When the app under test is Pokepod itself, its data goes to a throwaway folder for this checkout. Without this it
+    would open the default install, which is the one the person is running."""
+    if not (Path(cwd) / "src" / "pokepod" / "entrypoints").is_dir():
+        return env
+    name = hashlib.sha256(str(Path(cwd).resolve()).encode()).hexdigest()[:12]
+    return {**env, "POKEPOD_HOME": str(Path(tempfile.gettempdir()) / "pokepod-under-test" / name)}
+
+
 def spawn(command: str, *, cwd: Path, env: dict, log_fd: int, track: str = "session", key: str = "",
           root: str = "") -> subprocess.Popen:
     """`launch` for a command string. A program that cannot be started, or a command whose quotes do not close, is a start
     failure with the command in it, not a bare OSError the caller never expected. A Node app runs under the version the repo
     asks for when a version manager has it (`node_runner`); `root` is the app's folder."""
     try:
-        return launch(argv(under_wanted_node(command, cwd, root)), cwd=cwd, env=env, log_fd=log_fd, track=track, key=key)
+        return launch(argv(under_wanted_node(in_venv(command, cwd), cwd, root)), cwd=cwd, env=keep_to_itself(env, cwd),
+                      log_fd=log_fd, track=track, key=key)
     except (OSError, ValueError) as e:
         reason = (f"`{str(e).split(chr(39))[1]}` is not installed or not on PATH" if isinstance(e, FileNotFoundError)
                   and len(str(e).split(chr(39))) > 1 else str(e))

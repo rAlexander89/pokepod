@@ -27,6 +27,7 @@ from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rule
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
+from pokepod.domain.execution import run_env
 from pokepod.domain.execution import login_form, sign_in
 from pokepod.domain.execution.app_failure import AppLoginMissing, AppSessionNeeded, AppStartFailure
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
@@ -183,8 +184,8 @@ class WorktreeToolbox:
         output = ""
         for command in self._build_cmd:
             try:
-                proc = subprocess.run(app_start.argv(command), cwd=self._worktree, capture_output=True, text=True,
-                                      timeout=900, check=False)
+                proc = subprocess.run(app_start.argv(app_start.in_venv(command, self._worktree)), cwd=self._worktree, capture_output=True,
+                                      text=True, timeout=900, check=False, env=run_env.without_pokepod(os.environ))
                 code, output = proc.returncode, (proc.stdout + proc.stderr)[-4000:]
             except (OSError, ValueError, subprocess.TimeoutExpired) as e:
                 code, output = 1, str(e)[-4000:]
@@ -199,8 +200,9 @@ class WorktreeToolbox:
             deps.ensure(self._worktree, self._install_cmd)
         except deps.InstallFailed as e:
             return {"exit_code": 1, "output_tail": str(e)[-4000:]}
-        proc = subprocess.run(app_start.argv(self._test_cmd), cwd=self._worktree, capture_output=True, text=True,
-                              timeout=900, check=False)
+        proc = subprocess.run(app_start.argv(app_start.in_venv(self._test_cmd, self._worktree)), cwd=self._worktree, capture_output=True,
+                              text=True, timeout=900, check=False,
+                              env=app_start.keep_to_itself(run_env.without_pokepod(os.environ), self._worktree))
         return {"exit_code": proc.returncode, "output_tail": (proc.stdout + proc.stderr)[-4000:]}
 
     def commit(self, message: str) -> str:

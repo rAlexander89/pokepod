@@ -19,16 +19,17 @@ STALE_KEY = "scout_stale"
 class ScoutDesk:
     def __init__(self, *, scout: Scout, apps: Callable[[], list[dict]], spawn: Callable[[Callable[[], None]], None],
                  raise_notice: Callable[..., None], has_raised: Callable[[str], bool], set_file: Callable[[str, str], None],
-                 enabled: Callable[[], bool] = lambda: True):
+                 enabled: Callable[[], bool] = lambda: True, attach_on: Callable[[], bool] = lambda: True):
         self._scout, self._apps, self._spawn = scout, apps, spawn
         self._raise, self._has_raised, self._set_file, self._enabled = raise_notice, has_raised, set_file, enabled
+        self._attach_on = attach_on
         self.last: dict[str, dict] = {}  # app -> the result of its last run, for the page
 
     # --- starting -------------------------------------------------------------------------------------------------
 
     def start(self, name: str | None = None, trigger: str = MANUAL, notify: bool = False) -> bool:
         """Run the scout for one app, or for each app, in the background. False when nothing was started."""
-        if not self._enabled() or self._scout.busy:
+        if not self._enabled() or self._scout.busy or (trigger == ATTACH and not self._attach_on()):
             return False
         todo = [a for a in self._apps() if name in (None, a["name"])]
         if not todo:
@@ -55,7 +56,7 @@ class ScoutDesk:
     def after_upgrade(self) -> bool:
         """Once for each saved app (and the repo's own, when none is saved) that has no note yet, in the background, with one
         notice when they are done. Nothing is changed without a confirm."""
-        if self._has_raised(NOTICE_KEY) or not self._enabled():
+        if self._has_raised(NOTICE_KEY) or not self._enabled() or not self._attach_on():  # off: nothing runs by itself
             return False
         fresh = [a for a in self._apps() if self._scout.note(a["name"]) is None]
         if not fresh or self._scout.busy:

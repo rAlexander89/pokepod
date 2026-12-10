@@ -4,11 +4,16 @@ agent does there reaches a ticket's branch or the main checkout, and it is remov
 from __future__ import annotations
 
 import contextlib
+import os
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 from typing import Iterator
+
+from pokepod.adapters.env import app_start
+from pokepod.adapters.runner import deps
+from pokepod.domain.execution import run_env
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -61,8 +66,11 @@ class ScratchTrees:
 def run_tests(argv: list[str], tree: Path, timeout: float = 900) -> bool:
     """Whether the test command passes in the tree. A command that cannot start or runs too long counts as a failure."""
     try:
-        return subprocess.run(argv, cwd=tree, capture_output=True, timeout=timeout).returncode == 0
-    except (subprocess.TimeoutExpired, OSError):
+        if argv and argv[0].startswith(".venv/"):  # a pip project: the checkout needs its own virtualenv first
+            deps.ensure(tree)
+        return subprocess.run(argv, cwd=tree, capture_output=True, timeout=timeout,
+                              env=app_start.keep_to_itself(run_env.without_pokepod(os.environ), tree)).returncode == 0
+    except (subprocess.TimeoutExpired, OSError, deps.InstallFailed):
         return False
 
 

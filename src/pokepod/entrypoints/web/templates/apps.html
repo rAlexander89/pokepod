@@ -128,6 +128,7 @@
     {% if a.stale %}{{ chip('stale', state='warn') }}{% endif %}
     <form method="post" action="/settings/apps/scout" style="margin:0 0 0 auto"><input type="hidden" name="name" value="{{ a.name }}"><button>{{ 'Run the scout again' if a.note else 'Run the scout' }}</button></form></div>
   {% if a.running %}<p role="status" style="margin:0">{{ a.progress }}</p>{% endif %}
+  {% if a.note and a.note.model_used %}<p class="muted" style="margin:0;font-size:12px">The last run asked {{ a.note.model_used.model }}: {{ '{:,}'.format(a.note.model_used.input) }} tokens in ({{ '{:,}'.format(a.note.model_used.cached) }} from cache), {{ '{:,}'.format(a.note.model_used.output) }} out.</p>{% endif %}
   {% if a.stale %}<p class="muted" style="margin:0;font-size:12px">How to run this changed in the repo (its README, scripts, compose file or env example) since this note was written.</p>{% endif %}
   {% if a.note and a.note.written_at %}
     {% if a.note.command %}<p style="margin:0">Runs with <code>{{ a.note.command }}</code>{% if a.note.source %} <span class="muted">from {{ a.note.source }}</span>{% endif %}</p>{% endif %}
@@ -153,7 +154,9 @@
 <form method="post" action="/settings/apps/scout/settings" class="row" style="gap:10px;flex-wrap:wrap;align-items:end;margin-top:6px">
   <label>Tries in one run<br><input name="attempts" type="number" min="1" max="20" value="{{ scout_settings.attempts }}" style="width:80px"></label>
   <label>Model<br><input name="model" value="{{ scout_settings.model }}" style="width:200px"></label>
-  <label><input type="checkbox" name="agent" value="yes" {% if scout_settings.agent %}checked{% endif %}> An agent helps when the rules did not get the app running</label>
+  <label><input type="checkbox" name="on_attach" value="yes" {% if scout_settings.on_attach %}checked{% endif %}> Look at the apps by itself when a repo or app is linked</label>
+  <label><input type="checkbox" name="agent" value="yes" {% if scout_settings.agent %}checked{% endif %}> A model helps when the rules cannot tell what is wrong</label>
+  <label>Most one model run may spend (USD, 0 for no cap)<br><input name="max_usd" type="number" min="0" max="10" step="0.05" value="{{ scout_settings.max_usd }}" style="width:90px"></label>
   <button>Save</button></form></details>
 </section>
 {% endif %}

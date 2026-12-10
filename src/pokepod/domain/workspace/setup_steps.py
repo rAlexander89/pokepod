@@ -62,6 +62,7 @@ class Facts:
     test_found: bool = False  # a test command can be found in the repo
     apps_to_set_up: bool = False  # the repo holds several apps and none is saved (#100): QA opens none until then
     app_candidates: bool = False  # the repo has an app the finder recognises
+    app_problem: str = ""  # a found or saved app cannot start yet: what is missing
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ def _repos(cfg: Config, facts: Facts) -> tuple[str, str]:
 
 def _chosen_by_default(cfg: Config) -> bool:
     """An install that predates setup, or was already in use: what it has was its own, so valid values count as chosen.
-    A new install starts on autopilot with the bundled plugins on, which nobody chose, so there the person must confirm."""
+    A new install starts with the bundled plugins on, which nobody chose, so there the person must confirm."""
     return not cfg.setup.started and not is_new(cfg)
 
 
@@ -104,6 +105,8 @@ def _computed(step_id: str, cfg: Config, facts: Facts) -> tuple[str, str]:
         if facts.apps_to_set_up:  # several apps and none saved: "not now" leaves it skipped, never done (#100)
             return (SKIPPED, "") if a.apps_skipped else (NOT_STARTED, "")
         saved = bool(a.apps) or bool(a.app_cmd.strip()) or bool(a.app_url.strip())
+        if facts.app_problem and a.app_cmd.strip() != "none":
+            return ATTENTION, facts.app_problem
         return (DONE, "") if saved or facts.app_candidates else (NOT_STARTED, "")
     if step_id == "agent_commands":
         return (DONE, "") if a.commands or "agent_commands" in s.confirmed else (NOT_STARTED, "")

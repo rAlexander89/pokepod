@@ -28,7 +28,7 @@ class PluginAgentRunner:
             raise ProviderNotAllowed(self._not_enabled)
         plugin_request = api.AgentRunRequest(
             agent=request.role, prompt=request.prompt, system_prompt=request.system_prompt, model=request.model,
-            tools=tuple(request.tools), skills=tuple(request.skills), workdir=str(request.worktree), run_dir=str(request.run_dir), timeout_seconds=request.timeout,
+            tools=tuple(request.tools), skills=tuple(request.skills), workdir=str(request.worktree), run_dir=str(request.run_dir), timeout_seconds=request.timeout, max_cost_usd=request.max_cost_usd,
             env={**(self._host_env() if self._host_env else {}), **request.gateway_env})  # the run's own scope wins
         try:
             result = self._runner.run(plugin_request)

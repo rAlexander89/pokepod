@@ -143,6 +143,21 @@ class SqliteAppNotes:
                            (repo, app, int(note.get("written_at") or 0), json.dumps(note, sort_keys=True)))
         self._conn.commit()
 
+    def adopt(self, repo: str) -> int:
+        """Notes written before a repo was linked sit under an empty repo name. Move each to `repo`, keeping the newer one
+        where both exist, so one app has one note. Returns how many were moved or dropped."""
+        if not repo:
+            return 0
+        rows = self._conn.execute("select app, at, body from app_notes where repo = ''").fetchall()
+        for r in rows:
+            have = self._conn.execute("select at from app_notes where repo = ? and app = ?", (repo, r["app"])).fetchone()
+            if have is None or r["at"] > have["at"]:
+                self._conn.execute("insert into app_notes (repo, app, at, body) values (?, ?, ?, ?) on conflict (repo, app) "
+                                   "do update set at = excluded.at, body = excluded.body", (repo, r["app"], r["at"], r["body"]))
+        self._conn.execute("delete from app_notes where repo = ''")
+        self._conn.commit()
+        return len(rows)
+
     def all(self, repo: str) -> list[dict]:
         return [json.loads(r["body"]) for r in self._conn.execute("select body from app_notes where repo = ? order by app", (repo,))]
 

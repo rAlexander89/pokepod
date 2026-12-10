@@ -48,6 +48,10 @@
   </form>
 </div>
 
+{% if tickets and not active_sprint %}
+<p id="needs-sprint" class="panel" style="margin:0 0 14px"><b>Agents work only on tickets in an active sprint.</b> This board has none, so nothing here will be picked up. Start a sprint in Jira, add a ticket to it, then press Sync from Jira.</p>
+{% endif %}
+
 {% if sent %}
 <p class="muted" id="sent-note" style="margin:0 0 14px">Sent to Jira. This page refreshes in a few seconds once Jira is read back.</p>
 <script>setTimeout(function () { window.location.replace("/board/backlog"); }, 10000);</script>

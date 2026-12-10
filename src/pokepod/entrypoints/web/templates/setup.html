@@ -72,7 +72,7 @@
     {% elif step.id == 'jira' %}
       <p>{% if data.boards %}Linked: {% for b in data.boards %}<b>{{ b.label or b.ref }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}No board is linked yet.{% endif %}</p>
       <p class="muted">Pokepod reads Jira through the Atlassian MCP in your Claude session. In Claude Code, connect the Atlassian (Jira) MCP and sign in, then link the board here.</p>
-      <form method="post" action="/setup/jira/save">{{ field('Jira board id or address', 'ref', '', '', '12') }}{{ field('Label', 'label', '', '(optional)') }}<button class="primary">Save the board</button></form>
+      <form method="post" action="/setup/jira/save">{{ field('Jira board id or address', 'ref', '', '', '12') }}{{ field('Label', 'label', '', '(optional)') }}<button class="primary">Save and test the board</button> <span class="muted" style="font-size:12px">Reading it takes about half a minute.</span></form>
     {% elif step.id == 'repos' %}
       <form method="post" action="/setup/repos/save">
       {% for r in data.repos %}
@@ -86,6 +86,7 @@
           {{ field('Where it pushes', 'new_remote', '', '(org/repo, optional)') }}{{ field('Host', 'new_host', '', '(GitLab only)') }}
         </fieldset>
         <button class="primary">Save</button> <span class="muted" style="font-size:12px">A repo is never saved with no source control, and never silently "local".</span>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">After linking, the environment scout starts each app in a scratch checkout to learn how it runs. It asks a small model only when that cannot tell what is wrong, with a spending cap. Turn this off in <a href="/settings/apps#scout">Apps, scout settings</a>.</p>
       </form>
     {% elif step.id == 'commands' %}
       <form method="post" action="/setup/commands/save">
@@ -94,16 +95,17 @@
         {{ field('Build commands', 'build_cmd', data.build_cmd, '(one per line, optional)', 'pnpm build', true) }}
         <button class="primary">Save</button> <span class="muted" style="font-size:12px">An empty box leaves a command as it is. Clear one in Settings.</span>
       </form>
+      {% if '.venv' in (data.install_cmd or data.install_found) %}<p class="muted" style="font-size:13px;margin:8px 0 0">This is a Python project, so each ticket checkout gets its own virtualenv in <code>.venv</code>. The install, the tests and the app run with it.</p>{% endif %}
       {% if data.found and not data.test_cmd %}<form method="post" action="/setup/commands/confirm" style="margin-top:10px"><button>Use <code>{{ data.found }}</code>, found in my repo</button></form>{% endif %}
     {% elif step.id == 'apps' %}
-      {% if data.apps %}<p>Saved apps: {% for a in data.apps %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+      {% if data.apps %}<p>{{ 'Saved apps' if data.saved else 'Found in your repo, not saved' }}: {% for a in data.apps %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
       {% for a in data.apps %}{% if a.run or a.checks or a.broken %}<div><b>{{ a.name }}</b> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks, '/setup/apps') }}</div>{% endif %}{% endfor %}
       {% elif data.app_cmd %}<p>App command: <code>{{ data.app_cmd }}</code></p>{% endif %}
       {% for a in data.found_apps %}<div style="margin:6px 0"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks, '/setup/apps') }}</div>{% endfor %}
       {% if data.review %}<p class="error">The repo's own instructions name a different command than a saved one for {{ data.review|map(attribute='app')|join(', ') }}. <a href="/settings/apps#review">Review</a></p>{% endif %}
       {% if data.needs_setup %}<p class="error">This repo holds several apps and none is set up, so QA could open the wrong one.</p>{% endif %}
       {% if data.scout %}<div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><b>The environment scout</b> <span class="muted" style="font-size:12px">tries each app in a scratch checkout and writes down how it is run</span>
-        {% for s in data.scout %}<div style="margin:6px 0">{% if s.running %}{{ chip('looking', state='warn') }} {{ s.progress }}{% elif s.note %}{{ chip({'runs': 'runs', 'needs_person': 'needs you', 'unresolved': 'not running'}[s.note.outcome], state={'runs': 'good', 'needs_person': 'warn', 'unresolved': 'bad'}[s.note.outcome]) }} {{ s.summary }}{% if s.stale %} {{ chip('stale', state='warn') }}{% endif %}{% else %}{{ chip('not looked at yet', state='neutral') }} <b>{{ s.name }}</b>{% endif %}
+        {% for s in data.scout %}{% if s.note and s.note.model_used %}<div class="muted" style="font-size:12px">{{ s.name }}: the model run used {{ '{:,}'.format(s.note.model_used.input) }} tokens in, {{ '{:,}'.format(s.note.model_used.output) }} out.</div>{% endif %}<div style="margin:6px 0">{% if s.running %}{{ chip('looking', state='warn') }} {{ s.progress }}{% elif s.note %}{{ chip({'runs': 'runs', 'needs_person': 'needs you', 'unresolved': 'not running'}[s.note.outcome], state={'runs': 'good', 'needs_person': 'warn', 'unresolved': 'bad'}[s.note.outcome]) }} {{ s.summary }}{% if s.stale %} {{ chip('stale', state='warn') }}{% endif %}{% else %}{{ chip('not looked at yet', state='neutral') }} <b>{{ s.name }}</b>{% endif %}
           {% for ask in s.asks %}<div class="muted" style="font-size:12px;margin-left:12px">{{ ask }}</div>{% endfor %}</div>{% endfor %}
         <form method="post" action="/settings/apps/scout" style="margin:6px 0 0"><button>Run the scout</button> <a href="/settings/apps#scout">Open the notes and decide about files</a></form></div>{% endif %}
       <p class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="/settings/apps">Open Apps: discover, try and save</a>

@@ -20,7 +20,7 @@
     <td>{{ s.done }} of {{ s.total }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="3" class="muted">No sprints yet. Sync from Jira.</td></tr>
+  <tr><td colspan="3" class="muted">No sprints yet. Agents work only on tickets in an active sprint: start one in Jira, then press Sync from Jira.</td></tr>
   {% endfor %}
   </tbody>
 </table>
