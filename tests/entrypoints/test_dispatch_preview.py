@@ -24,11 +24,11 @@ def ready(tmp_path):
     return container, client
 
 
-def test_the_ticket_shows_what_dispatch_will_send_above_everything_else(tmp_path):
+def test_the_ticket_shows_what_dispatch_will_send_right_under_its_title(tmp_path):
     _, client = ready(tmp_path)
     page = client.get("/sprints/ticket/ABC-1").text
-    preview = page.split('id="dispatch-preview"')[1].split('class="thero"')[0]
-    assert page.index('id="dispatch-preview"') < page.index('class="thero"')
+    preview = page.split('id="dispatch-preview"')[1].split('class="cols"')[0]
+    assert page.index('class="thero"') < page.index('id="dispatch-preview"') < page.index('class="cols"')
     for text in ("acme/app", "pp-ABC-1", "ABC-1: Add search", "Passed internal review and QA.", "Generated with",
                  "app.txt", "View the diff", "View the proposed PR", "CI has to confirm"):
         assert text in preview, text

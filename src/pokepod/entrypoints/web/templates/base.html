@@ -433,6 +433,8 @@
         }
         if (window.ReplyBox) ReplyBox.save();
         wrap.innerHTML = next.innerHTML; wrap.dataset.sig = next.dataset.sig;
+        var top = document.getElementById('ticket-status'), now = page.getElementById('ticket-status');
+        if (top && now) top.className = now.className;  // the layout of a flagged ticket comes with it
         if (window.ReplyBox) ReplyBox.init();
         if (next.querySelector('#needs-you')) Ping.play();  // it now asks something (clearing it is silent)
         document.dispatchEvent(new Event('htmx:afterSwap'));

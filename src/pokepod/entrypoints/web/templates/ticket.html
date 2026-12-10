@@ -3,7 +3,7 @@
 {% block content %}
 {% from "_macros.html" import preview, chip, priority %}
 {% from "_app_run.html" import run_facts %}
-<div id="ticket-status">
+<div id="ticket-status" class="{{ 'flagged' if ticket.flag_list else 'deciding' if plan or status.get('proposal') else '' }}">
 <style>
   .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
   .thero h1 { margin:0 0 10px; }
@@ -50,7 +50,53 @@
   .runs-sum { font-size:13px; margin:0 0 6px; }
   .cols > div { min-width:0; }
   .item { overflow-wrap:anywhere; }
-  @media (max-width:760px) { .cols { grid-template-columns:minmax(0,1fr); } }
+  .cols { grid-template-columns:minmax(0,7fr) minmax(0,5fr); gap:24px; margin-top:8px; }
+  .cols > div > :first-child, .cols > div > :first-child h2 { margin-top:16px; }
+  @media (max-width:1100px) { .cols { grid-template-columns:minmax(0,1fr); } }
+  .prose { max-width:none; overflow-wrap:anywhere; } .prose .full { white-space:pre-wrap; }
+  .h-note { font-weight:400; font-size:12px; }
+  .thero { padding:18px 22px; margin-bottom:12px; }
+  .thero h1 { margin:0 0 8px; text-wrap:balance; }
+  .thero .strip { margin:12px 0 0; }
+  .thero #routing { font-size:13px; }
+  .thero .freshness { margin:8px 0 0 !important; }
+  .thero #routing b { font-weight:600; }
+  .step.done::before { content:""; display:inline-block; width:4px; height:8px; margin:0 7px 1px 0; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  .flagged .step.failed::after { content:" \00b7  needs you"; }
+  /* the panel below says what is asked, so the status line does not say it a second time */
+  .flagged #ticket-live .statusline { background:none; border:0; padding:0 4px; font-size:13px; }
+  .flagged #ticket-live .sl-text, .flagged #ticket-live .sl-next, .flagged #ticket-live a[href="#needs-you"] { display:none; }
+  .flagged #ticket-live .statusline:not(:has(.sl-result, form, [title])), .deciding #ticket-live .statusline.you:not(:has(.sl-result, form, [title])) { display:none; }
+  .needs { background:var(--panel); border:2px solid var(--warn); border-radius:14px; box-shadow:var(--shadow); margin:0 0 14px; overflow:hidden; scroll-margin-top:12px; }
+  .needs.bad { border-color:var(--bad); }
+  .needs-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; padding:10px 20px; background:var(--warn-bg); font-size:13px; }
+  .needs.bad .needs-head { background:var(--bad-bg); }
+  .needs-flags { margin-left:auto; }
+  .needs-body.with-context { display:grid; grid-template-columns:minmax(0,7fr) minmax(0,4fr); }
+  .needs-main { padding:18px 20px 20px; min-width:0; overflow-wrap:anywhere; }
+  .needs-main p { margin:0 0 10px; max-width:70ch; }
+  .needs .flag-ask { font-size:19px; line-height:1.4; font-weight:600; text-wrap:balance; }
+  .needs .flag-ask b { display:block; font-size:13px; font-weight:400; color:var(--muted); margin-bottom:2px; }
+  .needs .flag-summary.lead { font-size:19px; line-height:1.4; font-weight:600; }
+  .needs form { margin:0; }
+  .needs .flag-options { margin:14px 0; }
+  .needs .flag-options button { font-weight:600; border-color:var(--accent-line); }
+  .needs textarea, .needs select { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  .needs textarea { width:100%; max-width:70ch; min-height:0; display:block; margin-bottom:8px; }
+  .needs .flag-detail { margin-top:10px; }
+  .needs .flag-options .column { max-width:70ch; }
+  .needs .hint, .hint { color:var(--muted); font-size:12px; font-weight:400; margin-top:6px; }
+  .needs-other { border-top:1px solid var(--line); margin-top:18px; padding-top:12px; }
+  .needs-other h3 { font-size:13px; margin:0 0 8px; }
+  .needs-other details { margin-top:10px; }
+  .needs-other summary { font-size:13px; color:var(--fg); }
+  .needs-other summary .hint { margin-left:6px; }
+  .other-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; } .other-row .hint { margin:0; }
+  .needs-context { border-left:1px solid var(--line); background:var(--bg); padding:16px 18px; min-width:0; }
+  .needs-context h3 { font-size:13px; margin:0 0 4px; }
+  .needs .raw { white-space:pre-wrap; max-height:240px; overflow:auto; margin:0; font-size:12px; }
+  .needs #prediction p { margin:8px 0; }
+  @media (max-width:1100px) { .needs-body.with-context { grid-template-columns:minmax(0,1fr); } .needs-context { border-left:0; border-top:1px solid var(--line); } }
 </style>
 
 {% if notice %}<div class="callout" style="border-color:var(--accent);background:var(--panel);margin:0 0 10px"{% if notice_transient %} data-transient{% endif %}>{{ notice }}</div>{% endif %}
@@ -59,10 +105,6 @@
 setTimeout(function () { var n = document.querySelector('[data-transient]'); if (n) n.remove(); }, 4000);
 history.replaceState(null, '', location.pathname);
 </script>{% endif %}
-<div id="ticket-live" data-key="{{ ticket.key }}">{% include "_ticket_live.html" %}</div>
-{% if status.get('proposal') %}{% with p = status.proposal %}{% include "_dispatch_preview.html" %}{% endwith %}
-{% elif rerun and not ticket.flag_list %}<div class="panel" id="rerun-qa" style="margin:0 0 14px">{% include "_rerun.html" %}</div>{% endif %}
-{% include "_freshness.html" %}
 <section class="thero">
 <div class="head">
   <div>
@@ -75,9 +117,9 @@ history.replaceState(null, '', location.pathname);
       {% if ticket.points is not none %}{{ chip(('%g'|format(ticket.points)) ~ ' pts', title='Story points in Jira') }}{% endif %}
       {% if model %}{{ chip('Model: ' ~ model, title='The model running now, or that ran last, or that would run next') }}{% endif %}
     </div>
-    <div class="muted mapline">Pokepod stage: {{ mapping.stage }}
+    {% if mapping.expected or mapping.differs %}<div class="muted mapline">Pokepod stage: {{ mapping.stage }}
       {% if mapping.expected %}&rarr; Jira status when sent: {{ mapping.expected }}{% else %}&rarr; no Jira status for this stage: nothing is sent{% endif %}
-      {% if mapping.differs %}{{ chip('Jira says ' ~ mapping.jira ~ ': they differ', state='warn') }}{% endif %}</div>
+      {% if mapping.differs %}{{ chip('Jira says ' ~ mapping.jira ~ ': they differ', state='warn') }}{% endif %}</div>{% endif %}
   </div>
 </div>
 
@@ -94,16 +136,25 @@ history.replaceState(null, '', location.pathname);
   {% if can_set_perf %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/perf-review" style="margin:0">
     <input type="hidden" name="needed" value="{{ 'no' if perf_needed else 'yes' }}"><button>{{ 'Skip it' if perf_needed else 'Require it' }}</button></form>{% endif %}
 </div>
+  {% include "_freshness.html" %}
 </section>
 
+<div id="ticket-live" data-key="{{ ticket.key }}">{% include "_ticket_live.html" %}</div>
 <div id="needs-wrap" data-sig="{{ needs_sig }}">
 {% if ticket.flag_list %}
-<section class="callout" id="needs-you" style="margin:0 0 14px;scroll-margin-top:12px">
+{% set asked = events|selectattr('kind', 'equalto', 'flag')|first %}
+<section class="needs{{ ' bad' if card and card.kind in ('stuck', 'unsafe') else '' }}" id="needs-you">
   {% set what = (flag_reason or '')|role_words %}
+  <div class="needs-head">
+    {% if card %}{{ chip(card.label, state='bad' if card.kind in ('stuck', 'unsafe') else 'warn') }}{% else %}<b>Needs you</b>{% endif %}
+    {% if asked %}<span>from {{ asked.actor|role_name }}, {{ asked.when }}</span>{% endif %}
+    <span class="needs-flags">{{ ticket.flag_list | join(', ') }}</span>
+  </div>
+  <div class="needs-body{{ ' with-context' if comments else '' }}">
+  <div class="needs-main">
   {% if card %}
-  <div class="flag-label">{{ chip(card.label, state='bad' if card.kind in ('stuck', 'unsafe') else 'warn') }} <span class="muted">{{ ticket.flag_list | join(', ') }}</span></div>
-  <div class="flag-summary" style="margin-top:6px;font-weight:600">{{ card.summary|role_words }}</div>
-  {% if card.ask %}<div class="flag-ask" style="margin-top:6px"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
+  <div class="flag-summary{{ '' if card.ask else ' lead' }}">{{ card.summary|role_words }}</div>
+  {% if card.ask %}<div class="flag-ask"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
   {% if card.prereq_ask and card.prereq_ask not in card.ask %}<div class="flag-ask" style="margin-top:6px"><b>Before the app can start:</b> {{ card.prereq_ask }}</div>{% endif %}
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
   {% for a in card.actions %}<div class="flag-action" style="margin-top:8px"><a class="btn primary" href="{{ a.href }}">{{ a.label }}</a>
@@ -174,27 +225,36 @@ history.replaceState(null, '', location.pathname);
   </div>
   {% endif %}
   {% else %}
-  <b>Needs you</b> · {{ ticket.flag_list | join(', ') }}
-  <div class="muted" style="margin-top:4px;font-size:12px">This flag has no summary: it is shown as it was written.</div>
-  <div style="margin-top:4px;font-weight:600">{{ what|headline }}</div>
-  {% if what|trim != what|headline %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ what }}</pre></details>{% endif %}
+  <div class="hint">This flag has no summary: it is shown as it was written.</div>
+  <p class="flag-summary lead">{{ what|headline }}</p>
+  {% if what|trim != what|headline %}<details><summary>Show full output</summary><pre class="raw">{{ what }}</pre></details>{% endif %}
   {% endif %}
-  {% if also_asked %}<div class="flag-also" style="margin-top:8px"><b>Also waiting for you</b> (your answer goes to all of them):
-    <ul style="margin:4px 0 0 18px">{% for q in also_asked %}<li>{{ q|role_words }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if also_asked %}<div class="flag-also"><b>Also waiting for you</b> (your answer goes to all of them):
+    <ul>{% for q in also_asked %}<li>{{ q|role_words }}</li>{% endfor %}</ul></div>{% endif %}
   {% for p in problems %}
-  <div style="margin-top:8px">
-    <div style="font-weight:600">{{ p.summary }}</div>
-    {% if p.full and p.full != p.summary %}<details style="margin-top:4px"><summary>Show full output</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ p.full }}</pre></details>{% endif %}
-    {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss" style="margin-top:6px"><button>Dismiss</button></form>{% endif %}
+  <div class="needs-problem">
+    <div><b>{{ p.summary }}</b></div>
+    {% if p.full and p.full != p.summary %}<details><summary>Show full output</summary><pre class="raw">{{ p.full }}</pre></details>{% endif %}
+    {% if p.notice %}<form method="post" action="/notices/{{ p.notice }}/dismiss"><button>Dismiss</button></form>{% endif %}
     {% if p.failed_run %}<a href="#live-output">See what the run did</a>{% endif %}
     {% if p.report %}<div style="margin-top:6px"><a href="{{ p.report }}">Report this as a Pokepod problem</a></div>{% endif %}
   </div>
   {% endfor %}
   {% if reply %}{% with r = reply %}{% include "_reply.html" %}{% endwith %}{% endif %}
   {% if ticket.stage == 'qa_approved' and what.startswith('PokeRun failed') %}
-  <div class="row" style="margin-top:8px"><form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/rerun-pokerun" style="margin:0"><button>Re-run PokeRun</button></form></div>
+  <div class="needs-other"><form method="post" action="/sprints/ticket/{{ ticket.key }}/flag/rerun-pokerun"><button>Re-run PokeRun</button></form></div>
   {% endif %}
-  {% if card and card.detail %}<details class="flag-detail" style="margin-top:8px"><summary>Detail</summary><pre style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0;font-size:12px">{{ card.detail }}</pre></details>{% endif %}
+  {% if card and card.detail %}<details class="flag-detail"><summary>Detail</summary><pre class="raw">{{ card.detail }}</pre></details>{% endif %}
+  </div>
+  {% if comments %}
+  <aside class="needs-context" aria-label="Latest comments">
+    <h3>Latest on this ticket</h3>
+    {% for c in comments[-3:]|reverse %}
+    <div class="item"><b>{{ c.author|role_name }}</b><div>{{ preview(c.body, 200) }}</div></div>
+    {% endfor %}
+  </aside>
+  {% endif %}
+  </div>
 </section>
 {% endif %}
 
@@ -214,11 +274,10 @@ history.replaceState(null, '', location.pathname);
 {% endif %}
 </div>
 
-{% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}
-
 {% if plan %}
-<section class="callout warn-callout" id="plan">
-  <b>Approve the plan</b> <span class="muted">Product and staff agree. Nothing is built until you approve it.</span>
+<section class="needs" id="plan">
+  <div class="needs-head"><b>Approve the plan</b> <span>Product and staff agree. Nothing is built until you approve it.</span></div>
+  <div class="needs-main">
   {% if plan.limitations %}
   <div class="callout" style="margin-top:10px"><b>The plan is incomplete.</b> An agent reported something it could not check:
     <ul style="margin:6px 0 0 18px">{% for role, text in plan.limitations %}<li>{{ chip(role|role_name) }} {{ text }}</li>{% endfor %}</ul></div>
@@ -229,7 +288,7 @@ history.replaceState(null, '', location.pathname);
   {% else %}<p class="muted">Neither product nor staff has written a plan on this ticket yet.</p>{% endfor %}
   {% if plan.acceptance %}<div style="margin-top:12px"><b>Acceptance criteria</b><div style="white-space:pre-wrap;margin-top:4px">{{ plan.acceptance }}</div></div>{% endif %}
   {% if prediction %}
-  <div class="panel" id="prediction" style="margin-top:14px">
+  <div class="needs-other" id="prediction">
     <b>Token prediction</b>
     {% if prediction.row %}{% with p = prediction.row %}{% include "_prediction.html" %}{% endwith %}
     {% else %}<p class="muted" style="margin:8px 0">No prediction yet. You can approve without one; dev then uses its usual model.</p>{% endif %}
@@ -248,8 +307,44 @@ history.replaceState(null, '', location.pathname);
     <textarea name="text" rows="3" required placeholder="What should change? Product and staff read this on their next run." style="width:100%;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)"></textarea>
     <button style="margin-top:8px">Request changes</button> <span class="submit-hint" data-submit-hint></span>
   </form>
+  </div>
 </section>
 {% endif %}
+{% if status.get('proposal') %}{% with p = status.proposal %}{% include "_dispatch_preview.html" %}{% endwith %}
+{% elif rerun and not ticket.flag_list %}<div class="panel" id="rerun-qa" style="margin:0 0 14px">{% include "_rerun.html" %}</div>{% endif %}
+{% if status.kind == 'running' %}{% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}{% endif %}
+{% if pokerun %}{% include "_pokerun.html" %}{% endif %}
+{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% elif apps_unset_list %}<p class="muted" id="apps-unset" style="margin:0 0 14px;font-size:13px">Apps are not set up for this repo ({{ apps_unset_list|map(attribute='name')|join(', ') }} found), so QA does not open one for this ticket: a guess could be the wrong app. <a href="/settings/apps#set-up">Set up your apps</a></p>{% elif app_choice and app_choice.skipped %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">QA did not open an app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Change this</a></p>{% elif app_choice and app_choice.app %}<p class="muted" id="app-chosen" style="margin:0 0 14px;font-size:13px">QA tests the <b>{{ app_choice.app }}</b> app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Apps</a></p>{% endif %}
+
+{% if not ticket.flag_list and reply %}
+<details style="margin-bottom:12px">
+  <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
+  {% with r = reply %}{% include "_reply.html" %}{% endwith %}
+</details>
+{% endif %}
+
+</div>
+
+<div class="cols">
+  <div>
+    {% if ticket.description %}
+    <h2 id="description">The ticket</h2>
+    <div class="panel prose">{{ preview(ticket.description, 600) }}</div>
+    {% endif %}
+    <h2 id="comments">Comments <span class="muted h-note">newest first</span></h2>
+    <div class="panel">
+      {% for c in comments|reverse %}
+      {% if loop.index == 7 %}<details><summary>{{ comments|length - 6 }} earlier comment{{ '' if comments|length - 6 == 1 else 's' }}</summary>{% endif %}
+      <div class="item">
+        <b>{{ c.author|role_name }}</b> {{ chip(c.source, c.source|lower, compact=true) }} <span class="meta">{{ c.origin }}</span>
+        {% if c.limits %}{{ chip('could not check something', state='warn', title=c.limits|join(' / ')) }}{% endif %}
+        <div>{{ preview(c.body) }}</div>
+        {% if c.limits %}<div class="meta" style="color:var(--warn)">{{ c.limits[0] }}</div>{% endif %}
+      </div>
+      {% if loop.last and loop.index > 6 %}</details>{% endif %}
+      {% else %}<div class="muted">None.</div>{% endfor %}
+    </div>
+
 {% if plan_view %}
 <section class="panel" id="plan-so-far" style="margin:0 0 14px">
   <b>Plan</b>
@@ -271,20 +366,7 @@ history.replaceState(null, '', location.pathname);
 </section>
 {% endif %}
 
-{% if pokerun %}{% include "_pokerun.html" %}{% endif %}
-{% if browser %}{% include "_browser_check.html" %}{% elif browser_off %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">Browser checks are off for this repo, so QA does not open the app for this ticket. <a href="/settings/app">Change this</a></p>{% elif apps_unset_list %}<p class="muted" id="apps-unset" style="margin:0 0 14px;font-size:13px">Apps are not set up for this repo ({{ apps_unset_list|map(attribute='name')|join(', ') }} found), so QA does not open one for this ticket: a guess could be the wrong app. <a href="/settings/apps#set-up">Set up your apps</a></p>{% elif app_choice and app_choice.skipped %}<p class="muted" id="browser-off" style="margin:0 0 14px;font-size:13px">QA did not open an app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Change this</a></p>{% elif app_choice and app_choice.app %}<p class="muted" id="app-chosen" style="margin:0 0 14px;font-size:13px">QA tests the <b>{{ app_choice.app }}</b> app for this ticket: {{ app_choice.reason }}. <a href="/settings/apps">Apps</a></p>{% endif %}
-
-{% if not ticket.flag_list and reply %}
-<details style="margin-bottom:12px">
-  <summary class="muted" style="cursor:pointer">Send this ticket back</summary>
-  {% with r = reply %}{% include "_reply.html" %}{% endwith %}
-</details>
-{% endif %}
-</div>
-
-<div class="cols">
-  <div>
-    {% if work %}{% include "_ticket_work.html" %}{% endif %}
+{% if work %}{% include "_ticket_work.html" %}{% endif %}
     <h2>Internal pull request {{ chip('Pokepod', 'pokepod', compact=true) }}</h2>
     <p class="muted" style="margin:0 0 6px;font-size:12px">The branch on this machine that Pokepod's own agents review. Nothing here is on GitHub.</p>
     <div hx-get="/sprints/ticket/{{ ticket.key }}/pr-card" hx-trigger="load" hx-swap="innerHTML">
@@ -295,6 +377,25 @@ history.replaceState(null, '', location.pathname);
     <p class="muted" style="margin:0 0 6px;font-size:12px">The real pull request on the org's repo, with its checks, review state and merge readiness.</p>
     <div hx-get="/sprints/ticket/{{ ticket.key }}/org-pr" hx-trigger="load" hx-swap="innerHTML">
       <div class="muted">Loading…</div>
+    </div>
+    {% endif %}
+
+{% if status.kind != 'running' %}{% if output %}{% include "_run_output.html" %}{% include "_run_output_assets.html" %}{% endif %}{% endif %}
+  </div>
+
+  <div class="side-col">
+    {% if failures %}
+    <h2 id="failures">Failures</h2>
+    <div class="panel">
+      {% for f in failures %}
+      <div class="item">
+        <div><b class="bad">{{ f.step }}</b> <span class="meta">{{ f.job }}</span></div>
+        {% for r in f.reasons %}<div class="meta">{{ r|role_words }}</div>{% endfor %}
+        {% if f.url %}<div><a href="{{ f.url }}" target="_blank">Open the job on GitHub</a></div>{% endif %}
+        {% if f.output %}<div class="meta"><code>{{ f.output }}</code></div>{% endif %}
+        {% if f.stderr %}<div class="meta"><code>{{ f.stderr }}</code></div>{% endif %}
+      </div>
+      {% endfor %}
     </div>
     {% endif %}
 
@@ -322,20 +423,6 @@ history.replaceState(null, '', location.pathname);
       </details>{% endif %}
     </div>
 
-    <h2>Comments</h2>
-    <div class="panel">
-      {% for c in comments %}
-      {% if loop.index == 7 %}<details><summary>{{ comments|length - 6 }} earlier comment{{ '' if comments|length - 6 == 1 else 's' }}</summary>{% endif %}
-      <div class="item">
-        <b>{{ c.author|role_name }}</b> {{ chip(c.source, c.source|lower, compact=true) }} <span class="meta">{{ c.origin }}</span>
-        {% if c.limits %}{{ chip('could not check something', state='warn', title=c.limits|join(' / ')) }}{% endif %}
-        <div>{{ preview(c.body) }}</div>
-        {% if c.limits %}<div class="meta" style="color:var(--warn)">{{ c.limits[0] }}</div>{% endif %}
-      </div>
-      {% if loop.last and loop.index > 6 %}</details>{% endif %}
-      {% else %}<div class="muted">None.</div>{% endfor %}
-    </div>
-
     {% if outbox_items %}
     {% set live_moves = outbox_items | rejectattr('status', 'equalto', 'superseded') | list %}
     {% set old_moves = outbox_items | selectattr('status', 'equalto', 'superseded') | list %}
@@ -349,24 +436,6 @@ history.replaceState(null, '', location.pathname);
       </details>{% endif %}
     </div>
     {% endif %}
-  </div>
-
-  <div>
-    {% if failures %}
-    <h2 id="failures">Failures</h2>
-    <div class="panel">
-      {% for f in failures %}
-      <div class="item">
-        <div><b class="bad">{{ f.step }}</b> <span class="meta">{{ f.job }}</span></div>
-        {% for r in f.reasons %}<div class="meta">{{ r|role_words }}</div>{% endfor %}
-        {% if f.url %}<div><a href="{{ f.url }}" target="_blank">Open the job on GitHub</a></div>{% endif %}
-        {% if f.output %}<div class="meta"><code>{{ f.output }}</code></div>{% endif %}
-        {% if f.stderr %}<div class="meta"><code>{{ f.stderr }}</code></div>{% endif %}
-      </div>
-      {% endfor %}
-    </div>
-    {% endif %}
-
     <div id="ticket-history">
     <h2>History</h2>
     <div class="row" style="gap:8px;margin:0 0 6px;font-size:12px">
@@ -377,23 +446,24 @@ history.replaceState(null, '', location.pathname);
       {% macro what(e) -%}
         {%- set v = (e.to_value or e.detail or '') -%}
         {%- if e.kind == 'stage' -%}{{ (e.from_value or '')|replace('_', ' ') }} → {{ (e.to_value or '')|replace('_', ' ') }}
-        {%- elif e.kind == 'comment' -%}{{ preview(e.body or e.detail) }}
+        {%- elif e.kind == 'comment' -%}{{ preview(e.body or e.detail, 80) }}
         {%- elif e.kind == 'flag' -%}{{ e.to_value }}{% if e.detail %}: {{ (e.detail|role_words)[:200] }}{% endif %}
         {%- elif e.kind == 'unflag' -%}{{ e.from_value }} cleared
+        {%- elif e.kind == 'pr_draft' -%}Title and description written
         {%- elif e.kind == 'approve' -%}Approved {{ v[:8] }}
         {%- elif e.kind == 'observe' and v.startswith('release:workflow:') -%}Release workflow: {{ v[17:] }}
         {%- elif e.kind == 'observe' and v == 'jira:done' -%}Jira marked it Done
         {%- else -%}{{ v|role_words }}{%- endif -%}
       {%- endmacro %}
-      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen','auto_start':'Automation','research_started':'Research','adopted':'Adopted','pokerun_plan':'PokeRun','pokerun_approved':'PokeRun','pokerun_result':'PokeRun','ppdev':'PokeRun','browser_check':'Browser check'} %}
-      {% for e in events[:8] %}
+      {% set kinds = {'stage':'Moved','comment':'Comment','approve':'Approved','flag':'Flagged','unflag':'Flag cleared','observe':'Seen','auto_start':'Automation','research_started':'Research','adopted':'Adopted','pr_draft':'Pull request text','pokerun_plan':'PokeRun','pokerun_approved':'PokeRun','pokerun_result':'PokeRun','ppdev':'PokeRun','browser_check':'Browser check'} %}
+      {% for e in events[:6] %}
       <div class="item">
         <div><b>{{ kinds.get(e.kind, e.kind) }}</b> {{ chip(e.source, e.source|lower, compact=true) }} <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span></div>
         <div class="{{ '' if e.kind in ('stage', 'flag') else 'meta' }}">{{ what(e) }}</div>
       </div>
       {% else %}<div class="muted">{{ history_note or 'No history.' }}{% if noise_count %} ({{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden.){% endif %}</div>{% endfor %}
-      {% if events|length > 8 %}<details><summary>{{ events|length - 8 }} older events</summary>
-        {% for e in events[8:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
+      {% if events|length > 6 %}<details><summary>{{ events|length - 6 }} older events</summary>
+        {% for e in events[6:] %}<div class="item"><b>{{ kinds.get(e.kind, e.kind) }}</b> <span class="meta">{{ e.actor|role_name }} · {{ e.when }}</span> <span class="meta">{{ what(e) }}</span></div>{% endfor %}
       </details>{% endif %}
       {% if noise_count %}<div class="meta" style="margin-top:8px">{{ noise_count }} sync update{{ '' if noise_count == 1 else 's' }} hidden</div>{% endif %}
     </div>

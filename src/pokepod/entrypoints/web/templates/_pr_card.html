@@ -2,7 +2,7 @@
 {% else %}<div class="panel"><div class="row between"><b>{{ branch }}</b>
 <span class="muted">{{ head[:10] }}</span></div>
 <div class="item">Changes: {{ summary }}</div>
-<div class="item">Approved at this commit: {{ approved }}</div>
+<div class="item">Approved at this commit: {{ approved|role_words }}</div>
 <div class="item">PokeRun: {{ pokerun }}</div>
 {% if stack %}<div class="item">Pull request: {{ stack }}</div>{% endif %}
 <div class="item">Last dev run: {{ last_run }}</div>
