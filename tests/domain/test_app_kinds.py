@@ -41,6 +41,26 @@ def test_a_flask_app_and_a_flask_app_factory():
         "python3 -m flask --app app:create_app run --host 127.0.0.1 --port {port}"]
 
 
+def test_an_asgi_app_factory_is_started_with_uvicorn_factory():
+    files = {"pyproject.toml": 'dependencies = ["fastapi", "uvicorn"]',
+             "app.py": "from fastapi import FastAPI\n\ndef create_app():\n    app = FastAPI()\n    return app\n"}
+    assert commands(files) == ["python3 -m uvicorn --factory app:create_app --host 127.0.0.1 --port {port}"]
+
+
+def test_an_app_in_a_src_layout_package_is_found_and_named_by_its_package_not_by_src():
+    files = {"pyproject.toml": 'dependencies = ["fastapi", "uvicorn"]',
+             "src/shop/entrypoints/web/app.py": "def create_app():\n    return FastAPI(title='shop')\n",
+             "src/shop/__init__.py": ""}
+    assert commands(files) == [
+        "python3 -m uvicorn --factory shop.entrypoints.web.app:create_app --host 127.0.0.1 --port {port}"]
+    assert commands({"pyproject.toml": "flask", "src/shop/app.py": "app = Flask(__name__)"}) == [
+        "python3 -m flask --app shop.app:app run --host 127.0.0.1 --port {port}"]
+
+
+def test_a_factory_in_a_file_that_makes_no_web_app_is_not_an_app():
+    assert commands({"pyproject.toml": "x", "src/shop/app.py": "def create_app():\n    return Settings()\n"}) == []
+
+
 def test_gunicorn_is_offered_for_a_flask_app_that_lists_it():
     found = commands({"requirements.txt": "flask\ngunicorn", "app.py": "app = Flask(__name__)"})
     assert found == ["python3 -m flask --app app:app run --host 127.0.0.1 --port {port}",

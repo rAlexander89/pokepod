@@ -113,3 +113,48 @@ def test_a_dev_saved_before_the_quoted_shape_gets_one_review_that_explains_the_p
     assert one["old"] == old["command"] and 'sst bind --stage dev "astro dev --port {port}' in one["new"]
     assert "inside the quoted command" in one["why"] and old["command"].endswith("127.0.0.1")
     assert app_review.review([{**old, "command": one["new"]}], found) == []  # the quoted shape needs no review
+
+
+def test_only_docs_that_are_about_running_the_project_are_read_from_a_docs_folder():
+    files = {"package.json": "{}", "README.md": "# App\n",
+             "docs/TODO.md": "Set POKEPOD_JIRA_WEBHOOK_TOKEN in the environment variables.",
+             "docs/app-run-catalog.md": "An AWS SSO login and Docker are needed. Run `aws sso login --profile x`.",
+             "docs/architecture.md": "The container holds the use cases.",
+             "docs/development.md": "Run `pnpm run dev` to start the app.",
+             "docs/Getting-Started.md": "Install the packages first."}
+    def read(p):
+        return files.get(p, "")
+
+    def listdir(d):
+        return sorted({p[len(d) + 1:].split("/")[0] for p in files if p.startswith(d + "/")})
+    paths = [p for p, _ in app_docs.gather("", read, listdir)]
+    assert sorted(paths) == sorted(["README.md", "docs/development.md", "docs/Getting-Started.md"])
+    facts = app_docs.scan(app_docs.gather("", read, listdir))
+    assert facts["aws"] is None and facts["docker"] is None and facts["variables"] == []
+
+
+def test_a_docs_file_name_is_judged_by_its_words_not_by_a_letter_run():
+    for yes in ("development.md", "local-setup.md", "Getting-Started.md", "install.md", "running_locally.md"):
+        assert app_docs.is_run_doc(yes), yes
+    for no in ("app-run-catalog.md", "architecture.md", "TODO.md", "plan.md", "outbox.md", "threat-model-run-command.md"):
+        assert not app_docs.is_run_doc(no), no
+
+
+def test_a_sentence_that_only_mentions_migrations_or_a_seed_is_not_a_step():
+    texts = [("README.md", "Migrations: can never leave it half-migrated.\nThe random seed is fixed for tests.\n"
+                           "Migrations must be reversible.\n")]
+    assert app_docs.scan(texts)["steps"] == []
+
+
+def test_a_sentence_that_tells_you_to_seed_or_migrate_is_a_step():
+    texts = [("README.md", "Seed the database first with `pnpm run db:seed`.\nRun the migrations before you start.\n"
+                           "Then `pnpm db:migrate` applies them.\n")]
+    kinds = sorted(s["kind"] for s in app_docs.scan(texts)["steps"])
+    assert kinds == ["migrate", "migrate", "seed"]
+
+
+def test_the_word_container_alone_is_not_docker_but_a_named_container_or_docker_is():
+    assert app_docs.scan([("README.md", "A command asks the container for use cases.\n")])["docker"] is None
+    assert app_docs.scan([("README.md", "`pnpm run dev` uses a local Postgres container.\n")])["docker"]
+    assert app_docs.scan([("README.md", "Start Docker before you run the tests.\n")])["docker"]
+    assert app_docs.scan([("README.md", "The containers must be running first.\n")])["docker"]

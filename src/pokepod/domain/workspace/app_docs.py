@@ -15,6 +15,17 @@ from typing import Callable
 DOC_FILES = ("README.md", "readme.md", "README")
 REPO_DOCS = ("README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md")
 MAX_DOCS_FILES = 6  # of a docs folder
+# A file in a docs folder counts as run instructions only when its name says it is about running or setting up the project:
+# `docs/development.md`, `docs/local-setup.md`, `docs/getting-started.md`. Architecture notes, plans, TODO lists and write-ups
+# of bugs talk about AWS, Docker and variables without the app needing any of them.
+_RUN_DOC_WORDS = {"dev", "develop", "development", "local", "locally", "setup", "install", "installation", "quickstart", "getting",
+                  "started", "start", "running", "onboarding", "contributing", "readme", "usage", "environment", "prerequisites",
+                  "requirements"}
+
+
+def is_run_doc(name: str) -> bool:
+    """True for a docs-folder file whose name says it is about running or setting up the project."""
+    return bool(set(re.split(r"[^a-z0-9]+", name.lower().removesuffix(".md"))) & _RUN_DOC_WORDS)
 MAX_TEXT = 60_000
 SCRIPT_KEYS = ("dev", "start", "serve", "run")
 TOOL_KEYS = ("uvicorn", "flask", "gunicorn", "bin/dev", "rails", "go", "air", "foreman", "honcho")  # how a non-Node app is run
@@ -38,13 +49,20 @@ _STEP_SCRIPT = re.compile(r"\b(?:pnpm|npm|yarn|bun)\s+(?:--filter\s+\S+\s+|-F\s+
 _SEED = re.compile(r"\bseed(?:s|ed|ing)?\b", re.I)
 _MIGRATE = re.compile(r"\bmigrat(?:e|es|ed|ion|ions)\b", re.I)
 _BUILD = re.compile(r"\bbuild\b", re.I)
+# A seed or migrate step is a sentence that tells the reader to do it: a verb (run, apply, seed, migrate) or a command in code
+# quotes. "Migrations: can never leave it half-migrated" and "the random seed is fixed" only mention the words.
+_DO_STEP = re.compile(r"\b(?:run|runs|apply|applies|execute|perform)\b|(?<!random )\bseeds?\b(?!\s+(?:data|value|is|are)\b)|\bmigrates?\b"
+                      r"|`[^`]*(?:seed|migrat|db:)[^`]*`", re.I)
 _BEFORE = re.compile(r"\b(?:first|before|prior|beforehand)\b|must be built|needs? to be built", re.I)
 MAX_STEPS = 12
 _BROKEN = re.compile(r"will not (?:function|work)|won'?t (?:function|work)|does(?: not|n'?t) (?:function|work)|"
                      r"not (?:work|function) on its own|without [\w ]*(?:bindings|credentials|aws|sst)|most of the app", re.I)
 _RUNS_IT = re.compile(r"\b(?:run|runs|start|starts|use|uses|binds?|launch(?:es)?|boot)\b", re.I)
 _AWS = re.compile(r"\bAWS(?:[ _]credentials|_PROFILE| SSO| profile)|aws sso login|\bsst bind\b|binds? the `?\w+`? stage", re.I)
-_DOCKER = re.compile(r"\bdocker(?:[ -]compose)?\b|\bcontainer\b|\bpostgres\b", re.I)
+# Docker is a prerequisite when a document says so: Docker itself, a named service's container or image, or containers that must
+# be running. The bare word "container" (a dependency-injection container, "the container asks for use cases") is not.
+_DOCKER = re.compile(r"\bdocker(?:[ -]compose)?\b|\b(?:postgres|mysql|redis|mongo|localstack|dynamodb|minio)\w*\s+(?:container|image)s?\b"
+                     r"|\bcontainers?\b.{0,30}\b(?:running|started)\b", re.I)
 _VAR = re.compile(r"\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)\b")
 _SKIP_VARS = {"NODE_ENV", "AWS_PROFILE", "LOCAL_DB", "TEST_MODE", "CI_ENV"}
 _CONTAINERS = ("postgres", "mysql", "redis", "mongo", "localstack", "dynamodb", "minio")
@@ -113,7 +131,8 @@ def _steps_in(sentence: str, path: str) -> list[dict]:
     """The steps a sentence says come before the app runs: build ("run the build first"), seed ("seed the database") and
     migrate. {kind, script, sentence, source}; `script` is the name it gives (`db:seed`) or "". Only a record of what the
     text says: nothing here is a command."""
-    kinds = [k for k, hit in (("seed", _SEED.search(sentence)), ("migrate", _MIGRATE.search(sentence)),
+    do = _DO_STEP.search(sentence)
+    kinds = [k for k, hit in (("seed", _SEED.search(sentence) and do), ("migrate", _MIGRATE.search(sentence) and do),
                               ("build", _BUILD.search(sentence) and _BEFORE.search(sentence))) if hit]
     m = _STEP_SCRIPT.search(sentence)
     script = next((g for g in m.groups() if g), "") if m else ""
@@ -131,7 +150,8 @@ def gather(root: str, read: Callable[[str], str], listdir: Callable[[str], list[
         paths += [f"{root}/{n}" for n in DOC_FILES]
     paths += list(REPO_DOCS)
     try:
-        paths += [f"docs/{n}" for n in sorted(listdir("docs")) if n.lower().endswith(".md")][:MAX_DOCS_FILES]
+        paths += [f"docs/{n}" for n in sorted(listdir("docs"), key=str.lower)
+                  if n.lower().endswith(".md") and is_run_doc(n)][:MAX_DOCS_FILES]
     except Exception:
         pass
     out = []

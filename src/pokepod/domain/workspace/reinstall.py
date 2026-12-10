@@ -135,7 +135,7 @@ def lines(plan: Plan, *, backup: bool = True) -> list[str]:
         if plan.keep_memory:
             out.append(f"  {LABELS[MEMORY]}  (copied into the new database)")
     out.append("Never touched: your repositories and any file Pokepod did not make. Branches in your repositories stay.")
-    out.append("Never touched: the connection `pokepod init` made to Claude Code (remove it there if you want it gone).")
+    out.append("Never touched: the connection that pokepod init made to Claude Code (remove it there if you want it gone).")
     out.append("A backup of the database and config is made first." if backup else "No backup will be made (--no-backup).")
     out.extend(f"Note: {n}" for n in plan.notes)
     for b in plan.blocked:
