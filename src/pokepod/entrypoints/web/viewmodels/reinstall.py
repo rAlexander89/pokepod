@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pokepod.application.maintenance import Busy
 from pokepod.bootstrap import plugin_namespaces, reinstall_disk as disk, started_apps as leftovers, upgrade
 from pokepod.domain.workspace import reinstall as rules
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
@@ -61,6 +62,9 @@ class ReinstallViewModel(ViewModel):
                    worktrees=worktrees, force=force, backup=backup, nothing=not (plan.remove or plan.keep_memory))
 
 
+HOLD_WAIT = 30.0  # seconds a reinstall waits for a running poller or cycle before it says to try again
+
+
 class ReinstallCommands:
     @staticmethod
     def run(container, keep, worktrees: bool, force: bool, backup: bool, confirm: str) -> tuple[bool, str]:
@@ -73,8 +77,11 @@ class ReinstallCommands:
         roots = (container.db_path.parent, container.config_path.parent, runs, leftovers.folder())
         migrate = lambda db: upgrade(db, extra=plugin_namespaces(container.plugins))  # noqa: E731
         try:
-            report = disk.execute(plan, found, db=container.db_path, config=container.config_path, roots=roots,
-                                  migrate=migrate, started_dir=leftovers.folder(), make_backup=backup)
+            with container.maintenance.hold(wait=HOLD_WAIT):  # the loop and the pollers stop writing while the database is rebuilt
+                report = disk.execute(plan, found, db=container.db_path, config=container.config_path, roots=roots,
+                                      migrate=migrate, started_dir=leftovers.folder(), make_backup=backup)
+        except Busy:
+            return False, "Nothing was removed: background work is still running. Try again in a minute, or run `pokepod reinstall` with the server stopped."
         except Exception as e:  # the page says what went wrong; nothing further was removed
             return False, f"Nothing further was removed: {e}"
         tail = f" Backup: {report.backup}." if report.backup else ""

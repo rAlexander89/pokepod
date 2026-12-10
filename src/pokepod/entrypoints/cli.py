@@ -55,6 +55,7 @@ def cmd_link_repo(args) -> int:
         container.save_config(c)
         print(f"linked repo {args.name} at {args.repo_path}")
         _offer_apps(container, sys.stdin.isatty())
+        _scout_on_attach(container, sys.stdin.isatty())  # the same step the Links page and `pokepod init` take
     else:
         print(f"repo {args.name} already linked")
     return 0
@@ -554,6 +555,8 @@ def _scout_on_attach(container, interactive: bool) -> None:
     supply. Nothing is saved or changed by it."""
     try:
         apps = container.scout_apps()
+        if apps and not interactive:  # a script cannot wait on the scout, and a background thread would die with this process
+            print("  Run `pokepod scout run` to let the environment scout look at how your apps are run.")
         if not apps or not interactive:
             return
         print("\n  The environment scout is looking at how your apps are run (it starts each in a scratch checkout) ...")

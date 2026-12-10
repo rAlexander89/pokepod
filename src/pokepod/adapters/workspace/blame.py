@@ -6,6 +6,7 @@ Read-only. Git runs with no pager and no prompts, in the repo it is given. A pat
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -29,6 +30,16 @@ class BlameReader:
     def in_history(self, commit: str, rev: str) -> bool:
         """Dev's commit is part of the history `rev` stands on: a squash merge leaves it on a side branch, where blame never sees it."""
         return self._git("merge-base", "--is-ancestor", commit, rev, check=False).returncode == 0
+
+    def commits_for(self, key: str, merged_at: int, limit: int = 40) -> list[str]:
+        """The commits whose message names the ticket and that were made no later than a day after it merged, oldest first.
+        For a record written before Dev's record listed its commits: where git can still find them, they are followed too."""
+        if not key.strip():
+            return []
+        pattern = rf"(^|[^A-Za-z0-9]){re.escape(key.strip())}([^0-9]|$)"
+        out = self._git("log", "--all", "--no-merges", "--extended-regexp", f"--grep={pattern}", f"--before={int(merged_at) + outcomes.DAY}",
+                        "--format=%H", "-n", str(limit), check=False).stdout.split()
+        return list(reversed(out))
 
     def written(self, commits: list[str]) -> dict[str, int]:
         """Lines added to each file by these commits. A merge commit adds none of its own."""

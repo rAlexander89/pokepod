@@ -65,3 +65,20 @@ is in the limits of each row: every check ran against fake repos, runners and lo
 repo, Docker, AWS or a real model. The three that cost the most time in practice were R12 (a good command blamed and ranked
 last for good), R4 and R5 (the machine, not the repo, was wrong, and nothing said so) and R11 (QA could not sign in to
 anything but one form shape).
+
+## Known defects from later reports (#125)
+
+These were found by the reports after the audit, not by it. Each was checked in the code first.
+
+| Id | Status | Problem | What changed |
+|---|---|---|---|
+| K1 | fixed | A reinstall from Settings ran inside the live server while the loop and the pollers kept writing to the database | `application/maintenance.py`: background work asks first; a reinstall holds the gate, waits for running work, and says to try again if it does not finish. Requests a person makes are not paused. |
+| K2 | fixed | The started-apps record was one shared folder in the temp directory, so a reinstall reset it for every install on the machine | `adapters/env/leftovers.py` `folder()`: named for the install's database. `POKEPOD_HOME` and `POKEPOD_STARTED_DIR` still win. |
+| K3 | fixed | `pokepod link repo` never started the scout | It takes the same step as `pokepod init`. In a script it prints how to run the scout instead of starting a thread that would die with the process. |
+| K4 | fixed | The scout did not count as an agent run | It takes a place in the in-flight runs under the same limits and waits (and says why) when there is none. The count is per process, like every agent run. |
+| K5 | not changed, on purpose | Scout notes sit in an `app_notes` table, not as fix-memory rows | It is the same database and the same store class. One note per app that a person edits is a different shape from the append-only, scored, vectored fix-memory records; merging them would break the scoring and the edit. |
+| K6 | fixed | A person's answer to a flag about an app was not kept in that app's note | It is added to the note's known errors (once per flag, redacted) and agents are told. Nothing is added when the scout has no note for the app. |
+| K7 | fixed | `pokepod outcomes check` was never run on its own | A daily poller, on by default, reading only this machine's git, off with one click in Settings > Polling. |
+| K8 | fixed | Dev records from before commits were listed could not be followed by blame | The commits whose message names the ticket, made up to a day after the merge, are found in git. A ticket whose commits carry no key is still not followed. |
+| K9 | fixed | Redaction gaps: Stripe, Google and npm keys and Authorization/Cookie headers in run records, and an agent's flag text was not redacted at all | The shared and the run-record redactors cover them, `flag_card.make` redacts every flag, and `tests/domain/test_redaction_shapes.py` runs 30 shapes through 7 writers. Redaction stays pattern-based: a secret that looks like plain text is not found. |
+| K10 | checked | The Settings checklist and the setup Apps step had never been looked at | Rendered and viewed; nothing needed changing. |

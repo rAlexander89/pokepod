@@ -1,6 +1,6 @@
 """Remember the apps Pokepod started, and stop the ones left behind when the process that started them was killed.
 
-The record is a small JSON file in a folder under the temp directory (`POKEPOD_STARTED_DIR` to move it). A process is only
+The record is a small JSON file in a folder under the temp directory named for this install's database (`POKEPOD_STARTED_DIR` to move it). A process is only
 ever stopped when the system still shows the same pid that began at the same time and still leads its own process group,
 and the process that started it is gone. Anything else is left alone, and the record is dropped.
 """
@@ -8,6 +8,7 @@ and the process that started it is gone. Anything else is left alone, and the re
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import signal
@@ -24,7 +25,13 @@ FILE = "started.json"
 
 
 def folder() -> Path:
-    return home.started_dir() or Path(tempfile.gettempdir()) / "pokepod-started"
+    """Where this install keeps its record: under POKEPOD_HOME, or a folder in the temp directory named for this install's
+    database, so two installs on one machine never see (or reset) each other's started apps."""
+    chosen = home.started_dir()
+    if chosen:
+        return chosen
+    which = hashlib.sha256(str(home.db_path().expanduser().resolve()).encode()).hexdigest()[:10]
+    return Path(tempfile.gettempdir()) / f"pokepod-started-{which}"
 
 
 def look(pid: int, *, run=subprocess.run) -> dict | None:

@@ -33,16 +33,19 @@ def start(container: Container, signals: Signals, interval: float = 15.0) -> thr
         while True:
             signals.wake.wait(interval)
             signals.wake.clear()
-            try:
-                settings = container.settings()
-                jira_changed = signals.jira_changed.is_set()
-                with container.session() as s:
-                    waiting = s.cycle(settings, activity.Activity()).run_once(jira_changed=jira_changed)
-                if jira_changed and not waiting:
-                    signals.jira_changed.clear()  # the sync started; otherwise it stays set for the next cycle
-            except Exception as e:  # never let the loop die
-                activity.log(f"auto pass check failed: {e}")
-            run_cycle_steps(container.plugins.registry.cycle_step_functions())
+            with container.maintenance.working() as allowed:
+                if not allowed:  # the database is being rebuilt: skip this pass, the next one runs after
+                    continue
+                try:
+                    settings = container.settings()
+                    jira_changed = signals.jira_changed.is_set()
+                    with container.session() as s:
+                        waiting = s.cycle(settings, activity.Activity()).run_once(jira_changed=jira_changed)
+                    if jira_changed and not waiting:
+                        signals.jira_changed.clear()  # the sync started; otherwise it stays set for the next cycle
+                except Exception as e:  # never let the loop die
+                    activity.log(f"auto pass check failed: {e}")
+                run_cycle_steps(container.plugins.registry.cycle_step_functions())
             signals.changed.set()
 
     thread = threading.Thread(target=loop, daemon=True)
