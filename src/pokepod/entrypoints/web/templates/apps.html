@@ -5,7 +5,7 @@
 {% macro app_form(a, replacing='', open=false, focus=false) %}
 <form method="post" action="/settings/apps/save" class="panel" style="display:grid;gap:8px;max-width:900px;margin:0 0 12px">
   <input type="hidden" name="replacing" value="{{ replacing }}">
-  {{ run_facts(a.run, a.broken, a.checks) }}
+  {{ run_facts(a.run, a.broken, a.checks, '/settings/apps') }}
   {% for r in (a.checks or []) if r.state == 'confirm' %}<label><input type="checkbox" name="profile_ok" value="{{ r.profile }}"> <b>Use <code>{{ r.profile }}</code> anyway.</b> I know it looks like production and I want this app to start with it.</label>{% endfor %}
   {% if a.profile_ok and not (a.checks or []) %}<input type="hidden" name="profile_ok" value="{{ a.profile_ok }}">{% endif %}
   <div class="row" style="gap:10px;flex-wrap:wrap">
@@ -81,7 +81,7 @@
   {% else %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} did not work.</b> <code>{{ tried.command }}</code></p>
   {% if tried.result.all %}<p><b>Every way was looked at.</b> {{ tried.result.all.summary }}</p>
   <ul class="list">{% for t in tried.result.all.tried %}<li>{{ chip({'worked': 'renders', 'prerequisite': 'needs a fix'}.get(t.state, 'does not work'), state={'worked': 'good', 'prerequisite': 'warn'}.get(t.state, 'bad')) }} <code>{{ t.command }}</code> <span class="muted">{{ t.fix or t.said }}</span></li>{% endfor %}</ul>{% endif %}
-  {% if tried.result.checks %}{{ run_facts(none, none, tried.result.checks) }}{% endif %}
+  {% if tried.result.checks %}{{ run_facts(none, none, tried.result.checks, '/settings/apps') }}{% endif %}
   <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ tried.result.message }}</pre>
   {% if not tried.result.all and (tried.result.needs or tried.result.state == 'broken') %}
   <form method="post" action="/settings/apps/try-all" style="margin:0 0 6px">

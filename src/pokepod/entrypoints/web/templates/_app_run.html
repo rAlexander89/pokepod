@@ -1,12 +1,14 @@
 {% from "_macros.html" import chip %}
+{% from "_resolve.html" import resolve %}
 {# How the repo says to run an app, and each thing running it takes with its state. docs: {source, sentence}; broken: the same,
    for a script the docs say does not work on its own; checks: [{label, state, fix}]. #}
-{% macro run_facts(docs, broken, checks) %}
+{% macro run_facts(docs, broken, checks, back='/settings/apps') %}
 {% if docs %}<p class="muted" style="margin:4px 0;font-size:12px">From <code>{{ docs.source }}</code>: &ldquo;{{ docs.sentence }}&rdquo;</p>{% endif %}
 {% if broken %}<p style="margin:4px 0;font-size:12px">{{ chip('does not work on its own', state='warn') }} <span class="muted">&ldquo;{{ broken.sentence }}&rdquo; (<code>{{ broken.source }}</code>)</span></p>{% endif %}
 {% if checks %}<ul class="list prereqs" style="margin:4px 0">
 {% for r in checks %}<li style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;align-items:baseline;padding:4px 0;border:0">
   {{ chip((r.badge or 'to know') if r.state == 'note' else {'met': 'met', 'confirm': 'confirm it'}.get(r.state, 'missing'), state={'met': 'good', 'confirm': 'warn', 'note': 'neutral'}.get(r.state, 'bad')) }}
-  <span>{{ r.label }}</span>{% if r.fix %}<span class="muted" style="font-size:12px">{{ r.fix }}</span>{% endif %}</li>{% endfor %}
+  <span>{{ r.label }}</span>{% if r.fix %}<span class="muted" style="font-size:12px">{{ r.fix }}</span>{% endif %}
+  {% if r.failure and r.state in ('missing', 'confirm') %}<div style="flex-basis:100%">{{ resolve(resolution_card(r.failure, back)) }}</div>{% endif %}</li>{% endfor %}
 </ul>{% endif %}
 {% endmacro %}

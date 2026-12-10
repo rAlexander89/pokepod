@@ -34,7 +34,8 @@ def mount_setup(app: FastAPI, container: Container) -> None:
 
     @app.get("/setup/{step}", response_class=HTMLResponse)
     def setup_step(request: Request, step: str, msg: str = ""):
-        return render(request, SetupViewModel.load(container, known(step), msg[:300]))
+        from pokepod.entrypoints.web.resolve_views import notes
+        return render(request, SetupViewModel.load(container, known(step), msg[:300], note=notes(request)))
 
     @app.post("/setup/run-again")
     def setup_again():

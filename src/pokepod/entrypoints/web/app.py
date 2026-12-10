@@ -237,6 +237,11 @@ def create_app(
     mount_report(app, container)
     from pokepod.entrypoints.web.setup_views import mount_setup
     mount_setup(app, container)
+    from pokepod.entrypoints.web.resolve_views import mount_resolution
+    mount_resolution(app, container)
+    from pokepod.entrypoints.web.rendering import templates as _templates
+    from pokepod.entrypoints.web.viewmodels import resolution as _resolution
+    _templates.env.globals["resolution_card"] = lambda failure, back: _resolution.cards(container, [_resolution.of(failure)], back)[0]
     from pokepod.entrypoints.web.apps_views import mount_apps
     mount_apps(app, container)
     from pokepod.entrypoints.web.memory_views import mount_memory

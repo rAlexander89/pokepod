@@ -3,6 +3,7 @@
 {% block content %}
 {% from "_macros.html" import preview, chip, priority %}
 {% from "_app_run.html" import run_facts %}
+{% from "_resolve.html" import resolve %}
 <div id="ticket-status" class="{{ 'flagged' if ticket.flag_list else 'deciding' if plan or status.get('proposal') else '' }}">
 <style>
   .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
@@ -159,6 +160,7 @@ history.replaceState(null, '', location.pathname);
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
   {% for a in card.actions %}<div class="flag-action" style="margin-top:8px"><a class="btn primary" href="{{ a.href }}">{{ a.label }}</a>
     <span class="muted" style="font-size:12px;margin-left:8px">{{ a.note }}</span></div>{% endfor %}
+  {% if card.resolution %}{{ resolve(card.resolution) }}{% endif %}
   {% if card.seen %}
   <div id="seen-before" style="margin-top:8px">
     <b>Seen before:</b> {{ card.seen|map(attribute='counts.total')|max }} similar flag{{ '' if (card.seen|map(attribute='counts.total')|max) == 1 else 's' }}.
@@ -196,7 +198,7 @@ history.replaceState(null, '', location.pathname);
           <code>{{ c.command }}</code> <button class="{% if loop.first and (not c.concerns or c.docs) %}primary{% endif %}">Try it and save</button>
           {% if c.note and not c.docs %}<span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}{{ c.note }}</span>{% endif %}
         </form>
-        {{ run_facts(c.docs, c.docs_broken, c.checks) }}
+        {{ run_facts(c.docs, c.docs_broken, c.checks, '/sprints/ticket/' ~ ticket.key) }}
         {% if c.failed %}<details open><summary class="muted" style="font-size:12px">It did not start the app</summary><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;margin:0;font-size:12px">{{ c.failed }}</pre></details>{% endif %}
       </li>
       {% else %}<li class="muted">No start command found in the repo's scripts, Makefile or compose files.</li>{% endfor %}

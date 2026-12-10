@@ -95,6 +95,7 @@ class AgentsConfig:
     scout_attempts: int = 6
     scout_model: str = "claude-haiku-5-5"
     scout_agent: bool = True
+    resolver_agent: bool = True  # an investigator that reads more than the rules can, when they have no fix left or the person suggests another way
     worktree_files: dict = field(default_factory=dict)
     auto_run: bool = False  # the loop's master switch: off, nothing starts by itself
     # step -> "auto" or "manual" (see domain/shared/automation.py). Empty with auto_run on means every step, as before.

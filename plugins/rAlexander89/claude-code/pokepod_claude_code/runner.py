@@ -135,6 +135,13 @@ PROFILES["env_scout"] = {
     "allowed_tools": ["Read", "Glob", "Grep"] + _tools("scout_facts", "scout_try", "record_app_note"),
 }
 
+# The resolver investigates a failed step or check: it reads, runs read-only probes through resolve_probe and proposes one fix
+# through resolve_propose. It has no shell, no write tool and no way to run a fix: Pokepod runs one only on a person's press.
+PROFILES["resolver"] = {
+    "builtin_tools": ["Read", "Glob", "Grep"],
+    "allowed_tools": ["Read", "Glob", "Grep"] + _tools("resolve_facts", "resolve_probe", "resolve_propose"),
+}
+
 # (argv, cwd, timeout seconds) -> CompletedProcess. Injected so tests run offline.
 Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
 SHORT_STDERR = 8000  # the tail of stderr kept in the run folder

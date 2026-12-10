@@ -24,10 +24,10 @@ from pokepod.domain.board import flag_card
 from pokepod.domain.shared.stage import WORKFLOW_ORDER
 
 VERDICTS = ("worked", "did_not_work", "unknown")
-HOWS = ("answered", "chose", "cleared", "sent_back", "setting", "reran")  # what the person did
+HOWS = ("answered", "chose", "cleared", "sent_back", "setting", "reran", "resolved")  # what the person did
 HOW_WORDS = {"answered": "Answered", "chose": "Chose an option", "cleared": "Cleared it without answering",
              "sent_back": "Sent the ticket back", "setting": "Changed a setting",
-             "reran": "Ran the agent again"}
+             "reran": "Ran the agent again", "resolved": "Pokepod ran a fix the person approved"}
 HIDDEN = "<hidden>"
 EXCERPT = 400  # characters of evidence kept: a short excerpt, never a file
 TEXT_MAX = 600  # characters of what the person did

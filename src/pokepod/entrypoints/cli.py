@@ -1242,59 +1242,85 @@ def _offer_claude_code_access(container, *, interactive: bool) -> None:
 
 def cmd_doctor(args) -> int:
     container = _container(args)
-    checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
+    report = container.doctor_report()
+    checks = report["checks"]
     print(container.machine_checks.format_checks(checks))
+    for line in report["lines"]:
+        print(line)
     failed = [ch for ch in checks if ch.failed]
-    unset = container.apps_unset()
-    if unset:  # a failing check, not a note: until an app is saved QA opens none of them
-        print(f"FAILED apps: this repo holds {len(unset)} apps ({', '.join(a['name'] for a in unset)}) and none is set up, "
-              "so QA does not open any of them.")
-        print("       Open Settings > Apps (/settings/apps#set-up) and save at least one, or run `pokepod app find`.")
-    app = container.check_saved_app()
-    if app is not None:  # the saved app command still has to start, or QA cannot open the app
-        print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
-        if not app["ok"]:
-            print("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
-    lacking = 0
-    left = container.runtime_view()["leftovers"]
-    if left:  # an app a killed run left holds its port; it is stopped before the next start, or now with `pokepod app leftovers`
-        lacking += 1
-        print(f"FAILED apps left running: {len(left)} app(s) Pokepod started are still running with no run behind them "
-              f"(pid {', '.join(str(r['pid']) for r in left)}).")
-        print("       Run `pokepod app leftovers` to stop them. They are stopped before the next start anyway.")
-    dropped = [r["name"] for r in container.env_diagnostic() if r["state"] == "dropped"]
-    if dropped:  # a tool an agent runs would not find these, and fails without saying why
-        lacking += 1
-        print(f"FAILED agent environment: {', '.join(dropped)} do not reach the gateway the way an agent run starts it.")
-    else:
-        print("ok     agent environment: PATH, HOME and the rest of the list reach the gateway (names only checked)")
-    for entry in container.app_prereq_report():  # what each saved app takes, and whether it is there
-        for r in entry["rows"]:
-            if r["state"] == "met":
-                print(f"ok     app {entry['app']}: {r['label']}")
-            elif r["state"] == "note":  # a build Pokepod runs, or a seed or migration to know about: not a failure
-                print(f"note   app {entry['app']}: {r['label']}")
-                if r["fix"]:
-                    print(f"       {r['fix']}")
-            else:
-                lacking += 1
-                print(f"FAILED app {entry['app']}: {r['label']}")
-                if r["fix"]:
-                    print(f"       {r['fix']}")
-    for row in container.scout_view():  # what the scout wrote about each app, and whether it is out of date
-        if row["note"] and row["note"]["written_at"]:
-            tag = "ok    " if row["note"]["outcome"] == "runs" else "FAILED"
-            lacking += tag == "FAILED"
-            print(f"{tag} scout {row['name']}: {row['summary']}" + (" (stale: the repo's run instructions changed; `pokepod scout run`)" if row["stale"] else ""))
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
-    count = len(failed) + (1 if app is not None and not app["ok"] else 0) + (1 if unset else 0) + lacking
+    count = len(failed) + report["extra"]
+    if getattr(args, "fix", False) and report["failures"]:
+        _fix_failures(container, report["failures"], ask=input if sys.stdin.isatty() else None)
+        report = container.doctor_report()
+        failed = [ch for ch in report["checks"] if ch.failed]
+        count = len(failed) + report["extra"]
     if count:
         print(f"\n{count} check(s) failed.", file=sys.stderr)
         return 1
     print("\nall required checks passed.")
     return 0
+
+
+def _fix_failures(container, failures, *, ask) -> None:
+    """`pokepod doctor --fix`: for each failure, say what Pokepod found and thinks, show the exact command, and run it only when
+    the person says yes. The same service the wizard uses, so the two cannot differ."""
+    from pokepod.domain.workspace import resolution as res
+    service = container.resolution()
+    if ask is None:
+        print("\n--fix asks before each action, so it needs a terminal. Nothing was changed.")
+        return
+    print("\nFixing: nothing runs until you say yes.")
+    for failure in failures:
+        proposal = service.proposal(failure)
+        while True:
+            d, a = proposal.diagnosis, proposal.action
+            print(f"\n{failure.check}: {d.summary}")
+            print(f"  Likely cause: {d.cause} ({d.says})")
+            print(f"  Why: {d.why}")
+            if proposal.tried:
+                print("  Already tried: " + "; ".join(f"{t.label} ({t.outcome})" for t in proposal.tried))
+            if a.runnable:
+                print(f"  Fix: {a.label}\n    command: {a.command}\n    touches: {a.touches}")
+                if a.kind == res.START:
+                    print("    then: " + " ".join(a.steps))
+                choice = ask("  Run this fix? [y]es / [n]o, skip / [s]uggest another way: ").strip().lower()
+            else:
+                print(f"  {a.label} ({a.who or 'you'}):")
+                for step in a.steps:
+                    print(f"    - {step}")
+                if a.kind == res.OPERATOR:
+                    print(f"  Message to send:\n    {a.request}")
+                choice = ask("  Done, check again? [c]heck / [n]o, skip / [s]uggest another way: ").strip().lower()
+            if choice in ("s", "suggest"):
+                proposal = service.suggest(failure, ask("  What should Pokepod try instead? ").strip() or "(nothing)")
+                continue
+            if choice in ("y", "yes", "c", "check"):
+                try:
+                    out = service.run(failure) if a.runnable else service.check_again(failure)
+                    if out.get("needs_confirm"):
+                        if ask(f"  This needs its own confirm: {out['needs_confirm']} Type 'yes' to run it: ").strip() != "yes":
+                            break
+                        out = service.run(failure, confirmed=True)
+                except Exception as e:
+                    print(f"  {e}")
+                    break
+                print(f"  {out['message']}")
+                if out.get("output"):
+                    print("  output: " + str(out["output"]).replace("\n", "\n          ")[:1500])
+                if out.get("ok") and not out.get("waiting"):
+                    break
+                if out.get("waiting"):
+                    ask("  Press Enter when you have done your part. ")
+                    out = service.check_again(failure)
+                    print(f"  {out['message']}")
+                    if out["ok"]:
+                        break
+                proposal = out.get("proposal") or service.proposal(failure)
+                continue
+            break
 
 
 def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser:
@@ -1596,6 +1622,8 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     ask.set_defaults(func=cmd_ask)
 
     doc = sub.add_parser("doctor", help="check that this Mac is ready to run the Claude Code flow")
+    doc.add_argument("--fix", action="store_true",
+                     help="for each failure, show what Pokepod found and the exact fix, and run it only when you say yes")
     doc.set_defaults(func=cmd_doctor)
     lk = sub.add_parser("lock", help="write pokepod.lock: the core and plugin versions this config loads")
     lk.set_defaults(func=cmd_lock)

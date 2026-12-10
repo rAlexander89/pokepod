@@ -608,6 +608,20 @@ def _add_env_scout(conn: sqlite3.Connection) -> None:
              int(time.time())))
 
 
+def _add_resolver(conn: sqlite3.Connection) -> None:
+    """The resolver joins the standard agents: it investigates a failed step or check and proposes one fix. A database that has it is
+    left alone. Its model is the scout's own setting, so the definition leaves it empty."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] != "resolver":
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
+            "values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]', '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
 DEV_NOTE_MARKER = "`overall` outcome"
 
 
@@ -659,4 +673,5 @@ STEPS = (
     (24, "QA and the QA planner do not test an app from a guess", _qa_does_not_test_a_guess),
     (25, "the environment scout joins the standard agents", _add_env_scout),
     (26, "dev says why in its record, and gives one overall outcome", _dev_comments_on_the_plan),
+    (27, "the resolver joins the standard agents", _add_resolver),
 )
