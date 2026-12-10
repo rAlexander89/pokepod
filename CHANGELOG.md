@@ -7,6 +7,9 @@ database and config are upgraded for you by `pokepod upgrade` (which `pokepod up
 The numbers are pull requests on [github.com/rAlexander89/pokepod](https://github.com/rAlexander89/pokepod).
 
 ## [Unreleased]
+
+## [0.1.0a2] - 2026-12-10
+- Agent runs take permissions, tools and memory from Pokepod only: your own Claude Code allow rules, hooks, plugins and personal memory no longer apply to them, and pushes and remote tools are denied. Runs that use your connectors, such as Jira, still read your user settings, with hooks off (#147, #149).
 - `pokepod update` prints release notes as written, without expanding the commands they mention.
 - A Python repository gets its install and test commands with nothing typed: a `.venv` in each checkout, then pytest (#143).
 - A new install starts nothing by itself until you choose otherwise. Installs already in use keep their setting (#143).
