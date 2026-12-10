@@ -82,3 +82,6 @@ def test_a_read_session_denies_the_writes_and_runs_no_hooks(tmp_path):
     denied = argv[argv.index("--disallowedTools") + 1: argv.index("--permission-mode")]
     assert set(jira_session.WRITE_TOOLS) <= set(denied) and "Bash" in denied
     assert argv[argv.index("--settings") + 1] == '{"disableAllHooks": true}'
+    # the connector lives in the user settings: they are loaded, the repo's are not, and no built-in tool is offered
+    assert argv[argv.index("--setting-sources") + 1] == "user" and "--restricted" not in argv
+    assert argv[argv.index("--tools") + 1] == ""
