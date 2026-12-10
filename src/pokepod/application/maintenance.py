@@ -40,6 +40,18 @@ class Maintenance:
                     self._busy -= 1
                     self._cv.notify_all()
 
+    def freeze(self, wait: float = 30.0) -> None:
+        """Stop background work and keep it stopped until the process ends: an update moves the code under a running server, and
+        work must not go on across old code and a new database. Raises Busy (and holds nothing) if running work does not finish."""
+        with self._cv:
+            if self._held:
+                return
+            self._held = True
+            if not self._cv.wait_for(lambda: self._busy == 0, timeout=wait):
+                self._held = False
+                self._cv.notify_all()
+                raise Busy("background work is still running")
+
     @contextmanager
     def hold(self, wait: float = 60.0):
         """Stop new background work and wait for what is running. Raises Busy (and holds nothing) if it does not finish."""

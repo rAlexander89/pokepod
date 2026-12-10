@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Cut a Pokepod release: check the changelog, set the version, tag it, and publish it on GitHub.
+
+    scripts/release 0.1.0a2            # does it, after showing each step and asking
+    scripts/release 0.1.0a2 --dry-run  # shows the steps and changes nothing
+
+The version is written in one place, pyproject.toml. The notes of the release are the matching `## [VERSION]` section of
+CHANGELOG.md, so write that section first (move what is under `## [Unreleased]` into it, with the date). A version with an
+`a`, `b` or `rc` in it is published as a pre-release. Nothing is pushed or published without --yes or a typed yes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from pokepod.domain.workspace import release as rel  # noqa: E402
+
+
+def notes_for(changelog: str, version: rel.Version) -> str:
+    """The text of the `## [VERSION]` section, or '' when there is none or it is empty."""
+    for s in rel.sections(changelog):
+        if s.version == version:
+            return s.body.strip()
+    return ""
+
+
+def problems(version_text: str, changelog: str, pyproject: str) -> list[str]:
+    """What stops this release, in words. Empty when it can go ahead."""
+    version = rel.parse(version_text)
+    if version is None:
+        return [f"{version_text!r} is not a version like 0.1.0a2 or 1.2.3"]
+    out = []
+    if not notes_for(changelog, version):
+        out.append(f"CHANGELOG.md has no '## [{version.text}] - DATE' section with entries. Write it first (move what is under Unreleased).")
+    current = rel.parse(rel.pyproject_version(pyproject))
+    if current is not None and version < current:
+        out.append(f"{version.text} is older than the version in pyproject.toml ({current.text}).")
+    return out
+
+
+def sh(*argv: str, check: bool = True) -> str:
+    done = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True)
+    if check and done.returncode != 0:
+        raise SystemExit(f"{' '.join(argv)} failed:\n{done.stderr or done.stdout}")
+    return (done.stdout or "").strip()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("version", help="the version to release, like 0.1.0a2")
+    ap.add_argument("--dry-run", action="store_true", help="show the steps; change nothing")
+    ap.add_argument("--yes", action="store_true", help="do not ask before pushing and publishing")
+    ap.add_argument("--no-github", action="store_true", help="tag locally only: no push and no GitHub release")
+    args = ap.parse_args(argv)
+
+    version = rel.parse(args.version)
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    pyproject_path = ROOT / "pyproject.toml"
+    pyproject = pyproject_path.read_text(encoding="utf-8")
+    found = problems(args.version, changelog, pyproject)
+    if version is None or found:
+        for line in found:
+            print(f"cannot release: {line}", file=sys.stderr)
+        return 2
+    tag, pre = version.tag, version.is_pre
+    branch = sh("git", "rev-parse", "--abbrev-ref", "HEAD")
+    dirty = sh("git", "status", "--porcelain", "--untracked-files=no")
+    steps = [f"set the version in pyproject.toml to {version.text}" if rel.pyproject_version(pyproject) != version.text else "pyproject.toml already says " + version.text,
+             f"commit that, if it changed, on {branch}", f"tag {tag} (annotated)"]
+    if not args.no_github:
+        steps += [f"push {branch} and {tag} to origin", f"publish a GitHub {'pre-release' if pre else 'release'} {tag} with the changelog section as its notes"]
+    print(f"Release {version.text} ({'pre-release' if pre else 'stable'}):")
+    for i, step in enumerate(steps, 1):
+        print(f"  {i}. {step}")
+    if branch != "main":
+        print(f"cannot release: releases are cut from main, and this is {branch}.", file=sys.stderr)
+        return 2
+    if dirty:
+        print("cannot release: tracked files have uncommitted changes. Commit or stash them first.", file=sys.stderr)
+        return 2
+    if sh("git", "tag", "--list", tag):
+        print(f"cannot release: the tag {tag} already exists.", file=sys.stderr)
+        return 2
+    if args.dry_run:
+        print("Dry run: nothing was changed.")
+        return 0
+    if not args.yes and input("Type yes to go ahead: ").strip().lower() != "yes":
+        print("Nothing was changed.")
+        return 1
+    if rel.pyproject_version(pyproject) != version.text:
+        pyproject_path.write_text(rel.bump_pyproject(pyproject, version.text), encoding="utf-8")
+        sh("git", "add", "pyproject.toml")
+        sh("git", "commit", "-m", f"Release {version.text}")
+    sh("git", "tag", "-a", tag, "-m", f"Pokepod {version.text}")
+    if args.no_github:
+        print(f"Tagged {tag} locally. Push with: git push origin {branch} {tag}")
+        return 0
+    sh("git", "push", "origin", branch, tag)
+    notes = ROOT / ".release-notes.tmp"
+    notes.write_text(notes_for(changelog, version) + "\n", encoding="utf-8")
+    try:
+        url = sh("gh", "release", "create", tag, "--title", f"Pokepod {version.text}", "--notes-file", str(notes),
+                 *(["--prerelease"] if pre else []), "--verify-tag")
+    finally:
+        notes.unlink(missing_ok=True)
+    print(url)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

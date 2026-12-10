@@ -70,6 +70,12 @@ const source = "https://github.com/rAlexander89/pokepod";
       edit, hide, export or delete every note in Settings. The one exception is a choice you make yourself: you may point it
       at a remote embedding service, and then the text of a flag is sent to the address you typed.</p>
 
+    <h2>Looking for updates</h2>
+    <p>Pocket Pod looks once a day for a newer version. That is one request to GitHub's public list of releases
+      (api.github.com), made from your machine and not to this server. It carries no ID, no version and nothing about you or
+      your work; GitHub sees the address it came from, as any website does. Nothing is installed by it: you are told, and
+      you run the update yourself. Turn it off in Settings > Updates, or use <code>pokepod update --check</code> only when you want to look.</p>
+
     <h2>What the server keeps</h2>
     <p>The record, and the day it arrived, with no IP address, user agent, account or ID on it, so we cannot tell which
       records came from the same person. Apart from the records, it keeps a fingerprint of each random ID, the days it was

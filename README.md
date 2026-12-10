@@ -339,6 +339,22 @@ files such as `.env`, and services your app needs, such as a database. A plain `
 
 ## Update
 
+Releases are tagged on GitHub (`v0.1.0a1` and on; see [CHANGELOG.md](CHANGELOG.md)). For an install that is a git checkout
+(installed with pip, pipx or uv):
+
+```bash
+pokepod update --check          # is a newer version out? (one request to GitHub's public release list; installs nothing)
+pokepod update                  # shows the steps, asks, then: backs up, moves to the release, reinstalls, upgrades the database, runs doctor
+pokepod update --to v0.1.0a1    # a given release, also to go back to an older one
+```
+
+The same is under **Settings > Updates**, and Pokepod looks once a day and says in Needs you when a newer version is out
+(turn that off in Settings > Updates or Polling). Nothing installs by itself. `pokepod update` refuses when the checkout has
+changes that are not committed, and if a step fails it prints how to go back. Restart Pokepod afterwards. The release
+procedure for maintainers is in [docs/releasing.md](docs/releasing.md).
+
+By hand, the same thing is:
+
 ```bash
 git pull
 pip install -e ".[dev]"         # only if dependencies changed
@@ -398,6 +414,8 @@ pokepod doctor                           # check this machine
 pokepod plugins list                     # which plugins are loaded
 pokepod plugins enable <name>            # turn a plugin back on (they all start on)
 pokepod upgrade [--dry-run]              # back up, then apply pending database steps
+pokepod update [--check] [--to TAG]      # see whether a newer version is out, and move this install to it
+pokepod --version                        # the installed version
 pokepod reinstall [--yes]                # a fresh install and setup: shows what goes, backs up, starts over
 pokepod board                            # the active sprint, grouped by stage
 pokepod backlog                          # tickets in no sprint
@@ -416,7 +434,7 @@ pokepod --help                           # everything else
 
 ## Not built yet
 
-- `pokepod serve`, an install script, and `pokepod update`, so the steps above become one command each
+- An install script, so the install above becomes one command (`pokepod serve` and `pokepod update` are done)
 - Keeping your data in `~/.pokepod` instead of the folder you run from
 - An internal pull request page with line comments from the bots
 - Moving your org ticket to "ready for review" at dispatch

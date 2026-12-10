@@ -337,7 +337,11 @@ def test_only_dev_performance_and_qa_profiles_name_the_tool_and_no_role_has_a_sh
     named = {role for role, spec in PROFILES.items() if "mcp__gateway__run_command" in spec["allowed_tools"]}
     assert named == {"dev", "performance", "qa"}
     for role, spec in PROFILES.items():
-        assert "Bash" not in spec["allowed_tools"] and "Bash" not in spec["builtin_tools"], role
+        assert "Bash" not in spec["allowed_tools"], role  # never an unscoped shell
+        # "naked" (paired runs: plain Claude Code) has the Bash tool, allowed only for read-only git and ls
+        assert "Bash" not in spec["builtin_tools"] or role == "naked", role
+    scoped = [t for t in PROFILES["naked"]["allowed_tools"] if t.startswith("Bash")]
+    assert scoped == ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)"]
     assert "run_command" in {t["name"] for t in gateway_server.TOOLS}
 
 
