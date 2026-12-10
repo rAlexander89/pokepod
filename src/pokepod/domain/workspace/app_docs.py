@@ -15,6 +15,17 @@ from typing import Callable
 DOC_FILES = ("README.md", "readme.md", "README")
 REPO_DOCS = ("README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md")
 MAX_DOCS_FILES = 6  # of a docs folder
+# A file in a docs folder counts as run instructions only when its name says it is about running or setting up the project:
+# `docs/development.md`, `docs/local-setup.md`, `docs/getting-started.md`. Architecture notes, plans, TODO lists and write-ups
+# of bugs talk about AWS, Docker and variables without the app needing any of them.
+_RUN_DOC_WORDS = {"dev", "develop", "development", "local", "locally", "setup", "install", "installation", "quickstart", "getting",
+                  "started", "start", "running", "onboarding", "contributing", "readme", "usage", "environment", "prerequisites",
+                  "requirements"}
+
+
+def is_run_doc(name: str) -> bool:
+    """True for a docs-folder file whose name says it is about running or setting up the project."""
+    return bool(set(re.split(r"[^a-z0-9]+", name.lower().removesuffix(".md"))) & _RUN_DOC_WORDS)
 MAX_TEXT = 60_000
 SCRIPT_KEYS = ("dev", "start", "serve", "run")
 TOOL_KEYS = ("uvicorn", "flask", "gunicorn", "bin/dev", "rails", "go", "air", "foreman", "honcho")  # how a non-Node app is run
@@ -131,7 +142,8 @@ def gather(root: str, read: Callable[[str], str], listdir: Callable[[str], list[
         paths += [f"{root}/{n}" for n in DOC_FILES]
     paths += list(REPO_DOCS)
     try:
-        paths += [f"docs/{n}" for n in sorted(listdir("docs")) if n.lower().endswith(".md")][:MAX_DOCS_FILES]
+        paths += [f"docs/{n}" for n in sorted(listdir("docs"), key=str.lower)
+                  if n.lower().endswith(".md") and is_run_doc(n)][:MAX_DOCS_FILES]
     except Exception:
         pass
     out = []
