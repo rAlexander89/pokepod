@@ -86,6 +86,21 @@
 </div>
 {% endif %}
 
+{% if files and (files.files or files.refused) %}
+<section id="files" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
+<h2 style="margin-bottom:4px">Files ticket checkouts do not have</h2>
+<p class="muted" style="margin-top:0">A ticket works in its own checkout made from git, so it lacks files git does not track: an env file, a registry login (<code>.npmrc</code>) or a certificate. An app or an install that needs one fails there. You decide for each file. A link is the default: one source, the checkout points at your file. Pokepod shows names only, never a value, and never carries a private key or anything that says production.</p>
+{% for f in files.files %}
+<form method="post" action="/settings/apps/files" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
+  <input type="hidden" name="path" value="{{ f.path }}">
+  <span style="flex:1;min-width:240px"><code>{{ f.path }}</code><br><span class="muted">{{ f.words }}</span>{% if f.holds %}<br><span class="muted" style="font-size:12px">Names: {% for n in f.holds[:8] %}<code>{{ n }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.holds|length > 8 %} and {{ f.holds|length - 8 }} more{% endif %}</span>{% endif %}</span>
+  {% if f.decision in ('link', 'copy') %}{{ chip('carried: ' ~ f.decision, state='good') }}{% elif f.decision == 'no' %}{{ chip('not carried', state='neutral') }}{% else %}{{ chip('asks you', state='warn') }}{% endif %}
+  <button name="decision" value="link" class="primary" title="One source: the checkout points at the file in your main checkout">Link it</button><button name="decision" value="copy" title="A copy for each checkout; changes to the original do not reach it">Copy it</button><button name="decision" value="no">Do not carry it</button></form>
+{% endfor %}
+{% for r in files.refused %}<p class="muted" style="margin:0 0 4px;font-size:13px">{{ chip('never carried', state='neutral') }} {{ r.why }}</p>{% endfor %}
+</section>
+{% endif %}
+
 {% if scout %}
 <section id="scout" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
 <h2 style="margin-bottom:4px">Environment scout</h2>
@@ -107,7 +122,7 @@
     {% for f in a.files %}
     <form method="post" action="/settings/apps/scout/file" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
       <input type="hidden" name="app" value="{{ a.name }}"><input type="hidden" name="path" value="{{ f.path }}">
-      <span style="flex:1;min-width:240px"><code>{{ f.path }}</code> is not tracked by git, so ticket checkouts do not have it. {% if f.holds %}<span class="muted">It holds {{ f.holds|length }} variable name{{ '' if f.holds|length == 1 else 's' }}. Agents running in a checkout that has it can read it.</span>{% endif %}</span>
+      <span style="flex:1;min-width:240px"><code>{{ f.path }}</code> is not tracked by git, so ticket checkouts do not have it. {% if f.holds %}<span class="muted">It holds {{ f.holds|length }} setting name{{ '' if f.holds|length == 1 else 's' }}. Agents running in a checkout that has it can read what is in it.</span>{% endif %}</span>
       {% if f.decision in ('link', 'copy') %}{{ chip('carried: ' ~ f.decision, state='good') }}{% elif f.decision == 'no' %}{{ chip('not carried', state='neutral') }}{% else %}{{ chip('asks you', state='warn') }}{% endif %}
       <button name="decision" value="link" class="primary" title="One source: the checkout points at the file in your main checkout">Link it</button><button name="decision" value="copy" title="A copy for each checkout; changes to the original do not reach it">Copy it</button><button name="decision" value="no">Do not carry it</button></form>
     {% endfor %}

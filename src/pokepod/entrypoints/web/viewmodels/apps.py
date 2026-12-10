@@ -26,6 +26,7 @@ class AppsViewModel(ViewModel):
     needs: tuple = app_registry.NEEDS
     review: list = field(default_factory=list)  # saved apps whose command is not the one the repo's docs name
     scout_settings: dict = field(default_factory=dict)  # {attempts, model, agent}
+    files: dict = field(default_factory=dict)  # untracked files ticket checkouts lack: {files, refused}; names only
     scout: list = field(default_factory=list)  # for each app: the scout's note, its progress, what it asks, the files to decide
 
     @classmethod
@@ -37,7 +38,8 @@ class AppsViewModel(ViewModel):
         return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
                    needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
                    message=message, info=info, review=view.get("review", []), scout=container.scout_view() if view["repo"] else [],
-                   scout_settings=container.scout_settings())
+                   scout_settings=container.scout_settings(),
+                   files=container.worktree_files_view() if view["repo"] else {})
 
 
 def entry(form) -> dict:

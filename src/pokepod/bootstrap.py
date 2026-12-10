@@ -28,7 +28,7 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_boot, app_candidates, app_prereqs, app_registry, app_review
+from pokepod.domain.workspace import app_boot, app_candidates, app_prereqs, app_registry, app_review, credential_files
 from pokepod.adapters.env import prereqs as env_prereqs
 from pokepod.adapters.env import env_files
 from pokepod.adapters.env.scout_env import MachineEnvironment
@@ -1125,6 +1125,46 @@ class Container:
         c = self.config()
         c.agents = replace(c.agents, worktree_files={**dict(c.agents.worktree_files or {}), path: decision})
         self.save_config(c)
+
+    def _main_repo(self) -> str:
+        c = self.config()
+        return os.path.expanduser(c.repos[0].path) if c.repos else ""
+
+    def registry_files_to_decide(self) -> list[str]:
+        """The untracked registry login files (`.npmrc`) nobody has decided about: what an install that gets a 401 asks to carry."""
+        repo = self._main_repo()
+        if not repo:
+            return []
+        decided = dict(self.config().agents.worktree_files or {})
+        return [p for p in env_files.untracked(repo) if env_files.kind(p) == "registry" and p not in decided]
+
+    def worktree_files_view(self) -> dict:
+        """For the Apps page: each untracked file a ticket checkout lacks and may be given (env files, registry logins,
+        certificates) with the setting NAMES in it, the person's decision, and the files that are never carried. No values."""
+        repo = self._main_repo()
+        if not repo:
+            return {"files": [], "refused": []}
+        decided = dict(self.config().agents.worktree_files or {})
+        files = []
+        for p in env_files.untracked(repo):
+            held = env_files.names(repo, p)
+            files.append({"path": p, "kind": env_files.kind(p), "holds": held[:60], "decision": decided.get(p, "ask"),
+                          "words": credential_files.describe(p, held)})
+        return {"files": files, "refused": env_files.refused(repo)}
+
+    def decide_worktree_file(self, path: str, decision: str) -> bool:
+        """The person's yes (link or copy) or no on carrying one untracked file. Only a file the main checkout has untracked and
+        that is not refused; recorded in settings and in each app's note."""
+        repo = self._main_repo()
+        if decision not in ("link", "copy", "no") or not repo or path not in env_files.untracked(repo):
+            return False
+        self._set_worktree_file(path, decision)
+        for a in self.scout_apps():
+            try:
+                self._scout().decide_file(a["name"], path, decision)
+            except Exception:
+                continue
+        return True
 
     def scout_apps(self) -> list[dict]:
         """[{name, root}] the scout looks at: each saved app, else each app found in the repo, else the repo itself when it
