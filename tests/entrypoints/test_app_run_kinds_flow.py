@@ -167,6 +167,8 @@ def test_a_build_the_app_needs_that_fails_is_a_stuck_flag_about_the_build_and_th
         ran.append(argv)
         return subprocess.CompletedProcess(argv, 1, "", "error TS2307: Cannot find module 'zod'\n")
 
+    # this machine's own version managers must not wrap the build (the repo asks for Node 20 and the machine may have another)
+    monkeypatch.setattr("pokepod.adapters.env.app_start.under_wanted_node", lambda command, cwd, root="": command)
     # only the build runner sees the fake: whatever other tests did to the global `subprocess.run` cannot reach it
     monkeypatch.setattr("pokepod.adapters.env.app_build.subprocess", types.SimpleNamespace(
         run=failing, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired))
