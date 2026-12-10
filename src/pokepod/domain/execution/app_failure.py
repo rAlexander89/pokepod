@@ -51,6 +51,34 @@ class AppLoginMissing(ValueError):
         self.app, self.names = app, names
 
 
+class AppSessionNeeded(ValueError):
+    """QA cannot sign in to the app by itself: it needs a session the person makes once in a real browser (single sign-on, a
+    second factor, a token it cannot carry), or the one it has is missing or expired. Says exactly what to do; never holds a
+    value. `why` is one of: missing, expired, sso, mfa, token_only."""
+
+    WORDS = {
+        "missing": "QA has no signed-in session for the {app} app.",
+        "expired": "The saved sign-in session for the {app} app has expired.",
+        "sso": "The {app} app signs in through another site ({host}), which only you can sign in to.",
+        "mfa": "The {app} app asks for a second factor after the password, and Pokepod never enters a code.",
+        "token_only": "The {app} app answers a sign-in with a token and no session cookie, which QA cannot carry yet.",
+    }
+
+    def __init__(self, app: str, why: str, host: str = ""):
+        self.app, self.why, self.host = app, why, host
+        super().__init__(self.summary + " " + self.fix)
+
+    @property
+    def summary(self) -> str:
+        return self.WORDS.get(self.why, self.WORDS["missing"]).format(app=self.app, host=self.host or "the identity provider")
+
+    @property
+    def fix(self) -> str:
+        return (f"Run `pokepod app signin {self.app}` in a terminal, sign in in the window that opens (your SSO and second factor "
+                "work there; Pokepod never types your password or a code), then press Enter. Or give QA a test account that "
+                "needs neither: set the names of its email and password variables on the Apps page.")
+
+
 class AppsNotSetUp(RuntimeError):
     """The repo holds several apps and the person has set up none. Starting one would be a guess, so nothing starts."""
 
