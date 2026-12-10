@@ -3,8 +3,10 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type DataEnv, mountData } from "./data.ts";
+import type { PairedArm } from "./payload.ts";
 import {
-  DAILY_CAP, EVAL_DAILY_CAP, INSTANCE_CAP, isEvalBatch, isPayload, TOKEN_CAP, TOKEN_DAYS, TOKENS_PER_INSTANCE,
+  DAILY_CAP, EVAL_DAILY_CAP, INSTANCE_CAP, isEvalBatch, isPairedBatch, isPayload, PAIRED_DAILY_CAP, TOKEN_CAP, TOKEN_DAYS,
+  TOKENS_PER_INSTANCE,
 } from "./payload.ts";
 
 interface Env extends DataEnv {
@@ -76,7 +78,7 @@ app.post("/v1/telemetry/token", guard, async (c) => {
  * otherwise the answer to give. Checked in this order so posts without a token cannot use the day up.
  */
 async function spendToken(
-  c: Context<{ Bindings: Env }>, table: "telemetry_day" | "eval_day", column: "accepted", cap: number, count: number,
+  c: Context<{ Bindings: Env }>, table: "telemetry_day" | "eval_day" | "paired_day", column: "accepted", cap: number, count: number,
 ): Promise<Response | null> {
   const hash = await fingerprint(c.req.header("x-pokepod-token") ?? "");
   const instance = await fingerprint(c.req.header("x-pokepod-instance") ?? "");
@@ -134,6 +136,33 @@ app.post(
       + "plan_steps, steps_not_needed) values (date('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(r.nature, r.model, JSON.stringify(r.changed_roles), r.passed === null ? null : Number(r.passed),
       r.tokens.new_input, r.tokens.output, r.tokens.cache_write, r.tokens.cache_read, r.plan_steps, r.steps_not_needed)));
+    return c.body(null, 204);
+  },
+);
+
+// paired runs: the harness against plain Claude Code on one task, as numbers and words from fixed lists. One token for a post of up
+// to 20, each counted against the day, like the evals above. Every value is bound to a placeholder.
+const PAIRED_COLUMNS = ["new_input", "output", "cache_write", "cache_read", "cost", "seconds", "turns", "tool_calls", "files", "added",
+  "removed", "tests", "render", "qa", "capped", "gave_up", "quality"];
+const bit = (v: boolean | null) => (v === null ? null : Number(v));
+const armValues = (a: PairedArm) => [a.tokens.new_input, a.tokens.output, a.tokens.cache_write, a.tokens.cache_read, a.cost_usd,
+  a.seconds, a.turns, a.tool_calls, a.files_changed, a.lines_added, a.lines_removed, bit(a.tests_passed), bit(a.render_ok),
+  bit(a.qa_passed), Number(a.capped), Number(a.gave_up), a.quality];
+const PAIRED_INSERT = "insert into paired_run (received_day, nature, model, version, verdict, "
+  + ["h", "n"].flatMap((p) => PAIRED_COLUMNS.map((c) => `${p}_${c}`)).join(", ") + ") values (date('now'), ?, ?, ?, ?, "
+  + Array.from({ length: PAIRED_COLUMNS.length * 2 }, () => "?").join(", ") + ")";
+
+app.post(
+  "/v1/telemetry/paired",
+  guard,
+  bodyLimit({ maxSize: 24 * 1024, onError: (c) => c.json({ error: "too large" }, 413) }),
+  async (c) => {
+    const body: unknown = await c.req.json().catch(() => null);
+    if (!isPairedBatch(body)) return c.json({ error: "not a Pocket Pod paired-run record" }, 400);
+    const refused = await spendToken(c, "paired_day", "accepted", PAIRED_DAILY_CAP, body.runs.length);
+    if (refused) return refused;
+    await c.env.DB.batch(body.runs.map((r) => c.env.DB.prepare(PAIRED_INSERT)
+      .bind(r.nature, r.model, r.version, r.verdict, ...armValues(r.harness), ...armValues(r.naked))));
     return c.body(null, 204);
   },
 );

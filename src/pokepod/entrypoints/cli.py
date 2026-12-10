@@ -310,6 +310,128 @@ def cmd_eval_share(args, container, sess, s) -> int:
     return 0
 
 
+@_eval_cmd
+def cmd_paired_run(args, container, sess, s) -> int:
+    from pokepod.domain.execution import paired
+    lab = sess.paired_lab(s, access=container.config().model.claude_code_access)
+    try:
+        if args.case:
+            found = next((c for c in sess.eval_store.cases() if c["id"] == args.case), None)
+            if found is None:
+                print(f"error: no eval case {args.case}", file=sys.stderr)
+                return 2
+            fields = dict(source="case", ref=str(found["id"]), title=found["title"], brief=found["brief"], start=found["start"])
+            test_cmd = args.test_cmd or found.get("test_cmd") or ""
+            args.nature = found.get("nature") or args.nature
+        elif args.ticket:
+            task = sess.paired_task(args.ticket)
+            if task is None:
+                print(f"error: no ticket {args.ticket}", file=sys.stderr)
+                return 2
+            fields = dict(source="ticket", **task)
+            fields["start"] = args.start or sess.workspace(s).base_branch()
+            from pokepod.bootstrap import _test_command
+            test_cmd = args.test_cmd or _test_command(container.config())
+        else:
+            if not (args.title and args.start):
+                print("error: give --ticket KEY, or --title and --start", file=sys.stderr)
+                return 2
+            brief = Path(args.brief_file).read_text() if args.brief_file else (args.brief or args.title)
+            fields = dict(source="typed", ref="", title=args.title, brief=brief, start=args.start)
+            test_cmd = args.test_cmd or ""
+        print("A paired run works the task twice, once with Pokepod's agents and once with plain Claude Code, so it costs about double a")
+        print("normal run. At most 2 agents are live, one per path. Neither pushes, opens a pull request or comments anywhere.")
+        if not args.yes:
+            try:
+                go = _ask("Go ahead? [y/N]", "n").lower() in ("y", "yes")
+            except EOFError:
+                go = False
+            if not go:
+                print("not run")
+                return 0
+        pair_id = lab.create(nature=args.nature, app=args.app or "", test_cmd=test_cmd, timeout=float(args.timeout),
+                             token_cap=int(args.token_cap), **fields)
+        print(f"paired run {pair_id} started; both paths are running now")
+        pair = lab.run(pair_id, model=args.model or s.model, parallel=not args.one_at_a_time)
+    except (paired.PairedError, RuntimeError, ProviderNotAllowed) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"paired run {pair_id}: {pair['status']}. Judge it blind with `pokepod eval paired show {pair_id}` "
+          f"then `pokepod eval paired verdict {pair_id} A|B|equal`")
+    return 0 if pair["status"] == "done" else 1
+
+
+@_eval_cmd
+def cmd_paired_list(args, container, sess, s) -> int:
+    from pokepod.domain.execution import paired
+    pairs = sess.paired_store.all()
+    for p in pairs:
+        print(f"{p['id']:>3}  {p['status']:<8} {p['verdict'] or '-':<8} {p['nature']:<12} {p['title'][:60]}")
+    t = paired.summary(pairs)
+    print(f"\n{len(pairs)} paired run(s). Harness won {t['harness']}, plain Claude Code won {t['naked']}, equal {t['equal']}, "
+          f"not judged {t['undecided']}. Tokens, harness over plain: {t['cost_ratio'] if t['cost_ratio'] is not None else '-'}; "
+          f"time: {t['time_ratio'] if t['time_ratio'] is not None else '-'}" + ("" if t["enough"] else "  (too few judged runs to say much)"))
+    return 0
+
+
+@_eval_cmd
+def cmd_paired_show(args, container, sess, s) -> int:
+    pair = sess.paired_store.get(args.id)
+    if pair is None:
+        print(f"error: no paired run {args.id}", file=sys.stderr)
+        return 2
+    print(f"#{pair['id']} {pair['title']}  [{pair['status']}] {pair['note']}")
+    if not pair["verdict"] and pair["status"] == "done":
+        print("Blind: which is the harness is hidden until you give a verdict. Metrics and summaries are hidden too.\n")
+        for label in ("A", "B"):
+            arm = pair["arms"].get(pair["labels"][label], {})
+            m = arm.get("metrics") or {}
+            print(f"== {label}: {m.get('files_changed', 0)} file(s), +{m.get('lines_added', 0)} -{m.get('lines_removed', 0)}, "
+                  f"tests {m.get('tests_passed')}, independent check {m.get('judge')}")
+            if args.patch and arm.get("patch_path"):
+                print(Path(arm["patch_path"]).read_text())
+        print(f"\n`pokepod eval paired verdict {pair['id']} A|B|equal [--score-a N --score-b N] [--reason TEXT]`")
+        return 0
+    for name, arm in pair["arms"].items():
+        m = arm.get("metrics") or {}
+        print(f"== {name} ({next((k for k, v in pair['labels'].items() if v == name), '?')}): {arm['status']} " + (
+            f"{m.get('tokens_total', 0):,} tokens, ${m.get('cost_usd') or 0:.2f}, {m.get('seconds', 0):.0f}s, {m.get('turns', 0)} turns, "
+            f"tests {m.get('tests_passed')}, check {m.get('judge')}, +{m.get('lines_added', 0)} -{m.get('lines_removed', 0)}" if m else arm.get("error", "")))
+    print(f"verdict: {pair['verdict'] or 'none yet'}  {pair['verdict_reason']}")
+    return 0
+
+
+@_eval_cmd
+def cmd_paired_verdict(args, container, sess, s) -> int:
+    from pokepod.domain.execution import paired
+    try:
+        pair = sess.paired_lab(s).give_verdict(args.id, args.choice, args.reason or "", {"A": args.score_a, "B": args.score_b})
+    except paired.PairedError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"verdict saved: {pair['verdict']}. A was the {pair['labels']['A']}, B was the {pair['labels']['B']}.")
+    return 0
+
+
+@_eval_cmd
+def cmd_paired_export(args, container, sess, s) -> int:
+    from pokepod.domain.execution import paired
+    print(json.dumps(paired.export(sess.paired_store.all()), indent=2))
+    return 0
+
+
+@_eval_cmd
+def cmd_paired_adopt(args, container, sess, s) -> int:
+    from pokepod.domain.execution import paired
+    try:
+        sess.adopt_paired(s, args.id, args.arm, args.ticket)
+    except (paired.PairedError, RuntimeError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"the {args.arm} result was applied to {args.ticket}'s checkout; the other is kept")
+    return 0
+
+
 def cmd_route(args) -> int:
     labels = {"hotfix"} if args.hotfix else set()
     with _container(args).session() as s:
@@ -1475,6 +1597,51 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     common(esh)
     esh.add_argument("--yes", action="store_true", help="do not ask first")
     esh.set_defaults(func=cmd_eval_share)
+
+    pr = esub.add_parser("paired", help="one task down two paths, the Pokepod harness and plain Claude Code, compared")
+    psub = pr.add_subparsers(dest="paired_cmd", required=True)
+    pru = psub.add_parser("run", help="work a ticket (or typed task) both ways; asks first, costs about double")
+    common(pru)
+    pru.add_argument("--ticket", help="a ticket key on the board")
+    pru.add_argument("--case", type=int, help="one of your eval cases (its task, starting commit and test)")
+    pru.add_argument("--title")
+    pru.add_argument("--brief")
+    pru.add_argument("--brief-file")
+    pru.add_argument("--start", help="the commit or branch both paths start from (default: the base branch)")
+    pru.add_argument("--test-cmd", dest="test_cmd", default=None)
+    pru.add_argument("--nature", default="other")
+    pru.add_argument("--app", default="")
+    pru.add_argument("--model", default=None)
+    pru.add_argument("--timeout", type=float, default=1800, help="seconds each agent may take")
+    pru.add_argument("--token-cap", type=int, default=0, help="stop starting agents on a path past this many tokens (0: none)")
+    pru.add_argument("--one-at-a-time", action="store_true", help="run the paths one after the other instead of side by side")
+    pru.add_argument("--yes", action="store_true", help="do not ask first")
+    pru.set_defaults(func=cmd_paired_run)
+    prl = psub.add_parser("list", help="the paired runs and the totals")
+    common(prl)
+    prl.set_defaults(func=cmd_paired_list)
+    prs = psub.add_parser("show", help="one paired run, blind until you give a verdict")
+    common(prs)
+    prs.add_argument("id", type=int)
+    prs.add_argument("--patch", action="store_true", help="print each change in full")
+    prs.set_defaults(func=cmd_paired_show)
+    prv = psub.add_parser("verdict", help="your blind verdict: A, B or equal")
+    common(prv)
+    prv.add_argument("id", type=int)
+    prv.add_argument("choice", help="A, B or equal")
+    prv.add_argument("--score-a", type=int, default=None, help="optional, 1 to 5")
+    prv.add_argument("--score-b", type=int, default=None, help="optional, 1 to 5")
+    prv.add_argument("--reason", default="")
+    prv.set_defaults(func=cmd_paired_verdict)
+    pre = psub.add_parser("export", help="everything as JSON, for your own analysis")
+    common(pre)
+    pre.set_defaults(func=cmd_paired_export)
+    pra = psub.add_parser("adopt", help="apply one result to a ticket's checkout and carry on from there; keeps the other")
+    common(pra)
+    pra.add_argument("id", type=int)
+    pra.add_argument("arm", choices=["harness", "naked"])
+    pra.add_argument("ticket", help="the ticket key whose checkout gets the change")
+    pra.set_defaults(func=cmd_paired_adopt)
 
     oc = sub.add_parser("outcomes", help="what became of the lines Dev wrote: still there, rewritten, fixed (reads git; local)")
     oc.add_argument("outcomes_cmd", choices=["check", "show"], help="check: look at git for the windows that are due. show: the numbers")

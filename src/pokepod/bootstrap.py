@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import random
 import threading
 import time
 from urllib.parse import urlparse
@@ -61,6 +62,8 @@ from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
+from pokepod.adapters.persistence.sqlite.paired import SqlitePaired
+from pokepod.application.execution.paired_runs import PairedLab
 from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes, SqliteFixMemory
 from pokepod.adapters.persistence.sqlite.outcomes import SqliteOutcomes
 from pokepod.adapters.workspace.blame import BlameReader
@@ -457,6 +460,50 @@ class Session:
     def eval_store(self) -> SqliteEvals:
         return SqliteEvals(self.conn)
 
+    @property
+    def paired_store(self) -> SqlitePaired:
+        return SqlitePaired(self.conn)
+
+    def paired_lab(self, s: Settings, access: bool = False) -> PairedLab:
+        """Paired runs: the harness and plain Claude Code on one task, in throwaway checkouts of the linked repo."""
+        from pokepod.application.harness.inflight import RUNS
+        c = self._c
+        runner = c.overrides.agent_runner or c.agent_runner(GATEWAY_COMMAND, c.claude_bin())
+        cfg = c.config()
+        notes = SqliteAppNotes(self.conn)
+        repo = cfg.repos[0].name if cfg.repos else ""
+
+        def slot(role: str, key: str):
+            run, why = RUNS.begin(role, key, _limits(c.config()), c.clock())
+            return ((lambda: RUNS.end(run)), "") if run is not None else (None, why)
+
+        def context(app: str) -> str:
+            note = notes.get(repo, app) if app else None
+            return "\n".join(f"{k}: {v}" for k, v in (note or {}).items() if isinstance(v, str) and v)[:4000]
+
+        return PairedLab(store=self.paired_store, runner=runner,
+                         trees=ScratchTrees(s.repo_path(), s.runs_dir / "paired" / "trees"),
+                         role_prompt=self.prompt_library().role_prompt, tool_grants=lambda role: None,
+                         test_runner=run_scratch_tests, runs_dir=s.runs_dir / "paired", db_path=str(s.runs_dir / "paired" / "scratch.sqlite"),
+                         clock=c.clock, draw=random.random, slot=slot, sleep=time.sleep, context=context,
+                         enabled=lambda: c.config().agents.paired_runs is True,
+                         per_week=lambda: c.config().agents.paired_per_week, access=access)
+
+    def paired_task(self, key: str) -> dict | None:
+        """A ticket's task as a paired run takes it: its title, and its text as the person wrote it. None if there is no such ticket."""
+        row = self.queries.ticket_detail(key)
+        if row is None:
+            return None
+        t = row["ticket"]
+        brief = "\n\n".join(x for x in (t.get("description"), t.get("acceptance")) if x) or t["summary"]
+        return {"title": t["summary"], "brief": brief, "ref": key}
+
+    def adopt_paired(self, s: Settings, pair_id: int, arm: str, key: str) -> dict:
+        """Continue the normal flow from one arm's result, in the ticket's own checkout. The other arm is kept."""
+        from pokepod.adapters.workspace.scratch import apply_patch
+        workspace = self.workspace(s)
+        return self.paired_lab(s).adopt(pair_id, arm, key, workspace.ensure_worktree, apply_patch)
+
     def eval_lab(self, s: Settings, access: bool = False) -> EvalLab:
         """Runs of dev on a person's own cases, in throwaway checkouts of the linked repo."""
         runner = self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin())
@@ -485,15 +532,20 @@ class Session:
             clock=self._c.clock)
 
     def eval_preview(self) -> list[dict]:
-        """What sharing the eval results made so far would send, exactly."""
-        return eval_share.preview(self.eval_store)
+        """What sharing the eval results and the paired runs made so far would send, exactly."""
+        return eval_share.preview(self.eval_store, self.paired_store, self._c.pokepod_version())
+
+    def paired_unshared(self) -> int:
+        return eval_share.paired_count(self.paired_store, self._c.pokepod_version())
 
     def share_evals(self, s: Settings) -> int:
         """Send those results, once, with a one-time anonymous id. Returns how many runs went."""
         o = self._c.overrides
+        self.share_report = {}
         return eval_share.share(store=self.eval_store, endpoint=s.telemetry_endpoint, now=self._c.clock,
                                 post=o.telemetry_post or post_json, register=o.telemetry_register or register,
-                                get_token=o.telemetry_token or fetch_token, deactivate=o.telemetry_deactivate or deactivate)
+                                get_token=o.telemetry_token or fetch_token, deactivate=o.telemetry_deactivate or deactivate,
+                                paired_store=self.paired_store, version=self._c.pokepod_version(), report=self.share_report)
 
     @property
     def prediction_store(self) -> SqlitePredictions:
@@ -2168,6 +2220,53 @@ class Container:
         c.set_work_checks(qa_planner, work_review)
         self.save_config(c)
 
+    def set_paired_runs(self, enabled: bool, per_week: int | None = None) -> None:
+        c = self.config()
+        c.set_paired_runs(enabled, per_week)
+        self.save_config(c)
+
+    def create_paired(self, *, key: str = "", title: str = "", brief: str = "", start: str = "", test_cmd: str = "", nature: str = "other",
+                      app: str = "", source: str = "") -> int:
+        """Record a paired run, from a ticket on the board (by its key) or from typed task text, and start it in the background.
+        Raises PairedError, saying why, when paired runs are off, the weekly cap is used, or the task is not usable."""
+        from pokepod.domain.execution import paired
+        s = self.settings()
+        with self.session() as session:
+            if key:
+                task = session.paired_task(key)
+                if task is None:
+                    raise paired.PairedError(f"no ticket {key[:40]}")
+                title, brief, source = task["title"], task["brief"], source or "ticket"
+                start = start or session.workspace(s).base_branch()
+            pair_id = session.paired_lab(s).create(
+                source=source or "typed", ref=key or "", title=title, brief=brief, start=start, nature=nature, app=app,
+                test_cmd=test_cmd or _test_command(self.config()))
+        self.start_paired(pair_id)
+        return pair_id
+
+    def paired_verdict(self, pair_id: int, choice: str, reason: str = "", scores: dict | None = None) -> dict:
+        with self.session() as session:
+            return session.paired_lab(self.settings()).give_verdict(pair_id, choice, reason, scores)
+
+    def paired_adopt(self, pair_id: int, arm: str, key: str) -> dict:
+        with self.session() as session:
+            return session.adopt_paired(self.settings(), pair_id, arm, key)
+
+    def start_paired(self, pair_id: int, parallel: bool = True) -> None:
+        """Run a recorded paired run in the background, on a thread with its own session. Its progress is in the table."""
+        s = self.settings()
+        access = self.config().model.claude_code_access
+
+        def work() -> None:
+            try:
+                with self.session() as session:
+                    session.paired_lab(s, access).run(pair_id, model=s.model, parallel=parallel)
+            except Exception as e:  # the run says why in its own record
+                with self.session() as session:
+                    session.paired_store.set_status(pair_id, "failed", note=str(e)[:300], now=int(self.clock()))
+
+        threading.Thread(target=work, name=f"paired-{pair_id}", daemon=True).start()
+
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
         c.set_token_prediction(enabled, rotate_planning)
@@ -2197,7 +2296,9 @@ class Container:
         """Share the eval results not yet shared, because the person asked just now. Raises EvalError, saying why, if it fails."""
         s = self.settings()
         with self.session() as session:
-            return session.share_evals(s)
+            sent = session.share_evals(s)
+            self.last_share_report = dict(getattr(session, "share_report", {}))  # e.g. the server has no address for paired runs yet
+            return sent
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
@@ -2413,7 +2514,8 @@ class Container:
             work_review=c.agents.work_review is True,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
-            usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
+            usage_prediction=c.agents.usage_prediction is True, paired_runs=c.agents.paired_runs is True,
+            paired_per_week=c.agents.paired_per_week if isinstance(c.agents.paired_per_week, int) else 3, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
             telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
             telemetry_share=c.telemetry.share, telemetry_shared_at=c.telemetry.shared_at,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
@@ -2493,6 +2595,14 @@ class Container:
     @staticmethod
     def app_session(**settings) -> LocalAppSession:
         return LocalAppSession(AppSettings(**settings))
+
+    def pokepod_version(self) -> str:
+        """The installed version of Pokepod, as x.y.z; 0.0.0 when it cannot be told."""
+        try:
+            from importlib.metadata import version
+            return version("pokepod")
+        except Exception:
+            return "0.0.0"
 
     def agent_runner(self, gateway_command: list[str], claude_bin: str | None):
         """The agent runner, as the domain's AgentRunner: the plugin's, or one that refuses when no plugin is enabled."""

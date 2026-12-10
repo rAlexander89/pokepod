@@ -54,6 +54,23 @@ import Base from "../layouts/Base.astro";
       </div>
       <p id="evalempty" hidden>No eval results yet. They appear here when someone chooses to share a run of their own evals.</p>
     </section>
+
+    <section aria-label="Paired runs">
+      <h2>Harness against plain Claude Code</h2>
+      <p class="note">People can work one task down two paths, once with Pocket Pod's agents and once with plain Claude Code, and
+        share the numbers. Ratios are the harness over plain Claude Code, so under 1 means the harness used less. The
+        latest 100 shared runs. Never the task, the code, a file name or anything written by a person.
+        <a href="/privacy">What a paired record holds</a>.</p>
+      <dl id="pairedsummary" hidden>
+        <div><dt>Runs</dt><dd id="p-runs"></dd></div>
+        <div><dt>Median token ratio</dt><dd id="p-tokens"></dd></div>
+        <div><dt>Median cost ratio</dt><dd id="p-cost"></dd></div>
+        <div><dt>Harness wins / loses / ties</dt><dd id="p-verdicts"></dd></div>
+        <div><dt>Tests passed, harness / plain</dt><dd id="p-tests"></dd></div>
+        <div><dt>Average quality, harness / plain</dt><dd id="p-quality"></dd></div>
+      </dl>
+      <p id="pairedempty" hidden>No paired runs yet. They appear here when someone chooses to share some.</p>
+    </section>
   </div>
 </Base>
 
@@ -177,6 +194,39 @@ import Base from "../layouts/Base.astro";
     byId("evalempty").hidden = seenEvals.size > 0;
   }
 
+  type PairedArm = { tests_passed: boolean | null; quality: number | null };
+  type PairedRecord = { verdict: string | null; harness: PairedArm; naked: PairedArm; token_ratio: number | null;
+    cost_ratio: number | null };
+  const median = (list: number[]) => {
+    const sorted = [...list].sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    return sorted.length === 0 ? null : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  };
+  const ratio = (n: number | null) => (n === null ? "not enough data" : `${n.toFixed(2)}x`);
+
+  function showPaired(records: { record: PairedRecord }[]) {
+    byId("pairedsummary").hidden = records.length === 0;
+    byId("pairedempty").hidden = records.length > 0;
+    if (!records.length) return;
+    const rs = records.map((r) => r.record);
+    const count = (v: string) => rs.filter((r) => r.verdict === v).length;
+    const rate = (arm: "harness" | "naked") => {
+      const known = rs.filter((r) => r[arm].tests_passed !== null);
+      return known.length ? `${known.filter((r) => r[arm].tests_passed).length} of ${known.length}` : "none checked";
+    };
+    const average = (arm: "harness" | "naked") => {
+      const scores = rs.flatMap((r) => (r[arm].quality === null ? [] : [r[arm].quality as number]));
+      return scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : "none given";
+    };
+    byId("p-runs").textContent = String(rs.length);
+    byId("p-tokens").textContent = ratio(median(rs.flatMap((r) => (r.token_ratio === null ? [] : [r.token_ratio]))));
+    byId("p-cost").textContent = ratio(median(rs.flatMap((r) => (r.cost_ratio === null ? [] : [r.cost_ratio]))));
+    byId("p-verdicts").textContent = `${count("harness")} / ${count("naked")} / ${count("equal")} (${rs.length - count("harness")
+      - count("naked") - count("equal")} not judged)`;
+    byId("p-tests").textContent = `${rate("harness")} / ${rate("naked")}`;
+    byId("p-quality").textContent = `${average("harness")} / ${average("naked")}`;
+  }
+
   function show(records: Row[]) {
     const arrived = records.filter((r) => !seen.has(r.id));
     const table = byId("rows") as HTMLTableElement;
@@ -201,7 +251,9 @@ import Base from "../layouts/Base.astro";
     }
     let wait = EVERY;
     try {
-      const [answer, evals] = await Promise.all([fetch("/v1/data/recent"), fetch("/v1/data/evals").catch(() => null)]);
+      const [answer, evals, pairs] = await Promise.all([
+        fetch("/v1/data/recent"), fetch("/v1/data/evals").catch(() => null), fetch("/v1/data/paired").catch(() => null)]);
+      if (pairs?.ok) showPaired(((await pairs.json()) as { records: { record: PairedRecord }[] }).records);
       if (evals?.ok) showEvals(((await evals.json()) as { records: { id: number; day: string; record: EvalRecord }[] }).records);
       if (!answer.ok) throw new Error(String(answer.status));
       show(((await answer.json()) as { records: Row[] }).records);
@@ -233,6 +285,11 @@ import Base from "../layouts/Base.astro";
   .data .intro { grid-column: 1 / -1; }
   .data section { grid-column: 1; grid-row: 2; min-width: 0; }
   .data section + section { grid-row: 3; }
+  .data section + section + section { grid-row: 4; }
+  #pairedsummary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; }
+  #pairedsummary div { border: 1px solid var(--line, #d8d8e0); border-radius: 8px; padding: 10px 12px; }
+  #pairedsummary dt { color: var(--muted); font-size: .8rem; }
+  #pairedsummary dd { margin: 4px 0 0; font-size: 1.15rem; font-weight: 600; }
   .data section h2 { font-size: 1.3rem; margin: 8px 0 6px; }
   .data section .note { color: var(--muted); font-size: .9rem; margin: 0 0 12px; }
   .data aside { grid-column: 2; grid-row: 2 / span 2; display: grid; gap: 10px; text-align: center; position: sticky; top: 20px; }
@@ -262,6 +319,7 @@ import Base from "../layouts/Base.astro";
     .data aside { grid-column: 1; grid-row: 2; position: static; }
     .data section { grid-row: 3; }
     .data section + section { grid-row: 4; }
+    .data section + section + section { grid-row: 5; }
   }
   @media (max-width: 700px) {
     .data thead { display: none; }

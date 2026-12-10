@@ -106,6 +106,10 @@
 setTimeout(function () { var n = document.querySelector('[data-transient]'); if (n) n.remove(); }, 4000);
 history.replaceState(null, '', location.pathname);
 </script>{% endif %}
+{% if paired_on %}<details class="panel" style="margin:0 0 12px"><summary style="cursor:pointer"><b>Run paired</b> <span class="muted">harness against plain Claude Code on this ticket, about double the cost</span></summary>
+  <form method="post" action="/evals/paired/new" style="margin-top:8px"><input type="hidden" name="key" value="{{ ticket.key }}"><input type="hidden" name="back" value="/sprints/ticket/{{ ticket.key }}">
+    <p class="muted" style="margin-top:0">Works this ticket's text twice from the same commit, in throwaway copies: once with Pokepod's agents and once with plain Claude Code. At most 2 agents live, one per path. Neither pushes or comments. You then judge the two without knowing which is which.</p>
+    <button type="submit">Start a paired run (about double cost)</button> <a href="/evals/paired">Paired runs</a></form></details>{% endif %}
 <section class="thero">
 <div class="head">
   <div>

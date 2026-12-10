@@ -119,6 +119,8 @@ class AgentsConfig:
     command_timeout: int = 600  # seconds one run_command may take before its whole process group is killed
     plan_model_rotation: bool = True  # staff plans on opus, sonnet and haiku in turn, to compare them (needs predictions)
     usage_prediction: bool = True  # after a plan, an agent predicts the tokens and picks dev's model
+    paired_runs: bool = False  # a task may be worked down two paths at once (harness and plain Claude Code): about double the cost
+    paired_per_week: int = 3  # paired runs that may start in a week
     # the browser check (README "Browser check")
     frontend_globs: list = field(default_factory=list)  # front-end paths beyond the usual extensions, e.g. "web/*"
     browser_threshold: float = 0.01  # percent of a page that must differ before it counts as changed
@@ -271,6 +273,11 @@ class Config:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))
         if rotate_planning is not None:
             self.agents = replace(self.agents, plan_model_rotation=bool(rotate_planning))
+
+    def set_paired_runs(self, enabled: bool, per_week: int | None = None) -> None:
+        self.agents = replace(self.agents, paired_runs=bool(enabled))
+        if per_week is not None:
+            self.agents = replace(self.agents, paired_per_week=max(1, min(int(per_week), 50)))
 
     def set_telemetry_consent(self, yes: bool, at: int, public: bool = False) -> None:
         """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed. Changing

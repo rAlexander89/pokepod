@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod import plugin_api as api
-from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, outcomes, pause, predictions, resolutions, runs, usage
+from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, outcomes, paired, pause, predictions, resolutions, runs, usage
 from pokepod.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
@@ -352,6 +352,13 @@ def _step_20(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _step_21(conn: sqlite3.Connection) -> None:
+    """Paired runs: one task worked down two paths (the harness and plain Claude Code), and what each arm came to."""
+    for statement in paired.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -373,6 +380,7 @@ CORE = Namespace("core", (
     Step(18, "app notes from the environment scout", _step_18),
     Step(19, "outcomes of Dev's merged lines, and Dev's report on eval runs", _step_19),
     Step(20, "what was tried for each failed setup step or check", _step_20),
+    Step(21, "paired runs: the harness against plain Claude Code on one task", _step_21),
 ))
 
 

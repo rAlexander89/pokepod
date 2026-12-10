@@ -24,6 +24,8 @@ const MAX_TOKENS = 1e10;
 export const DAILY_CAP = 5000;
 export const EVAL_DAILY_CAP = 20000; // eval runs taken in a day
 export const EVAL_BATCH = 100; // runs in one post
+export const PAIRED_DAILY_CAP = 2000; // paired runs taken in a day
+export const PAIRED_BATCH = 20; // paired runs in one post
 export const TOKEN_CAP = 20000; // tokens handed out in a day
 export const INSTANCE_CAP = 1000; // new ids in a day
 export const TOKENS_PER_INSTANCE = 100; // tokens one copy may ask for in a day
@@ -132,3 +134,49 @@ export interface EvalRun {
 }
 export const isEvalBatch = (value: unknown): value is { schema: 3; runs: EvalRun[] } =>
   evalBatch(value) && (value as { runs: EvalRun[] }).runs.every((r) => r.steps_not_needed <= r.plan_steps);
+
+// Paired runs, as `paired.public` builds them: the Pokepod harness against plain Claude Code on one task. Numbers, booleans and words
+// from fixed lists, and nothing else: no task text, title, key, diff, summary, reason, file name, repo or app name.
+const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+const PAIRED_VERDICTS = ["harness", "naked", "equal"];
+const flag: Check = (v) => typeof v === "boolean";
+const amount = (max: number): Check => (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max;
+const score: Check = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5;
+const pairedArm = exactly({
+  tokens: exactly(Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)]))),
+  cost_usd: orNull(amount(10000)),
+  seconds: amount(1e6),
+  turns: whole(1e5),
+  tool_calls: whole(1e6),
+  files_changed: whole(1e5),
+  lines_added: whole(1e8),
+  lines_removed: whole(1e8),
+  tests_passed: orNull(flag),
+  render_ok: orNull(flag),
+  qa_passed: orNull(flag),
+  capped: flag,
+  gave_up: flag,
+  quality: orNull(score),
+});
+const pairedRun = exactly({
+  nature: oneOf(NATURES),
+  model,
+  version: (v) => typeof v === "string" && VERSION.test(v),
+  verdict: orNull(oneOf(PAIRED_VERDICTS)),
+  harness: pairedArm,
+  naked: pairedArm,
+});
+const pairedBatch = exactly({
+  schema: (v) => v === 1,
+  runs: (v) => Array.isArray(v) && v.length >= 1 && v.length <= PAIRED_BATCH && v.every(pairedRun),
+});
+
+export interface PairedArm {
+  tokens: Record<string, number>; cost_usd: number | null; seconds: number; turns: number; tool_calls: number;
+  files_changed: number; lines_added: number; lines_removed: number; tests_passed: boolean | null; render_ok: boolean | null;
+  qa_passed: boolean | null; capped: boolean; gave_up: boolean; quality: number | null;
+}
+export interface PairedRun {
+  nature: string; model: string; version: string; verdict: string | null; harness: PairedArm; naked: PairedArm;
+}
+export const isPairedBatch = (value: unknown): value is { schema: 1; runs: PairedRun[] } => pairedBatch(value);

@@ -268,6 +268,7 @@ class TicketViewModel(ViewModel):
     comments: list = field(default_factory=list)
     events: list = field(default_factory=list)
     noise_count: int = 0
+    paired_on: bool = False  # paired runs are allowed: the ticket page offers one
     flag_reason: str = ""
     also_asked: list = field(default_factory=list)
     needs_sig: str = ""
@@ -389,7 +390,7 @@ class TicketViewModel(ViewModel):
             card = _with_causes(container, _card(noise + events, runs)) if t["flag_list"] else None
             return cls(
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
-                ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
+                ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise), paired_on=container.config().agents.paired_runs is True,
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 card=_with_resolution(container, key, _with_seen_before(container, _with_app_choices(container, key, card))) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],

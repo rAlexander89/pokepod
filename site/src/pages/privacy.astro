@@ -47,6 +47,20 @@ const source = "https://github.com/rAlexander89/pokepod";
     <p>This is a whole record, as it would be sent:</p>
     <pre tabindex="0"><code>{JSON.stringify(sample.evals, null, 2)}</code></pre>
 
+    <h2>Paired runs</h2>
+    <p>Pocket Pod can work one task down two paths at once, with its own agents and with plain Claude Code, and compare the
+      two. Both paths and everything about the task stay on your machine. If you choose, you can share the numbers, with no
+      sign-in and no name, one share at a time, after reading exactly what would be sent. It is off until you turn it on, and
+      a shared run is listed on <a href="/data">Data collected</a>.</p>
+    <p>For each path it sends: the tokens by kind, the cost in dollars, the time in seconds, the turns, the tool calls, the
+      files changed, the lines added and removed, whether the tests, the render check and the independent check passed, whether
+      it hit a limit or gave up, and an optional score from 1 to 5. For the run it sends the kind of work, the model, the
+      Pocket Pod version and your blind verdict: harness, plain or equal. Never the task, ticket title or key, diff, summary,
+      your reasons, file names, repository or app names, paths or any free text. The server refuses anything outside the fixed
+      lists and ranges, and works out the ratios itself.</p>
+    <p>This is a whole record, as it would be sent:</p>
+    <pre tabindex="0"><code>{JSON.stringify(sample.paired, null, 2)}</code></pre>
+
     <h2>Fix memory</h2>
     <p>When you resolve a flag, Pocket Pod keeps a note on your machine: what the flag was, what you did (your answer, the
       option you chose, or a setting you changed), and later whether it worked. The next similar flag can then start from

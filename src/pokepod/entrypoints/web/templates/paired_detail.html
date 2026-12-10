@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Paired run {{ pair.id }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="muted crumb"><a href="/evals/paired">Paired runs</a> / {{ pair.id }}</div><h1>{{ pair.title }}</h1>
+<p class="muted">Started from <code>{{ pair.start[:10] }}</code>. At most 2 agents were live at once (1 per path): the most seen was {{ pair.peak_live.total }}, {{ pair.peak_live.harness }} from the harness and {{ pair.peak_live.naked }} from plain Claude Code. Order started: {{ pair.order|join(', then ') }}.</p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+{% if pair.status != 'done' %}<p class="panel">{{ chip(pair.status, state='bad' if pair.status == 'failed' else '') }} {{ pair.note or ('Running. Reload to see it finish.' if pair.status == 'running' else '') }}</p>{% endif %}
+
+{% if pair.status == 'done' %}
+<p class="muted">{% if not revealed %}You are looking at <b>A</b> and <b>B</b>. Which is the harness and which is plain Claude Code is hidden until you give your verdict. The tokens, time and the agents' own summaries are hidden too, since they would give it away.{% else %}Verdict given, so both are named below.{% endif %}</p>
+<div class="row" style="align-items:flex-start">
+  {% for b in blind %}<section class="panel" style="flex:1;min-width:300px"><h2 style="margin-top:0">{{ b.label }}{% if revealed %} <span class="muted">is {{ 'the Pokepod harness' if pair.labels[b.label] == 'harness' else 'plain Claude Code' }}</span>{% endif %}</h2>
+    {% if b.status != 'done' %}<p>{{ chip('failed', state='bad') }} This one produced no result.</p>{% else %}
+    <p>{{ b.files }} file(s), +{{ b.added }} −{{ b.removed }}. Tests: {{ 'passed' if b.tests else ('failed' if b.tests is false else 'not checked') }}. Independent check: {{ b.judge or 'not run' }}.</p>
+    <details open><summary style="cursor:pointer">The change</summary><pre tabindex="0" style="max-height:420px;overflow:auto">{{ b.patch }}</pre></details>{% endif %}</section>{% endfor %}
+</div>
+
+{% if not revealed %}
+<h2 id="verdict">Your verdict</h2>
+<form method="post" action="/evals/paired/{{ pair.id }}/verdict" class="panel" style="max-width:760px">
+  <p style="margin-top:0">Which result is better as the work for this task?</p>
+  <div class="row"><label><input type="radio" name="choice" value="A" required> A</label><label><input type="radio" name="choice" value="B"> B</label><label><input type="radio" name="choice" value="equal"> About equal</label></div>
+  <div class="row" style="margin-top:8px"><label>Score for A (optional) <select name="score_A"><option value="">-</option>{% for n in range(1, 6) %}<option>{{ n }}</option>{% endfor %}</select></label>
+    <label>Score for B (optional) <select name="score_B"><option value="">-</option>{% for n in range(1, 6) %}<option>{{ n }}</option>{% endfor %}</select></label></div>
+  <p><label>Why (optional; stays on this machine)<br><input name="reason" style="width:100%" maxlength="500"></label></p>
+  <button type="submit">Give verdict and reveal which is which</button>
+</form>
+{% else %}
+<h2>Side by side</h2>
+<p>Your verdict: <b>{{ {'harness': 'the Pokepod harness', 'naked': 'plain Claude Code', 'equal': 'about equal'}[pair.verdict] }}</b>{% if pair.verdict_reason %}: {{ pair.verdict_reason }}{% endif %}.</p>
+<div class="table-scroll"><table><tr><th></th>{% for a in arms %}<th>{{ 'Pokepod harness' if a.name == 'harness' else 'Plain Claude Code' }} ({{ a.label }})</th>{% endfor %}</tr>
+  <tr><td>Tokens (new input + output + cache written)</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ '{:,}'.format(m.tokens_total) }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Cost</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ ('$%.2f'|format(m.cost_usd)) if m.cost_usd is not none else '-' }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Time</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ '%.0fs'|format(m.seconds) }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Turns / tool calls</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ '%d / %d'|format(m.turns, m.tool_calls) }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Files, lines added / removed</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ '%d, +%d / −%d'|format(m.files_changed, m.lines_added, m.lines_removed) }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Outside the task's area</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ m.outside_area|length }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>New tests</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ m.new_tests }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Project tests</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ 'passed' if m.tests_passed else ('failed' if m.tests_passed is false else 'not checked') }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Independent check</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ m.judge or 'not run' }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Gave up / hit a limit</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ ('gave up' if m.gave_up else 'no') ~ ' / ' ~ ('yes' if m.capped else 'no') }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Agent runs</td>{% for a in arms %}{% set m = a.metrics %}<td class="num">{% if m %}{{ m.agent_runs }}{% else %}-{% endif %}</td>{% endfor %}</tr>
+  <tr><td>Waited for a place under the limit</td>{% for a in arms %}<td class="num">{{ '%.0fs'|format(a.waited) }}</td>{% endfor %}</tr>
+</table></div>
+<div class="row" style="align-items:flex-start">{% for a in arms %}<section class="panel" style="flex:1;min-width:300px"><b>{{ 'Harness' if a.name == 'harness' else 'Plain Claude Code' }}: its closing message</b>
+  {% if a.error %}<p>{{ chip('failed', state='bad') }} {{ a.error }}</p>{% endif %}<pre tabindex="0" style="white-space:pre-wrap">{{ a.summary or '-' }}</pre></section>{% endfor %}</div>
+
+<h2>Continue from one</h2>
+{% if pair.adopted_arm %}<p>The <b>{{ pair.adopted_arm }}</b> arm was adopted onto {{ pair.adopted_key }}. The other is kept here for comparison.</p>
+{% else %}
+<form method="post" action="/evals/paired/{{ pair.id }}/adopt" class="panel row" style="max-width:760px">
+  <label>Use <select name="arm"><option value="harness">the Pokepod harness result</option><option value="naked">the plain Claude Code result</option></select></label>
+  <label>on ticket <input name="key" list="keys" value="{{ pair.ref if pair.source == 'ticket' else '' }}" placeholder="PROJ-12" size="14" required></label>
+  <datalist id="keys">{% for k in keys %}<option value="{{ k }}">{% endfor %}</datalist>
+  <button type="submit">Apply it to the ticket's checkout</button>
+  <span class="muted" style="flex-basis:100%">The change is committed in that ticket's own checkout and the normal flow carries on from there. The other result stays on this page. Nothing is pushed.</span>
+</form>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}
