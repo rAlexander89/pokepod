@@ -66,6 +66,11 @@ from pokepod.adapters.persistence.sqlite.paired import SqlitePaired
 from pokepod.application.execution.paired_runs import PairedLab
 from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes, SqliteFixMemory
 from pokepod.adapters.persistence.sqlite.outcomes import SqliteOutcomes
+from pokepod.adapters.persistence.sqlite.update_check import SqliteUpdateCheck
+from pokepod.adapters.forge.github_releases import GithubReleases
+from pokepod.adapters.workspace.install import SystemInstall
+from pokepod.application.workspace.updates import Updates
+from pokepod.domain.workspace import release as release_rules
 from pokepod.adapters.workspace.blame import BlameReader
 from pokepod.application.delivery.outcomes import OutcomeTracker
 from pokepod.adapters.memory import embedders as memory_embedders
@@ -154,6 +159,7 @@ from pokepod.application.tracker.triggers import TriggerPipeline
 
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 GATEWAY_COMMAND = [sys.executable, "-m", "pokepod.entrypoints.gateway"]
+UPDATE_CHECK_FRESH = 20 * 3600  # seconds: a look this recent is not repeated when the server restarts
 CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the model of this name
 JIRA = "jira"  # the plugin that provides the Jira item source
 JIRA_NOT_ENABLED = ("Jira is not installed or not enabled; enable the rAlexander89/jira plugin in the config "
@@ -192,6 +198,9 @@ class Overrides:
     resolve_runner: object | None = None  # runs an approved fix: .run(argv) / .start(argv) -> {code, out}
     resolve_checks: dict | None = None  # {check id: () -> [Failure]}: what a check finds now, in place of the real one
     resolve_investigator: object | None = None  # the investigator that reads more than the rules can
+    update_source: object | None = None  # the list of releases: .fetch() -> GitHub's rows (raises SourceUnavailable)
+    update_install: object | None = None  # the install an update would change: .detect() / .run(argv) / .changelog(root)
+    update_spawn: Callable | None = None  # starts `pokepod update` for the page: (argv, env, log path) -> a process with .poll()
 
 
 class NullLog:
@@ -2417,6 +2426,84 @@ class Container:
                           "reopened": f"{key}: its pull request was reopened"}[outcome])
         return found
 
+    # --- updates: what is newer, and the steps to get it. Nothing installs by itself. --------------------------------------------
+
+    def updates(self) -> Updates:
+        return Updates(source=self.overrides.update_source or GithubReleases(), install=self.overrides.update_install or SystemInstall(),
+                       store=SqliteUpdateCheck(self.db_path), current=core_version, clock=self.clock,
+                       backup=lambda: str(reinstall_disk.backup(db=self.db_path, config=self.config_path, clock=self.clock)),
+                       raise_notice=self._notice_log.raise_notice)
+
+    def check_for_update(self) -> str:
+        """The daily look. Asks GitHub's public releases list (nothing about this machine is sent), says once in Needs you when
+        a newer version is out, and installs nothing. A look made within the day is not repeated: a restart is not a new day."""
+        svc = self.updates()
+        seen = svc.last()
+        if seen and not seen["error"] and self.clock() - seen["checked_at"] < UPDATE_CHECK_FRESH and seen["current"] == core_version():
+            return f"checked recently: {seen['latest_tag'] or 'no release yet'}"
+        mine = release_rules.parse(core_version())
+        found = svc.check(pre=bool(mine and mine.is_pre))  # on an alpha you follow the alphas
+        if found.error:
+            raise RuntimeError(found.error)
+        svc.announce(found)
+        return f"{found.latest.version} is available" if found.newer and found.latest else "up to date" if found.latest else "no release yet"
+
+    def update_found(self):
+        """What the last look in this process found (a Check), or None. The page reads it; it makes no request."""
+        return getattr(self, "_update_found", None)
+
+    def look_for_update(self):
+        """Ask now, from the page's button. The result is kept for the page, and remembered like the daily look."""
+        mine = release_rules.parse(core_version())
+        self._update_found = self.updates().check(pre=bool(mine and mine.is_pre))
+        if not self._update_found.error:
+            self.updates().announce(self._update_found)
+        return self._update_found
+
+    def update_run_state(self) -> dict:
+        """{"running", "code", "log", "to"} of the update this process started, or {} when none."""
+        run = getattr(self, "_update_run", None)
+        if not run:
+            return {}
+        code = run["proc"].poll()
+        try:
+            text = Path(run["log"]).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        return {"running": code is None, "code": code, "to": run["to"], "log": text[-6000:]}
+
+    def start_update(self, to: str) -> tuple[bool, str]:
+        """Run `pokepod update --yes --to TAG` in a process of its own, after the person saw the steps and typed the word. Background
+        work is stopped first and stays stopped (the code is about to change under this server): restart Pokepod afterwards."""
+        from pokepod.application.maintenance import Busy
+        prepared = self.updates().prepare(to=to, online=False)
+        if not prepared.plan.ok or not prepared.plan.steps:
+            return False, prepared.said or "; ".join(prepared.plan.refusals) or "There is nothing to update."
+        if (self.update_run_state() or {}).get("running"):
+            return False, "An update is already running."
+        try:
+            self.maintenance.freeze(wait=30.0)
+        except Busy:
+            return False, "Background work is still running. Try again in a minute."
+        folder = Path(os.path.expanduser(self.config().agents.runs_dir)) / "updates"
+        folder.mkdir(parents=True, exist_ok=True)
+        log = folder / f"update-{int(self.clock())}.log"
+        argv = [sys.executable, "-m", "pokepod", "--config", str(self.config_path), "update", "--to", prepared.plan.target, "--yes"]
+        env = {**os.environ, "POKEPOD_DB": str(self.db_path), "POKEPOD_CONFIG": str(self.config_path)}
+        if self.overrides.update_spawn is not None:
+            proc = self.overrides.update_spawn(argv, env, str(log))
+        else:
+            with open(log, "wb") as out:
+                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        self._update_run = {"proc": proc, "log": str(log), "to": prepared.plan.target}
+        return True, f"Updating to {prepared.plan.target}. Restart Pokepod when it is done."
+
+    def version_facts(self) -> dict:
+        """The installed version, and the version the source says, so a checkout that moved without a reinstall shows."""
+        from pokepod.adapters.config.lock import source_version
+        installed, source = core_version(), source_version()
+        return {"installed": installed, "source": source, "stale": bool(source) and installed != source and installed != "0+unknown"}
+
     def scheduler(self) -> Scheduler:
         """Everything checked in the background, built once: the core's checks and what plugins registered."""
         if self._scheduler is None:
@@ -2487,6 +2574,8 @@ class Container:
             poller("jira-sync", "Refresh from Jira", jira_sync, 30, 3, unavailable=no_token),
             # reads only this machine's git, and only the windows that have come due: once a day is plenty, and it can be turned off
             poller("outcomes", "Follow Dev's merged lines in git", outcomes_check, 1440, 6, unavailable=no_repo),
+            # one request a day to GitHub's public releases list: nothing is sent about you, nothing is installed; turn it off here
+            poller("updates", "Look for a newer Pokepod", self.check_for_update, 1440, 7),
         ]
 
     def set_stale_after(self, hours: int) -> None:

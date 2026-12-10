@@ -1441,6 +1441,12 @@ def cmd_doctor(args) -> int:
     report = container.doctor_report()
     checks = report["checks"]
     print(container.machine_checks.format_checks(checks))
+    facts = container.version_facts()
+    if facts["stale"]:  # the checkout moved (a pull, a checkout of a tag) and the install did not follow
+        print(f"NOTE   pokepod {facts['installed']} is installed, but the code on disk says {facts['source']}: reinstall it "
+              f"(`pokepod update --to v{facts['source']}` does the install step again), then restart.")
+    else:
+        print(f"ok     pokepod version: {facts['installed']}")
     on_path, path_note = _on_path()
     print(f"ok     pokepod is on your PATH: {path_note}" if on_path else f"NOTE   pokepod is not on your PATH: {path_note}")
     for line in report["lines"]:
@@ -1524,6 +1530,7 @@ def _fix_failures(container, failures, *, ask) -> None:
 def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="pokepod", description="Agentic workflow shell")
     p.add_argument("--config", help="path to workflow.json (default: $POKEPOD_CONFIG or ./workflow.json)")
+    p.add_argument("--version", action="version", version=f"pokepod {core_version()}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     link = sub.add_parser("link", help="link a repo or board")
@@ -1691,6 +1698,16 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     up.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     up.add_argument("--dry-run", action="store_true", help="list the steps that would run; change nothing")
     up.set_defaults(func=cmd_upgrade)
+    upd = sub.add_parser("update", help="see whether a newer Pokepod is out, and move this install to it (asks first; backs up first)")
+    upd.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
+    upd.add_argument("--check", action="store_true", help="only say whether a newer version is out (one request to GitHub's public release list; nothing is installed)")
+    upd.add_argument("--json", action="store_true", help="with --check: the answer as JSON")
+    upd.add_argument("--pre", action="store_true", help="count pre-releases (alpha, beta) even when a stable release exists")
+    upd.add_argument("--to", metavar="TAG", default=None, help="go to this release (a tag like v0.1.0a1), also to move back to an older one")
+    upd.add_argument("--yes", action="store_true", help="do it without being asked to type the word (for scripts)")
+    upd.add_argument("--dry-run", action="store_true", help="show the steps and change nothing")
+    upd.add_argument("--force", action="store_true", help="go ahead although the checkout has changes that are not committed")
+    upd.set_defaults(func=cmd_update)
     ri = sub.add_parser("reinstall", help="a fresh install and a fresh setup: shows what it would remove, backs up, removes it, starts over")
     ri.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB, or $POKEPOD_HOME/pokepod.sqlite, or ./pokepod.sqlite)")
     ri.add_argument("--yes", action="store_true", help="do it without being asked to type the word (for scripts)")
@@ -2037,6 +2054,64 @@ def _announce_apps(args) -> None:
             print("Apps: the repo's own instructions name a different command than a saved one. See Needs you, or open /settings/apps#review.")
     except Exception:
         pass  # an upgrade never fails over a notice
+
+
+def cmd_update(args) -> int:
+    """`pokepod update --check`: is a newer version out. `pokepod update`: show the steps, ask, then do them."""
+    import json as _json
+    from pokepod.domain.workspace import release as rel_rules
+    from pokepod.domain.workspace import update_plan as plans
+    container = _container(args)
+    say = lambda text="": print(container.shown(text))  # noqa: E731  commands in the text run as written from any shell
+    svc = container.updates()
+    if args.check:
+        found = svc.check(pre=args.pre)
+        if args.json:
+            print(_json.dumps({"current": found.current, "verdict": found.verdict, "error": found.error,
+                               "latest": found.latest.tag if found.latest else "",
+                               "prerelease": bool(found.latest and found.latest.prerelease),
+                               "url": found.latest.url if found.latest else ""}))
+            return 2 if found.error else 0
+        if found.error:
+            print(f"Could not check for updates: {found.error}", file=sys.stderr)
+            return 2
+        if found.latest is None:
+            say(f"No release has been published yet. You have {found.current}.")
+        elif found.newer:
+            say(f"Pokepod {found.latest.version} is available (you have {found.current}).")
+            if found.latest.url:
+                say(f"  {found.latest.url}")
+            notes = rel_rules.summary([rel_rules.Section(found.latest.version, found.latest.tag, found.latest.published, found.latest.notes)])
+            for line in notes.splitlines():
+                say(f"  - {line}")
+            say("Nothing was installed. Run `pokepod update` to see the steps first.")
+        elif found.verdict == "unknown":
+            say(f"You run an unreleased build ({found.current}). The newest release is {found.latest.version}.")
+        else:
+            say(f"Pokepod {found.current} is up to date (the newest release is {found.latest.version}).")
+        return 0
+    prepared = svc.prepare(to=args.to or "", pre=args.pre, force=args.force)
+    if prepared.said:
+        say(prepared.said)
+        return 2 if prepared.said.startswith("Could not") else 0
+    for line in plans.lines(prepared.plan, prepared.info):
+        say(line)
+    if not prepared.plan.ok:
+        return 2
+    if args.dry_run:
+        say("Dry run: nothing was changed.")
+        return 0
+    if not args.yes and not _confirmed("This changes the install as listed above", plans.CONFIRM_WORD):
+        say("Nothing was changed. Add --yes to go ahead without being asked." if not sys.stdin.isatty() else "Nothing was changed.")
+        return 0 if not sys.stdin.isatty() else 1
+    result = svc.run(prepared, say)
+    if not result.ok:
+        return 1
+    say(f"Updated to {prepared.plan.target}. Restart Pokepod to run it." + ("" if result.doctor_ok else " The checks above found problems to look at."))
+    for section in result.changes:
+        say(f"\n## {section.name}" + (f" ({section.date})" if section.date else ""))
+        say(section.body)
+    return 0
 
 
 def cmd_lock(args) -> int:

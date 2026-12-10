@@ -1,6 +1,6 @@
 [project]
 name = "pokepod"
-version = "0.0.1"
+version = "0.1.0a1"
 description = "Agentic development workflow: links, runs and approvals"
 requires-python = ">=3.11"
 dependencies = [
@@ -43,5 +43,7 @@ exclude = ["*.tests", "*.tests.*"]
 pokepod_agents = ["seeds.json", "seeds/*", "templates/*"]
 
 [tool.pytest.ini_options]
+markers = ["slow: builds installs from older commits (git worktrees); run with -m slow"]
+addopts = "-m 'not slow'"
 testpaths = ["tests", "plugins"]
 pythonpath = ["src", "plugins/rAlexander89/github", "plugins/rAlexander89/agents", "plugins/rAlexander89/claude-code", "plugins/rAlexander89/jira", "plugins/rAlexander89/pr-review"]

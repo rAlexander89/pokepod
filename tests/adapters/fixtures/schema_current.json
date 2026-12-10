@@ -560,6 +560,18 @@
   ],
   "foreign_keys": []
  },
+ "table update_check": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'checked_at', 'INTEGER', 1, None, 0)",
+   "(2, 'current', 'TEXT', 1, \"''\", 0)",
+   "(3, 'latest_tag', 'TEXT', 1, \"''\", 0)",
+   "(4, 'latest_pre', 'INTEGER', 1, '0', 0)",
+   "(5, 'error', 'TEXT', 1, \"''\", 0)",
+   "(6, 'notified_tag', 'TEXT', 1, \"''\", 0)"
+  ],
+  "foreign_keys": []
+ },
  "table work_pause": {
   "columns": [
    "(0, 'id', 'INTEGER', 0, None, 1)",
