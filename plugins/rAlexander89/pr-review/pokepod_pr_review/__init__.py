@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime
 from urllib.parse import quote
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from pokepod import plugin_api as api
@@ -21,6 +21,11 @@ from .service import Reviewer
 from .store import STEPS, Store
 
 IDENTITY = "rAlexander89/pr-review"
+
+
+async def _posted(request: Request):
+    """The form, read first, so the handler can be a plain `def` and run off the server's event loop."""
+    return await request.form()
 
 
 def _number(values, name: str, label: str, low: int, high: int) -> str:
@@ -103,8 +108,7 @@ class Plugin:
             store.save_settings({"cost_seen": "yes"})
             return back("/pr-reviews")
 
-        async def decide(draft_id: int, request: Request):
-            form = await request.form()
+        def decide(draft_id: int, form=Depends(_posted)):
             draft = store.get(draft_id)
             if draft is None:
                 return HTMLResponse("no such review", status_code=404)

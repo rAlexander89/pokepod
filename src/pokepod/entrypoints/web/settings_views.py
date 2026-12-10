@@ -6,9 +6,11 @@ import json
 import time
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.application.workspace.claude_access import NotAllowed
 from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
@@ -27,8 +29,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
                                                       commands_add))
 
     @app.post("/settings/claude-code")
-    async def save_claude_code_access(request: Request):
-        form = await request.form()
+    def save_claude_code_access(request: Request, form: FormData = Depends(posted_form)):
         on = form.get("enabled") == "yes"
         try:
             container.set_claude_code_access(on)  # the same call `pokepod model set` makes
@@ -38,35 +39,32 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
     @app.post("/settings/polling")
-    async def save_polling(request: Request):
-        form = await request.form()
+    def save_polling(request: Request, form: FormData = Depends(posted_form)):
         msg = polling.change(container, str(form.get("name", "")), minutes=str(form.get("minutes", "")),
                              on=form.get("on") == "yes", run=form.get("run") == "yes")
         return RedirectResponse(f"/settings?msg={quote(msg)}#polling", status_code=303)
 
     @app.post("/settings/stale-after")
-    async def save_stale_after(request: Request):
-        hours = str((await request.form()).get("hours", ""))
+    def save_stale_after(request: Request, form: FormData = Depends(posted_form)):
+        hours = str(form.get("hours", ""))
         if hours.isdigit():
             container.set_stale_after(int(hours))
         return RedirectResponse(f"/settings?msg={quote('Saved.')}#polling", status_code=303)
 
     @app.post("/settings/intake")
-    async def save_intake(request: Request):
-        on = (await request.form()).get("enabled") == "yes"
+    def save_intake(request: Request, form: FormData = Depends(posted_form)):
+        on = form.get("enabled") == "yes"
         container.set_intake(on)
         msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
         return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
 
     @app.post("/settings/work-checks")
-    async def save_work_checks(request: Request):
-        form = await request.form()
+    def save_work_checks(request: Request, form: FormData = Depends(posted_form)):
         container.set_work_checks(form.get("qa_planner") == "yes", form.get("work_review") == "yes")
         return RedirectResponse(f"/settings?msg={quote('Saved.')}#work-checks", status_code=303)
 
     @app.post("/settings/prediction")
-    async def save_prediction(request: Request):
-        form = await request.form()
+    def save_prediction(request: Request, form: FormData = Depends(posted_form)):
         on = form.get("enabled") == "yes"
         container.set_token_prediction(on, form.get("rotate") == "yes")
         msg = "Saved. Each finished plan gets a token prediction." if on else "Saved. No token predictions are made."
@@ -87,8 +85,8 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return render(request, TelemetryViewModel.load(container, msg[:200]))
 
     @app.post("/telemetry")
-    async def answer_telemetry(request: Request):
-        answer = str((await request.form()).get("answer", ""))
+    def answer_telemetry(request: Request, form: FormData = Depends(posted_form)):
+        answer = str(form.get("answer", ""))
         if answer not in ("yes", "private", "no"):
             return RedirectResponse("/telemetry", status_code=303)
         container.set_telemetry_consent(answer != "no", public=answer == "yes")
@@ -100,8 +98,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/telemetry?msg={quote(msg)}", status_code=303)
 
     @app.post("/settings/project")
-    async def save_project_commands(request: Request):
-        form = await request.form()
+    def save_project_commands(request: Request, form: FormData = Depends(posted_form)):
         install, build = form.get("install_cmd"), form.get("build_cmd")  # a form without a field leaves it as it is
         container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")),
                                        None if install is None else str(install), None if build is None else str(build))
@@ -137,8 +134,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings?msg={quote('Saved. Browser checks are off for this repo.')}#project", status_code=303)
 
     @app.post("/settings/pokerun")
-    async def save_pokerun_approval(request: Request):
-        form = await request.form()
+    def save_pokerun_approval(request: Request, form: FormData = Depends(posted_form)):
         on = form.get("approval") == "yes"
         container.set_pokerun_approval(on)
         msg = ("Saved. No PokeRun runs until you approve its plan." if on else
@@ -146,8 +142,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings?msg={quote(msg)}#pokerun", status_code=303)
 
     @app.post("/settings/automation")
-    async def save_automation(request: Request):
-        form = await request.form()
+    def save_automation(request: Request, form: FormData = Depends(posted_form)):
         preset = str(form.get("preset", "manual"))
         steps = [str(x) for x in form.getlist("step")]
         if set(steps) != set(filter(None, str(form.get("shown", "")).split(","))):
@@ -161,8 +156,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings?msg={quote(msg[:300])}&failed={failed}#automation", status_code=303)
 
     @app.post("/settings/concurrency")
-    async def save_concurrency(request: Request):
-        form = await request.form()
+    def save_concurrency(request: Request, form: FormData = Depends(posted_form)):
         per_role = {r: str(form.get(f"role_{r}", "")).strip() for r in ROLES if str(form.get(f"role_{r}", "")).strip()}
         try:
             changed = container.set_concurrency(
@@ -176,8 +170,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings?msg={quote(message[:300])}&failed={int(failed)}#agent-commands", status_code=303)
 
     @app.post("/settings/commands")
-    async def save_agent_commands(request: Request):
-        form = await request.form()
+    def save_agent_commands(request: Request, form: FormData = Depends(posted_form)):
         role = str(form.get("role", ""))
         if form.get("added") and form.get("confirm") != "yes":  # a command a flag asked for is saved only once it is ticked
             return _back(f"Not saved: tick the box to allow {role} to run {form.get('added')}.", True)
@@ -188,8 +181,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return _back(f"Saved the commands allowed for {role}. The next run uses them.")
 
     @app.post("/settings/commands/preset")
-    async def add_agent_commands_preset(request: Request):
-        form = await request.form()
+    def add_agent_commands_preset(request: Request, form: FormData = Depends(posted_form)):
         role, preset = str(form.get("role", "")), str(form.get("preset", ""))
         try:
             added = container.add_command_preset(role, preset)
@@ -198,8 +190,7 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         return _back(f"Added {added} command{'s' if added != 1 else ''} to {role}.")
 
     @app.post("/settings/save")
-    async def save_settings(request: Request):
-        form = await request.form()
+    def save_settings(request: Request, form: FormData = Depends(posted_form)):
         box = next((b for b in container.plugins.registry.settings_boxes if b.key == form.get("box")), None)
         if box is None:
             return RedirectResponse(f"/settings?failed=1&msg={quote('that settings box does not exist')}", status_code=303)

@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import RedirectResponse
+from starlette.datastructures import FormData
 
 from pokepod.bootstrap import Container
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.entrypoints.web.viewmodels import resolution as vm
 
 NOTE_KEYS = ("rid", "rmsg", "rout")
@@ -36,8 +38,8 @@ def mount_resolution(app: FastAPI, container: Container) -> None:
     def health_page(request: Request):
         return render(request, HealthViewModel.load(container, notes(request)))
 
-    async def read(request: Request):
-        form = {k: str(v) for k, v in (await request.form()).items()}
+    def read(posted: FormData):
+        form = {k: str(v) for k, v in posted.items()}
         return vm.of(form), form
 
     def refresh(back: str) -> None:
@@ -50,8 +52,8 @@ def mount_resolution(app: FastAPI, container: Container) -> None:
                 pass
 
     @app.post("/resolve/run")
-    async def resolve_run(request: Request):
-        failure, form = await read(request)
+    def resolve_run(posted: FormData = Depends(posted_form)):
+        failure, form = read(posted)
         try:
             out = container.resolution().run(failure, confirmed=form.get("confirmed") == "yes")
         except Exception as e:
@@ -62,21 +64,21 @@ def mount_resolution(app: FastAPI, container: Container) -> None:
         return _back(form.get("back", ""), failure.id, out.get("message", ""), out.get("output", ""))
 
     @app.post("/resolve/check")
-    async def resolve_check(request: Request):
-        failure, form = await read(request)
+    def resolve_check(posted: FormData = Depends(posted_form)):
+        failure, form = read(posted)
         out = container.resolution().check_again(failure)
         refresh(form.get("back", ""))
         return _back(form.get("back", ""), failure.id, out.get("message", ""), out.get("output", ""))
 
     @app.post("/resolve/skip")
-    async def resolve_skip(request: Request):
-        failure, form = await read(request)
+    def resolve_skip(posted: FormData = Depends(posted_form)):
+        failure, form = read(posted)
         container.resolution().skip(failure)
         return _back(form.get("back", ""), failure.id, "Left for now. It stays on the list until it is done.")
 
     @app.post("/resolve/suggest")
-    async def resolve_suggest(request: Request):
-        failure, form = await read(request)
+    def resolve_suggest(posted: FormData = Depends(posted_form)):
+        failure, form = read(posted)
         text = form.get("suggestion", "").strip()
         if not text:
             return _back(form.get("back", ""), failure.id, "Write what to try instead, then press Look again.")

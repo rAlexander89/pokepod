@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import render
 from pokepod.entrypoints.web.viewmodels.reinstall import KEEPS, ReinstallCommands, ReinstallViewModel
@@ -21,8 +23,7 @@ def mount_reinstall(app: FastAPI, container: Container) -> None:
                                                        q.get("backup", "yes") != "no", msg[:400]))
 
     @app.post("/settings/reinstall")
-    async def reinstall_run(request: Request):
-        form = await request.form()
+    def reinstall_run(request: Request, form: FormData = Depends(posted_form)):
         keep = [k for k in KEEPS if form.get(f"keep_{k}") == "yes"]
         done, msg = ReinstallCommands.run(container, keep, form.get("worktrees") == "yes", form.get("force") == "yes",
                                           form.get("backup", "yes") != "no", str(form.get("confirm", "")))

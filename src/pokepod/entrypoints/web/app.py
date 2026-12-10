@@ -6,17 +6,20 @@ state. Config comes from POKEPOD_CONFIG and the SQLite file from POKEPOD_DB.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from starlette.concurrency import run_in_threadpool
 
 from pokepod.application.plugins.registry import RegistrationError
 from pokepod.application.ports.tracker import IssueReader, TrackerError
 from pokepod.bootstrap import Container, install_home as home, reinstall_disk
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
 from pokepod.entrypoints.web import guard
+from pokepod.entrypoints.web.forms import posted_body
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.rendering import go, redirect, render, set_spelling, spelled
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
@@ -106,11 +109,11 @@ def create_app(
     # --- jira webhook --------------------------------------------------------
 
     @app.post("/webhooks/jira")
-    async def jira_webhook(request: Request, token_param: str = ""):
+    def jira_webhook(token_param: str = "", body: bytes = Depends(posted_body)):
         # Fails closed: with no token configured, every request is refused.
         if not token or token_param != token:
             raise HTTPException(403, "bad token")
-        payload = await request.json()
+        payload = json.loads(body)
         key = issue_key_from_webhook(payload)
         if key is None:
             pipeline.changes.mark_webhook()
@@ -287,8 +290,8 @@ def wear_the_shell(app: FastAPI) -> None:
                                                                               if k.lower() != "content-length"},
                             media_type="text/html")
         title = re.search(r"<title>(.*?)</title>", body, re.S)
-        return spelled(templates.TemplateResponse(request, "plugin_page.html", {
-            "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code))
+        return await run_in_threadpool(lambda: spelled(templates.TemplateResponse(request, "plugin_page.html", {
+            "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code)))
 
 
 def mount_plugin_screens(app: FastAPI, screens) -> None:

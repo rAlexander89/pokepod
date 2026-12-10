@@ -7,6 +7,7 @@ database and config are upgraded for you by `pokepod upgrade` (which `pokepod up
 The numbers are pull requests on [github.com/rAlexander89/pokepod](https://github.com/rAlexander89/pokepod).
 
 ## [Unreleased]
+- "Check again", "Run this fix" and "Look again" work instead of failing with a Playwright error, and "Try it" on an app takes its screenshot again. Buttons no longer freeze the rest of the app while they work (#152).
 
 ## [0.1.0a2] - 2026-12-10
 - Agent runs take permissions, tools and memory from Pokepod only: your own Claude Code allow rules, hooks, plugins and personal memory no longer apply to them, and pushes and remote tools are denied. Runs that use your connectors, such as Jira, still read your user settings, with hooks off (#147, #149).

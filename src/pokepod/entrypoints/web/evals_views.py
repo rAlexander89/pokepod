@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.bootstrap import Container
 from pokepod.domain.execution.evals import EvalError
 from pokepod.entrypoints.web.rendering import render
@@ -19,8 +21,8 @@ def mount_evals(app: FastAPI, container: Container) -> None:
         return render(request, EvalsViewModel.load(container, msg[:300]))
 
     @app.post("/evals/share")
-    async def share_evals(request: Request):
-        if (await request.form()).get("confirm") != "yes":
+    def share_evals(request: Request, form: FormData = Depends(posted_form)):
+        if form.get("confirm") != "yes":
             return RedirectResponse(f"/evals?msg={quote('Nothing was shared: tick the box to confirm.')}#share", status_code=303)
         try:
             sent = container.share_evals()

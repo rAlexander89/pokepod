@@ -7,6 +7,7 @@ makes a working app look broken.
 
 from __future__ import annotations
 
+import logging
 import os
 import signal
 import socket
@@ -18,6 +19,8 @@ from pathlib import Path
 from pokepod.adapters.env import app_start
 from pokepod.domain.workspace import app_boot, app_render
 
+
+log = logging.getLogger(__name__)
 
 def _free_port() -> int:
     with socket.socket() as s:
@@ -69,7 +72,8 @@ def screenshot(url: str, out: Path) -> str:
             finally:
                 browser.close()
         return str(out)
-    except Exception:
+    except Exception as e:
+        log.warning("no screenshot of %s: %s", url, e)
         return ""
 
 
