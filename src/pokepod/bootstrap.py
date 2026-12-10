@@ -28,10 +28,10 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_boot, app_candidates, app_login, app_prereqs, app_registry, app_review, credential_files
+from pokepod.domain.workspace import app_alternatives, app_boot, app_candidates, app_login, app_prereqs, app_registry, app_review, credential_files
 from pokepod.adapters.env import prereqs as env_prereqs
 from pokepod.adapters.browser import session_store
-from pokepod.adapters.env import env_files
+from pokepod.adapters.env import app_build, env_files
 from pokepod.adapters.env.scout_env import MachineEnvironment
 from pokepod.application.workspace.scout import Scout
 from pokepod.application.workspace.scout_agent import ScoutAgent, ROLE as SCOUT_ROLE, TOOLS as SCOUT_TOOLS
@@ -1416,7 +1416,47 @@ class Container:
         repo = os.path.expanduser(c.repos[0].path) if c.repos else "."
         raw = [x for x in app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
                if app_candidates.root_of(x) == root.strip("/")]
-        return prove_app_candidates(raw, repo=repo, checks=lambda x: self.checks_for(x, repo), route=route, url=url)
+        return prove_app_candidates(raw, repo=repo, checks=lambda x: self.checks_for(x, repo), route=route, url=url,
+                                    root=root.strip("/"), prepare=lambda checkout: app_build.ensure(checkout, self.builds_for(root, "")))
+
+    def builds_for(self, root: str, command: str) -> list[dict]:
+        """The builds an app needs before it starts (a workspace package it imports, built into `dist`): from the candidate
+        for this command, else any candidate of the app in `root`."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        mine = next((x for x in raw if x["command"] == command.strip()), None) or next(
+            (x for x in raw if app_candidates.root_of(x) == root.strip("/") and root.strip("/")), None)
+        return [p for p in (mine or {}).get("prereqs", []) if p.get("kind") == "build"]
+
+    def app_prepare(self, checkout, root: str, command: str) -> None:
+        """Run the builds an app needs in this checkout before it starts. Raises an AppStartFailure when one fails."""
+        app_build.ensure(checkout, self.builds_for(root, command))
+
+    def app_alternatives(self, checkout, root: str, command: str) -> list[str]:
+        """The other commands for this app that could be tried when the saved one starts but its pages do not render: the
+        repo's other candidates for the same folder, best first, leaving out one whose prerequisite is not met (a login, a
+        container): that is not started, and says what to fix elsewhere."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        here = next((x for x in raw if x["command"] == command.strip()), None)
+        folder = app_candidates.root_of(here) if here else root.strip("/")
+        found = []
+        for x in raw:
+            if app_candidates.root_of(x) != folder or x["command"] == command.strip():
+                continue
+            try:
+                if app_prereqs.unmet(self.checks_for(x, repo)):
+                    continue
+            except Exception:
+                continue
+            found.append(x["command"])
+        return found
 
     @staticmethod
     def workspace_packages(path) -> dict:
@@ -1541,8 +1581,10 @@ class Container:
         if held:
             return held
         saved = next((a for a in _apps(c) if a["command"].strip() == command.strip()), None) or {}
+        folder = saved.get("root", "")
         result = prove_app_command(command, repo=repo, url=url, route=route, saved=saved.get("timeout", 0),
-                                   recorded=saved.get("boot_seconds", 0))
+                                   recorded=saved.get("boot_seconds", 0), root=folder,
+                                   prepare=lambda checkout: app_build.ensure(checkout, self.builds_for(folder, command)))
         if result["ok"]:
             self._app_proven.add((command.strip(), url.strip()))
             if saved:

@@ -57,11 +57,23 @@ def argv(command: str) -> list[str]:
     return shlex.split(command)
 
 
-def spawn(command: str, *, cwd: Path, env: dict, log_fd: int, track: str = "session", key: str = "") -> subprocess.Popen:
-    """`launch` for a command string. A program that cannot be started, or a command whose quotes do not close, is a start
-    failure with the command in it, not a bare OSError the caller never expected."""
+def under_wanted_node(command: str, cwd, root: str = "") -> str:
+    """The command, run under the Node version the repo names when that is not the machine's and a manager has it. Never
+    fails a start: anything unexpected leaves the command as it was."""
     try:
-        return launch(argv(command), cwd=cwd, env=env, log_fd=log_fd, track=track, key=key)
+        from pokepod.adapters.env import node_runner
+        return node_runner.wrap(command, cwd, root)
+    except Exception:
+        return command
+
+
+def spawn(command: str, *, cwd: Path, env: dict, log_fd: int, track: str = "session", key: str = "",
+          root: str = "") -> subprocess.Popen:
+    """`launch` for a command string. A program that cannot be started, or a command whose quotes do not close, is a start
+    failure with the command in it, not a bare OSError the caller never expected. A Node app runs under the version the repo
+    asks for when a version manager has it (`node_runner`); `root` is the app's folder."""
+    try:
+        return launch(argv(under_wanted_node(command, cwd, root)), cwd=cwd, env=env, log_fd=log_fd, track=track, key=key)
     except (OSError, ValueError) as e:
         reason = (f"`{str(e).split(chr(39))[1]}` is not installed or not on PATH" if isinstance(e, FileNotFoundError)
                   and len(str(e).split(chr(39))) > 1 else str(e))

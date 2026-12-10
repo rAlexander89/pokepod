@@ -17,10 +17,29 @@ REPO_DOCS = ("README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md")
 MAX_DOCS_FILES = 6  # of a docs folder
 MAX_TEXT = 60_000
 SCRIPT_KEYS = ("dev", "start", "serve", "run")
+TOOL_KEYS = ("uvicorn", "flask", "gunicorn", "bin/dev", "rails", "go", "air", "foreman", "honcho")  # how a non-Node app is run
 _SCRIPT_WORDS = r"(dev|start|serve|run)"
 _RUN = re.compile(
     rf"\b(?:pnpm|npm|yarn|bun)\s+(?:--filter\s+\S+\s+|-F\s+\S+\s+|workspace\s+\S+\s+)?(?:run\s+)?(dev|start|serve)\b"
     r"|\bmake\s+(dev|run|serve|start)\b", re.I)
+_TOOLS = (("uvicorn", re.compile(r"\buvicorn\s+[\w.]+:\w+|\bpython3?\s+-m\s+uvicorn\b")),
+          ("flask", re.compile(r"\bflask\s+(?:--app\s+\S+\s+)?run\b|\bpython3?\s+-m\s+flask\b")),
+          ("gunicorn", re.compile(r"\bgunicorn\s+[\w.]+:\w+")),
+          ("bin/dev", re.compile(r"(?:^|[\s`])(?:\./)?bin/dev\b")),
+          ("rails", re.compile(r"\b(?:bin/)?rails\s+(?:s|server)\b")),
+          ("go", re.compile(r"\bgo\s+run\s+\S+")),
+          ("air", re.compile(r"(?:^|[\s`$])air(?:\s*$|\s*`|\s+-)")),
+          ("foreman", re.compile(r"\bforeman\s+start\b|\bheroku\s+local\b")),
+          ("honcho", re.compile(r"\bhoncho\s+start\b")))
+_COMMAND_START = ("pnpm", "npm", "yarn", "bun", "make", "uvicorn", "flask", "gunicorn", "bin/", "./bin/", "rails", "go ", "air",
+                  "foreman", "honcho", "heroku", "python", "poetry", "uv ", "bundle", "PORT=")
+_STEP_SCRIPT = re.compile(r"\b(?:pnpm|npm|yarn|bun)\s+(?:--filter\s+\S+\s+|-F\s+\S+\s+|workspace\s+\S+\s+)?(?:run\s+)?([\w][\w:.-]*)"
+                          r"|\bmake\s+([\w-]+)|\b(?:bin/)?rails\s+(db:[\w:]+)", re.I)
+_SEED = re.compile(r"\bseed(?:s|ed|ing)?\b", re.I)
+_MIGRATE = re.compile(r"\bmigrat(?:e|es|ed|ion|ions)\b", re.I)
+_BUILD = re.compile(r"\bbuild\b", re.I)
+_BEFORE = re.compile(r"\b(?:first|before|prior|beforehand)\b|must be built|needs? to be built", re.I)
+MAX_STEPS = 12
 _BROKEN = re.compile(r"will not (?:function|work)|won'?t (?:function|work)|does(?: not|n'?t) (?:function|work)|"
                      r"not (?:work|function) on its own|without [\w ]*(?:bindings|credentials|aws|sst)|most of the app", re.I)
 _RUNS_IT = re.compile(r"\b(?:run|runs|start|starts|use|uses|binds?|launch(?:es)?|boot)\b", re.I)
@@ -44,8 +63,10 @@ def sentences(text: str) -> list[tuple[int, str]]:
 
 
 def scripts_in(sentence: str) -> list[str]:
-    """The script names (`dev`, `start`, ...) a sentence names as a run command."""
-    return [next(g for g in m.groups() if g).lower() for m in _RUN.finditer(sentence)]
+    """The script names (`dev`, `start`, ...) a sentence names as a run command, and the tools (`uvicorn`, `bin/dev`, `go`...)
+    that run an app that is not a Node package."""
+    found = [next(g for g in m.groups() if g).lower() for m in _RUN.finditer(sentence)]
+    return found + [key for key, pattern in _TOOLS if pattern.search(sentence)]
 
 
 def scan(texts: list[tuple[str, str]]) -> dict:
@@ -56,6 +77,7 @@ def scan(texts: list[tuple[str, str]]) -> dict:
     named: dict[str, dict] = {}
     broken: dict[str, dict] = {}
     aws = docker = None
+    steps: list[dict] = []
     containers: list[str] = []
     variables: list[str] = []
     for path, text in texts:
@@ -67,10 +89,12 @@ def scan(texts: list[tuple[str, str]]) -> dict:
                     for s in found:
                         if s not in named:  # the document nearest the app is believed first
                             broken.setdefault(s, {"source": path, "sentence": _clip(sentence)})
-                elif _RUNS_IT.search(sentence) or sentence.startswith(("pnpm", "npm", "yarn", "bun", "make")):
+                elif _RUNS_IT.search(sentence) or sentence.startswith(_COMMAND_START):
                     for s in found:
                         if s not in broken:
                             named.setdefault(s, {"source": path, "sentence": _clip(sentence)})
+            if len(steps) < MAX_STEPS and not _BROKEN.search(sentence):
+                steps += _steps_in(sentence, path)
             if aws is None and _AWS.search(sentence):
                 aws = {"source": path, "sentence": _clip(sentence)}
             if _DOCKER.search(sentence):
@@ -82,7 +106,18 @@ def scan(texts: list[tuple[str, str]]) -> dict:
                 variables += [v for v in _VAR.findall(sentence) if v not in _SKIP_VARS and not v.startswith("AWS_")]
                 in_env -= 1
     return {"named": named, "broken": broken, "aws": aws, "docker": docker,
-            "containers": list(dict.fromkeys(containers)), "variables": list(dict.fromkeys(variables))[:20]}
+            "containers": list(dict.fromkeys(containers)), "variables": list(dict.fromkeys(variables))[:20], "steps": steps}
+
+
+def _steps_in(sentence: str, path: str) -> list[dict]:
+    """The steps a sentence says come before the app runs: build ("run the build first"), seed ("seed the database") and
+    migrate. {kind, script, sentence, source}; `script` is the name it gives (`db:seed`) or "". Only a record of what the
+    text says: nothing here is a command."""
+    kinds = [k for k, hit in (("seed", _SEED.search(sentence)), ("migrate", _MIGRATE.search(sentence)),
+                              ("build", _BUILD.search(sentence) and _BEFORE.search(sentence))) if hit]
+    m = _STEP_SCRIPT.search(sentence)
+    script = next((g for g in m.groups() if g), "") if m else ""
+    return [{"kind": k, "script": script, "sentence": _clip(sentence), "source": path} for k in kinds]
 
 
 def _clip(sentence: str) -> str:
