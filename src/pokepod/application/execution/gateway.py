@@ -18,7 +18,7 @@ from pokepod.domain.board.events import PERF_NOTE, perf_review_needed
 from pokepod.domain.board.events import BUILD_NOTE
 from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
-from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeeded, AppLoginMissing, AppsNotSetUp,
+from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppBusy, AppChoiceNeeded, AppLoginMissing, AppsNotSetUp,
                                                   AppStartFailure, NoAppToTest)
 from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
@@ -498,6 +498,8 @@ class RunTools:
             raise RuntimeError(self._ask_for_login(e)) from e
         except AppsNotSetUp as e:
             raise RuntimeError(self._ask_to_set_up_apps(e.view)) from e
+        except AppBusy as e:
+            raise RuntimeError(self._report_busy(e)) from e
         failure = result.get("app_start") if isinstance(result, dict) else None
         if failure:  # the browser check reports it instead of raising
             result["message"] = self._ask_for_app_command(AppStartFailure(
@@ -527,6 +529,16 @@ class RunTools:
                 pass
         return (f"{e}\nThe person has been asked to set the app command for this repo (flag needs-human). "
                 "Do not flag it again; carry on with what does not need the app.")
+
+    def _report_busy(self, e: AppBusy) -> str:
+        """The app's fixed ports are in use by another run and the wait ran out. Not a failed start: the run is blocked
+        behind another, and the flag says which, so nobody goes looking for a fault in the app."""
+        card = flag_card.make("stuck", "QA is waiting for the app's fixed ports, which another run is using.",
+                              "Nothing to fix in the app. The run can start again when the other one finishes.",
+                              detail=str(e), who_fixes="agent")
+        self._commands.set_flag(self.key, "blocked", self.role, card["summary"], card=card)
+        return (f"{e}\nThe ticket is flagged blocked, with who holds the ports. Do not flag it again; carry on with what does "
+                "not need the app.")
 
     def _ask_for_login(self, e: AppLoginMissing) -> str:
         card = flag_card.make("stuck", f"The {e.app} app has no sign-in account to use.",

@@ -15,6 +15,24 @@ def _never_touch_the_real_database(tmp_path, monkeypatch):
     monkeypatch.setenv("POKEPOD_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
 
 
+@pytest.fixture(autouse=True)
+def _started_apps_and_the_port_lock_stay_in_the_test(tmp_path, monkeypatch):
+    """The record of started apps and the lock on fixed ports live in the temp folder. A test never reads the developer's
+    own, so it can neither stop an app of theirs nor wait on their lock."""
+    monkeypatch.setenv("POKEPOD_STARTED_DIR", str(tmp_path / "started"))
+    monkeypatch.setenv("POKEPOD_APP_LOCK_DIR", str(tmp_path / "app-lock"))
+
+
+@pytest.fixture(autouse=True)
+def _the_environment_check_starts_no_process(monkeypatch):
+    """`pokepod doctor` and the Apps page start the real gateway to see which names reach it. Tests of anything else get the
+    answer "all arrived" instead of a process; the tests of the check itself use `Container.real_env_diagnostic`."""
+    from pokepod.bootstrap import Container
+    if "real_env_diagnostic" not in Container.__dict__:
+        Container.real_env_diagnostic = Container.env_diagnostic
+    monkeypatch.setattr(Container, "env_diagnostic", lambda self: [{"name": "PATH", "state": "arrived"}, {"name": "HOME", "state": "arrived"}])
+
+
 class _EverythingIsThere:
     """The prerequisite checks of an app, answered with everything in place, so no test runs `aws` or `docker`."""
     def __init__(self, repo="", root=""):

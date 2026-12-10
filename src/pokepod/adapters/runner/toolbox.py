@@ -17,9 +17,9 @@ from pathlib import Path
 
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
-from pokepod.adapters.env import app_probe, app_start, local_app
+from pokepod.adapters.env import app_probe, app_start, leftovers, local_app
 from pokepod.domain.workspace import app_boot
-from pokepod.adapters.runner import shell
+from pokepod.adapters.runner import app_lock, shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
@@ -272,6 +272,7 @@ def _port_taken(url: str) -> bool:
 @dataclass(frozen=True)
 class AppSettings:
     role: str
+    key: str = ""  # the ticket this run is for: it names who holds a lock and what an app was started for
     worktree: Path | None = None
     app_cmd: str = ""  # the project's own command to start its app; "{port}" is replaced
     app_url: str = ""  # an app already running; used instead of starting one
@@ -364,6 +365,7 @@ class LocalAppSession:
             raise ValueError("no app command is configured for this project")
         if self._app is not None and self._app.poll() is None:  # already up: say where, whichever way it was started
             return {"url": self._external or f"http://127.0.0.1:{self._port}", "log": self._log_path}
+        leftovers.reap()  # an app a killed run left behind holds its port for no one: stop it before choosing one
         port = _pick_port(s.app_port)
         try:
             deps.ensure(s.worktree, s.install_cmd)
@@ -375,20 +377,10 @@ class LocalAppSession:
         if fixed:
             url = s.app_url.rstrip("/")
             # A process left from an earlier run may still hold the port: wait for it to go, never test it.
-            # One app at a time on these ports, across every process: hold a file lock until stop_app.
-            import fcntl
-            lock_path = Path(tempfile.gettempdir()) / "pokepod-app-fixed-address.lock"
-            self._lock_fd = open(lock_path, "w")
-            lock_deadline = time.time() + 900
-            while True:
-                try:
-                    fcntl.flock(self._lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.time() > lock_deadline:
-                        self._lock_fd.close()
-                        raise RuntimeError("another run has held the app ports for 15 minutes; try again")
-                    time.sleep(3)
+            # One app at a time on these ports, across every process: hold a file lock until stop_app. The lock says who
+            # holds it and who waits (Apps page), and a run that waits too long is told who, not that the app failed.
+            self._lock = app_lock.AppLock(f"{s.key} ({s.role})")
+            self._lock.acquire()
             # make go also needs the service ports; all of them must be free before we start.
             service_urls = [url, "http://127.0.0.1:8091", "http://127.0.0.1:8092", "http://127.0.0.1:8093"]
             deadline_free = time.time() + 90
@@ -397,13 +389,15 @@ class LocalAppSession:
                 if not busy:
                     break
                 if time.time() > deadline_free:
+                    self._lock.release()  # not ours to hold: nothing was started
+                    self._lock = None
                     raise RuntimeError(f"still in use from another process: {', '.join(busy)}; stop it, then start again")
                 time.sleep(2)
         log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
         self._log_path = log_path
         env = app_start.environment(port=None if fixed else port)
         try:
-            self._app = app_start.spawn(cmd, cwd=s.worktree, env=env, log_fd=log_fd)
+            self._app = app_start.spawn(cmd, cwd=s.worktree, env=env, log_fd=log_fd, key=s.key)
         finally:
             os.close(log_fd)
         self._port = None if fixed else port
@@ -606,15 +600,10 @@ class LocalAppSession:
 
     def stop_app(self) -> dict:
         self._external = None  # an app we only borrowed is never stopped
-        lock = getattr(self, "_lock_fd", None)
+        lock = getattr(self, "_lock", None)
         if lock is not None:
-            try:
-                import fcntl
-                fcntl.flock(lock, fcntl.LOCK_UN)
-                lock.close()
-            except Exception:
-                pass
-            self._lock_fd = None
+            lock.release()
+            self._lock = None
         if self._app is not None and self._app.poll() is None:
             # The app was started in its own session: stop the whole group, so its services stop too.
             try:
@@ -625,6 +614,8 @@ class LocalAppSession:
                     os.killpg(self._app.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+        if self._app is not None:
+            leftovers.forget(self._app.pid)
         self._app = None
         return {"stopped": True}
 

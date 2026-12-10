@@ -39,6 +39,18 @@ def mount_apps(app: FastAPI, container: Container) -> None:
                                                              "replacing": form.get("replacing", ""),
                                                              "result": {**last, "all": tried}}))
 
+    @app.post("/settings/apps/leftovers")
+    async def stop_leftovers():
+        """Stop apps an earlier run started and left running. Only ones Pokepod recorded, checked again just before."""
+        n = container.stop_leftovers()
+        said = f"Stopped {n} app{'s' if n != 1 else ''} left running." if n else "Nothing was left running."
+        return RedirectResponse(f"/settings/apps?msg={quote(said)}#runtime", status_code=303)
+
+    @app.post("/settings/apps/env-check", response_class=HTMLResponse)
+    async def check_environment(request: Request):
+        """Start the gateway the way an agent run does and list which names of the environment reach it. Names only."""
+        return render(request, AppsViewModel.load(container, env_rows=container.env_diagnostic()))
+
     @app.post("/settings/apps/scout")
     async def run_scout(request: Request):
         """Run the environment scout for one app, or each app. It tries in the background; the page shows its progress."""

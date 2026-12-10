@@ -18,9 +18,10 @@ from pokepod.domain.execution.usage import TokenUsage
 
 
 class PluginAgentRunner:
-    def __init__(self, runner: api.AgentRunner, *, not_enabled: str):
+    def __init__(self, runner: api.AgentRunner, *, not_enabled: str, host_env=None):
         self._runner = runner
         self._not_enabled = not_enabled
+        self._host_env = host_env  # () -> the names of the person's environment the gateway needs (domain.execution.run_env)
 
     def run(self, request: AgentRunRequest) -> RunResult:
         if not request.access:
@@ -28,7 +29,7 @@ class PluginAgentRunner:
         plugin_request = api.AgentRunRequest(
             agent=request.role, prompt=request.prompt, system_prompt=request.system_prompt, model=request.model,
             tools=tuple(request.tools), skills=tuple(request.skills), workdir=str(request.worktree), run_dir=str(request.run_dir), timeout_seconds=request.timeout,
-            env=dict(request.gateway_env))
+            env={**(self._host_env() if self._host_env else {}), **request.gateway_env})  # the run's own scope wins
         try:
             result = self._runner.run(plugin_request)
         except api.ContractError as e:

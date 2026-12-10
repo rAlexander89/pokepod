@@ -19,6 +19,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from pokepod.adapters.env import leftovers
 from pokepod.domain.shared import start_error
 from pokepod.domain.execution.app_failure import AppStartFailure
 
@@ -56,11 +57,11 @@ def argv(command: str) -> list[str]:
     return shlex.split(command)
 
 
-def spawn(command: str, *, cwd: Path, env: dict, log_fd: int) -> subprocess.Popen:
+def spawn(command: str, *, cwd: Path, env: dict, log_fd: int, track: str = "session", key: str = "") -> subprocess.Popen:
     """`launch` for a command string. A program that cannot be started, or a command whose quotes do not close, is a start
     failure with the command in it, not a bare OSError the caller never expected."""
     try:
-        return launch(argv(command), cwd=cwd, env=env, log_fd=log_fd)
+        return launch(argv(command), cwd=cwd, env=env, log_fd=log_fd, track=track, key=key)
     except (OSError, ValueError) as e:
         reason = (f"`{str(e).split(chr(39))[1]}` is not installed or not on PATH" if isinstance(e, FileNotFoundError)
                   and len(str(e).split(chr(39))) > 1 else str(e))
@@ -69,10 +70,14 @@ def spawn(command: str, *, cwd: Path, env: dict, log_fd: int) -> subprocess.Pope
                            finding=None) from None
 
 
-def launch(argv: list[str], *, cwd: Path, env: dict, log_fd: int) -> subprocess.Popen:
-    """Start in its own process group with stdin closed and output going to the log."""
-    return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
+def launch(argv: list[str], *, cwd: Path, env: dict, log_fd: int, track: str = "session", key: str = "") -> subprocess.Popen:
+    """Start in its own process group with stdin closed and output going to the log. It is written down (pid, start time,
+    and who started it), so that if the process that started it is killed hard the app can be found and stopped later."""
+    proc = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.DEVNULL,
                             stdout=log_fd, stderr=subprocess.STDOUT)
+    if track:
+        leftovers.record(proc.pid, " ".join(argv), kind=track, key=key)
+    return proc
 
 
 def tail(log_path: str, lines: int = TAIL_LINES) -> str:
