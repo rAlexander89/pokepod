@@ -306,10 +306,10 @@ pokepod doctor                  # checks Claude Code and the rest
 ## Run it
 
 ```bash
-pokepod upgrade                 # creates the database the first time; applies new steps later
-POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json \
-  python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000
+pokepod serve --open            # upgrades the database, turns Claude Code access on if it can run, serves on port 8000 (--port to change)
 ```
+
+`pokepod` must be on your PATH in a new terminal. `pipx install .` or `uv tool install .` does that for good; with the venv install above, link it once: `mkdir -p ~/.local/bin && ln -sf "$PWD/.venv/bin/pokepod" ~/.local/bin/pokepod`. `pokepod doctor` checks it. Commands Pokepod shows are spelled with the full path, so they run either way. The longer form still works: `pokepod upgrade`, then `python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8000` with `POKEPOD_DB` and `POKEPOD_CONFIG` set.
 
 Only the app's own pages can change anything; requests from other websites are refused. If you open it under a domain name of your own, set `POKEPOD_ALLOWED_HOSTS=your.name`.
 

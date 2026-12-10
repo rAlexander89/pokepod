@@ -1260,6 +1260,40 @@ def _offer_claude_code_access(container, *, interactive: bool) -> None:
     print("Turn it on later in Settings (the Claude Code access box), or run `pokepod model set --enable-claude-code`.")
 
 
+def _on_path() -> tuple[bool, str]:
+    """Whether a bare `pokepod` resolves in a new shell, and the fix when it does not (issue 130)."""
+    import shutil
+    found = shutil.which("pokepod")
+    if found:
+        return True, found
+    return False, ("a new terminal will not find `pokepod`. Install it where PATH reaches (`pipx install .` or `uv tool install .`), "
+                   "or link it: `mkdir -p ~/.local/bin && ln -sf \"$(dirname \"$(command -v python3)\")/pokepod\" ~/.local/bin/pokepod` "
+                   "and add ~/.local/bin to PATH. Until then every command Pokepod shows is spelled with the full path, so it still runs.")
+
+
+def cmd_serve(args) -> int:
+    """One boot command: upgrade the database if needed, turn Claude Code access on by default, then serve the app."""
+    import webbrowser
+    import uvicorn
+    from pokepod.entrypoints.web.app import create_app
+    path = _db_path(args)
+    cfg = _cfg_path(args)
+    os.environ["POKEPOD_DB"] = str(path)
+    if getattr(args, "config", None):
+        os.environ["POKEPOD_CONFIG"] = str(cfg)
+    cmd_upgrade(argparse.Namespace(db=str(path), config=getattr(args, "config", None), dry_run=False))
+    try:
+        _container(args).claude_access().apply_default()
+    except Exception:
+        pass
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"Pokepod is at {url}  (Ctrl-C stops it)")
+    if args.open:
+        webbrowser.open(url)
+    uvicorn.run(create_app, factory=True, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     container = _container(args)
     container.claude_access().apply_default()  # a new install that can run Claude Code turns it on (issue 130)
@@ -1268,6 +1302,8 @@ def cmd_doctor(args) -> int:
                                                  access_disallowed=container.claude_access().disallowed(c0))
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
+    on_path, path_note = _on_path()
+    print(f"ok     pokepod is on your PATH: {path_note}" if on_path else f"NOTE   pokepod is not on your PATH: {path_note}")
     unset = container.apps_unset()
     if unset:  # a failing check, not a note: until an app is saved QA opens none of them
         print(f"FAILED apps: this repo holds {len(unset)} apps ({', '.join(a['name'] for a in unset)}) and none is set up, "
@@ -1618,6 +1654,12 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     ask.add_argument("--db", default=None, help="ledger file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     ask.set_defaults(func=cmd_ask)
 
+    sv = sub.add_parser("serve", help="start Pokepod on this machine: upgrades the database, then serves the app")
+    sv.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB, or $POKEPOD_HOME/pokepod.sqlite, or ./pokepod.sqlite)")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--open", action="store_true", help="open the app in your browser")
+    sv.set_defaults(func=cmd_serve)
     doc = sub.add_parser("doctor", help="check that this Mac is ready to run the Claude Code flow")
     doc.set_defaults(func=cmd_doctor)
     lk = sub.add_parser("lock", help="write pokepod.lock: the core and plugin versions this config loads")
