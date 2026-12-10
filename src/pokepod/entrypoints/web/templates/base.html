@@ -201,6 +201,18 @@
   </style>
 </head>
 <body>
+<script>
+// After a reinstall the first page is /setup?fresh=1: Pokepod forgets what it keeps in this browser (its own local keys and
+// the unsent reply drafts), so the wizard starts with nothing remembered. Other browsers and tabs keep theirs.
+(function () {
+  try {
+    if (new URLSearchParams(location.search).get('fresh') !== '1') return;
+    Object.keys(localStorage).filter(function (k) { return k.indexOf('pokepod.') === 0; }).forEach(function (k) { localStorage.removeItem(k); });
+    sessionStorage.clear();
+    history.replaceState(null, '', location.pathname);
+  } catch (e) {}
+})();
+</script>
   {% set path = request.url.path if request is defined else '' %}
   {% if path.startswith('/board/backlog') %}{% set sec = 'backlog' %}
   {% elif path.startswith('/board/sprints') or path.startswith('/sprints/') %}{% set sec = 'sprints' %}

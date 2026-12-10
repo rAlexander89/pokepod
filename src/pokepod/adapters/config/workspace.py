@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from pokepod.adapters.config import changes
+from pokepod.adapters.config import changes, home
 from pokepod.domain.workspace.config import (  # noqa: F401
     BOARD_PROVIDERS, CONFIG_FORMAT_VERSION, REPO_NAME_RE, AgentsConfig, BoardLink, BotsConfig, PluginConfig, Config,
     ConfigError, ModelConfig, RepoLink, bundled_plugins,
@@ -46,7 +46,7 @@ def upgrade_config(path: Path, clock: Callable[[], float] = time.time) -> Config
 
 
 def default_path() -> Path:
-    return Path(os.environ.get("POKEPOD_CONFIG", "workflow.json"))
+    return home.config_path()
 
 
 def load(path: Path) -> Config:
@@ -63,11 +63,17 @@ def load(path: Path) -> Config:
             raise ConfigError(f"{path} is not a valid workflow config: {e}") from e
     for name, on in bundled_plugins().items():
         cfg.plugins.setdefault(name, on)
+    inside = home.runs_dir()
+    if inside is not None and cfg.agents.runs_dir == AgentsConfig.runs_dir:  # POKEPOD_HOME: the default runs folder moves in with it
+        cfg.agents.runs_dir = str(inside)
     return cfg
 
 
 def save(cfg: Config, path: Path) -> None:
     after = cfg.to_dict()
+    inside = home.runs_dir()
+    if inside is not None and after.get("agents", {}).get("runs_dir") == str(inside):  # the default is saved as the default
+        after["agents"]["runs_dir"] = AgentsConfig.runs_dir
     try:
         before = json.loads(path.read_text()) if path.exists() else None
     except (OSError, ValueError):

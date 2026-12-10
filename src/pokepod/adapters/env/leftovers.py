@@ -16,6 +16,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from pokepod.adapters.config import home
 from pokepod.domain.execution import leftovers as judging
 from pokepod.domain.execution.leftovers import Started
 
@@ -23,7 +24,7 @@ FILE = "started.json"
 
 
 def folder() -> Path:
-    return Path(os.environ.get("POKEPOD_STARTED_DIR") or Path(tempfile.gettempdir()) / "pokepod-started")
+    return home.started_dir() or Path(tempfile.gettempdir()) / "pokepod-started"
 
 
 def look(pid: int, *, run=subprocess.run) -> dict | None:
