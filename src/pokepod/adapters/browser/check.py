@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urlsplit
 
+from pokepod.adapters.env import env_files
 from pokepod.domain.execution.app_failure import AppStartFailure
 from pokepod.adapters.browser.capture import LOOPBACK, SCALE, CheckTimeout, capture, shot_names
 from pokepod.adapters.browser.diff import CanvasDiff
@@ -121,6 +122,10 @@ class BrowserCheck:
             try:
                 self._base_root.mkdir(parents=True, exist_ok=True)
                 _git(self._worktree, "worktree", "add", "--detach", str(base_dir), base[1])
+                try:  # the base runs the way the branch does: with the env files the person approved
+                    env_files.mirror(str(self._worktree), str(base_dir))
+                except Exception:
+                    pass
                 sides["before"] = self._side(browser, base_dir, "before", targets, viewports, out_dir, secrets, deadline)
             except CheckTimeout:
                 raise

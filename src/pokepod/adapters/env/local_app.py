@@ -86,14 +86,27 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float =
     try:
         app_start.wait_for(proc, url, command=command, log_path=log_path, timeout=timeout)
     except app_start.StartFailure:
-        if proc.poll() is None:
-            proc.kill()
+        _end(proc)
         raise
     state_dir.mkdir(parents=True, exist_ok=True)
     st = {"name": name, "pid": proc.pid, "port": port, "url": url, "repo": str(repo), "started_at": int(time.time())}
     _state_file(state_dir, name).write_text(json.dumps(st, indent=2) + "\n")
     st["running"] = True
     return st
+
+
+def _end(proc: subprocess.Popen) -> None:
+    """Stop the app and everything it started. It runs in its own session, so killing only its first process (`pnpm`) would
+    leave the server it launched running, holding the port."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        if proc.poll() is None:
+            proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def down(name: str, *, state_dir: Path, timeout: float = 10.0) -> bool:

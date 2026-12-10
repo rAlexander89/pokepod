@@ -95,3 +95,27 @@ def carry(repo: str, tree: str, decisions: dict) -> list[dict]:
         except OSError:
             continue
     return done
+
+
+def mirror(source_tree: str, tree: str, run=subprocess.run) -> list[dict]:
+    """Give a second checkout of the same repo the env files a ticket's checkout already holds (the ones a person approved
+    and `carry` put there): a link stays a link to the same source, a copy is copied. Used for the base side of a browser
+    check, so the app before the change runs the way the app after it does. Only ignored `.env*` files, never overwritten."""
+    done: list[dict] = []
+    src, dest = Path(source_tree), Path(tree)
+    for path in untracked(source_tree, run):
+        source, target = src / path, dest / path
+        if target.exists() or target.is_symlink():
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_symlink():
+                target.symlink_to(os.path.realpath(source))
+                done.append({"path": path, "how": LINK})
+            elif source.is_file():
+                shutil.copyfile(source, target)
+                target.chmod(0o600)
+                done.append({"path": path, "how": COPY})
+        except OSError:
+            continue
+    return done

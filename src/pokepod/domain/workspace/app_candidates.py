@@ -13,7 +13,7 @@ import json
 import re
 from typing import Callable
 
-from pokepod.domain.workspace import app_docs
+from pokepod.domain.workspace import app_docs, node_version
 
 SCRIPTS = ("dev", "start", "serve")
 SERVERS = {"vite", "astro", "next", "nuxt", "nuxi", "ng", "remix", "webpack-dev-server", "react-scripts", "parcel",
@@ -28,6 +28,9 @@ _CONCERNS = (
     (re.compile(r"docker[ -]compose\s+up\b"), "it starts a whole stack of containers, not one local web server"),
     (re.compile(r"\bAWS_PROFILE\b|\baws-vault\b|--profile\b|\bgcloud\b"), "it reads a cloud profile, so it needs credentials"),
 )
+_DEV_SCRIPT = re.compile(r"develop|(?:dev|start|serve)[:_-](?:dev|develop|development|local|server|web|app|watch)|"
+                         r"(?:local|web)[:_-](?:dev|start|serve)")
+_NOT_DEV = re.compile(r"build|test|e2e|lint|prod|storybook|docs|preview|debug|inspect|mobile|native|ios|android|worker|cli", re.I)
 _COMPOSE_UP = re.compile(r"docker[ -]compose\s+up\b")
 _WORKSPACE_DIRS = ("apps", "packages", "services")
 
@@ -82,6 +85,7 @@ def _read_the_docs(items: list[dict], read: Callable[[str], str], listdir: Calla
         root = root_of(c)
         if root not in cache:
             cache[root] = app_docs.scan(app_docs.gather(root, read, listdir))
+            cache[root]["node"] = node_version.wanted(root, read)
         facts = cache[root]
         key = c["name"] if c["name"] in app_docs.SCRIPT_KEYS else ""
         c["docs"] = facts["named"].get(key) if key else None
@@ -102,6 +106,11 @@ def _prereqs(c: dict, facts: dict) -> list[dict]:
                     "why": (facts["docker"] or {}).get("sentence", "") if named and facts["docker"]
                     else "this script uses Docker or a local container",
                     "source": (facts["docker"] or {}).get("source", "") if named and facts["docker"] else ""})
+    if c["source"].endswith("package.json"):  # a Node app: the version it wants, and that its packages are there
+        if facts.get("node"):
+            out.append({"kind": "node", "spec": facts["node"]["spec"], "source": facts["node"]["source"],
+                        "why": f"the repo asks for Node {facts['node']['spec']}"})
+        out.append({"kind": "deps", "why": "a Node app needs its packages installed"})
     if named:
         out += [{"kind": "env", "name": v} for v in facts["variables"]]
     return out
@@ -126,12 +135,20 @@ def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") ->
         return []
     name = data.get("name") if isinstance(data.get("name"), str) else ""
     out = []
-    for script in SCRIPTS:
+    for script in _script_names(scripts):
         body = scripts.get(script)
         if not isinstance(body, str) or not body.strip():
             continue
         out.append(_item(_node_command(manager, script, body, "" if root else (name or f"./{rel}")), source, body, script))
     return out
+
+
+def _script_names(scripts: dict) -> list[str]:
+    """`dev`, `start` and `serve` first, then the other names a repo gives a dev server (`develop`, `dev:local`, `start:dev`,
+    `start:local`), in the order the package lists them. A name that builds, tests or serves a production build is not one."""
+    extra = [n for n in scripts if isinstance(n, str) and n not in SCRIPTS and _DEV_SCRIPT.fullmatch(n)
+             and not _NOT_DEV.search(n)]
+    return list(SCRIPTS) + extra
 
 
 def _node_command(manager: str, script: str, body: str, package: str) -> str:
