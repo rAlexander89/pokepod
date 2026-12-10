@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Reinstall{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Reinstall</h1>
+<p class="muted">Start over with a fresh install and a fresh setup. This page only shows what would be removed until you type the word below. <a href="/settings">Settings</a></p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">What it would do</h2>
+  {% if blocked %}
+    <p>{{ chip('Blocked', 'pokepod', 'bad') }} Nothing can be removed yet:</p>
+    <ul>{% for b in blocked %}<li>{{ b }}</li>{% endfor %}</ul>
+  {% elif nothing %}
+    <p>{{ chip('Fresh', 'pokepod', 'good') }} There is nothing to remove: this already looks like a fresh install.</p>
+  {% else %}
+    <p>{{ chip('Ready', 'pokepod', 'warn') }} Removing is not undone, except by the backup.</p>
+  {% endif %}
+  {% for g in groups %}
+    <div style="margin:10px 0">
+      <b>{{ 'Keeps' if g.kept else 'Removes' }}:</b> {{ g.label }}{% if g.size %} <span class="muted">({{ g.size }})</span>{% endif %}{% if g.note %} <span class="muted">({{ g.note }})</span>{% endif %}
+      {% for p in g.paths %}<div class="muted" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all">{{ p }}</div>{% endfor %}
+    </div>
+  {% endfor %}
+  {% for n in notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  <p class="muted" style="font-size:12px">Never touched: your repositories and any file Pokepod did not make (branches stay), and the Claude Code connection <code>pokepod init</code> made.</p>
+</div>
+
+<form method="get" action="/settings/reinstall" class="panel" style="max-width:760px;display:grid;gap:8px" aria-label="What to keep">
+  <h2 style="margin:0">What to keep</h2>
+  <label><input type="checkbox" name="keep_settings" value="yes" {% if 'settings' in keep %}checked{% endif %}> Keep my settings (the config file)</label>
+  <label><input type="checkbox" name="keep_sessions" value="yes" {% if 'sessions' in keep %}checked{% endif %}> Keep saved browser sign-ins</label>
+  <label><input type="checkbox" name="keep_memory" value="yes" {% if 'memory' in keep %}checked{% endif %}> Keep fix memory, app notes and outcomes</label>
+  <label><input type="checkbox" name="worktrees" value="yes" {% if worktrees %}checked{% endif %}> Also remove the ticket checkouts Pokepod made <span class="muted">(refused when one has unsaved work)</span></label>
+  <label><input type="checkbox" name="force" value="yes" {% if force %}checked{% endif %}> Remove checkouts even with unsaved work</label>
+  <label><input type="checkbox" name="backup" value="no" {% if not backup %}checked{% endif %}> Skip the backup <span class="muted">(quick, for a throwaway install)</span></label>
+  <div><button type="submit">Show what that changes</button></div>
+</form>
+
+<form method="post" action="/settings/reinstall" class="panel" style="max-width:760px;display:grid;gap:8px">
+  <h2 style="margin:0">Do it</h2>
+  {% for k in keep %}<input type="hidden" name="keep_{{ k }}" value="yes">{% endfor %}
+  {% if worktrees %}<input type="hidden" name="worktrees" value="yes">{% endif %}
+  {% if force %}<input type="hidden" name="force" value="yes">{% endif %}
+  {% if not backup %}<input type="hidden" name="backup" value="no">{% endif %}
+  <p class="muted" style="margin:0">{% if backup %}A backup of the database and config is made first, in a folder a reinstall never removes.{% else %}No backup will be made.{% endif %} Afterwards you land on step one of setup, and this browser forgets what Pokepod stored in it.</p>
+  <label>Type <b>{{ word }}</b> to confirm <input name="confirm" autocomplete="off" aria-label="Type {{ word }} to confirm" style="width:12em"></label>
+  <div><button type="submit" {% if blocked or nothing %}disabled{% endif %}>Reinstall</button></div>
+</form>
+
+<div class="panel" style="max-width:760px">
+  <h2 style="margin-top:0">Try the setup wizard without touching this install</h2>
+  <p class="muted">Run it on a throwaway data folder instead. From a terminal:</p>
+  <pre style="margin:0;white-space:pre-wrap">{{ scratch_help }}</pre>
+  <p class="muted" style="margin:6px 0 0;font-size:12px">With <code>POKEPOD_HOME</code> set, the database, config, run folders and started-app records all live under that folder. Start the wizard over there with <code>POKEPOD_HOME=… pokepod reinstall --yes --no-backup</code>.</p>
+</div>
+{% endblock %}

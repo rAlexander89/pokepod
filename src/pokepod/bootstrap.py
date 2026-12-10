@@ -81,6 +81,9 @@ from pokepod.adapters.plugins.discovery import installed_names, load_for_config
 from pokepod.application.plugins.loader import LoadReport
 from pokepod.application.plugins.registry import RegistrationError
 from pokepod.adapters.persistence.sqlite.schema import connect, require_current, upgrade
+from pokepod.adapters.config import home as install_home  # noqa: F401  (POKEPOD_HOME and the default paths; re-exported for the entrypoints)
+from pokepod.adapters.workspace import reinstall as reinstall_disk  # noqa: F401  (what `pokepod reinstall` does on disk)
+from pokepod.adapters.env import leftovers as started_apps  # noqa: F401  (the record of apps Pokepod started)
 from pokepod.adapters import model as models
 from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from pokepod.adapters.contracts.models import PluginModel

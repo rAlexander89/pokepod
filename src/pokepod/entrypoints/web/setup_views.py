@@ -27,9 +27,10 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         return step
 
     @app.get("/setup", response_class=HTMLResponse)
-    def setup_start():
-        """Resume at the first step still open."""
-        return _to(service().snapshot()["resume"])
+    def setup_start(fresh: str = ""):
+        """Resume at the first step still open. After a reinstall `?fresh=1` goes along, so the page clears the browser's notes."""
+        step = service().snapshot()["resume"]
+        return RedirectResponse(f"/setup/{step}" + ("?fresh=1" if fresh == "1" else ""), status_code=303)
 
     @app.get("/setup/{step}", response_class=HTMLResponse)
     def setup_step(request: Request, step: str, msg: str = ""):

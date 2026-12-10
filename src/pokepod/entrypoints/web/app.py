@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 
 from pokepod.application.plugins.registry import RegistrationError
 from pokepod.application.ports.tracker import IssueReader, TrackerError
-from pokepod.bootstrap import Container
+from pokepod.bootstrap import Container, install_home as home, reinstall_disk
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
 from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web import activity
@@ -55,8 +55,9 @@ def create_app(
     api_token: str | None = None,
 ) -> FastAPI:
     config_path = Path(config_path or Container.default_config_path())
-    db_path = Path(db_path or os.environ.get("POKEPOD_DB", "pokepod.sqlite"))
+    db_path = Path(db_path or home.db_path())
     container = Container(db_path, config_path, log=activity.Activity(), plugins=plugins)
+    reinstall_disk.mark_serving(db_path)  # so `pokepod reinstall` knows a server is running here
     jr = jira or container.issue_reader()
     pipeline = container.trigger_pipeline(
         fetch_changelog=lambda key: jr.get_issue_changelog(key),
@@ -240,6 +241,8 @@ def create_app(
     mount_apps(app, container)
     from pokepod.entrypoints.web.memory_views import mount_memory
     mount_memory(app, container)
+    from pokepod.entrypoints.web.reinstall_views import mount_reinstall
+    mount_reinstall(app, container)
     from pokepod.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)

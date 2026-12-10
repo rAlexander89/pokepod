@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shlex
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -18,7 +19,7 @@ from pokepod.application.board.status import board_status
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.bootstrap import (
     CONFIG_FORMAT_VERSION, PLUGIN_API_VERSION, Container, NewerDatabase, NotCurrent, core_version, installed_names,
-    load_for_config, plugin_namespaces,
+    install_home, load_for_config, plugin_namespaces, reinstall_disk, started_apps,
     upgrade, upgrade_config, workspace_config, write_lock,
 )
 from pokepod.domain.board.errors import BoardError
@@ -29,7 +30,7 @@ from pokepod.domain.execution import evals
 from pokepod.domain.execution.evals import EvalError
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
 from pokepod.domain.workspace import setup_steps
-from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, ConfigError
+from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, Config, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
 
 
@@ -39,7 +40,8 @@ def _cfg_path(args) -> Path:
 
 
 def _db_path(args) -> Path:
-    return Path(getattr(args, "db", None) or os.environ.get("POKEPOD_DB", "pokepod.sqlite"))
+    given = getattr(args, "db", None)
+    return Path(given) if given else install_home.db_path()
 
 
 def _container(args) -> Container:
@@ -1417,6 +1419,21 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     up.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     up.add_argument("--dry-run", action="store_true", help="list the steps that would run; change nothing")
     up.set_defaults(func=cmd_upgrade)
+    ri = sub.add_parser("reinstall", help="a fresh install and a fresh setup: shows what it would remove, backs up, removes it, starts over")
+    ri.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB, or $POKEPOD_HOME/pokepod.sqlite, or ./pokepod.sqlite)")
+    ri.add_argument("--yes", action="store_true", help="do it without being asked to type the word (for scripts)")
+    ri.add_argument("--dry-run", action="store_true", help="only show what would be removed and kept")
+    ri.add_argument("--no-backup", dest="no_backup", action="store_true", help="skip the backup (fast, for a throwaway install)")
+    ri.add_argument("--keep-settings", dest="keep_settings", action="store_true", help="keep the config file")
+    ri.add_argument("--keep-sessions", dest="keep_sessions", action="store_true", help="keep saved browser sign-ins")
+    ri.add_argument("--keep-memory", dest="keep_memory", action="store_true", help="keep fix memory, app notes and outcomes")
+    ri.add_argument("--worktrees", action="store_true", help="also remove the ticket checkouts Pokepod made (refused when one has unsaved work)")
+    ri.add_argument("--force", action="store_true", help="with --worktrees: remove checkouts that have unsaved work")
+    ri.add_argument("--restore", metavar="BACKUP", default=None, help="put a backup made by this command back")
+    ri.add_argument("--scratch", metavar="DIR", default=None,
+                    help="make an empty throwaway install in DIR to run the setup wizard on, without touching this one "
+                         "(use it with POKEPOD_HOME=DIR). Reinstall it again with POKEPOD_HOME=DIR pokepod reinstall --yes --no-backup")
+    ri.set_defaults(func=cmd_reinstall)
     ini = sub.add_parser("init", help="set up this machine: connect the MCP, then pick the repos you work on")
     ini.add_argument("--mcp-connected", action="store_true", help="say the Atlassian MCP is already connected")
     ini.add_argument("--enable-claude-code", action="store_true",
@@ -1593,6 +1610,109 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
         add_parser(bp)
         bp.set_defaults(func=lambda args, run=run: run(args))
     return p
+
+
+def _reinstall_world(args):
+    """(db, config, runs folder, started folder, repo paths, a note when the config could not be read). Reads the config
+    on its own: a reinstall has to work on an install whose database or config is broken."""
+    db, cfg_path = _db_path(args), _cfg_path(args)
+    note = ""
+    try:
+        cfg = workspace_config.load(cfg_path)
+        runs, repos = Path(os.path.expanduser(cfg.agents.runs_dir)), tuple(r.path for r in cfg.repos)
+    except ConfigError as e:
+        runs, repos, note = Path(os.path.expanduser(Config().agents.runs_dir)), (), f"the config could not be read ({e})"
+    return db, cfg_path, runs, started_apps.folder(), repos, note
+
+
+def _migrator(cfg_path: Path):
+    def migrate(db: Path) -> None:
+        upgrade(db, extra=plugin_namespaces(load_for_config(workspace_config.load(cfg_path))))
+    return migrate
+
+
+def cmd_reinstall(args) -> int:
+    """`pokepod reinstall`: the dry run, the backup, the removal, a fresh database; or `--restore`, or `--scratch`."""
+    disk = reinstall_disk
+    from pokepod.domain.workspace import reinstall as rules
+    db, cfg_path, runs, started, repos, note = _reinstall_world(args)
+    migrate = _migrator(cfg_path)
+    if args.scratch:
+        try:
+            folder = disk.scratch(Path(args.scratch), lambda d: upgrade(d, extra=plugin_namespaces(load_for_config(
+                workspace_config.load(d.with_name("workflow.json"))))))
+        except FileExistsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        print(f"A throwaway install is ready at {folder}. Your real install is not touched.")
+        print(f"  POKEPOD_HOME={folder} pokepod init")
+        print(f"  POKEPOD_HOME={folder} python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8001")
+        print(f"Start the wizard over: POKEPOD_HOME={folder} pokepod reinstall --yes --no-backup")
+        print(f"Remove it: rm -rf {folder}")
+        return 0
+    found = disk.find(db=db, config=cfg_path, runs_dir=runs, started_dir=started, repos=repos)
+    if args.restore:
+        if found.running:
+            print("error: " + "; ".join(found.running), file=sys.stderr)
+            return 2
+        if not (args.yes or _confirmed(f"Put the backup {args.restore} back over this install", rules.CONFIRM_WORD)):
+            print("Nothing changed. Add --yes to restore.")
+            return 0 if not args.yes and not sys.stdin.isatty() else 1
+        if not args.no_backup and (db.exists() or cfg_path.exists()):
+            print(f"backup of what is here now: {disk.backup(db=db, config=cfg_path)}")
+        try:
+            done = disk.restore(Path(args.restore), db=db, config=cfg_path)
+        except disk.RestoreError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        migrate(db)
+        print("restored: " + ", ".join(done))
+        return 0
+    keep = frozenset(k for k in ("settings", "sessions", "memory") if getattr(args, f"keep_{k}"))
+    plan = rules.build(found, keep=keep, worktrees=args.worktrees, force=args.force)
+    if note:
+        print(f"Note: {note}. Only files Pokepod names itself are removed.")
+        if args.worktrees:
+            print("error: --worktrees needs a readable config, so your repositories can be left alone", file=sys.stderr)
+            return 2
+    for line in rules.lines(plan, backup=not args.no_backup):
+        print(line)
+    if not plan.ok:
+        return 2
+    if args.dry_run:
+        print("Dry run: nothing was changed.")
+        return 0
+    if not (plan.remove or plan.keep_memory):
+        return 0
+    if not args.yes and not _confirmed("This removes what is listed above", rules.CONFIRM_WORD):
+        print("Nothing was changed. Add --yes to go ahead without being asked." if not sys.stdin.isatty() else "Nothing was changed.")
+        return 0 if not sys.stdin.isatty() else 1
+    roots = (db.parent, cfg_path.parent, runs, started)
+    try:
+        report = disk.execute(plan, found, db=db, config=cfg_path, roots=roots, migrate=migrate, started_dir=started,
+                              make_backup=not args.no_backup)
+    except (OSError, RuntimeError, sqlite3.Error) as e:
+        print(f"error: nothing further was removed: {e}", file=sys.stderr)
+        return 2
+    if report.backup:
+        print(f"backup: {report.backup}  (put it back with `pokepod reinstall --restore {report.backup}`)")
+    if report.orphans_stopped:
+        print(f"stopped {report.orphans_stopped} app(s) a killed run had left")
+    print(f"removed {len(report.removed)} item(s). The database is new and current." + (f" {report.memory_rows} memory row(s) kept." if plan.keep_memory else ""))
+    for e in report.errors:
+        print(f"could not remove: {e}", file=sys.stderr)
+    print("Next: run `pokepod init`, or open the app: it starts at step one of setup.")
+    return 1 if report.errors else 0
+
+
+def _confirmed(question: str, word: str) -> bool:
+    """Ask on a terminal: the word has to be typed. Off a terminal the answer is no, so a script must say --yes."""
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(f"{question}. Type `{word}` to go ahead: ").strip().lower() == word
+    except EOFError:
+        return False
 
 
 def cmd_upgrade(args) -> int:
