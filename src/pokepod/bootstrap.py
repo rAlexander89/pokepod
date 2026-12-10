@@ -968,6 +968,18 @@ def _score_fixes(session: "Session") -> None:
         pass
 
 
+
+def _dropped_text(dropped: list[str], long: bool = False) -> str:
+    """What the agent-environment check found. A row named `gateway` means the gateway itself could not be started the way
+    an agent run starts it, so nothing about the environment could be checked: say that, not 'gateway do not reach the gateway'."""
+    if dropped == ["gateway"]:
+        return ("the gateway did not start the way an agent run starts it, so what reaches it could not be checked "
+                "(is this install complete? `pip install -e .` makes the gateway command available)." if long
+                else "the gateway did not start the way an agent run starts it.")
+    names = ", ".join(dropped)
+    return f"{names} do not reach the gateway" + (" the way an agent run starts it." if long else ".")
+
+
 class Container:
     def __init__(self, db_path: Path, config_path: Path, *, clock: Callable[[], float] = time.time,
                  log: ActivityLog | None = None, runner_secret: str | None = None,
@@ -2124,7 +2136,7 @@ class Container:
             return [F(c, "running", "An app a killed run left is still running.")] if self.runtime_view()["leftovers"] else []
         if c == "agent_environment":
             dropped = [r["name"] for r in self.env_diagnostic() if r["state"] == "dropped"]
-            return [F(c, "dropped", f"{', '.join(dropped)} do not reach the gateway.")] if dropped else []
+            return [F(c, "dropped", _dropped_text(dropped))] if dropped else []
         if c == "scout":
             bad = [r for r in self.scout_view() if r["note"] and (r["stale"] or r["note"]["outcome"] != "runs")]
             return [F(c, "stale" if r["stale"] else "failed", r["summary"], r["name"]) for r in bad]
@@ -2165,8 +2177,8 @@ class Container:
         dropped = [r["name"] for r in self.env_diagnostic() if r["state"] == "dropped"]
         if dropped:  # a tool an agent runs would not find these, and fails without saying why
             lacking += 1
-            lines.append(f"FAILED agent environment: {', '.join(dropped)} do not reach the gateway the way an agent run starts it.")
-            failures.append(F("agent_environment", "dropped", f"{', '.join(dropped)} do not reach the gateway."))
+            lines.append(f"FAILED agent environment: {_dropped_text(dropped, long=True)}")
+            failures.append(F("agent_environment", "dropped", _dropped_text(dropped)))
         else:
             lines.append("ok     agent environment: PATH, HOME and the rest of the list reach the gateway (names only checked)")
         for entry in self.app_prereq_report():  # what each saved app takes, and whether it is there

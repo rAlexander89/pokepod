@@ -1388,9 +1388,24 @@ def _on_path() -> tuple[bool, str]:
     found = shutil.which("pokepod")
     if found:
         return True, found
-    return False, ("a new terminal will not find `pokepod`. Install it where PATH reaches (`pipx install .` or `uv tool install .`), "
-                   "or link it: `mkdir -p ~/.local/bin && ln -sf \"$(dirname \"$(command -v python3)\")/pokepod\" ~/.local/bin/pokepod` "
-                   "and add ~/.local/bin to PATH. Until then every command Pokepod shows is spelled with the full path, so it still runs.")
+    folder = os.path.dirname(sys.executable)  # the bin folder of the Python that runs this: where this install's script is
+    link = f"mkdir -p ~/.local/bin && ln -sf {shlex.quote(os.path.join(folder, 'pokepod'))} ~/.local/bin/pokepod"
+    return False, ("a new terminal will not find the command pokepod. Install it where PATH reaches (`pipx install .` or "
+                   f"`uv tool install .`), or link it: `{link}` and add ~/.local/bin to PATH. Until then every command Pokepod "
+                   "shows is spelled with the full path, so it still runs.")
+
+
+def _port_busy(host: str, port: int) -> str:
+    """A sentence when something already listens on host:port, else "". Checked before the address is printed, so the
+    line "Pokepod is at ..." is never shown for a server that did not start."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError as e:
+            return f"port {port} on {host} cannot be used ({e.strerror or e})."
+    return ""
 
 
 def cmd_serve(args) -> int:
@@ -1408,6 +1423,10 @@ def cmd_serve(args) -> int:
         _container(args).claude_access().apply_default()
     except Exception:
         pass
+    if (busy := _port_busy(args.host, args.port)):
+        print(f"error: {busy} Choose another port, for example `pokepod serve --port {args.port + 1}`, or stop what is using "
+              f"it (`lsof -iTCP:{args.port} -sTCP:LISTEN`).", file=sys.stderr)
+        return 1
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Pokepod is at {url}  (Ctrl-C stops it)")
     if args.open:
