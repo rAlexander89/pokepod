@@ -267,7 +267,8 @@ def _for_ticket(s, settings, key: str) -> dict:
 # Where an event or comment came from: this machine's pipeline, Jira, or the org's GitHub pull request.
 JIRA_ACTORS = ("sync", "outbox", "jira-agent")
 GITHUB_KINDS = ("pr", "pushed", "refreshed", "retargeted", "pr_ended", "review_ready", "pr_draft", "stack")
-BOOKKEEPING = ("review_items", "review_state", "review_handled", "review_replies", "rerun_request", "rerun_run", "flag_card")  # not for people
+BOOKKEEPING = ("review_items", "review_state", "review_handled", "review_replies", "rerun_request", "rerun_run", "flag_card",
+               "plan_steps", "work_log", "qa_plan", "qa_results", "work_review", "dev_no_record")  # not for people
 
 
 def event_source(event: dict) -> str:

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Fix memory{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Fix memory</h1>
+<p class="muted">What you did to unblock a flag, kept so the next similar flag can start from it, with whether it worked. <b>Records and their vectors stay on this machine.</b> They are never part of telemetry, shared evals or anything else Pocket Pod sends. <a href="/settings">Settings</a></p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+
+<div class="panel" id="status" style="max-width:760px">
+  <div class="figs">
+    <div><b>{{ status.records }}</b><span class="muted">records of {{ "{:,}".format(status.cap) }}</span></div>
+    <div><b>{{ status.worked }}</b><span class="muted">worked</span></div>
+    <div><b>{{ status.failed }}</b><span class="muted">did not work</span></div>
+    <div><b>{{ status.unknown }}</b><span class="muted">not known yet</span></div>
+    <div><b>{{ (status.bytes / 1024)|round(1) }} KB</b><span class="muted">stored</span></div>
+  </div>
+  <p style="margin:10px 0 0"><b>Finding by meaning uses:</b> {{ status.embedder }}.{% if status.other_embedder %} {{ status.other_embedder }} record(s) were made with another embedder and are not searched until you re-index.{% endif %}</p>
+  {% if status.other_embedder %}<form method="post" action="/settings/memory/reindex" style="margin:6px 0 0"><button>Re-index with this embedder</button></form>{% endif %}
+  <p class="muted" style="margin:6px 0 0;font-size:12px">"Not known yet" is never counted as a success. A fix is "worked" only when the ticket moved on, or the same flag stayed away for {{ config.rescore_runs }} runs.</p>
+</div>
+
+<h2>Settings</h2>
+<form method="post" action="/settings/memory/save" class="panel" style="max-width:760px;display:grid;gap:12px">
+  <label><input type="checkbox" name="enabled" value="yes" {% if config.enabled %}checked{% endif %}> Keep fix memory <span class="muted">(off: nothing is captured and agents are told memory is off)</span></label>
+  <fieldset style="border:0;padding:0;margin:0">
+    <legend style="font-weight:600">How it finds a similar flag</legend>
+    <label><input type="radio" name="embedder" value="builtin" {% if config.embedder != 'remote' %}checked{% endif %}> Built in: words and word pieces, on this machine, nothing installed</label><br>
+    <label><input type="radio" name="embedder" value="remote" {% if config.embedder == 'remote' %}checked{% endif %}> A remote embedder: <b>the text of your flags is sent to the address below</b></label>
+    <div style="margin:6px 0 0 24px"><input name="remote_endpoint" value="{{ config.remote_endpoint }}" placeholder="https://embeddings.example.com/embed" style="width:100%;box-sizing:border-box" aria-label="Remote embedder address">
+      <label style="display:block;margin-top:6px"><input type="checkbox" name="confirm_remote" value="yes"> I understand the text of my flags will leave this machine</label></div>
+  </fieldset>
+  <div class="row">
+    <label>Runs before "worked" <input type="number" name="rescore_runs" min="1" max="20" value="{{ config.rescore_runs }}" style="width:5em"></label>
+    <label>Out of date after (days) <input type="number" name="stale_days" min="1" max="3650" value="{{ config.stale_days }}" style="width:6em"></label>
+    <label>Keep up to <input type="number" name="max_records" min="100" max="100000" value="{{ config.max_records }}" style="width:7em"> records</label>
+  </div>
+  <label><b>Also take out of records</b> <span class="muted">(one regular expression per line, on top of keys, tokens and passwords)</span><br>
+    <textarea name="redact" rows="3" style="width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px">{{ config.redact }}</textarea></label>
+  <div><button type="submit">Save</button></div>
+</form>
+
+<h2 id="records">Records</h2>
+<form method="get" action="/settings/memory" class="row" style="margin-bottom:10px">
+  <input type="search" name="q" value="{{ search }}" placeholder="Search by meaning, e.g. app asks a question" aria-label="Search records" style="min-width:18em">
+  <select name="verdict" aria-label="Verdict"><option value="">Any verdict</option>{% for v in verdicts %}<option value="{{ v }}" {% if v == verdict %}selected{% endif %}>{{ v|replace('_', ' ') }}</option>{% endfor %}</select>
+  <button type="submit">Search</button>
+  <a href="/settings/memory/export.json">Export as JSON</a>
+</form>
+
+{% if not rows %}
+<p class="muted">{% if search or verdict %}No record matches.{% else %}No records yet. One is made each time you answer, clear or send back a flagged ticket.{% endif %}</p>
+{% else %}
+<div class="table-scroll"><table><tr><th>Flag</th><th>What was done</th><th>Verdict</th><th>When</th><th></th></tr>
+  {% for r in rows %}<tr>
+    <td>{{ r.summary }}{% if r.no_suggest %} <span class="muted" title="Not suggested to agents or on cards">not suggested</span>{% endif %}</td>
+    <td>{{ r.how|replace('_', ' ') }}{% if r.text %}: <span class="muted">{{ r.text[:90] }}{{ '…' if r.text|length > 90 }}</span>{% endif %}</td>
+    <td>{{ chip(r.verdict|replace('_', ' '), state='good' if r.verdict == 'worked' else 'bad' if r.verdict == 'did_not_work' else 'neutral') }}</td>
+    <td class="muted">{{ r.age }}</td>
+    <td><a href="/settings/memory?open={{ r.id }}{% if search %}&q={{ search|urlencode }}{% endif %}#record">Open</a></td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+{% if shown %}
+<section class="panel" id="record" style="max-width:760px;margin-top:14px">
+  <h3 style="margin-top:0">Record {{ shown.id }}</h3>
+  <p><b>{{ shown.kind }}</b> flag by {{ shown.role }}{% if shown.repo %} in {{ shown.repo }}{% endif %}, {{ shown.age }}, on a ticket at {{ shown.stage|replace('_', ' ') }}.</p>
+  {% if shown.ask %}<p><b>It asked:</b> {{ shown.ask }}</p>{% endif %}
+  {% if shown.evidence %}<p><b>Evidence (a short excerpt):</b> <span class="muted">{{ shown.evidence }}</span></p>{% endif %}
+  <p><b>What was done:</b> {{ shown.did }}</p>
+  <p><b>Verdict:</b> {{ chip(shown.verdict|replace('_', ' '), state='good' if shown.verdict == 'worked' else 'bad' if shown.verdict == 'did_not_work' else 'neutral') }} {{ shown.why }}. This fix: {{ shown.record }}{% if shown.counts.failed %}, failed {{ shown.counts.failed }}{% endif %}.</p>
+  <form method="post" action="/settings/memory/record/{{ shown.id }}/edit" style="display:grid;gap:6px">
+    <label><b>Summary</b> <span class="muted">(this is what is searched)</span><br><input name="summary" value="{{ shown.summary }}" style="width:100%;box-sizing:border-box"></label>
+    <div><button>Save summary</button></div>
+  </form>
+  <div class="row" style="margin-top:10px">
+    <form method="post" action="/settings/memory/record/{{ shown.id }}/suggest"><input type="hidden" name="on" value="{{ 'yes' if shown.no_suggest else 'no' }}"><button>{{ 'Suggest this fix again' if shown.no_suggest else 'Do not suggest this fix' }}</button></form>
+    <form method="post" action="/settings/memory/record/{{ shown.id }}/delete"><button>Delete this record</button></form>
+  </div>
+</section>
+{% endif %}
+
+<h2>Delete everything</h2>
+<form method="post" action="/settings/memory/delete-all" class="panel row" style="max-width:760px">
+  <label><input type="checkbox" name="confirm" value="yes"> Delete every record, their vectors and the log of settings changes. This cannot be undone.</label>
+  <button type="submit">Delete all</button>
+</form>
+{% endblock %}

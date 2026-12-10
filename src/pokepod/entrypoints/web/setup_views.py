@@ -1,0 +1,82 @@
+"""Routes for the setup stepper. Nothing here opens a board session: the Container's setup service does the work."""
+
+from __future__ import annotations
+
+from urllib.parse import quote
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from pokepod.bootstrap import Container
+from pokepod.domain.workspace import setup_steps as steps
+from pokepod.entrypoints.web.rendering import render
+from pokepod.entrypoints.web.viewmodels.setup import SetupSave, SetupViewModel, _next
+
+
+def _to(step: str, msg: str = "") -> RedirectResponse:
+    return RedirectResponse(f"/setup/{step}" + (f"?msg={quote(msg)}" if msg else ""), status_code=303)
+
+
+def mount_setup(app: FastAPI, container: Container) -> None:
+    service = container.setup_service
+
+    def known(step: str) -> str:
+        if step not in steps.IDS:
+            from fastapi import HTTPException
+            raise HTTPException(404, "no such setup step")
+        return step
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def setup_start(fresh: str = ""):
+        """Resume at the first step still open. After a reinstall `?fresh=1` goes along, so the page clears the browser's notes."""
+        step = service().snapshot()["resume"]
+        return RedirectResponse(f"/setup/{step}" + ("?fresh=1" if fresh == "1" else ""), status_code=303)
+
+    @app.get("/setup/{step}", response_class=HTMLResponse)
+    def setup_step(request: Request, step: str, msg: str = ""):
+        return render(request, SetupViewModel.load(container, known(step), msg[:300]))
+
+    @app.post("/setup/run-again")
+    def setup_again():
+        """Run every check again, so a saved value that stopped working shows as needing attention."""
+        service().reopen()
+        service().check_all()
+        return _to(steps.IDS[0], "Checked again. Steps whose saved value stopped working now need attention.")
+
+    @app.post("/setup/finish")
+    def setup_finish():
+        service().finish()
+        return RedirectResponse("/agents", status_code=303)
+
+    @app.post("/setup/dismiss")
+    def setup_dismiss(request: Request):
+        service().dismiss()
+        back = request.headers.get("referer", "")
+        return RedirectResponse(back if back.startswith(str(request.base_url)) else "/settings#setup", status_code=303)
+
+    @app.post("/setup/{step}/test", response_class=HTMLResponse)
+    def setup_test(request: Request, step: str):
+        result = service().check(known(step))
+        shown = None if result is None else {"ok": result.ok, "message": result.message, "lines": list(result.lines)}
+        return render(request, SetupViewModel.load(container, step, result=shown))
+
+    @app.post("/setup/{step}/save", response_class=HTMLResponse)
+    async def setup_save(request: Request, step: str):
+        form = {k: str(v) for k, v in (await request.form()).items()}
+        service().begin()  # before anything is saved, so a new install's defaults are not mistaken for choices
+        message, failed, confirm = SetupSave.run(container, known(step), form, form.get("confirm") == "yes")
+        if failed or confirm:
+            return render(request, SetupViewModel.load(container, step, message, failed, confirm=confirm))
+        service().confirm(step) if step in ("machine", "commands", "automation") else None
+        return _to(_next(step), message)
+
+    @app.post("/setup/{step}/skip")
+    def setup_skip(step: str):
+        service().skip(known(step))
+        return _to(_next(step), "Left for now. It stays on the list until it is done.")
+
+    @app.post("/setup/{step}/confirm")
+    def setup_confirm(step: str):
+        """Accept the step as it is: nothing to change, and the person has looked."""
+        service().confirm(known(step))
+        return _to(_next(step))

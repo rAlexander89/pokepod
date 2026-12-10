@@ -15,6 +15,63 @@ def _never_touch_the_real_database(tmp_path, monkeypatch):
     monkeypatch.setenv("POKEPOD_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
 
 
+@pytest.fixture(autouse=True)
+def _started_apps_and_the_port_lock_stay_in_the_test(tmp_path, monkeypatch):
+    """The record of started apps and the lock on fixed ports live in the temp folder. A test never reads the developer's
+    own, so it can neither stop an app of theirs nor wait on their lock."""
+    monkeypatch.setenv("POKEPOD_STARTED_DIR", str(tmp_path / "started"))
+    monkeypatch.setenv("POKEPOD_APP_LOCK_DIR", str(tmp_path / "app-lock"))
+
+
+@pytest.fixture(autouse=True)
+def _the_environment_check_starts_no_process(monkeypatch):
+    """`pokepod doctor` and the Apps page start the real gateway to see which names reach it. Tests of anything else get the
+    answer "all arrived" instead of a process; the tests of the check itself use `Container.real_env_diagnostic`."""
+    from pokepod.bootstrap import Container
+    if "real_env_diagnostic" not in Container.__dict__:
+        Container.real_env_diagnostic = Container.env_diagnostic
+    monkeypatch.setattr(Container, "env_diagnostic", lambda self: [{"name": "PATH", "state": "arrived"}, {"name": "HOME", "state": "arrived"}])
+
+
+class _EverythingIsThere:
+    """The prerequisite checks of an app, answered with everything in place, so no test runs `aws` or `docker`."""
+    def __init__(self, repo="", root=""):
+        pass
+
+    def profile(self):
+        return "dev"
+
+    def aws_session(self, profile):
+        return "live"
+
+    def docker_running(self):
+        return True
+
+    def containers_up(self):
+        return {"postgres", "mysql", "redis", "mongo", "localstack", "dynamodb", "minio"}
+
+    def env_names(self):
+        class All(set):
+            def __contains__(self, name):
+                return True
+        return All()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_prerequisite_checks(monkeypatch):
+    from pokepod.adapters.env import prereqs
+    monkeypatch.setattr(prereqs, "Probe", _EverythingIsThere)
+
+
+@pytest.fixture(autouse=True)
+def _the_scout_never_runs_by_itself(monkeypatch):
+    """The environment scout starts a background run on an upgrade or an attach, and a run starts apps. No test lets one begin
+    unless it hands the desk its own spawn."""
+    from pokepod.bootstrap import Container
+    monkeypatch.setattr(Container, "_spawn_scout", lambda self, work: None)
+    monkeypatch.setattr(Container, "scout_for_failure", lambda self, app: False)
+
+
 @pytest.fixture
 def conn(tmp_path):
     """A connection to a fresh board database, for tests of the SQLite adapters."""

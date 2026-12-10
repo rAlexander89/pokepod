@@ -1,0 +1,58 @@
+{# r: reply_box {key, seen, choices, default, why, stages, flagged}. One message box, and a choice of what happens to it.
+   Each choice posts to the route it always had (data-route / data-field); base.html's ReplyBox sets the action and field. #}
+{% set first = (r.choices | selectattr('id', 'equalto', r.default) | list)[0] %}
+{% set one = r.choices | length == 1 %}
+<form method="post" class="reply" data-reply="{{ r.key }}" data-default="{{ r.default }}" id="reply-{{ r.key }}"
+      action="/sprints/ticket/{{ r.key }}/{{ first.route }}" style="display:block;margin-top:10px"
+      {% if first.confirm %}data-confirm-title="{{ first.confirm_title }}" data-confirm="{{ first.confirm_text }}" data-confirm-label="{{ first.confirm_label }}"{% endif %}>
+  {% if r.flagged %}<input type="hidden" name="seen" value="{{ r.seen }}" data-for="answer">{% endif %}
+  {% if one %}<label for="reply-text-{{ r.key }}" style="display:block;font-size:13px;font-weight:600">{{ first.label }}</label>{% endif %}
+  <textarea id="reply-text-{{ r.key }}" {% if first.field %}name="{{ first.field }}"{% endif %} rows="3" maxlength="4000"
+            {% if first.required %}required{% endif %} aria-label="Your message"
+            placeholder="{{ 'What should QA try? It reads this when it runs again.' if one and first.id == 'rerun' else 'What is wrong, in one or two lines. The agent reads this on its next run.' if one else 'Your message. What you choose below decides what happens to it.' }}"
+            style="width:100%;min-height:0;font:inherit;padding:8px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)"></textarea>
+  <fieldset class="reply-choices" style="border:0;margin:8px 0 0;padding:0">
+    <legend class="muted" style="font-size:12px;padding:0;{{ 'display:none' if one }}">What happens to it</legend>
+    {% for c in r.choices %}
+    <div class="reply-choice" style="margin:6px 0">
+      <label style="display:{{ 'none' if one else 'flex' }};gap:8px;align-items:flex-start">
+        <input type="radio" name="how" value="{{ c.id }}" {{ 'checked' if c.id == r.default }} {% if c.disabled %}disabled{% endif %}
+               data-route="{{ c.route }}" data-field="{{ c.field }}" data-required="{{ '1' if c.required }}"
+               {% if c.confirm %}data-confirm-title="{{ c.confirm_title }}" data-confirm="{{ c.confirm_text }}" data-confirm-label="{{ c.confirm_label }}"{% endif %}
+               style="margin-top:3px">
+        <span><span style="font-weight:600;color:var(--fg)">{{ c.label }}</span><br><span class="muted" style="font-size:12px">{{ c.explain }}{% if c.disabled %} Not now: {{ c.disabled }}{% endif %}</span></span>
+      </label>
+      {% if c.id == 'sendback' %}
+      <div data-for="sendback" style="margin:{{ '8px 0 0' if one else '4px 0 0 26px' }}" {{ 'hidden' if r.default != 'sendback' }}>
+        <label class="muted" style="font-size:12px" for="reply-to-{{ r.key }}">Send it back to</label>
+        <select id="reply-to-{{ r.key }}" name="to" {{ 'disabled' if r.default != 'sendback' }} style="font:inherit;padding:6px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)">
+          {% for s, name in r.stages %}<option value="{{ s }}">{{ name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+  {% if c.id == 'rerun' and not c.disabled %}
+  <div data-for="rerun" style="margin:{{ '8px 0 0' if one else '0 0 0 26px' }}" {{ 'hidden' if r.default != 'rerun' }}>
+    <label class="muted" style="font-size:12px" for="reply-cmds-{{ r.key }}">Commands QA may run, once (separate them with a semicolon)</label>
+    <input type="text" id="reply-cmds-{{ r.key }}" data-commands style="display:block;width:100%;font-family:monospace" placeholder="dotnet build comms/comms.csproj; dotnet list package --include-transitive">
+    <input type="hidden" name="commands" value="" {{ 'disabled' if r.default != 'rerun' }}>
+    {% if c.build %}<p class="muted" style="font-size:12px;margin:4px 0 0">QA can already run your build command, <code>{{ c.build }}</code>, without listing it here.</p>{% endif %}
+  </div>
+  {% endif %}
+    </div>
+    {% endfor %}
+  </fieldset>
+  {% if r.why %}<p class="muted reply-why" style="font-size:12px;margin:8px 0 0">{{ r.why }}</p>{% endif %}
+  <div class="reply-clear-ask callout" data-clear-ask hidden style="margin-top:8px">
+    <b>You typed a message, and clearing sends none.</b>
+    <div class="row" style="margin-top:6px;gap:8px">
+      <button type="button" class="primary" data-clear-as-answer>Send it as an answer instead</button>
+      <button type="button" data-clear-drop>Clear the flag and drop my message</button>
+    </div>
+  </div>
+  <div class="row" style="margin-top:8px">
+    {% set rerun_only = one and first.id == 'rerun' %}
+    <button class="primary" {% if first.disabled %}disabled aria-disabled="true"{% endif %}>{{ 'Re-run QA' if rerun_only else 'Send' }}</button>
+    <span class="submit-hint" data-submit-hint></span>
+    {% if first.disabled and one %}<span class="muted">{{ first.disabled }}</span>{% endif %}
+  </div>
+</form>

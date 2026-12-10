@@ -10,9 +10,20 @@ const OUTCOMES = ["merged", "closed", "abandoned", "replaced"];
 const KINDS = ["new_input", "output", "cache_write", "cache_read"];
 // published model names only; the pattern lets a newer one through without a server change
 const MODEL = /^(other|claude-(fable|opus|sonnet|haiku)-\d{1,2}(-\d{1,2})?)$/;
+// planned against done, as `worklog.public` in src/pokepod/domain/delivery/worklog.py builds it
+const WORK_KINDS = ["infra", "api", "data", "logic", "helpers", "ui", "state", "tests", "docs", "investigation"];
+const VERDICTS = ["right_sized", "too_big", "too_small", "shortcut"];
+const QA_VERDICTS = ["useful", "too_big", "missed_something", "none"];
+// each count is named for who it came from
+const COUNTS = ["planner_planned", "dev_done", "dev_changed", "dev_not_needed", "dev_added", "review_not_needed"];
+const PLANNERS = ["intake", "product", "staff"];
+const AGENTS = ["intake", "product", "staff", "estimator", "dev", "pr_review", "perf_review", "performance",
+  "qa_planner", "qa", "pr_agent", "work_review", "triage"];
 const MAX_TOKENS = 1e10;
 // Far above what real use would send for a long while. Past it, senders are told to try later, so nothing real is lost.
 export const DAILY_CAP = 5000;
+export const EVAL_DAILY_CAP = 20000; // eval runs taken in a day
+export const EVAL_BATCH = 100; // runs in one post
 export const TOKEN_CAP = 20000; // tokens handed out in a day
 export const INSTANCE_CAP = 1000; // new ids in a day
 export const TOKENS_PER_INSTANCE = 100; // tokens one copy may ask for in a day
@@ -20,7 +31,9 @@ export const TOKEN_DAYS = 90; // a ticket can take a long time to finish
 
 export type Tokens = Record<string, string | number>;
 export interface Payload {
-  schema: 1;
+  schema: 1 | 2;
+  public?: boolean; // schema 2 only: the sender chose to have it listed
+  work?: unknown;
   plan: { model: string; tokens: Tokens[]; version: number; length_characters: number };
   nature: string;
   area: string;
@@ -51,7 +64,21 @@ const exactly = (shape: Record<string, Check>): Check => (v) => {
 const tokenRow = exactly({ model, ...Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)])) });
 const tokenRows: Check = (v) => Array.isArray(v) && v.length <= 8 && v.every(tokenRow);
 
-const payload = exactly({
+const workRow = exactly({ kind: oneOf(WORK_KINDS), ...Object.fromEntries(COUNTS.map((k) => [k, whole(1000)])) });
+// a list with no word in it twice
+const eachOnce = (key: string, max: number, row: Check): Check => (v) => Array.isArray(v) && v.length <= max
+  && v.every(row) && new Set(v.map((r) => (r as Record<string, string>)[key])).size === v.length;
+const agentRow = exactly({ agent: oneOf(AGENTS), runs: whole(1e5), tokens: whole(MAX_TOKENS) });
+const work = exactly({
+  plan_by: orNull(oneOf(PLANNERS)),
+  kinds: eachOnce("kind", WORK_KINDS.length, workRow),
+  review_verdict: orNull(oneOf(VERDICTS)),
+  qa: exactly({ planner_checks: whole(1000), qa_passed: whole(1000), qa_failed: whole(1000), qa_not_run: whole(1000),
+    review_verdict: oneOf(QA_VERDICTS) }),
+  agents: eachOnce("agent", AGENTS.length, agentRow),
+});
+
+const first: Record<string, Check> = {
   schema: (v) => v === 1,
   plan: exactly({ model, tokens: tokenRows, version: whole(1000), length_characters: whole(1e6) }),
   nature: oneOf(NATURES),
@@ -62,7 +89,9 @@ const payload = exactly({
     unmeasured_runs: whole(1e5) }),
   difference_tokens: orNull(signed(MAX_TOKENS)),
   difference_percent: orNull(finite),
-});
+};
+const payload = exactly(first);
+const withWork = exactly({ ...first, schema: (v) => v === 2, public: (v) => typeof v === "boolean", work });
 
 // what the over/under is counted in: cache reads are left out, as in the app
 const counted = (rows: Tokens[]) =>
@@ -78,4 +107,28 @@ function addsUp(p: Payload): boolean {
     && Math.abs(p.difference_percent - (difference * 100) / predicted) <= 0.051;
 }
 
-export const isPayload = (value: unknown): value is Payload => payload(value) && addsUp(value as Payload);
+export const isPayload = (value: unknown): value is Payload =>
+  (payload(value) || withWork(value)) && addsUp(value as Payload);
+
+// Eval results, as `evals.public` builds them. Names of variants, case text and prompt text have no place in it.
+const ROLES = ["intake", "product", "staff", "dev", "qa_planner", "qa", "retro"];
+const evalRun = exactly({
+  nature: oneOf(NATURES),
+  model,
+  changed_roles: (v) => Array.isArray(v) && v.length <= ROLES.length && v.every(oneOf(ROLES)) && new Set(v).size === v.length,
+  passed: (v) => v === null || typeof v === "boolean",
+  tokens: exactly(Object.fromEntries(KINDS.map((k) => [k, whole(MAX_TOKENS)]))),
+  plan_steps: whole(1000),
+  steps_not_needed: whole(1000),
+});
+const evalBatch = exactly({
+  schema: (v) => v === 3,
+  runs: (v) => Array.isArray(v) && v.length >= 1 && v.length <= EVAL_BATCH && v.every(evalRun),
+});
+
+export interface EvalRun {
+  nature: string; model: string; changed_roles: string[]; passed: boolean | null; tokens: Record<string, number>;
+  plan_steps: number; steps_not_needed: number;
+}
+export const isEvalBatch = (value: unknown): value is { schema: 3; runs: EvalRun[] } =>
+  evalBatch(value) && (value as { runs: EvalRun[] }).runs.every((r) => r.steps_not_needed <= r.plan_steps);

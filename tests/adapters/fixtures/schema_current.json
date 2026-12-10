@@ -1,81 +1,102 @@
 {
  "index agent_run_key": {
+  "table": "agent_run",
   "columns": [
    "key",
    "stage"
-  ],
-  "table": "agent_run"
+  ]
+ },
+ "index eval_result_variant": {
+  "table": "eval_result",
+  "columns": [
+   "variant",
+   "case_id"
+  ]
+ },
+ "index fix_memory_fingerprint": {
+  "table": "fix_memory",
+  "columns": [
+   "fingerprint",
+   "fix_key"
+  ]
+ },
+ "index fix_memory_ticket": {
+  "table": "fix_memory",
+  "columns": [
+   "ticket",
+   "verdict"
+  ]
  },
  "index lifecycle_issue": {
+  "table": "lifecycle",
   "columns": [
    "issue_key",
    "to_status"
-  ],
-  "table": "lifecycle"
+  ]
  },
  "index llm_calls_agent": {
+  "table": "llm_calls",
   "columns": [
    "agent"
-  ],
-  "table": "llm_calls"
+  ]
  },
  "index outbox_status": {
+  "table": "outbox",
   "columns": [
    "status"
-  ],
-  "table": "outbox"
+  ]
  },
  "index outbox_ticket": {
+  "table": "outbox",
   "columns": [
    "ticket_key",
    "status"
-  ],
-  "table": "outbox"
+  ]
  },
  "index sprint_state": {
+  "table": "sprint",
   "columns": [
    "state"
-  ],
-  "table": "sprint"
+  ]
  },
  "index ticket_comment_key": {
+  "table": "ticket_comment",
   "columns": [
    "ticket_key",
    "created_at"
-  ],
-  "table": "ticket_comment"
+  ]
  },
  "index ticket_event_key": {
+  "table": "ticket_event",
   "columns": [
    "ticket_key",
    "at"
-  ],
-  "table": "ticket_event"
+  ]
  },
  "index ticket_project": {
+  "table": "ticket",
   "columns": [
    "project_key"
-  ],
-  "table": "ticket"
+  ]
  },
  "index ticket_sprint_id": {
+  "table": "ticket",
   "columns": [
    "sprint_id"
-  ],
-  "table": "ticket"
+  ]
  },
  "index ticket_stage": {
+  "table": "ticket",
   "columns": [
    "stage"
-  ],
-  "table": "ticket"
+  ]
  },
  "index token_prediction_open": {
+  "table": "token_prediction",
   "columns": [
    "outcome",
    "ticket_key"
-  ],
-  "table": "token_prediction"
+  ]
  },
  "table agent_run": {
   "columns": [
@@ -91,6 +112,15 @@
   ],
   "foreign_keys": []
  },
+ "table app_notes": {
+  "columns": [
+   "(0, 'repo', 'TEXT', 1, None, 1)",
+   "(1, 'app', 'TEXT', 1, None, 2)",
+   "(2, 'at', 'INTEGER', 1, None, 0)",
+   "(3, 'body', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
  "table checkpoints": {
   "columns": [
    "(0, 'thread_id', 'TEXT', 1, None, 1)",
@@ -100,6 +130,80 @@
    "(4, 'type', 'TEXT', 0, None, 0)",
    "(5, 'checkpoint', 'BLOB', 0, None, 0)",
    "(6, 'metadata', 'BLOB', 0, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table dev_change": {
+  "columns": [
+   "(0, 'ticket_key', 'TEXT', 0, None, 1)",
+   "(1, 'commits', 'TEXT', 1, \"'[]'\", 0)",
+   "(2, 'merged_at', 'INTEGER', 1, None, 0)",
+   "(3, 'overall', 'TEXT', 1, \"''\", 0)",
+   "(4, 'model', 'TEXT', 1, \"''\", 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table eval_case": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'title', 'TEXT', 1, None, 0)",
+   "(2, 'brief', 'TEXT', 1, None, 0)",
+   "(3, 'start', 'TEXT', 1, None, 0)",
+   "(4, 'check_kind', 'TEXT', 1, None, 0)",
+   "(5, 'test_cmd', 'TEXT', 1, \"''\", 0)",
+   "(6, 'nature', 'TEXT', 1, \"'other'\", 0)",
+   "(7, 'hidden', 'TEXT', 1, \"'{}'\", 0)",
+   "(8, 'source', 'TEXT', 1, \"''\", 0)",
+   "(9, 'created_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table eval_result": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'case_id', 'INTEGER', 1, None, 0)",
+   "(10, 'run_dir', 'TEXT', 1, \"''\", 0)",
+   "(11, 'shared_at', 'INTEGER', 0, None, 0)",
+   "(12, 'created_at', 'INTEGER', 1, None, 0)",
+   "(13, 'report', 'TEXT', 1, \"''\", 0)",
+   "(2, 'variant', 'TEXT', 1, None, 0)",
+   "(3, 'model', 'TEXT', 1, \"''\", 0)",
+   "(4, 'changed_roles', 'TEXT', 1, \"'[]'\", 0)",
+   "(5, 'passed', 'INTEGER', 0, None, 0)",
+   "(6, 'tokens', 'TEXT', 1, None, 0)",
+   "(7, 'seconds', 'REAL', 1, '0', 0)",
+   "(8, 'plan_steps', 'INTEGER', 1, '0', 0)",
+   "(9, 'steps_not_needed', 'INTEGER', 1, '0', 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'eval_case', 'case_id', 'id', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table fix_memory": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'at', 'INTEGER', 1, None, 0)",
+   "(10, 'evidence', 'TEXT', 1, \"''\", 0)",
+   "(11, 'run_id', 'TEXT', 1, \"''\", 0)",
+   "(12, 'how', 'TEXT', 1, None, 0)",
+   "(13, 'text', 'TEXT', 1, \"''\", 0)",
+   "(14, 'settings', 'TEXT', 1, \"'[]'\", 0)",
+   "(15, 'fingerprint', 'TEXT', 1, None, 0)",
+   "(16, 'fix_key', 'TEXT', 1, None, 0)",
+   "(17, 'verdict', 'TEXT', 1, \"'unknown'\", 0)",
+   "(18, 'why', 'TEXT', 1, \"''\", 0)",
+   "(19, 'scored_at', 'INTEGER', 1, '0', 0)",
+   "(2, 'ticket', 'TEXT', 1, None, 0)",
+   "(20, 'no_suggest', 'INTEGER', 1, '0', 0)",
+   "(21, 'embedder', 'TEXT', 1, \"''\", 0)",
+   "(22, 'vector', 'TEXT', 1, \"'[]'\", 0)",
+   "(3, 'flag', 'TEXT', 1, \"''\", 0)",
+   "(4, 'repo', 'TEXT', 1, \"''\", 0)",
+   "(5, 'kind', 'TEXT', 1, None, 0)",
+   "(6, 'role', 'TEXT', 1, \"''\", 0)",
+   "(7, 'stage', 'TEXT', 1, \"''\", 0)",
+   "(8, 'summary', 'TEXT', 1, None, 0)",
+   "(9, 'ask', 'TEXT', 1, \"''\", 0)"
   ],
   "foreign_keys": []
  },
@@ -178,6 +282,21 @@
   "foreign_keys": [
    "(0, 0, 'ticket', 'ticket_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
   ]
+ },
+ "table outcome_check": {
+  "columns": [
+   "(0, 'ticket_key', 'TEXT', 1, None, 1)",
+   "(1, 'days', 'INTEGER', 1, None, 2)",
+   "(2, 'written', 'INTEGER', 1, '0', 0)",
+   "(3, 'traced', 'INTEGER', 1, '0', 0)",
+   "(4, 'unattributable', 'INTEGER', 1, '0', 0)",
+   "(5, 'surviving', 'INTEGER', 1, '0', 0)",
+   "(6, 'rewritten', 'INTEGER', 1, '0', 0)",
+   "(7, 'fixes', 'INTEGER', 1, '0', 0)",
+   "(8, 'reason', 'TEXT', 1, \"''\", 0)",
+   "(9, 'checked_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
  },
  "table processed_changes": {
   "columns": [

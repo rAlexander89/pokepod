@@ -63,7 +63,7 @@ def browser_card(files, key: str, events: list[dict]) -> dict | None:
             "summary": note["summary"], "id": note["id"], "new_words": [], "message": "", "targets": [], "tables": [],
             "visual": False, "before": "", "after": "", "bundle": "", "run_url": "", "has_report": report is not None,
             "verdict": ({"unavailable": ("not run", "warn"), "failed": ("could not run", "bad"),
-                         "no_base": ("not compared", "warn")}.get(note["status"])
+                         "no_base": ("not compared", "warn"), "wrong_app": ("wrong app", "bad")}.get(note["status"])
                         or (("new errors", "bad") if bad else ("large change", "warn") if note["large"] else
                             ("changed", "neutral") if note["changed"] else ("no visual change", "good")))}
     if report is None:

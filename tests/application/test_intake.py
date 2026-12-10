@@ -118,6 +118,9 @@ def test_product_may_finish_the_plan_only_when_staff_was_skipped(tmp_path):
     (tmp_path / "b").mkdir()
     other, _ = world(tmp_path / "b", (True, False, "no staff", True))
     run(other, "intake")
+    with pytest.raises(ValueError, match="record the plan first"):
+        tools(other, "product", "ABC-1", lambda t: t.move_ticket("plan_review", "criteria and approach written"))
+    tools(other, "product", "ABC-1", lambda t: t.record_plan([{"category": "ui", "what": "move the button"}]))
     tools(other, "product", "ABC-1", lambda t: t.move_ticket("plan_review", "criteria and approach written"))
     assert stage(other) == "plan_review"
 

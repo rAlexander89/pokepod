@@ -28,19 +28,26 @@ class SettingsViewModel(ViewModel):
     pokerun_approval: bool = False  # each PokeRun plan waits for a person
     rotation_on: bool = True  # staff's planning model changes from ticket to ticket
     intake_on: bool = True
+    qa_planner_on: bool = True
+    work_review_on: bool = True
     polling: list = field(default_factory=list)
     stale_after: int = 4
     prediction_on: bool = True  # a prediction agent runs after each plan
     telemetry_consent: str = ""
+    telemetry_share: str = ""
     pokerun_explain: str = ""
     automation: dict = field(default_factory=dict)  # the Automation box: the preset, a row per step, what is saved
     concurrency: dict = field(default_factory=dict)  # the Concurrency box: total, a row per role, the repo switches
     command_roles: list = field(default_factory=list)  # run_command per role: [{role, on, text, entries}]
     command_presets: list = field(default_factory=list)  # ready-made entries this repo's files suggest
     command_howto: str = ""
+    setup: dict = field(default_factory=dict)  # where setup stands: rows, done, total
+    allow_add: dict = field(default_factory=dict)  # a pattern an agent asked for, put in its role's box to confirm: {role, pattern}
+    apps_unset: list = field(default_factory=list)  # candidate apps while the repo holds several and none is set up
 
     @classmethod
-    def load(cls, container, message: str = "", failed: bool = False) -> "SettingsViewModel":
+    def load(cls, container, message: str = "", failed: bool = False, commands_role: str = "",
+             commands_add: str = "") -> "SettingsViewModel":
         boxes = []
         for box in container.plugins.registry.settings_boxes:
             try:
@@ -65,16 +72,27 @@ class SettingsViewModel(ViewModel):
         problems = [f"{c.name}: {c.detail}" for c in checks if c.failed and c.name in ("claude cli", "claude login")]
         roles = [{"role": role, "on": bool(entries), "entries": entries, "text": command_policy.entries_to_text(entries)}
                  for role, entries in container.command_grants().items()]
-        return cls(boxes=boxes, message=message, failed=failed, claude_access=access,
+        snap = container.setup_service().snapshot()
+        setup = {"done": snap["done"], "total": snap["total"], "left": len(snap["left"]),
+                 "rows": [{"id": x.step.id, "title": x.step.title, "state": x.state, "reason": x.reason} for x in snap["statuses"]]}
+        allow = {}
+        pattern = " ".join(commands_add.split())[:160]
+        for r in roles:  # a link from a flag: the command it asked for, added to that role's list for the person to confirm
+            if pattern and r["role"] == commands_role:
+                if pattern not in r["text"].splitlines():
+                    r["text"] = (r["text"].rstrip("\n") + "\n" if r["text"].strip() else "") + pattern
+                allow = {"role": r["role"], "pattern": pattern}
+        return cls(boxes=boxes, allow_add=allow, apps_unset=container.apps_unset(), setup=setup, message=message, failed=failed, claude_access=access,
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container), automation=_automation(container),
                    project=container.project_commands(),
                    intake_on=container.settings().intake,
+                   qa_planner_on=container.settings().qa_planner, work_review_on=container.settings().work_review,
                    polling=polling_rows(container), stale_after=container.config().agents.stale_after_hours,
                    prediction_on=container.settings().usage_prediction,
                    rotation_on=container.settings().plan_model_rotation,
-                   telemetry_consent=container.settings().telemetry_consent,
+                   telemetry_consent=container.settings().telemetry_consent, telemetry_share=container.settings().telemetry_share,
                    pokerun_approval=container.settings().pokerun_approval, pokerun_explain=EXPLAIN)
 
 

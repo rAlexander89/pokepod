@@ -25,6 +25,9 @@ _SHAPES = tuple(re.compile(p) for p in (
     r"\bsk-[A-Za-z0-9_-]{16,}",
     r"\bgh[pousr]_[A-Za-z0-9]{20,}",
     r"\bgithub_pat_[A-Za-z0-9_]{20,}",
+    r"\b[spr]k_(?:live|test)_[A-Za-z0-9]{10,}",
+    r"\bAIza[0-9A-Za-z_-]{30,}",
+    r"\bnpm_[A-Za-z0-9]{30,}",
     r"\bA(?:KIA|SIA)[A-Z0-9]{16}\b",
     r"\bxox[abposr]-[A-Za-z0-9-]{10,}",
     r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}",
@@ -32,6 +35,8 @@ _SHAPES = tuple(re.compile(p) for p in (
 # Shapes where only the value goes: the name before it stays, so the line still makes sense.
 _NAMED = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"(\b(?:Bearer|Basic) +)[A-Za-z0-9._~+/=-]{8,}",
+    r"(\b(?:authorization|proxy-authorization|x-api-key|set-cookie|cookie)[\"']? {0,3}: {0,3}[\"']?(?:(?:token|bearer|basic) +)?)"
+    r"(?!\[redacted\])[^\r\n;\"']{6,}",
     r"((?:password|passwd|secret|token|api[_-]?key|access[_-]?key)(?:\\{0,3}[\"'])? {0,3}[:=] {0,3}(?:\\{0,3}[\"'])?)"
     r"(?!\[redacted\])[^\s\"'\\,;(){}\[\]<>]{6,}",
     r"(://[^/\s:@\"']{1,100}:)[^/\s@\"']{1,200}(?=@)",

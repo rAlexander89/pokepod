@@ -153,7 +153,16 @@ def counts(report: dict) -> dict:
             "shots": len(shots)}
 
 
+def wrong_app_words(wrong: dict) -> str:
+    """What a check on the wrong app is called: it tested one app, and the ticket changes another."""
+    pointed = " or ".join(wrong["pointed"])
+    return (f"tested {wrong['tested']}, but this ticket changes {pointed}: that is not a check of the changed app, so it "
+            "is not a pass")
+
+
 def summary(report: dict) -> str:
+    if report.get("wrong_app"):
+        return wrong_app_words(report["wrong_app"])[:300]
     if report.get("status") in ("unavailable", "failed"):
         return f"could not run: {report.get('message', '')}"[:300]
     n = counts(report)
@@ -173,7 +182,8 @@ def summary(report: dict) -> str:
 def note(report: dict, run_id: str) -> str:
     """The short record kept on the ticket; the whole report stays in the run's folder."""
     n = counts(report)
-    return json.dumps({"id": report["id"], "run": run_id, "head": report["after"]["commit"], "status": report["status"],
+    return json.dumps({"id": report["id"], "run": run_id, "head": report["after"]["commit"],
+                       "status": "wrong_app" if report.get("wrong_app") else report["status"],
                        "new": n["new"], "large": n["large"], "changed": n["changed"], "summary": summary(report),
                        "targets": [{"path": t["path"], "steps": t["steps"]} for t in report.get("targets", [])]},
                       sort_keys=True)
@@ -211,7 +221,7 @@ def refusal(checks: list[dict], comments: list[str], *, required: bool) -> str:
     completed = [c for c in checks if c["status"] in ("ok", "no_base")]
     if completed:
         open_ones = [c for c in completed if c["status"] == "no_base" or c.get("new") or c.get("large")]
-    elif checks[-1]["status"] == "failed":
+    elif checks[-1]["status"] in ("failed", "wrong_app"):
         open_ones = [checks[-1]]
     else:
         open_ones = []  # no browser on this machine: the person is told, QA is not held up

@@ -29,13 +29,13 @@ def test_the_answer_box_comes_first_and_the_failure_is_said_once(tmp_path):
     _, client = flagged(tmp_path)
     page = client.get("/sprints/ticket/ABC-1").text
     body = page.split("<h2", 1)[0]  # everything above the columns that keep the history
-    assert body.index('id="needs-you"') < body.index("Send answer and clear flag")
+    assert body.index('id="needs-you"') < body.index("What happens to it")
     assert 'id="live-output"' not in body or body.index('id="needs-you"') < body.index('id="live-output"')
     assert "\x1b" not in page and "[31m" not in page
     live = page.split('id="ticket-live"')[1].split('id="needs-wrap"')[0]
     assert "pnpm test" not in live and 'href="#needs-you"' in live and "<button" not in live
-    assert page.count(">Clear flag without answering</button>") == 1 and "Show full output" in page and "Re-run PokeRun" in page
-    assert page.count(">Send this ticket back</summary>") == 1
+    assert page.count("Clear the flag, no message") == 1 and "Show full output" in page and "Re-run PokeRun" in page
+    assert ">Send this ticket back</summary>" not in page  # the flag's own box sends it back
 
 
 def test_links_to_a_flagged_ticket_land_on_the_panel(tmp_path):
@@ -76,6 +76,10 @@ def test_a_run_that_failed_or_could_not_start_is_on_its_ticket(tmp_path):
     page = client.get("/sprints/ticket/ABC-2").text
     panel = page.split('id="needs-you"')[1].split("</section>")[0]
     assert "A problem on this ticket" in panel and "no app command" in panel and "can move to" not in panel
+    # each problem can be reported: the link goes to the preview page with its words, and never carries the ticket key
+    links = [l for l in panel.split('href="') if l.startswith("/report?")]
+    assert len(links) == 2 and all("ABC-2" not in l.split('"')[0] for l in links)
+    assert any("not+signed+in" in l for l in links)
     assert "The Dev agent run failed (exit 1)." in panel and "claude: not signed in" in panel and "\x1b" not in panel
     assert "no app command" not in client.get("/sprints/ticket/ABC-1").text.split("</section>")[1]  # its own ticket only
 

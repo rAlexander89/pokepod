@@ -13,6 +13,8 @@
         </select>
       </label>
     </form>
+    <a href="/settings/app" class="muted" style="font-size:12px">How its app starts</a>
+    {% if apps_unset_list %}<a href="/settings/apps#set-up" class="error" style="font-size:12px">Apps: not set up ({{ apps_unset_list|length }} found)</a>{% endif %}
     <form hx-post="/links/repo/remove" hx-target="#links" hx-swap="innerHTML" hx-confirm="Unlink {{ r.name }}?">
       <input type="hidden" name="name" value="{{ r.name }}">
       <button class="danger">Remove</button>

@@ -114,6 +114,8 @@ def step_for(stage: str, role: str, *, replanning: bool = False) -> str:
     """The step an agent run on a ticket belongs to."""
     if str(role) == "triage":
         return "triage"
+    if str(role) == "qa_planner":
+        return "qa"  # it is the first half of QA
     if str(stage) == "in_refinement":
         return "replanning" if replanning else "research"
     return str(role)

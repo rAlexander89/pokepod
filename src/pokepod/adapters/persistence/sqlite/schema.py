@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod import plugin_api as api
-from pokepod.adapters.persistence.sqlite import agent_runs, changes, lifecycle, migrations, pause, predictions, runs, usage
+from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, outcomes, pause, predictions, runs, usage
 from pokepod.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
@@ -315,6 +315,36 @@ def _step_15(conn: sqlite3.Connection) -> None:
                          (f"/pr-reviews/for?repo={found[1]}&number={found[2]}", notice_id))
 
 
+def _step_16(conn: sqlite3.Connection) -> None:
+    """Eval cases and the runs made on them."""
+    for statement in evals.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
+def _step_17(conn: sqlite3.Connection) -> None:
+    """Fix memory: what a person did to unblock a flag, with a vector for finding it again."""
+    for statement in fix_memory.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
+def _step_18(conn: sqlite3.Connection) -> None:
+    """The environment scout's notes, one for each app of a repo, in the fix memory's own tables."""
+    for statement in fix_memory.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
+def _step_19(conn: sqlite3.Connection) -> None:
+    """What became of Dev's merged lines, and the overall outcome Dev reported on each eval run."""
+    for statement in outcomes.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    if "report" not in [r[1] for r in conn.execute("pragma table_info(eval_result)")]:
+        conn.execute("alter table eval_result add column report text not null default ''")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -331,6 +361,10 @@ CORE = Namespace("core", (
     Step(13, "a notice can carry a link", _step_13),
     Step(14, "a prediction holds the token its record is shared with", _step_14),
     Step(15, "a notice can be seen, and old review alerts get their link", _step_15),
+    Step(16, "eval cases and results", _step_16),
+    Step(17, "fix memory", _step_17),
+    Step(18, "app notes from the environment scout", _step_18),
+    Step(19, "outcomes of Dev's merged lines, and Dev's report on eval runs", _step_19),
 ))
 
 

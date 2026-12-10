@@ -348,6 +348,40 @@ can never leave it half-migrated. To undo an upgrade, stop the app and copy the 
 
 Your data (`pokepod.sqlite`, `workflow.json`) is not tracked by git, so a pull never touches it.
 
+## Reinstall, and trying the setup wizard again
+
+`pokepod reinstall` gives you a fresh install and a fresh setup. By default it only **shows** what it would remove and
+what it would keep, with sizes; nothing is removed until you type `reinstall` (or pass `--yes`, for scripts).
+
+```bash
+pokepod reinstall                      # the dry run, then asks you to type the word
+pokepod reinstall --yes                # back up, remove, start over
+pokepod reinstall --yes --no-backup    # the quick loop for a throwaway install
+pokepod reinstall --keep-settings --keep-sessions --keep-memory   # a partial reset
+pokepod reinstall --worktrees          # also remove ticket checkouts (refused if one has unsaved work; --force overrides)
+pokepod reinstall --restore ~/.../reinstall-backups/pokepod-<time>.tar.gz --yes
+```
+
+It removes only what Pokepod made: the database (with fix memory, app notes and outcomes), the config and its lock, saved
+browser sign-ins, the run folders, and the record of apps it started. It never touches your repositories, any file it
+did not make, the branches in your repositories, or the Claude Code connection `pokepod init` made. It refuses while an
+app, a run or a server of Pokepod's is running, and says how to stop it. A backup of the database and config comes first
+(a private `.tar.gz` in `reinstall-backups/` next to the database, which a reinstall never removes; sessions are not in
+it). Afterwards the app starts at step one of setup and the first page clears what Pokepod keeps in that browser (its
+own local keys and unsent reply drafts). The same thing is in **Settings > Reinstall**.
+
+To try the wizard **without touching your real install**, give it a throwaway data folder. `POKEPOD_HOME` makes the
+database, config, run folders and the started-app record live under one folder (`POKEPOD_DB`, `POKEPOD_CONFIG` and
+`POKEPOD_STARTED_DIR` still win when set):
+
+```bash
+pokepod reinstall --scratch /tmp/wizard                       # an empty private folder with a current database
+POKEPOD_HOME=/tmp/wizard pokepod init                         # the terminal wizard
+POKEPOD_HOME=/tmp/wizard python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8001   # /setup
+POKEPOD_HOME=/tmp/wizard pokepod reinstall --yes --no-backup  # start the wizard over, in a second
+rm -rf /tmp/wizard                                            # when you are done
+```
+
 ## Commands
 
 ```bash
@@ -360,6 +394,7 @@ pokepod doctor                           # check this machine
 pokepod plugins list                     # which plugins are loaded
 pokepod plugins enable <name>            # turn a plugin back on (they all start on)
 pokepod upgrade [--dry-run]              # back up, then apply pending database steps
+pokepod reinstall [--yes]                # a fresh install and setup: shows what goes, backs up, starts over
 pokepod board                            # the active sprint, grouped by stage
 pokepod backlog                          # tickets in no sprint
 pokepod sprints --state active           # list sprints

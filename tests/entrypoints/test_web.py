@@ -22,7 +22,10 @@ def client(tmp_path):
     return TestClient(app, follow_redirects=False)
 
 
-def test_root_redirects_to_runs(client):
+def test_root_redirects_to_setup_on_a_new_install_and_to_runs_once_something_is_linked(client, tmp_path):
+    r = client.get("/")
+    assert r.status_code == 303 and r.headers["location"] == "/setup"  # nothing saved: setup, not an empty board
+    client.post("/links/repo", data={"name": "api", "repo_path": "/srv/pokepod/api.git"})
     r = client.get("/")
     assert r.status_code == 303 and r.headers["location"] == "/runs"
 

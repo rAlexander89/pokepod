@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% from "_app_run.html" import run_facts %}
+{% block title %}Apps{% endblock %}
+{% macro app_form(a, replacing='', open=false, focus=false) %}
+<form method="post" action="/settings/apps/save" class="panel" style="display:grid;gap:8px;max-width:900px;margin:0 0 12px">
+  <input type="hidden" name="replacing" value="{{ replacing }}">
+  {{ run_facts(a.run, a.broken, a.checks) }}
+  {% for r in (a.checks or []) if r.state == 'confirm' %}<label><input type="checkbox" name="profile_ok" value="{{ r.profile }}"> <b>Use <code>{{ r.profile }}</code> anyway.</b> I know it looks like production and I want this app to start with it.</label>{% endfor %}
+  {% if a.profile_ok and not (a.checks or []) %}<input type="hidden" name="profile_ok" value="{{ a.profile_ok }}">{% endif %}
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <label style="flex:1;min-width:140px"><b>Name</b><br><input name="name" value="{{ a.name }}" style="width:100%;box-sizing:border-box" required></label>
+    <label style="flex:2;min-width:200px"><b>Folder in the repo</b> <span class="muted">(empty: the repo root)</span><br><input name="root" value="{{ a.root }}" placeholder="apps/web" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <label><b>Start command</b> <span class="muted">({port} is replaced)</span><br><input name="command" value="{{ a.command }}" placeholder="pnpm --filter web run dev --port {port}" style="width:100%;box-sizing:border-box"></label>
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <label style="flex:1;min-width:200px"><b>Address</b> <span class="muted">(only if the command has no {port})</span><br><input name="url" value="{{ a.url }}" placeholder="http://127.0.0.1:3000" style="width:100%;box-sizing:border-box"></label>
+    <label style="flex:1;min-width:200px"><b>Where the feature lives</b> <span class="muted">(a route; also checked)</span><br><input name="route" value="{{ a.route }}" placeholder="/calculators" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <label><b>How long to wait for it to answer</b> <span class="muted">(seconds; empty: Pokepod uses {% if a.boot_seconds %}twice the {{ a.boot_seconds }}s its last start took{% else %}the command's own kind of wait and learns from the first start{% endif %})</span><br><input name="timeout" value="{{ a.timeout or '' }}" inputmode="numeric" pattern="[0-9]*" style="width:8em"></label>
+  <div class="row" {% if focus %}id="sign-in"{% endif %} style="gap:10px;flex-wrap:wrap;scroll-margin-top:12px">
+    <label style="flex:1;min-width:200px"><b>Sign-in email: variable name</b><br><input name="email_env" value="{{ a.email_env }}" placeholder="LINK_TEST_EMAIL" style="width:100%;box-sizing:border-box"></label>
+    <label style="flex:1;min-width:200px"><b>Sign-in password: variable name</b><br><input name="password_env" value="{{ a.password_env }}" placeholder="LINK_TEST_PASSWORD" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  <p class="muted" style="margin:0;font-size:12px">These are the names of environment variables on this machine. The account itself is never stored or shown here.</p>
+  {% set how = (a.login or {}).how or '' %}
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
+    <label style="flex:1;min-width:220px"><b>How QA signs in</b><br><select name="login_how" style="width:100%;box-sizing:border-box">
+      <option value="" {% if not how %}selected{% endif %}>The app's own sign-in form (Pokepod reads it)</option>
+      <option value="json" {% if how == 'json' %}selected{% endif %}>A JSON sign-in endpoint</option>
+      <option value="session" {% if how == 'session' %}selected{% endif %}>A session I save once (single sign-on, a second factor)</option></select></label>
+    <label style="flex:1;min-width:160px"><span class="muted">JSON endpoint path</span><br><input name="login_path" value="{{ (a.login or {}).path or '' }}" placeholder="/api/auth/login" style="width:100%;box-sizing:border-box"></label>
+    <label style="width:9em"><span class="muted">User field</span><br><input name="login_user" value="{{ (a.login or {}).user_field or '' }}" placeholder="email" style="width:100%;box-sizing:border-box"></label>
+    <label style="width:9em"><span class="muted">Password field</span><br><input name="login_password" value="{{ (a.login or {}).password_field or '' }}" placeholder="password" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  {% if how == 'session' and a.name %}
+  <p style="margin:0;font-size:13px">{% set sess = a.session or {} %}{{ chip({'saved': 'session saved', 'expired': 'session expired'}.get(sess.state, 'no session yet'), state={'saved': 'good', 'expired': 'warn'}.get(sess.state, 'warn')) }}
+    Run <code>pokepod app signin {{ a.name }}</code> in a terminal, sign in in the window that opens, then press Enter. Pokepod never types your password or a code; it keeps the browser's cookies in a file only you can read, and QA reuses them until they expire.</p>
+  {% elif how == 'json' %}<p class="muted" style="margin:0;font-size:12px">QA posts the account named above as JSON to this path on the app itself. If you leave it empty Pokepod reads the call the app's own sign-in page makes. A second factor or another site's sign-in cannot be done this way: choose a saved session.</p>{% endif %}
+  <label><b>Notes for agents</b> <span class="muted">(how to run it, where the feature is, what fails)</span><br><textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">{{ a.notes }}</textarea></label>
+  <fieldset style="border:0;padding:0;margin:0"><b>It takes</b>
+    {% for n in needs %}<label style="margin-left:10px"><input type="checkbox" name="needs" value="{{ n }}" {% if n in a.needs %}checked{% endif %}> {{ {'cloud': 'cloud credentials', 'login': 'a login', 'database': 'a database'}[n] }}</label>{% endfor %}
+  </fieldset>
+  <label><input type="checkbox" name="untestable" value="yes" {% if a.untestable %}checked{% endif %}> <b>Cannot be tested locally.</b> QA skips the browser check for it, without a flag, and says so on the ticket.</label>
+  <label><span class="muted">Why</span> <input name="reason" value="{{ a.reason }}" style="width:100%;box-sizing:border-box"></label>
+  <div class="row" style="gap:10px;flex-wrap:wrap">
+    <button class="primary">Save</button>
+    <button formaction="/settings/apps/try">Try it</button>
+    <button formaction="/settings/apps/try-all" title="Start each way the repo offers, best first, until one renders">Try every way</button>
+    {% if replacing %}<button formaction="/settings/apps/remove" name="name" value="{{ replacing }}">Remove</button>{% endif %}
+  </div>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="page-head"><div><h1>Apps</h1>
+<p class="muted">A repo can hold several apps. Pokepod picks the one a ticket is about from the files it changes, so QA opens the right app. Try an app to see Pokepod start it the way agents will, fetch its pages and say what is missing. <a href="/settings#project">Back to Settings</a></p></div></div>
+{% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+{% if info %}<p class="muted" role="status" style="max-width:900px">{{ info }}</p>{% endif %}
+{% if not repo %}
+<div class="panel"><p style="margin:0">No repo is linked yet. Link one on <a href="/links">Links</a>, then come back.</p></div>
+{% else %}
+{% if unset %}
+<div class="panel" id="set-up" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Set up your apps.</b> This repo holds several apps and none is set up, so QA does not open any of them: a guess could be the wrong app, and a check on it would look like a pass. Save at least one app below (try it first), or say there is no app Pokepod can test.</p>
+<div class="row" style="gap:8px;flex-wrap:wrap">
+<form method="post" action="/settings/app/skip" style="margin:0"><button>This repo has no app Pokepod can test</button></form>
+{% if needs_setup %}<form method="post" action="/settings/apps/skip" style="margin:0"><button>Not now</button></form>{% else %}<span class="muted">You chose "not now": this stays on the Settings checklist.</span>{% endif %}</div></div>
+{% endif %}
+{% if review %}
+<div class="panel" id="review" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Apps may be started the wrong way.</b> The repo's own instructions name a different command than the one saved. Nothing changes until you press Try and switch: it starts the new command, and saves it only if the app renders.</p>
+{% for r in review %}<form method="post" action="/settings/apps/switch" style="display:grid;gap:4px;margin:0 0 10px">
+  <input type="hidden" name="name" value="{{ r.app }}"><input type="hidden" name="root" value="{{ r.root }}"><input type="hidden" name="command" value="{{ r.new }}">
+  <div><b>{{ r.app }}</b> <span class="muted">{{ r.source }}: &ldquo;{{ r.why }}&rdquo;</span></div>
+  <div class="row" style="gap:16px;flex-wrap:wrap"><div>Saved now<br><code>{{ r.old }}</code></div><div>The docs say<br><code>{{ r.new }}</code></div></div>
+  <div><button class="primary">Try and switch</button></div></form>{% endfor %}</div>
+{% endif %}
+{% if tried and tried.result %}
+<div class="panel" id="result" style="max-width:900px;margin:0 0 14px">
+  {% if tried.result.ok %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} answered and rendered.</b> <code>{{ tried.result.command or tried.command }}</code></p>
+  {% if tried.result.all %}<p>{{ tried.result.all.summary }}</p>{% endif %}
+  {% if tried.result.picture %}<img src="{{ tried.result.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% else %}<p class="muted">No screenshot: no browser could be started here.</p>{% endif %}
+  {% else %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} did not work.</b> <code>{{ tried.command }}</code></p>
+  {% if tried.result.all %}<p><b>Every way was looked at.</b> {{ tried.result.all.summary }}</p>
+  <ul class="list">{% for t in tried.result.all.tried %}<li>{{ chip({'worked': 'renders', 'prerequisite': 'needs a fix'}.get(t.state, 'does not work'), state={'worked': 'good', 'prerequisite': 'warn'}.get(t.state, 'bad')) }} <code>{{ t.command }}</code> <span class="muted">{{ t.fix or t.said }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if tried.result.checks %}{{ run_facts(none, none, tried.result.checks) }}{% endif %}
+  <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ tried.result.message }}</pre>
+  {% if not tried.result.all and (tried.result.needs or tried.result.state == 'broken') %}
+  <form method="post" action="/settings/apps/try-all" style="margin:0 0 6px">
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env','timeout'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    <button>Try every other way first</button> <span class="muted" style="font-size:12px">A different command may render. "Cannot be tested locally" comes after every way was tried.</span>
+  </form>
+  {% endif %}
+  {% if tried.result.all and tried.result.all.offer_untestable %}
+  <form method="post" action="/settings/apps/save" style="margin:0 0 6px">
+    <input type="hidden" name="replacing" value="{{ tried.replacing }}">
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env','timeout'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    <input type="hidden" name="needs" value="{{ tried.result.needs }}"><input type="hidden" name="untestable" value="yes"><input type="hidden" name="reason" value="every way to start it was tried: {{ tried.result.all.summary[:200] }}">
+    <button>Mark it cannot be tested locally</button> <span class="muted" style="font-size:12px">QA then skips it without a flag.</span>
+  </form>
+  {% endif %}{% endif %}
+</div>
+{% endif %}
+
+{% include "_runtime.html" %}
+
+{% if files and (files.files or files.refused) %}
+<section id="files" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
+<h2 style="margin-bottom:4px">Files ticket checkouts do not have</h2>
+<p class="muted" style="margin-top:0">A ticket works in its own checkout made from git, so it lacks files git does not track: an env file, a registry login (<code>.npmrc</code>) or a certificate. An app or an install that needs one fails there. You decide for each file. A link is the default: one source, the checkout points at your file. Pokepod shows names only, never a value, and never carries a private key or anything that says production.</p>
+{% for f in files.files %}
+<form method="post" action="/settings/apps/files" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
+  <input type="hidden" name="path" value="{{ f.path }}">
+  <span style="flex:1;min-width:240px"><code>{{ f.path }}</code><br><span class="muted">{{ f.words }}</span>{% if f.holds %}<br><span class="muted" style="font-size:12px">Names: {% for n in f.holds[:8] %}<code>{{ n }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if f.holds|length > 8 %} and {{ f.holds|length - 8 }} more{% endif %}</span>{% endif %}</span>
+  {% if f.decision in ('link', 'copy') %}{{ chip('carried: ' ~ f.decision, state='good') }}{% elif f.decision == 'no' %}{{ chip('not carried', state='neutral') }}{% else %}{{ chip('asks you', state='warn') }}{% endif %}
+  <button name="decision" value="link" class="primary" title="One source: the checkout points at the file in your main checkout">Link it</button><button name="decision" value="copy" title="A copy for each checkout; changes to the original do not reach it">Copy it</button><button name="decision" value="no">Do not carry it</button></form>
+{% endfor %}
+{% for r in files.refused %}<p class="muted" style="margin:0 0 4px;font-size:13px">{{ chip('never carried', state='neutral') }} {{ r.why }}</p>{% endfor %}
+</section>
+{% endif %}
+
+{% if scout %}
+<section id="scout" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
+<h2 style="margin-bottom:4px">Environment scout</h2>
+<p class="muted" style="margin-top:0">The scout works out how each app is run: it reads the repo's instructions, checks what the app takes, starts it in a scratch checkout and reads the first error. It writes a note every agent starts from. It never changes a saved command, and it never reads a value out of an env file: names and paths only.</p>
+{% for a in scout %}
+<div class="panel" style="margin:0 0 10px;display:grid;gap:6px">
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:baseline"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span>
+    {% if a.running %}{{ chip('looking', state='warn') }}{% elif a.note %}{{ chip({'runs': 'runs', 'needs_person': 'needs you', 'unresolved': 'not running'}[a.note.outcome], state={'runs': 'good', 'needs_person': 'warn', 'unresolved': 'bad'}[a.note.outcome]) }}{% else %}{{ chip('not looked at yet', state='neutral') }}{% endif %}
+    {% if a.stale %}{{ chip('stale', state='warn') }}{% endif %}
+    <form method="post" action="/settings/apps/scout" style="margin:0 0 0 auto"><input type="hidden" name="name" value="{{ a.name }}"><button>{{ 'Run the scout again' if a.note else 'Run the scout' }}</button></form></div>
+  {% if a.running %}<p role="status" style="margin:0">{{ a.progress }}</p>{% endif %}
+  {% if a.stale %}<p class="muted" style="margin:0;font-size:12px">How to run this changed in the repo (its README, scripts, compose file or env example) since this note was written.</p>{% endif %}
+  {% if a.note and a.note.written_at %}
+    {% if a.note.command %}<p style="margin:0">Runs with <code>{{ a.note.command }}</code>{% if a.note.source %} <span class="muted">from {{ a.note.source }}</span>{% endif %}</p>{% endif %}
+    {% for t in a.note.tried if t.outcome != 'runs' %}{% if loop.first %}<p class="muted" style="margin:0;font-size:12px">What was tried and did not work:</p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0"><code>{{ t.command }}</code> <span class="muted">{{ t.line }}</span></li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% if a.note.prerequisites %}<ul class="list prereqs" style="margin:0">{% for p in a.note.prerequisites %}<li style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;align-items:baseline;padding:3px 0;border:0">{{ chip({'met': 'met', 'confirm': 'confirm it'}.get(p.state, 'missing'), state={'met': 'good', 'confirm': 'warn'}.get(p.state, 'bad')) }} <span>{{ p.label }}</span>{% if p.state != 'met' and p.how %}<span class="muted" style="font-size:12px">{{ p.how }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if a.note.variables %}<p style="margin:0;font-size:13px"><span class="muted">Variables (names only):</span> {% for v in a.note.variables %}<code>{{ v.name }}</code>{% if v.file %} <span class="muted">in {{ v.file }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% for e in a.note.known_errors %}{% if loop.first %}<p class="muted" style="margin:0;font-size:12px">Errors seen:</p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0"><span>{{ e.line }}</span>{% if e.fix %} <span class="muted">{{ e.fix }}</span>{% endif %}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% for f in a.files %}
+    <form method="post" action="/settings/apps/scout/file" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
+      <input type="hidden" name="app" value="{{ a.name }}"><input type="hidden" name="path" value="{{ f.path }}">
+      <span style="flex:1;min-width:240px"><code>{{ f.path }}</code> is not tracked by git, so ticket checkouts do not have it. {% if f.holds %}<span class="muted">It holds {{ f.holds|length }} setting name{{ '' if f.holds|length == 1 else 's' }}. Agents running in a checkout that has it can read what is in it.</span>{% endif %}</span>
+      {% if f.decision in ('link', 'copy') %}{{ chip('carried: ' ~ f.decision, state='good') }}{% elif f.decision == 'no' %}{{ chip('not carried', state='neutral') }}{% else %}{{ chip('asks you', state='warn') }}{% endif %}
+      <button name="decision" value="link" class="primary" title="One source: the checkout points at the file in your main checkout">Link it</button><button name="decision" value="copy" title="A copy for each checkout; changes to the original do not reach it">Copy it</button><button name="decision" value="no">Do not carry it</button></form>
+    {% endfor %}
+    {% for ask in a.asks %}{% if loop.first %}<p style="margin:0"><b>The scout needs you for:</b></p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0">{{ ask }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    <details><summary class="muted" style="cursor:pointer">Your own words about running it</summary>
+      <form method="post" action="/settings/apps/scout/note" style="display:grid;gap:6px;margin-top:6px"><input type="hidden" name="app" value="{{ a.name }}"><textarea name="text" rows="2" style="width:100%;box-sizing:border-box">{{ a.note.edited }}</textarea><div><button>Save</button></div></form></details>
+    <p class="muted" style="margin:0;font-size:12px">Written against commit <code>{{ a.note.commit or 'unknown' }}</code>.</p>
+  {% elif not a.running %}<p class="muted" style="margin:0">Nothing recorded yet. Run the scout to find out how this app is run.</p>{% endif %}
+</div>
+{% endfor %}
+<details><summary class="muted" style="cursor:pointer">Scout settings</summary>
+<form method="post" action="/settings/apps/scout/settings" class="row" style="gap:10px;flex-wrap:wrap;align-items:end;margin-top:6px">
+  <label>Tries in one run<br><input name="attempts" type="number" min="1" max="20" value="{{ scout_settings.attempts }}" style="width:80px"></label>
+  <label>Model<br><input name="model" value="{{ scout_settings.model }}" style="width:200px"></label>
+  <label><input type="checkbox" name="agent" value="yes" {% if scout_settings.agent %}checked{% endif %}> An agent helps when the rules did not get the app running</label>
+  <button>Save</button></form></details>
+</section>
+{% endif %}
+<h2>Apps agents may start</h2>
+{% if apps %}{% for a in apps %}
+<details {% if (loop.first and apps|length == 1) or a.name == candidate %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b>
+  <span class="muted">{{ a.root or 'repo root' }}</span>
+  {% if a.untestable %}{{ chip('cannot be tested locally', state='warn') }}{% endif %}
+  {% for n in a.needs %}{{ chip('needs ' ~ n, state='neutral') }}{% endfor %}
+  {% if not registered %}<span class="muted" style="font-size:12px">the one command a repo always had</span>{% endif %}</summary>
+  {{ app_form(a, replacing=a.name, focus=(a.name == candidate)) }}
+</details>
+{% endfor %}{% else %}<p class="muted">No app is set up. Add one below, or let QA skip browser checks.</p>{% endif %}
+
+{% if found %}
+<h2>Found in {{ repo }}</h2>
+<p class="muted" style="max-width:900px">Plain local web servers Pokepod found. Check each, try it, and save the ones that are apps.</p>
+{% for a in found %}<details {% if a.name == candidate %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }} · <code>{{ a.command }}</code></span>{% if a.name == candidate %} {{ chip('the changes point here', state='good') }}{% endif %}</summary>{{ app_form(a, focus=(a.name == candidate)) }}</details>{% endfor %}
+{% endif %}
+
+<h2>Add an app</h2>
+<details style="max-width:900px"><summary style="cursor:pointer">Add one by hand</summary>{{ app_form({'name':'','root':'','command':'','url':'','route':'','notes':'','email_env':'','password_env':'','needs':[],'untestable':false,'reason':''}) }}</details>
+{% endif %}
+{% endblock %}

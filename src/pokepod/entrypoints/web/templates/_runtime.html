@@ -1,0 +1,19 @@
+{% from "_macros.html" import chip %}
+<section id="runtime" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
+<h2 style="margin-bottom:4px">What runs, and what agents get</h2>
+{% set held = runtime.lock.holder %}
+<p style="margin:6px 0">
+  {% if held %}{{ chip('fixed ports in use', state='warn') }} <b>{{ held.who }}</b> has held the app's fixed ports for {{ ((held.for // 60)|int ~ ' min') if held.for >= 60 else 'less than a minute' }}{% if runtime.lock.waiting %}; waiting behind it: {% for w in runtime.lock.waiting %}{{ w.who }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}.
+  {% else %}{{ chip('fixed ports free', state='good') }} <span class="muted">No run holds the ports of a fixed-address app.</span>{% endif %}
+</p>
+{% if runtime.leftovers %}
+<p style="margin:6px 0">{{ chip('left running', state='warn') }} {{ runtime.leftovers|length }} app{{ 's' if runtime.leftovers|length != 1 }} Pokepod started {{ 'are' if runtime.leftovers|length != 1 else 'is' }} still running with no run behind {{ 'them' if runtime.leftovers|length != 1 else 'it' }}. They are stopped before the next start; stop them now to free their ports.</p>
+<ul class="list" style="margin:0 0 6px">{% for r in runtime.leftovers %}<li style="padding:2px 0;border:0"><code>{{ r.command }}</code>{% if r.key %} <span class="muted">for {{ r.key }}</span>{% endif %}</li>{% endfor %}</ul>
+<form method="post" action="/settings/apps/leftovers" style="margin:0 0 8px"><button>Stop the leftovers</button></form>
+{% else %}<p class="muted" style="margin:6px 0">No app that Pokepod started is left running.</p>{% endif %}
+<p class="muted" style="margin:6px 0;max-width:760px">{{ runtime.rule }}</p>
+<form method="post" action="/settings/apps/env-check" class="row" style="margin:0;gap:10px;align-items:center"><button>Check what agents get</button>
+  <span class="muted">Starts the gateway the way an agent run does and lists which names of your environment reach it. No values are shown.</span></form>
+{% if env_rows %}<p style="margin:8px 0 2px">{% for r in env_rows %}{{ chip(r.name, state=('good' if r.state == 'arrived' else 'warn' if r.state == 'changed' else 'bad')) }} {% endfor %}</p>
+<p class="muted" style="margin:0">{% if env_dropped %}Missing at the gateway: {{ env_dropped|join(', ') }}. A tool that needs {{ 'it' if env_dropped|length == 1 else 'them' }} fails there.{% else %}Everything on the list that your environment has reaches the gateway.{% endif %}</p>{% endif %}
+</section>

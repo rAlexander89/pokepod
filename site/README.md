@@ -22,11 +22,22 @@ After that, `npm run deploy`.
 
 ## Read the data
 
-There is no web page or endpoint for reading records. Use your Cloudflare sign-in:
+Records their senders chose to list are public: `/data` shows the latest 100 and offers this month and last month as
+files (`/v1/data/recent`, `/v1/data/this-month`, `/v1/data/last-month`). For everything, use your Cloudflare sign-in:
 
 ```bash
 npx wrangler d1 execute pokepod-telemetry --remote --command \
   "select nature, plan_model, count(*) n, avg(difference_percent) off from telemetry group by 1, 2"
+```
+
+Two views split a record by who each number came from: `telemetry_agents` (runs and tokens per agent) and
+`telemetry_steps` (per kind of work: what the planner planned, what Dev did with it, what the work review rejected).
+
+```sh
+npx wrangler d1 execute pokepod-telemetry --remote --command \
+  "select agent, count(*) records, sum(tokens) tokens from telemetry_agents group by 1 order by 3 desc"
+npx wrangler d1 execute pokepod-telemetry --remote --command \
+  "select kind, sum(planner_planned) planned, sum(dev_not_needed) dev_skipped, sum(review_not_needed) review_rejected from telemetry_steps group by 1"
 ```
 
 ## The contract
@@ -47,3 +58,11 @@ together.
 
 The endpoint takes no key, because an open-source client cannot keep one. Someone patient can still post believable fake
 records, so treat the numbers as estimates, not proof.
+
+## Keeping the public addresses cheap
+
+The server reads the records at most once per list per time limit (10 seconds for the latest, 1 hour for this month, a day
+for last month) into a snapshot, answers are cached at the edge, no parameters are accepted, and each sender is rate
+limited. A flood still counts as Worker requests. On the free plan that ends in errors, not charges; on a paid plan, add a
+rate limiting rule for `/v1/*` in the Cloudflare dashboard (Security, WAF), which stops requests before they reach the
+Worker.

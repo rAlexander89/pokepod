@@ -7,19 +7,25 @@ from __future__ import annotations
 
 import json
 
+from pokepod.domain.shared.redaction import redact
+
 NOTE = "flag_card"
 LABELS = {"question": "Decision needed", "stuck": "Stuck", "unsafe": "Needs approval", "external": "Changed outside Pokepod"}
 FIXERS = {"agent": "The agent can fix this when it runs again.",
+          "person": "You can fix this: it is a setting or an account only you can give.",
           "pokepod": "This is a problem in Pokepod, not something you decide. Its maintainer can fix it.",
           "repo": "The repo's owner can fix this (its setup, its rules or its access)."}
-ACTIONS = ("move_done",)  # one-press answers Pokepod's own flags may offer
+ACTIONS = ("move_done", "set_app", "set_app_login", "choose_app", "set_apps")  # one-press answers Pokepod's own flags may offer
 SUMMARY_MAX = 200
 
 
-def make(kind: str, summary: str, ask: str = "", options=(), detail: str = "", who_fixes: str = "", action: str = "") -> dict:
+def make(kind: str, summary: str, ask: str = "", options=(), detail: str = "", who_fixes: str = "", action: str = "",
+         app: str = "", package: str = "") -> dict:
     """The checked fields. What is refused says what to send instead."""
-    kind, summary, ask = str(kind).strip(), " ".join(str(summary).split()), " ".join(str(ask).split())
-    options = [" ".join(str(o).split()) for o in options or () if str(o).strip()]
+    # whoever raised it, an agent or Pokepod: a credential in the words is taken out before the flag is kept or shown
+    kind, summary, ask = str(kind).strip(), " ".join(redact(summary).split()), " ".join(redact(ask).split())
+    options = [" ".join(redact(o).split()) for o in options or () if str(o).strip()]
+    detail = redact(detail)
     if kind not in LABELS:
         raise ValueError(f"flag not set: kind must be one of {', '.join(LABELS)}")
     if not summary:
@@ -34,9 +40,9 @@ def make(kind: str, summary: str, ask: str = "", options=(), detail: str = "", w
         who_fixes = who_fixes or "agent"
         if who_fixes not in FIXERS:
             raise ValueError(f"flag not set: who_fixes must be one of {', '.join(FIXERS)}")
-    return {"kind": kind, "summary": summary, "ask": ask[:300], "options": [o[:60] for o in options],
+    return {"kind": kind, "summary": summary, "ask": ask[:300], "options": [o[:300] for o in options],
             "detail": str(detail).strip()[:4000], "who_fixes": who_fixes if kind == "stuck" else "",
-            "action": action if action in ACTIONS else ""}
+            "action": action if action in ACTIONS else "", "app": str(app)[:40], "package": str(package)[:120]}
 
 
 def of(kind: str, message: str, ask: str, **more) -> dict:

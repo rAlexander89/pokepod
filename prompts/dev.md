@@ -127,3 +127,5 @@ out_of_scope_files: [<path>]
 - `summary`: one plain sentence saying what is wrong. Good: "The ticket says to delete old records but not how old." Bad: "Reviewed with no blocking findings, but the gateway can't match the commit."
 - `ask`: one sentence saying what the person should do or decide; required for a question. Good: "Delete records older than one year, or two?" Bad: "Please advise."
 - `options`: 2 to 4 short choices when the answer is one of them. Everything else goes in `detail`.
+
+**Record your work.** Before you move the ticket to review, call `record_work`: what happened to every plan step (done, changed, not_needed) and, as step 0 with outcome `added`, anything you did that the plan did not ask for. Be honest about steps that were not needed and shortcuts you found; nobody is marked down for it.

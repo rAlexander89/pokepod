@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from pokepod.adapters.env import env_files
 from pokepod.adapters.runner.shell import MAX_OUTPUT_BYTES, TAIL_CHARS, ScopedShell, realpath, run_bounded
 from pokepod.application.ports.delivery import Integration
 from pokepod.domain.delivery import commit_format
@@ -52,8 +53,10 @@ def default_branch(repo: Path) -> str:
 
 class GitWorkspace:
     def __init__(self, repo: Path, runs_dir: Path | None = None, runner: Runner = run_git,
-                 worktrees: Path | None = None, commit_style: str = "conventional"):
+                 worktrees: Path | None = None, commit_style: str = "conventional",
+                 carried: Callable[[], dict] | None = None):
         self._commit_style = commit_style
+        self._carried = carried or (lambda: {})  # path -> link or copy: the untracked files a person approved for worktrees
         self._repo = Path(repo)
         self._worktrees = Path(worktrees) if worktrees is not None else (
             None if runs_dir is None else Path(runs_dir) / "worktrees")
@@ -75,6 +78,7 @@ class GitWorkspace:
         worktrees = self._worktrees.resolve() if self._worktrees is not None else self._worktree(key)
         path = worktrees / key
         if path.exists():
+            self._carry_approved(path)  # a file approved after the worktree was made reaches it on the next run
             return path
         worktrees.mkdir(parents=True, exist_ok=True)
         if self._git("branch", "--list", branch):
@@ -87,7 +91,16 @@ class GitWorkspace:
                 self.fetch_main()  # a new ticket starts from the latest main, never an old copy
                 base = f"origin/{base}"
             self._git("worktree", "add", "--no-track", "-b", branch, str(path), base)
+        self._carry_approved(path)
         return path
+
+    def _carry_approved(self, path: Path) -> None:
+        """The untracked files the person approved (an env file the app needs) are linked into a new worktree, so it runs the
+        way the main checkout does. Only approved paths; none by default. A failure here never stops the worktree."""
+        try:
+            env_files.carry(str(self._repo), str(path), self._carried())
+        except Exception:
+            pass
 
     def base_branch(self) -> str:
         return default_branch(self._repo)

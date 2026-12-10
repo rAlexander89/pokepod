@@ -12,6 +12,7 @@ from typing import Any
 
 from pokepod.domain.shared import automation, concurrency
 from pokepod.domain.shared.roles import SHELL_ROLES
+from pokepod.domain.workspace.setup_record import SetupRecord
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
 FORGE_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -73,6 +74,8 @@ class AgentsConfig:
     runs_dir: str = "~/pokepod-runs"  # worktrees and run output live here, outside the repos
     test_cmd: str = "make test"  # runs in each ticket's worktree; a merge needs it to pass
     intake: bool = True  # a new ticket is sorted first: which of product and staff it needs, if either
+    qa_planner: bool = True  # before QA, an agent decides what to check
+    work_review: bool = True  # after a merge, an agent judges whether the plan and the work were the right size
     github_check_minutes: int = 2  # how often dispatched pull requests are read for merges
     polling: dict = field(default_factory=dict)  # poller name -> {"minutes", "on"}: what a person changed
     stale_after_hours: int = 4  # Jira or GitHub data older than this is marked on the page
@@ -82,6 +85,17 @@ class AgentsConfig:
     app_cmd: str = ""  # starts the project's app; "{port}" is the port the agent gets (empty = no app)
     app_url: str = ""  # a local app already running (e.g. http://127.0.0.1:3002); used instead of starting one
     regression_url: str = ""  # where the final regression runs, e.g. https://dev.example.com
+    # The apps in the repo (see domain/workspace/app_registry.py). Empty: app_cmd and app_url are the one app, "default".
+    apps: list = field(default_factory=list)
+    app_answers: dict = field(default_factory=dict)  # shared package -> the app the person chose for changes in it
+    app_notes: dict = field(default_factory=dict)  # app name -> notes saved from what people did to run it
+    apps_skipped: bool = False  # the person was offered "Set up your apps" and chose not to
+    # the environment scout (issue 107): how many starts one run may make, the model it runs on, whether an agent helps when the
+    # rules did not get the app running, and the untracked files a person approved for ticket checkouts: path -> link, copy or no
+    scout_attempts: int = 6
+    scout_model: str = "claude-haiku-5-5"
+    scout_agent: bool = True
+    worktree_files: dict = field(default_factory=dict)
     auto_run: bool = False  # the loop's master switch: off, nothing starts by itself
     # step -> "auto" or "manual" (see domain/shared/automation.py). Empty with auto_run on means every step, as before.
     automation: dict = field(default_factory=dict)
@@ -139,7 +153,21 @@ class PluginConfig:
 class TelemetryConfig:
     consent: str = ""  # "": not asked yet; "yes" or "no"
     consented_at: int = 0  # only tickets that finish after this are ever sent
+    share: str = ""  # "public": may be listed on pokepod.ai; "private": not; "": agreed before either was asked
+    shared_at: int = 0  # tickets that finish after this carry the planned-against-done counts
     endpoint: str = "https://pokepod.ai/v1/telemetry"  # where it goes, once the person says yes. Empty: never sent
+
+
+@dataclass
+class MemoryConfig:
+    """Fix memory: what a person did to unblock a flag, kept on this machine so the next similar flag can start from it."""
+    enabled: bool = True
+    embedder: str = "builtin"  # "builtin" runs here; "remote" sends flag text to remote_endpoint, and only when chosen
+    remote_endpoint: str = ""
+    rescore_runs: int = 2  # runs a flag must stay away before its fix is called "worked" when the ticket has not moved
+    stale_days: int = 90
+    max_records: int = 5000
+    redact: list = field(default_factory=list)  # regular expressions for text to take out before a record is stored
 
 
 @dataclass
@@ -153,6 +181,8 @@ class Config:
     plugins: dict[str, PluginConfig] = field(default_factory=dict)  # plugin name -> its config
     providers: dict[str, str] = field(default_factory=dict)         # port -> provider name, where more than one exists
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
+    memory: MemoryConfig = field(default_factory=MemoryConfig)
+    setup: SetupRecord = field(default_factory=SetupRecord)
 
     def enabled_plugins(self) -> list[str]:
         return [name for name, b in self.plugins.items() if b.enabled]
@@ -218,16 +248,24 @@ class Config:
     def set_intake(self, enabled: bool) -> None:
         self.agents = replace(self.agents, intake=bool(enabled))
 
+    def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
+        self.agents = replace(self.agents, qa_planner=bool(qa_planner), work_review=bool(work_review))
+
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         self.agents = replace(self.agents, usage_prediction=bool(enabled))
         if rotate_planning is not None:
             self.agents = replace(self.agents, plan_model_rotation=bool(rotate_planning))
 
-    def set_telemetry_consent(self, yes: bool, at: int) -> None:
-        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed."""
-        if yes and self.telemetry.consent == "yes":
+    def set_telemetry_consent(self, yes: bool, at: int, public: bool = False) -> None:
+        """The person's answer. Saying yes again keeps the first time: what was already agreed to stays agreed. Changing
+        between public and private counts only for tickets that finish from now on."""
+        if not yes:
+            self.telemetry = replace(self.telemetry, consent="no", consented_at=0, share="", shared_at=0)
             return
-        self.telemetry = replace(self.telemetry, consent="yes" if yes else "no", consented_at=at if yes else 0)
+        share = "public" if public else "private"
+        first = self.telemetry.consented_at if self.telemetry.consent == "yes" else at
+        since = self.telemetry.shared_at if self.telemetry.share == share else at
+        self.telemetry = replace(self.telemetry, consent="yes", consented_at=first, share=share, shared_at=since)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         self.agents = replace(self.agents, pokerun_approval=bool(enabled))
@@ -284,6 +322,31 @@ class Config:
             commands.pop(role, None)
         self.agents = replace(self.agents, commands=commands)
 
+    # --- setup -------------------------------------------------------------
+
+    def skip_setup_step(self, step: str) -> None:
+        if step not in self.setup.skipped:
+            self.setup.skipped = [*self.setup.skipped, step]
+
+    def confirm_setup_step(self, step: str) -> None:
+        """The person looked at the step and accepted it as it is. Also ends a skip, and clears a failed check."""
+        if step not in self.setup.confirmed:
+            self.setup.confirmed = [*self.setup.confirmed, step]
+        self.setup.skipped = [x for x in self.setup.skipped if x != step]
+        self.setup.broken = {k: v for k, v in self.setup.broken.items() if k != step}
+
+    def set_setup_broken(self, step: str, reason: str) -> None:
+        self.setup.broken = {**{k: v for k, v in self.setup.broken.items() if k != step}, **({step: reason} if reason else {})}
+
+    def set_repo_forge(self, name: str, forge: str, host: str = "", remote: str = "") -> None:
+        """Say where an already linked repo's code is hosted. Refuses an empty choice: nothing is picked for the person."""
+        if not forge or not FORGE_NAME_RE.match(forge):
+            raise ConfigError("choose a source control for this repo")
+        if not any(r.name == name for r in self.repos):
+            raise ConfigError(f"no linked repo is called {name!r}")
+        self.repos = [replace(r, forge=forge, host=host.strip(), remote=remote.strip() or r.remote) if r.name == name else r
+                      for r in self.repos]
+
     # --- boards ------------------------------------------------------------
 
     def add_board(self, provider: str, ref: str, label: str = "") -> bool:
@@ -315,6 +378,8 @@ class Config:
             "plugins": {name: asdict(b) for name, b in self.plugins.items()},
             "providers": dict(self.providers),
             "telemetry": asdict(self.telemetry),
+            "memory": asdict(self.memory),
+            **({"setup": asdict(self.setup)} if not self.setup.is_empty() else {}),  # an untouched config stays as it was
         }
 
     @classmethod
@@ -341,6 +406,15 @@ class Config:
             cfg.bots = BotsConfig(**data["bots"])
         if "telemetry" in data:
             cfg.telemetry = TelemetryConfig(**data["telemetry"])
+        if "memory" in data:
+            cfg.memory = MemoryConfig(**{k: v for k, v in data["memory"].items() if k in MemoryConfig.__dataclass_fields__})
+        if "setup" in data:
+            raw = data["setup"] or {}
+            cfg.setup = SetupRecord(skipped=[str(x) for x in raw.get("skipped", [])],
+                                    confirmed=[str(x) for x in raw.get("confirmed", [])],
+                                    broken={str(k): str(v) for k, v in (raw.get("broken") or {}).items()},
+                                    finished=bool(raw.get("finished", False)), dismissed=bool(raw.get("dismissed", False)),
+                                    started=bool(raw.get("started", False)))
         for name, raw in (data.get("plugins") or {}).items():
             cfg.plugins[name] = PluginConfig(enabled=bool(raw.get("enabled", False)),
                                              settings=dict(raw.get("settings") or {}))

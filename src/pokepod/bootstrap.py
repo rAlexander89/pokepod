@@ -11,20 +11,34 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
-from dataclasses import dataclass
+import dataclasses
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
-from pokepod.domain.board import flag_card
+from pokepod.domain.delivery import worklog
+from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
+from pokepod.domain.workspace import app_alternatives, app_boot, app_candidates, app_login, app_prereqs, app_registry, app_review, credential_files
+from pokepod.adapters.env import prereqs as env_prereqs
+from pokepod.adapters.browser import session_store
+from pokepod.adapters.env import app_build, env_files
+from pokepod.adapters.env.scout_env import MachineEnvironment
+from pokepod.application.workspace.scout import Scout
+from pokepod.application.workspace.scout_agent import ScoutAgent, ROLE as SCOUT_ROLE, TOOLS as SCOUT_TOOLS
+from pokepod.application.workspace.scout_desk import ScoutDesk
+from pokepod.domain.workspace import scout as scout_rules
+from pokepod.domain.shared import start_error
+from pokepod.adapters.env.app_probe import prove as prove_app_command, prove_candidates as prove_app_candidates
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -44,7 +58,20 @@ from pokepod.adapters.persistence.sqlite.changes import SqliteChangeLog
 from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
+from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
+from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes, SqliteFixMemory
+from pokepod.adapters.persistence.sqlite.outcomes import SqliteOutcomes
+from pokepod.adapters.workspace.blame import BlameReader
+from pokepod.application.delivery.outcomes import OutcomeTracker
+from pokepod.adapters.memory import embedders as memory_embedders
+from pokepod.adapters.config import changes as config_changes
+from pokepod.application.board.fix_memory import FixMemory
+from pokepod.application.workspace.setup import CheckResult, SetupService
+from pokepod.domain.workspace import setup_steps
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
+from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
+from pokepod.application.execution import eval_share
+from pokepod.application.execution.eval_runs import EvalLab
 from pokepod.adapters.persistence.sqlite.usage import SqliteUsageLog
 from pokepod.adapters.persistence.sqlite.migrations import NewerDatabase, NotCurrent
 from pokepod.adapters.contracts.items import BoardItemSource
@@ -54,6 +81,9 @@ from pokepod.adapters.plugins.discovery import installed_names, load_for_config
 from pokepod.application.plugins.loader import LoadReport
 from pokepod.application.plugins.registry import RegistrationError
 from pokepod.adapters.persistence.sqlite.schema import connect, require_current, upgrade
+from pokepod.adapters.config import home as install_home  # noqa: F401  (POKEPOD_HOME and the default paths; re-exported for the entrypoints)
+from pokepod.adapters.workspace import reinstall as reinstall_disk  # noqa: F401  (what `pokepod reinstall` does on disk)
+from pokepod.adapters.env import leftovers as started_apps  # noqa: F401  (the record of apps Pokepod started)
 from pokepod.adapters import model as models
 from pokepod.adapters.contracts.agents import NoAgentRunner, PluginAgentRunner
 from pokepod.adapters.contracts.models import PluginModel
@@ -78,6 +108,7 @@ from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner, main_c
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.execution.prediction import Predictions
+from pokepod.application.maintenance import Maintenance
 from pokepod.application.polling import Poller, Scheduler
 from pokepod.domain.board.stages import STAGES
 from pokepod.application.execution.telemetry import send_pending
@@ -103,7 +134,7 @@ from pokepod.domain.shared.concurrency import Limits
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
-from pokepod.domain.execution import command_policy
+from pokepod.domain.execution import command_policy, run_env
 from pokepod.domain.execution import find_tests
 from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 from pokepod.application.tracker.handlers import on_ticket_moved
@@ -328,6 +359,7 @@ class Session:
             return _NoRepoWorkspace()
         runner = self._c.overrides.git_runner
         return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, commit_style=self._c.commit_style(s.repo_path()),
+                            carried=lambda: dict(self._c.config().agents.worktree_files or {}),
                             **({"runner": runner} if runner else {}))
 
     _workspace = workspace
@@ -369,7 +401,7 @@ class Session:
         return PipelineService(commands=self.tickets, queries=self.queries, pause=self.pause,
                                runs=self.agent_runs, workspace=self._workspace(s),
                                plan_for_ready_tickets=s.plan_for_ready_tickets, plan_approval=s.plan_approval,
-                               intake=s.intake,
+                               intake=s.intake, qa_planner=s.qa_planner, work_review=s.work_review,
                                automation=s.automation)
 
     def forge_for_url(self, url: str) -> Forge:
@@ -399,6 +431,60 @@ class Session:
             prompts=self.prompt_library(), runs_dir=s.runs_dir, clock=self._c.clock,
             usage=self._c.usage_log(), predictions=self.predictions(s))
 
+    def fix_memory(self) -> FixMemory:
+        """Fix memory over this session's connection. Records and vectors stay on this machine."""
+        c = self._c
+        cfg = c.config()
+        return FixMemory(
+            store=SqliteFixMemory(self.conn), embedder=memory_embedders.build(cfg.memory.embedder, cfg.memory.remote_endpoint),
+            clock=c.clock, config=cfg.memory, history=self.tickets.history,
+            runs=lambda key: [r.started_at for r in self.agent_runs.runs_for(key)], repo=cfg.repos[0].name if cfg.repos else "",
+            setting_changes=lambda since: config_changes.since(c.config_path, since),
+            last_changed=lambda: config_changes.last_changed(c.config_path),
+            notes=SqliteAppNotes(self.conn), note_repo=os.path.expanduser(cfg.repos[0].path) if cfg.repos else "")
+
+    @property
+    def eval_store(self) -> SqliteEvals:
+        return SqliteEvals(self.conn)
+
+    def eval_lab(self, s: Settings, access: bool = False) -> EvalLab:
+        """Runs of dev on a person's own cases, in throwaway checkouts of the linked repo."""
+        runner = self._c.overrides.agent_runner or self._c.agent_runner(GATEWAY_COMMAND, self._c.claude_bin())
+        return EvalLab(store=self.eval_store, runner=runner, trees=ScratchTrees(s.repo_path(), s.runs_dir / "evals" / "trees"),
+                       role_prompt=self.prompt_library().role_prompt, runs_dir=s.runs_dir,
+                       db_path=str(s.runs_dir / "evals" / "scratch.sqlite"), clock=self._c.clock,
+                       test_runner=run_scratch_tests, access=access)
+
+    def outcomes_summary(self) -> dict | None:
+        """What git showed of Dev's merged lines, as last checked (nothing is read from git here)."""
+        store = SqliteOutcomes(self.conn)
+        if not store.changes():
+            return None
+        return OutcomeTracker(store=store, keys=lambda: [], history=lambda k: [], reader=None, model_for=lambda k: "",
+                              clock=self._c.clock).summary()
+
+    def outcomes(self, s: Settings) -> OutcomeTracker:
+        """Follows merged changes in the linked repo: sync, then check the windows that are due."""
+        by_key: dict[str, str] = {}
+        for r in self._c.usage_log().run_usage():
+            if str(r.role) == "dev" and r.tokens is not None and r.tokens.model:
+                by_key[r.key] = r.tokens.model
+        return OutcomeTracker(
+            store=SqliteOutcomes(self.conn), keys=lambda: [r["key"] for r in self.queries.pipeline_rows()],
+            history=self.tickets.history, reader=BlameReader(s.repo_path()), model_for=lambda key: by_key.get(key, ""),
+            clock=self._c.clock)
+
+    def eval_preview(self) -> list[dict]:
+        """What sharing the eval results made so far would send, exactly."""
+        return eval_share.preview(self.eval_store)
+
+    def share_evals(self, s: Settings) -> int:
+        """Send those results, once, with a one-time anonymous id. Returns how many runs went."""
+        o = self._c.overrides
+        return eval_share.share(store=self.eval_store, endpoint=s.telemetry_endpoint, now=self._c.clock,
+                                post=o.telemetry_post or post_json, register=o.telemetry_register or register,
+                                get_token=o.telemetry_token or fetch_token, deactivate=o.telemetry_deactivate or deactivate)
+
     @property
     def prediction_store(self) -> SqlitePredictions:
         return SqlitePredictions(self.conn)
@@ -418,7 +504,28 @@ class Session:
                             post=self._c.overrides.telemetry_post or post_json, now=self._c.clock,
                             get_token=self._c.overrides.telemetry_token or fetch_token,
                             register=self._c.overrides.telemetry_register or register,
-                            deactivate=self._c.overrides.telemetry_deactivate or deactivate)
+                            deactivate=self._c.overrides.telemetry_deactivate or deactivate,
+                            share=s.telemetry_share, shared_at=s.telemetry_shared_at,
+                            work_for=lambda row: self._shared_work(row, s.work_review))
+
+    def _shared_work(self, row: dict, reviewing: bool) -> dict | None:
+        """The planned-against-done counts for a finished ticket; None while its work review is still expected (a day at
+        most). A plan that was redone has none: the records on the ticket belong to the newer plan."""
+        if row.get("outcome") == "replaced":
+            return worklog.public({})
+        found = worklog.latest(self.tickets.history(row["ticket_key"]))
+        if (reviewing and row.get("outcome") == "merged" and (found.get(worklog.PLAN) or found.get(worklog.WORK))
+                and not found.get(worklog.REVIEW) and self._c.clock() - (row.get("closed_at") or 0) < 86400):
+            return None
+        used: dict[str, tuple[int, int]] = {}
+        for run in self._c.usage_log().run_usage():
+            if run.key != row["ticket_key"]:
+                continue
+            name = "work_review" if str(run.role) == "retro" else str(run.role)
+            runs, tokens = used.get(name, (0, 0))
+            spent = run.tokens.new_input + run.tokens.output + run.tokens.cache_write if run.tokens else 0
+            used[name] = (runs + 1, tokens + spent)
+        return worklog.public(found, used)
 
     def passes(self, s: Settings, *, parallel: bool = True) -> PassService:
         @contextmanager
@@ -555,9 +662,14 @@ def _ago(now: float, then: float | None) -> str:
 
 def _root_text(repo: str) -> Callable[[str], str]:
     """Reads a file at the repo's root, for finding its test command: "" when it cannot, and never more than 200 KB."""
+    root = os.path.realpath(repo)
+
     def read(name: str) -> str:
+        path = os.path.realpath(os.path.join(root, name))
+        if not path.startswith(root + os.sep):
+            return ""  # never a file outside the repo, by `..` or by a link
         try:
-            with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as f:
+            with open(path, encoding="utf-8", errors="replace") as f:
                 return f.read(200_000)
         except OSError:
             return ""
@@ -578,6 +690,21 @@ def _found_test_command(c) -> str:
     return find_tests.find(repo_file_names(repo), _root_text(repo))
 
 
+def _folder_names(repo: str) -> Callable[[str], list[str]]:
+    """The names in a folder of the repo, for finding workspace apps: [] for anything outside the repo or unreadable."""
+    root = os.path.realpath(repo)
+
+    def names(folder: str) -> list[str]:
+        path = os.path.realpath(os.path.join(root, folder))
+        if path != root and not path.startswith(root + os.sep):
+            return []
+        try:
+            return sorted(os.listdir(path))
+        except OSError:
+            return []
+    return names
+
+
 def _found(c, finder) -> str:
     """What `finder` reads from the repo agents work on (the first linked), or "" with none."""
     if not c.repos:
@@ -586,13 +713,69 @@ def _found(c, finder) -> str:
     return finder(repo_file_names(repo), _root_text(repo))
 
 
+def _candidate_apps(c) -> list[dict]:
+    """The apps found in the first linked repo, one for each workspace folder with a plain start command: guesses."""
+    if not c.repos:
+        return []
+    repo = os.path.expanduser(c.repos[0].path)
+    names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
+    return app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
+                                          app_registry.packages(names, read, listdir))
+
+
+def _unset_apps(c) -> list[dict]:
+    """The candidate apps when the repo holds several and nobody has set up the apps or typed one command or address: then
+    one guessed command for the whole repo would test whatever app comes first. [] in every other case."""
+    if app_registry.parse(c.agents.apps) or c.agents.app_cmd.strip() or c.agents.app_url.strip():
+        return []
+    found = _candidate_apps(c)
+    return found if len(found) >= 2 else []
+
+
 def _app_command(c) -> str:
     """The command that starts the app: the person's, or the repo's own. "none" turns it off, and with the address of
-    an app they keep running there is nothing to start."""
+    an app they keep running there is nothing to start. In a repo with several apps and none set up there is no command:
+    the first plain script is a guess, not the app a ticket needs."""
     typed = c.agents.app_cmd.strip()
     if typed:
         return "" if typed == find_tests.OFF else c.agents.app_cmd
-    return "" if c.agents.app_url else _found(c, find_tests.app)
+    return "" if c.agents.app_url or _unset_apps(c) else _guessed_app(c)
+
+
+def _account_variables(apps) -> dict[str, str]:
+    """The variables the apps' settings name for their test accounts, with the values the person has set, so the gateway
+    process can read them. Only those names; the values go to the gateway's environment and nowhere else."""
+    names = {n for a in apps for n in (a.get("email_env"), a.get("password_env")) if n}
+    return {n: os.environ[n] for n in sorted(names) if os.environ.get(n)}
+
+
+def _apps(c) -> list[dict]:
+    """The apps agents may start: the registry, or what one typed command and address (or the guess) always meant."""
+    saved = app_registry.parse(c.agents.apps)
+    if saved:
+        return saved
+    typed = c.agents.app_cmd.strip()
+    if typed == find_tests.OFF:
+        return app_registry.legacy(typed, "")
+    command = _app_command(c)
+    return [app_registry.app(app_registry.DEFAULT, command=command, url=c.agents.app_url)] if command or c.agents.app_url else []
+
+
+def _best_for(raw: list[dict], root: str) -> dict | None:
+    """The command to prefer for the app in `root`: what the docs name, else the first plain one."""
+    mine = [x for x in raw if app_candidates.root_of(x) == root]
+    return app_candidates.pick(mine) or (mine[0] if mine else None)
+
+
+def _guessed_app(c) -> str:
+    """The command Pokepod would start the app with when nobody typed one: the likeliest plain local web server found in
+    the repo. Never a script that needs credentials or starts a whole stack: that is the person's to choose."""
+    if not c.repos:
+        return ""
+    repo = os.path.expanduser(c.repos[0].path)
+    found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+    best = app_candidates.pick(found)
+    return best["command"] if best else ""
 
 
 def _install_command(c) -> str:
@@ -609,6 +792,37 @@ def _limits(c) -> Limits:
     # no test command, no app to start and no allowed commands (run_command can run tests too): nothing to collide on
     nothing_shared = not (_test_command(c) or c.agents.build_cmd or _app_command(c) or c.agents.commands)
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
+
+
+class _NotesOnDisk:
+    """The scout's notes over the fix memory's database, one short connection for each call: the scout runs on threads."""
+
+    def __init__(self, db_path: Path):
+        self._path = Path(db_path)
+
+    def _do(self, call):
+        from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes
+        conn = sqlite3.connect(str(self._path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            return call(SqliteAppNotes(conn))
+        finally:
+            conn.close()
+
+    def get(self, repo: str, app: str):
+        return self._do(lambda n: n.get(repo, app))
+
+    def put(self, repo: str, app: str, note: dict) -> None:
+        self._do(lambda n: n.put(repo, app, note))
+
+    def all(self, repo: str) -> list[dict]:
+        return self._do(lambda n: n.all(repo))
+
+    def delete(self, repo: str, app: str) -> bool:
+        return self._do(lambda n: n.delete(repo, app))
+
+    def clear(self) -> int:
+        return self._do(lambda n: n.clear())
 
 
 class _PullRequests:
@@ -634,12 +848,26 @@ def _cached_status(read: Callable[[str], dict], seconds: float = 30.0,
     return status
 
 
+def _score_fixes(session: "Session") -> None:
+    """After a pass, score what fix memory has not settled. Never fails the pass."""
+    try:
+        session.fix_memory().rescore()
+    except Exception:
+        pass
+
+
 class Container:
     def __init__(self, db_path: Path, config_path: Path, *, clock: Callable[[], float] = time.time,
                  log: ActivityLog | None = None, runner_secret: str | None = None,
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
                  plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
+        self.prereq_probe = env_prereqs.Probe  # (repo, root) -> what answers the prerequisite checks; replaced in tests
+        self._checks_seen: dict[tuple, tuple[float, list]] = {}
+        self._scout_desk: ScoutDesk | None = None
+        self._scout_run: Scout | None = None
+        self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
+        self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
         self.clock = clock
         self.log: ActivityLog = log or NullLog()
@@ -655,6 +883,7 @@ class Container:
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.merge_check: dict = {}  # when pull requests were last read, and why not if it failed
         self._scheduler: Scheduler | None = None
+        self.maintenance = Maintenance()  # held while the database is rebuilt: the loop and the pollers wait
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
         self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
@@ -708,12 +937,829 @@ class Container:
         c.set_claude_code_access(enabled)
         self.save_config(c)
 
+    def set_memory(self, *, enabled: bool, embedder: str, remote_endpoint: str, rescore_runs: str, stale_days: str,
+                   max_records: str, redact: str, confirm_remote: bool) -> str:
+        """Save the fix memory settings. Returns what to tell the person. A remote embedder sends the text of flags to the
+        address typed, so it needs that address and a yes."""
+        c = self.config()
+        m = c.memory
+        if embedder not in ("builtin", "remote"):
+            raise ConfigError("embedder must be builtin or remote")
+        endpoint = remote_endpoint.strip()
+        if embedder == "remote":
+            if not endpoint.startswith(("http://", "https://")):
+                raise ConfigError("a remote embedder needs the address it sends to, starting with http:// or https://")
+            if not confirm_remote and not (m.embedder == "remote" and m.remote_endpoint == endpoint):
+                raise ConfigError("tick the box to confirm: a remote embedder sends the text of your flags to that address")
+        try:
+            runs, days, cap = int(rescore_runs), int(stale_days), int(max_records)
+        except ValueError as e:
+            raise ConfigError("runs, days and the record limit must be whole numbers") from e
+        if not (1 <= runs <= 20 and 1 <= days <= 3650 and 100 <= cap <= 100000):
+            raise ConfigError("runs must be 1 to 20, days 1 to 3650, and the limit 100 to 100000")
+        patterns = [p.strip() for p in redact.splitlines() if p.strip()][:50]
+        c.memory = dataclasses.replace(m, enabled=enabled, embedder=embedder, remote_endpoint=endpoint if embedder == "remote" else "",
+                                       rescore_runs=runs, stale_days=days, max_records=cap, redact=patterns)
+        self.save_config(c)
+        return "Saved."
+
+    def forget_setting_changes(self) -> None:
+        """Delete the log of settings changes fix memory reads (it goes with the memory)."""
+        config_changes.clear(self.config_path)
+
+    def apply_fix(self, record_id: int) -> str:
+        """Apply the setting a past fix changed, through the same call Settings makes. Only project commands and the app
+        address can be applied this way: never a permission and never a secret."""
+        with self.session() as s:
+            record = s.fix_memory().record(record_id)
+        if record is None:
+            return "That record is gone."
+        todo = record["apply"]
+        if not todo:
+            return "Nothing in that fix can be applied here. Do it by hand in Settings."
+        self.set_project_commands(**{c["key"].removeprefix("agents."): c["new"] for c in todo})
+        return "Applied: " + ", ".join(f"{c['key']} is now {c['new']!r}" for c in todo) + "."
+
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
                              install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
         """Save the test and app commands. The next run reads them, so no restart is needed."""
         c = self.config()
         c.set_project_commands(test_cmd, app_cmd, app_url, install_cmd, build_cmd)
         self.save_config(c)
+
+    def app_choices(self) -> dict:
+        """For choosing the app command: the candidates found in the repo agents work on (best first, each with why it
+        ranks where it does), what is saved now, and whether browser checks are switched off."""
+        c = self.config()
+        saved = c.agents.app_cmd.strip()
+        base = {"repo": "", "candidates": [], "saved": "" if saved == find_tests.OFF else saved, "url": c.agents.app_url,
+                "off": saved == find_tests.OFF}
+        if not c.repos:
+            return base
+        repo = os.path.expanduser(c.repos[0].path)
+        found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        return {**base, "repo": repo, "candidates": [{**x, "checks": self.checks_for(x, repo)} for x in found]}
+
+    # --- the repo's apps (issue 94) ---------------------------------------------------------
+
+    def apps_view(self) -> dict:
+        """For the Apps page: the apps agents may start, apps found in the repo that are not registered yet, and whether
+        the person should be asked to set them up."""
+        c = self.config()
+        have = _apps(c)
+        view = {"apps": have, "registered": bool(app_registry.parse(c.agents.apps)), "found": [], "repo": "",
+                "skipped": c.agents.apps_skipped, "needs_setup": self.apps_to_set_up(), "unset": bool(_unset_apps(c))}
+        if c.repos:
+            repo = os.path.expanduser(c.repos[0].path)
+            names, read, listdir = repo_file_names(repo), _root_text(repo), _folder_names(repo)
+            suggested = app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
+                                                       app_registry.packages(names, read, listdir))
+            known = {(a["root"], a["command"]) for a in have}
+            raw = app_candidates.candidates(names, read, listdir)
+            by = {(app_candidates.root_of(x), x["command"]): x for x in raw}
+            view["found"] = [self._with_run(a, by.get((a["root"], a["command"])), repo) for a in suggested
+                             if (a["root"], a["command"]) not in known and a["name"] not in {x["name"] for x in have}]
+            view["apps"] = [self._with_run(a, by.get((a["root"], a["command"])) or _best_for(raw, a["root"]), repo) for a in have]
+            view["review"] = self.app_review()
+            view["repo"] = repo
+        return view
+
+    def _with_run(self, a: dict, cand: dict | None, repo: str) -> dict:
+        """An app with how the repo says to run it (`run`: the command, where that came from, the sentence) and each
+        prerequisite with its state (`checks`)."""
+        if not cand:
+            return {**a, "run": None, "checks": [], "broken": None, "session": self.session_view(a["name"])}
+        run = {"command": cand["command"], "source": (cand["docs"] or {}).get("source", ""),
+               "sentence": (cand["docs"] or {}).get("sentence", "")}
+        return {**a, "run": run if run["source"] else None, "broken": cand["docs_broken"],
+                "checks": self.checks_for(cand, repo, a.get("profile_ok", "")), "session": self.session_view(a["name"])}
+
+    def checks_for(self, cand: dict, repo: str, confirmed: str = "") -> list[dict]:
+        """Each prerequisite of a candidate command with its state, from this machine: a live cloud login, Docker, the
+        containers and variables the docs name. Remembered for half a minute so a page load does not call `aws` every time."""
+        if not cand.get("prereqs"):
+            return []
+        key = (repo, cand["command"], confirmed)
+        now = self.clock()
+        seen = self._checks_seen.get(key)
+        if seen and now - seen[0] < 30:
+            return seen[1]
+        rows = app_prereqs.evaluate(cand["prereqs"], self.prereq_probe(repo, app_candidates.root_of(cand)), cand["command"],
+                                    confirmed)
+        self._checks_seen[key] = (now, rows)
+        return rows
+
+    def prereq_rows(self, repo: str, root: str, command: str, profile_ok: str, prereqs: list) -> list[dict]:
+        """The state of prerequisites that were listed earlier, checked now on this machine (for an agent's describe_app)."""
+        c = self.config()
+        main = os.path.expanduser(c.repos[0].path) if c.repos else repo  # untracked files such as .env.local live here
+        return app_prereqs.evaluate(prereqs, self.prereq_probe(main, root), command, profile_ok)
+
+    def app_run_facts(self) -> dict:
+        """For agents: {folder: {command, from, sentence, broken, prereqs}} for each app's best command by the repo's own
+        instructions. The prerequisites are the list to check, not their state: the gateway checks when it is asked."""
+        c = self.config()
+        if not c.repos:
+            return {}
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        out: dict[str, dict] = {}
+        for x in raw:
+            root = app_candidates.root_of(x)
+            if root in out and not x["docs_broken"]:
+                continue
+            best = _best_for(raw, root)
+            out[root] = {"command": best["command"] if best else "", "from": ((best or {}).get("docs") or {}).get("source", ""),
+                         "sentence": ((best or {}).get("docs") or {}).get("sentence", ""),
+                         "broken": [{"command": b["command"], "from": b["docs_broken"]["source"],
+                                     "sentence": b["docs_broken"]["sentence"]} for b in raw
+                                    if app_candidates.root_of(b) == root and b["docs_broken"]],
+                         "prereqs": (best or {}).get("prereqs", [])}
+        return out
+
+    def app_review(self) -> list[dict]:
+        """The saved apps whose command is not the one the repo's instructions name: [{app, old, new, why, source}]. Nothing
+        is changed here."""
+        c = self.config()
+        if not c.repos:
+            return []
+        saved = [a for a in _apps(c) if a["command"] and not a["untestable"]]
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        return app_review.review(saved, raw)
+
+    def app_prereq_report(self) -> list[dict]:
+        """For doctor: each saved app's prerequisites with their state, [{app, command, rows}]. Apps with none are left out."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        out = []
+        for a in _apps(c):
+            cand = next((x for x in raw if x["command"] == a["command"]), None)
+            if cand and not a["untestable"] and cand["prereqs"]:
+                out.append({"app": a["name"], "command": a["command"], "rows": self.checks_for(cand, repo, a.get("profile_ok", ""))})
+        return out
+
+    def announce_app_review(self) -> bool:
+        """After an upgrade: one notice in Needs you when a saved command is not the one the docs name. Raised once."""
+        found = self.app_review()
+        if not found or self._notice_log.has_raised("app_review"):
+            return False
+        names = ", ".join(r["app"] for r in found)
+        self._notice_log.raise_notice("warning", "app_review",
+                                      f"Apps may be started the wrong way: {names}. The repo's own instructions name a "
+                                      "different command than the one saved. Nothing is changed until you confirm.",
+                                      href="/settings/apps#review", link_text="Review")
+        return True
+
+    # --- the environment scout (issue 107) --------------------------------------------------------
+
+    def scout_desk(self) -> ScoutDesk:
+        """The scout and what drives it, one for the process: a run for a repo at a time, with its progress and last results."""
+        if self._scout_desk is None:
+            self._scout_desk = ScoutDesk(
+                scout=self._scout(), apps=self.scout_apps, spawn=lambda work: self._spawn_scout(work), raise_notice=self._notice_log.raise_notice,
+                has_raised=self._notice_log.has_raised, set_file=self._set_worktree_file,
+                enabled=lambda: bool(self.config().repos))
+        return self._scout_desk
+
+    def _spawn_scout(self, work) -> None:
+        threading.Thread(target=work, name="scout", daemon=True).start()
+
+    def _set_worktree_file(self, path: str, decision: str) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, worktree_files={**dict(c.agents.worktree_files or {}), path: decision})
+        self.save_config(c)
+
+    def _main_repo(self) -> str:
+        c = self.config()
+        return os.path.expanduser(c.repos[0].path) if c.repos else ""
+
+    def registry_files_to_decide(self) -> list[str]:
+        """The untracked registry login files (`.npmrc`) nobody has decided about: what an install that gets a 401 asks to carry."""
+        repo = self._main_repo()
+        if not repo:
+            return []
+        decided = dict(self.config().agents.worktree_files or {})
+        return [p for p in env_files.untracked(repo) if env_files.kind(p) == "registry" and p not in decided]
+
+    def worktree_files_view(self) -> dict:
+        """For the Apps page: each untracked file a ticket checkout lacks and may be given (env files, registry logins,
+        certificates) with the setting NAMES in it, the person's decision, and the files that are never carried. No values."""
+        repo = self._main_repo()
+        if not repo:
+            return {"files": [], "refused": []}
+        decided = dict(self.config().agents.worktree_files or {})
+        files = []
+        for p in env_files.untracked(repo):
+            held = env_files.names(repo, p)
+            files.append({"path": p, "kind": env_files.kind(p), "holds": held[:60], "decision": decided.get(p, "ask"),
+                          "words": credential_files.describe(p, held)})
+        return {"files": files, "refused": env_files.refused(repo)}
+
+    def decide_worktree_file(self, path: str, decision: str) -> bool:
+        """The person's yes (link or copy) or no on carrying one untracked file. Only a file the main checkout has untracked and
+        that is not refused; recorded in settings and in each app's note."""
+        repo = self._main_repo()
+        if decision not in ("link", "copy", "no") or not repo or path not in env_files.untracked(repo):
+            return False
+        self._set_worktree_file(path, decision)
+        for a in self.scout_apps():
+            try:
+                self._scout().decide_file(a["name"], path, decision)
+            except Exception:
+                continue
+        return True
+
+    def scout_apps(self) -> list[dict]:
+        """[{name, root}] the scout looks at: each saved app, else each app found in the repo, else the repo itself when it
+        has something to start."""
+        c = self.config()
+        if not c.repos:
+            return []
+        saved = [a for a in app_registry.parse(c.agents.apps) if not a.get("untestable")]
+        if saved:
+            return [{"name": a["name"], "root": a["root"]} for a in saved]
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        found = app_registry.candidates_by_app(raw, app_registry.packages(repo_file_names(repo), _root_text(repo), _folder_names(repo)))
+        if found:
+            return [{"name": a["name"], "root": a["root"]} for a in found]
+        return [{"name": c.repos[0].name, "root": ""}] if raw else []
+
+    def _scout(self) -> Scout:
+        if self._scout_run is None:
+            self._scout_run = Scout(
+                notes=_NotesOnDisk(self.db_path), env=self._scout_env(), repo=self._scout_repo(), clock=self.clock,
+                attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
+                carried=lambda: dict(self.config().agents.worktree_files or {}),
+                profile_ok=lambda app: next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app), ""),
+                advise=self._scout_agent(), lease=self._scout_lease, slot=self._scout_slot)
+        return self._scout_run
+
+    def _scout_repo(self) -> str:
+        c = self.config()
+        return os.path.expanduser(c.repos[0].path) if c.repos else ""
+
+    def _scout_env(self) -> MachineEnvironment:
+        c = self.config()
+        repo = self._scout_repo()
+        read, listdir = _root_text(repo), _folder_names(repo)
+
+        def candidates(root: str) -> list[dict]:
+            raw = app_candidates.candidates(repo_file_names(repo), read, listdir)
+            return [x for x in raw if app_candidates.root_of(x) == root.strip("/")] or ([] if root else raw)
+
+        return MachineEnvironment(repo=repo, parent=Path(os.path.expanduser(c.agents.runs_dir)) / "scout" / "trees",
+                                  candidates=candidates, probe=lambda r, root: self.prereq_probe(r, root), read=read,
+                                  listdir=listdir, install_cmd=_install_command(c))
+
+    def _scout_slot(self):
+        """The scout is one of the agent runs in flight: it takes a place under the same limits, or says why there is none."""
+        from pokepod.application.harness.inflight import RUNS
+        run, why = RUNS.begin("scout", f"scout:{self._scout_repo()}", _limits(self.config()), self.clock())
+        return ((lambda: RUNS.end(run)), "") if run is not None else (None, why)
+
+    def _scout_lease(self):
+        """The repo's scout slot across processes: a lock file in the runs folder. Returns what releases it, or None."""
+        import fcntl
+        folder = Path(os.path.expanduser(self.config().agents.runs_dir)) / "scout"
+        folder.mkdir(parents=True, exist_ok=True)
+        handle = open(folder / "scout.lock", "w")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return None
+
+        def release() -> None:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+            finally:
+                handle.close()
+        return release
+
+    def _scout_agent(self):
+        c = self.config()
+
+        def role_prompt(role: str) -> str:
+            with self.session() as s:
+                return s.prompt_library().role_prompt(role)
+
+        def tools() -> tuple[str, ...]:
+            with self.session() as s:
+                return tuple(s.prompt_library().tool_grants(SCOUT_ROLE) or ())
+
+        runner = self.overrides.agent_runner or self.agent_runner(GATEWAY_COMMAND, self.claude_bin())
+        env = self._scout_env()
+        return ScoutAgent(
+            runner=runner, role_prompt=role_prompt, trees=env.tree, runs_dir=Path(os.path.expanduser(c.agents.runs_dir)),
+            db_path=str(self.db_path), clock=self.clock, usage=self.usage_log(),
+            model=lambda: self.config().agents.scout_model or self.config().agents.model,
+            access=lambda: bool(self.config().model.claude_code_access),
+            attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
+            brief=lambda app: self._scout().brief(app), tools=tools,
+            carried=lambda: dict(self.config().agents.worktree_files or {}),
+            on=lambda: bool(self.config().agents.scout_agent))
+
+    def set_scout_settings(self, attempts, model: str, agent: bool) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, scout_attempts=scout_rules.attempts(attempts), scout_agent=bool(agent),
+                           scout_model=model[:80] or c.agents.scout_model)
+        self.save_config(c)
+
+    def scout_settings(self) -> dict:
+        a = self.config().agents
+        return {"attempts": scout_rules.attempts(a.scout_attempts), "model": a.scout_model, "agent": bool(a.scout_agent)}
+
+    def runtime_view(self) -> dict:
+        """For the Apps page: apps an earlier run left running, who holds the fixed ports and who waits, and the rule for
+        what agents get of your environment."""
+        from pokepod.adapters.env import leftovers
+        from pokepod.adapters.runner import app_lock
+        left = [{"pid": r.pid, "command": r.command, "key": r.key, "port": r.port} for r in leftovers.orphans()]
+        return {"leftovers": left, "lock": app_lock.status(), "rule": run_env.RULE}
+
+    def stop_leftovers(self) -> int:
+        """Stop the apps an earlier, killed run left behind: only ones Pokepod started, checked again just before."""
+        from pokepod.adapters.env import leftovers
+        return len(leftovers.stop(leftovers.orphans()))
+
+    def env_diagnostic(self) -> list[dict]:
+        """Start the gateway as an agent run does and say which names of your environment reach it. Names only."""
+        from pokepod.adapters.env import env_check
+        return env_check.check(GATEWAY_COMMAND)
+
+    def scout_view(self) -> list[dict]:
+        """For the Apps page: each app with the scout's note and what it asks."""
+        try:
+            return self.scout_desk().view()
+        except Exception:
+            return []
+
+    def scout_notice_pass(self) -> None:
+        """On the first page load or CLI call after an upgrade: scout each saved app that has no note, and say when the
+        repo's run instructions changed since a note was written. Quiet when there is nothing to do."""
+        if not self.config().repos:
+            return
+        desk = self.scout_desk()
+        desk.after_upgrade()
+        desk.announce_stale()
+
+    def scout_for_failure(self, app: str) -> bool:
+        """An app did not start or render: run the scout for it in a process of its own, so the run outlives the agent run that
+        saw the failure. The agent's flag does not wait for it."""
+        if not self.config().repos or not self.config().agents.scout_attempts:
+            return False
+        try:
+            subprocess.Popen([sys.executable, "-c", "import sys; from pokepod.entrypoints.cli import main; sys.exit(main())",
+                              "--config", str(self.config_path), "scout", "run", app, "--trigger", "failed"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "POKEPOD_DB": str(self.db_path)})
+            return True
+        except OSError:
+            return False
+
+    # the scout agent's three tools (the gateway calls these; each is guarded by role there)
+
+    def scout_facts(self, app: dict) -> dict:
+        """The candidates, what the repo's own documents say about each, the untracked env files (variable NAMES only) and what
+        the person decided about carrying them. Nothing here holds a value."""
+        env, decisions = self._scout_env(), dict(self.config().agents.worktree_files or {})
+        cands = env.candidates(app.get("root", ""))
+        held = {p: env.names_in(p) for p in env.untracked()}
+        out = []
+        for i, c in enumerate(cands):
+            rows = env.checks(c, "")
+            out.append({"index": i, "command": c["command"], "source": c["source"],
+                        "docs": (c.get("docs") or {}).get("sentence", ""), "docs_source": (c.get("docs") or {}).get("source", ""),
+                        "does_not_work_alone": (c.get("docs_broken") or {}).get("sentence", ""),
+                        "prerequisites": [{k: r[k] for k in ("label", "state", "fix") if k in r} for r in rows]})
+        return {"app": app["name"], "candidates": out,
+                "untracked_env_files": [{"path": p, "variables": names, "decision": decisions.get(p, "ask")}
+                                        for p, names in held.items()],
+                "note": self._scout().brief(app["name"], app.get("root", "")) or "(none yet)"}
+
+    def scout_try(self, app: dict, index: int) -> dict:
+        """Start one candidate in a scratch checkout holding only the approved files, and say what it printed that matters.
+        A candidate with an unmet prerequisite is not started: the person fixes that."""
+        env = self._scout_env()
+        cands = env.candidates(app.get("root", ""))
+        if not isinstance(index, int) or not 0 <= index < len(cands):
+            raise ValueError(f"index must be 0 to {len(cands) - 1}: it names one of the candidates scout_facts lists")
+        cand = cands[index]
+        rows = env.checks(cand, next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app["name"]), ""))
+        blocked = [r for r in rows if r["state"] != app_prereqs.MET and r["kind"] in ("aws", "docker", "container") and not r.get("unknown")]
+        if blocked:
+            return {"started": False, "command": cand["command"], "person_fixes": app_prereqs.ask(blocked)}
+        untracked = env.untracked()
+        secrets = env.secrets(untracked)
+        decisions = scout_rules.carry_decisions([], dict(self.config().agents.worktree_files or {}))
+        with env.tree(decisions) as tree:
+            res = env.start(cand["command"], tree)
+        found = start_error.find((res.get("tail") or "") + "\n" + (res.get("message") or ""), secrets)
+        said = {"started": True, "ok": bool(res.get("ok")), "command": cand["command"],
+                "finding": found.as_dict() if found else None, "fix": start_error.fix_for(found) if found else ""}
+        outcome = "runs" if res.get("ok") else (found.kind if found else "other")
+        note = self._scout().note(app["name"])
+        entry = {"command": cand["command"], "outcome": outcome, "line": found.line if found else ""}
+        self._notes_put(app, scout_rules.merge(note, {"app": app["name"], "root": app.get("root", ""), "tried": [entry],
+                                                      "written_at": int(self.clock())}, secrets))
+        return said
+
+    def scout_record(self, app: dict, fields: dict) -> dict:
+        """Record what the agent learned. Only these fields, only names and paths: values are cleaned out, a variable must be a
+        name, a file must be one the scout found untracked, a command is one of the candidates. A decision about carrying a file
+        is the person's and cannot be set here."""
+        env = self._scout_env()
+        untracked = env.untracked()
+        secrets = env.secrets(untracked)
+        cands = env.candidates(app.get("root", ""))
+        run: dict = {"app": app["name"], "root": app.get("root", ""), "written_at": int(self.clock()),
+                     "commit": env.commit(), "signature": env.signature(app.get("root", ""))}
+        pick = fields.get("candidate")
+        if isinstance(pick, int) and 0 <= pick < len(cands):
+            run["command"] = cands[pick]["command"]
+            run["source"] = (cands[pick].get("docs") or {}).get("source") or cands[pick]["source"]
+        if fields.get("outcome") in scout_rules.OUTCOMES:
+            run["outcome"] = fields["outcome"]
+        for key in ("where_feature", "sign_in"):
+            if isinstance(fields.get(key), str):
+                run[key] = fields[key][:300]
+        run["prerequisites"] = [{"kind": str(p.get("kind", ""))[:20], "label": str(p.get("label", ""))[:200],
+                                 "how": str(p.get("how", ""))[:200], "state": str(p.get("state", "unknown"))[:20]}
+                                for p in (fields.get("prerequisites") or []) if isinstance(p, dict)][:12]
+        run["variables"] = [{"name": v["name"], "file": v.get("file", "") if v.get("file", "") in untracked else ""}
+                            for v in (fields.get("variables") or []) if isinstance(v, dict)
+                            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(v.get("name", "")))][:40]
+        run["known_errors"] = [{"kind": str(e.get("kind", "other"))[:30], "name": str(e.get("name", ""))[:80],
+                                "line": str(e.get("line", ""))[:220], "fix": str(e.get("fix", ""))[:220], "at": int(self.clock())}
+                               for e in (fields.get("known_errors") or []) if isinstance(e, dict)][:10]
+        run["carry_files"] = [{"path": p, "holds": env.names_in(p)[:60], "decision": "ask"}
+                              for p in (fields.get("needs_files") or []) if p in untracked][:10]
+        run["asks"] = [str(a)[:300] for a in (fields.get("asks") or [])][:8]
+        note = scout_rules.merge(self._scout().note(app["name"]), run, secrets)
+        self._notes_put(app, note)
+        return {"recorded": True, "summary": scout_rules.summary(note)}
+
+    def _notes_put(self, app: dict, note: dict) -> None:
+        _NotesOnDisk(self.db_path).put(self._scout_repo(), app["name"], note)
+
+    def app_fixes(self, app: str) -> list[str]:
+        """What the scout recorded for the person to do about this app (a login, a file, a variable), for a flag's ask."""
+        try:
+            return [a for a in (self._scout().note(app) or {}).get("asks", []) if a]
+        except Exception:
+            return []
+
+    def app_note(self, app: str) -> str:
+        """The scout's note for an app as text for an agent (names and paths only), marked stale when it is. "" with none."""
+        try:
+            return self._scout().brief(app, next((a["root"] for a in self.scout_apps() if a["name"] == app), ""))
+        except Exception:
+            return ""
+
+    def try_other_ways(self, root: str, route: str = "", url: str = "") -> dict:
+        """Start each candidate for the app in `root` in turn, best first, until one renders; say which worked and what the
+        others lacked. "cannot be tested locally" is offered only when every one was looked at."""
+        c = self.config()
+        repo = os.path.expanduser(c.repos[0].path) if c.repos else "."
+        raw = [x for x in app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+               if app_candidates.root_of(x) == root.strip("/")]
+        return prove_app_candidates(raw, repo=repo, checks=lambda x: self.checks_for(x, repo), route=route, url=url,
+                                    root=root.strip("/"), prepare=lambda checkout: app_build.ensure(checkout, self.builds_for(root, "")))
+
+    def builds_for(self, root: str, command: str) -> list[dict]:
+        """The builds an app needs before it starts (a workspace package it imports, built into `dist`): from the candidate
+        for this command, else any candidate of the app in `root`."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        mine = next((x for x in raw if x["command"] == command.strip()), None) or next(
+            (x for x in raw if app_candidates.root_of(x) == root.strip("/") and root.strip("/")), None)
+        return [p for p in (mine or {}).get("prereqs", []) if p.get("kind") == "build"]
+
+    def app_prepare(self, checkout, root: str, command: str) -> None:
+        """Run the builds an app needs in this checkout before it starts. Raises an AppStartFailure when one fails."""
+        app_build.ensure(checkout, self.builds_for(root, command))
+
+    def app_alternatives(self, checkout, root: str, command: str) -> list[str]:
+        """The other commands for this app that could be tried when the saved one starts but its pages do not render: the
+        repo's other candidates for the same folder, best first, leaving out one whose prerequisite is not met (a login, a
+        container): that is not started, and says what to fix elsewhere."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        here = next((x for x in raw if x["command"] == command.strip()), None)
+        folder = app_candidates.root_of(here) if here else root.strip("/")
+        found = []
+        for x in raw:
+            if app_candidates.root_of(x) != folder or x["command"] == command.strip():
+                continue
+            try:
+                if app_prereqs.unmet(self.checks_for(x, repo)):
+                    continue
+            except Exception:
+                continue
+            found.append(x["command"])
+        return found
+
+    @staticmethod
+    def workspace_packages(path) -> dict:
+        """The workspace packages of the checkout at `path` and what each depends on, for choosing an app by what changed."""
+        repo = os.path.expanduser(str(path))
+        return app_registry.packages(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+
+    def apps_to_set_up(self) -> bool:
+        """True when the repo holds several plain apps and nobody has set up the apps or typed one command: the case where
+        guessing one command for the whole repo picks the wrong app."""
+        c = self.config()
+        return not c.agents.apps_skipped and bool(_unset_apps(c))
+
+    def apps_waiting(self) -> int:
+        """How many tickets have an open flag that is waiting on the apps being set up."""
+        if not self.apps_unset():
+            return 0
+        waiting = 0
+        with self.session() as s:
+            for row in s.queries.counts()["flagged"]:
+                for q in s.tickets.open_questions(row["key"]):
+                    if q.get("card") and flag_cause.APPS in flag_cause.causes(q["card"], apps_unset=True):
+                        waiting += 1
+                        break
+        return waiting
+
+    def announce_apps_setup(self) -> bool:
+        """Tell the person once, in Needs you, that the repo's apps are not set up: for an install that already works and
+        will not have saved any. Dismissing the notice does not set anything up, so the Settings checklist stays. Returns
+        whether a notice was raised."""
+        unset = self.apps_unset()
+        if not unset or self._notice_log.has_raised("apps"):
+            return False
+        waiting = self.apps_waiting()
+        said = (f"{len(unset)} apps found in this repo and none is set up, so QA does not open any of them: a guess could be "
+                f"the wrong app." + (f" {waiting} ticket{'s' if waiting != 1 else ''} already wait{'s' if waiting == 1 else ''} on it."
+                                     if waiting else ""))
+        self._notice_log.raise_notice("warning", "apps", said, href="/settings/apps#set-up", link_text="Set up your apps")
+        return True
+
+    def app_candidates(self) -> list[dict]:
+        """The apps found in the linked repo, for naming the one a flag is about."""
+        return _candidate_apps(self.config())
+
+    def apps_unset(self) -> list[dict]:
+        """The candidate apps while the repo holds several and none is set up, whether or not the person said "not now":
+        until then agents do not test a guess, and the Settings checklist says so."""
+        return _unset_apps(self.config())
+
+    def upsert_app(self, entry: dict, replacing: str = "") -> None:
+        """Add or replace one app in the registry. The first save starts the registry from what runs today, so nothing that
+        worked stops working."""
+        checked = app_registry.app(**{k: entry.get(k, "" if k not in ("needs",) else ()) for k in
+                                      ("name", "root", "command", "url", "needs", "email_env", "password_env", "route",
+                                       "notes", "reason", "profile_ok", "timeout", "login")}, untestable=bool(entry.get("untestable")))
+        c = self.config()
+        before = next((a for a in _apps(c) if a["name"] in (checked["name"], replacing)), None)
+        if before and before.get("command") == checked["command"]:  # the same command: what its start took is still true
+            checked["boot_seconds"] = app_boot.seconds(before.get("boot_seconds", 0))
+        current = [a for a in _apps(c) if a["name"] not in (checked["name"], replacing)]
+        c.agents = replace(c.agents, apps=[*current, checked], apps_skipped=False)
+        self.save_config(c)
+        try:  # an app was attached: the scout looks at it, in the background
+            self.scout_desk().start(checked["name"], "attach")
+        except Exception:
+            pass
+
+    def remove_app(self, name: str) -> None:
+        c = self.config()
+        kept = [a for a in _apps(c) if a["name"] != name]
+        c.agents = replace(c.agents, apps=kept)
+        self.save_config(c)
+
+    def skip_apps_setup(self) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, apps_skipped=True)
+        self.save_config(c)
+
+    def add_app_note(self, app: str, text: str) -> None:
+        """Save what a person said about running an app, so the next run starts with it. Short, and never a secret."""
+        text = " ".join(str(text).split())[:400]
+        if not text or app not in {a["name"] for a in _apps(self.config())}:
+            return
+        c = self.config()
+        notes = {k: list(v) for k, v in dict(c.agents.app_notes).items()}
+        if text not in notes.get(app, []):
+            notes[app] = [*notes.get(app, []), text][-8:]
+        c.agents = replace(c.agents, app_notes=notes)
+        self.save_config(c)
+
+    def remember_app_choice(self, package: str, app: str) -> None:
+        """Keep the person's answer to "which app for changes in this package", so it is asked once."""
+        if app not in {a["name"] for a in _apps(self.config())} or not package:
+            return
+        c = self.config()
+        c.agents = replace(c.agents, app_answers={**dict(c.agents.app_answers), package: app})
+        self.save_config(c)
+
+    def _held_by_prerequisite(self, command: str, repo: str, profile_ok: str = "") -> dict | None:
+        """A command whose cloud login or Docker is not in place, or whose AWS profile looks like production and has not been
+        confirmed, is not started: the answer is what to fix. None when nothing holds it."""
+        path = os.path.expanduser(repo)
+        raw = app_candidates.candidates(repo_file_names(path), _root_text(path), _folder_names(path))
+        cand = next((x for x in raw if x["command"] == command.strip()), None)
+        if not cand:
+            return None
+        rows = self.checks_for(cand, path, profile_ok)
+        hard = [r for r in rows if r["kind"] in ("aws", "docker") and r["state"] != app_prereqs.MET and not r.get("unknown")]
+        if not hard:
+            return None
+        confirm = next((r for r in hard if r["state"] == app_prereqs.CONFIRM), None)
+        return {"ok": False, "url": "", "command": command, "state": "prerequisite", "tail": "", "screenshot": "",
+                "cause": "", "needs": "", "checks": rows, "confirm_profile": confirm.get("profile", "") if confirm else "",
+                "message": "Not started yet. " + app_prereqs.ask(hard)}
+
+    def prove_app(self, command: str, url: str = "", route: str = "", profile_ok: str = "") -> dict:
+        """Start the command once, the way agents will, and say whether the app answered. A command that answered may then
+        be saved with save_app; nothing is saved here."""
+        c = self.config()
+        repo = c.repos[0].path if c.repos else "."
+        held = self._held_by_prerequisite(command, repo, profile_ok)
+        if held:
+            return held
+        saved = next((a for a in _apps(c) if a["command"].strip() == command.strip()), None) or {}
+        folder = saved.get("root", "")
+        result = prove_app_command(command, repo=repo, url=url, route=route, saved=saved.get("timeout", 0),
+                                   recorded=saved.get("boot_seconds", 0), root=folder,
+                                   prepare=lambda checkout: app_build.ensure(checkout, self.builds_for(folder, command)))
+        if result["ok"]:
+            self._app_proven.add((command.strip(), url.strip()))
+            if saved:
+                self.record_boot(saved["name"], result.get("seconds", 0))
+        return result
+
+    # --- a browser session the person saved, for apps QA cannot sign in to by itself ---------------------------------------
+
+    def session_file(self, name: str) -> str:
+        """Where the saved browser session for this app lives (next to the board's database, outside the repo)."""
+        try:
+            return str(session_store.path_for(Path(self.db_path).parent, name))
+        except ValueError:
+            return ""
+
+    def session_view(self, name: str) -> dict:
+        path = self.session_file(name)
+        return session_store.summary(session_store.load(Path(path)) if path else None)
+
+    def forget_session(self, name: str) -> bool:
+        path = self.session_file(name)
+        return bool(path) and session_store.forget(Path(path))
+
+    def signin_app(self, name: str, url: str = "", browse=None) -> dict:
+        """The person signs in once, in a real browser, and Pokepod keeps the cookies for QA. Starts the app when no address
+        is given and the app has none saved. Pokepod never sees the password or a code; the cookies are written to a file only
+        the person can read and are never printed. Records in the app's note how QA signs in."""
+        c = self.config()
+        found = next((a for a in _apps(c) if a["name"] == name), None)
+        if found is None:
+            raise ValueError(f"no app named {name}: see `pokepod app find`")
+        session = None
+        address = url.strip() or found.get("url", "")
+        try:
+            if not address:
+                if not found.get("command") or not c.repos:
+                    raise ValueError("this app has no address and no start command: pass --url http://127.0.0.1:PORT")
+                session = self.app_session(role="qa", worktree=Path(os.path.expanduser(c.repos[0].path)), app_cmd=found["command"],
+                                           app_url=found.get("url", ""), app_port=0, install_cmd=c.agents.install_cmd, app_name=name)
+                address = session.start_app()["url"]
+            state = session_store.sign_in_once(address, browse)
+        finally:
+            if session is not None:
+                session.stop_app()
+        path = Path(self.session_file(name))
+        count = session_store.save(path, state)
+        if not (found.get("login") or {}).get("how"):  # the person made a session: that is how QA signs in from now on
+            self._set_app_login(name, {"how": "session"})
+        self._note_sign_in(found, app_login.words({"how": "session"}, name, False))
+        return {"saved": count, "address": address}
+
+    def _set_app_login(self, name: str, login: dict) -> None:
+        c = self.config()
+        apps = app_registry.parse(c.agents.apps)
+        if not any(a["name"] == name for a in apps):
+            return
+        c.agents = replace(c.agents, apps=[app_registry.app(**{**a, "login": login}) if a["name"] == name else a for a in apps])
+        self.save_config(c)
+
+    def _note_sign_in(self, app: dict, text: str) -> None:
+        try:
+            mine = {"name": app["name"], "root": app.get("root", "")}
+            self._notes_put(mine, scout_rules.merge(self._scout().note(app["name"]), {
+                "app": app["name"], "root": app.get("root", ""), "sign_in": text, "written_at": int(self.clock())}, set()))
+        except Exception:
+            pass
+
+    def record_boot(self, name: str, took) -> None:
+        """How long this app's start took, so the next wait follows it. The first start is kept; a slower one replaces it."""
+        try:
+            c = self.config()
+            apps = app_registry.parse(c.agents.apps)  # only apps the person saved: a guess is not written into the config
+            mine = next((a for a in apps if a["name"] == name), None)
+            if mine is None:
+                return
+            kept = app_boot.remembered(mine.get("boot_seconds", 0), took)
+            if kept and kept != app_boot.seconds(mine.get("boot_seconds", 0)):
+                c.agents = replace(c.agents, apps=[{**a, "boot_seconds": kept} if a["name"] == name else a for a in apps])
+                self.save_config(c)
+        except Exception:
+            pass  # a start that worked is not undone because its time could not be written down
+
+    def save_app(self, command: str, url: str = "") -> None:
+        """Save an app command that answered when tried, and only one that did."""
+        key = (command.strip(), url.strip())
+        if key not in self._app_proven:
+            raise ValueError("start the app once first: a command is saved only after the app answered")
+        self._app_proven.discard(key)
+        self.set_project_commands(app_cmd=key[0], app_url=key[1])
+
+    def skip_browser_checks(self) -> None:
+        """This repo has no app Pokepod can start: remember it as a choice, so QA does not flag UI tickets over it."""
+        self.set_project_commands(app_cmd=find_tests.OFF, app_url="")
+
+    def browser_checks_off(self) -> bool:
+        return self.config().agents.app_cmd.strip() == find_tests.OFF
+
+    # --- setup (issue 101) ------------------------------------------------------------------
+
+    def source_control_options(self) -> list[str]:
+        """Every source control a person can choose for a repo: the installed ones, the core's built-in ones still in use,
+        then local git. Nothing is preselected."""
+        installed = sorted(self.plugins.registry.providers.get("SourceControl", {}))
+        return installed + [n for n in ("gitlab",) if n not in installed] + ["local"]
+
+    def setup_service(self) -> SetupService:
+        """The setup steps' states and checks. Saving a step still goes through the methods Settings uses."""
+        return SetupService(load=self.config, save=self.save_config, facts=self._setup_facts,
+                            tests={"machine": self._check_machine, "jira": self._check_boards, "repos": self._check_repos,
+                                   "apps": self._check_apps})
+
+    def _setup_facts(self, c) -> setup_steps.Facts:
+        missing = tuple(r.name for r in c.repos if not os.path.isdir(os.path.expanduser(r.path)))
+        found_test = bool(_found_test_command(c))
+        needs = candidates = False
+        if c.repos and not missing:
+            needs, candidates = bool(self.apps_unset()), bool(self.app_choices()["candidates"])
+        return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates)
+
+    def _check_machine(self) -> CheckResult:
+        checks = self.machine_checks.run_checks(claude_code_access=self.config().model.claude_code_access)
+        failed = [ch for ch in checks if ch.failed]
+        return CheckResult(not failed, "; ".join(f"{ch.name}: {getattr(ch, 'detail', '') or 'failed'}" for ch in failed),
+                           tuple((ch.status, ch.name, ch.detail) for ch in checks))
+
+    def _check_boards(self) -> CheckResult:
+        boards = self.config().boards
+        if not boards:
+            return CheckResult(True, "no board linked yet")
+        bad = []
+        for b in boards:
+            r = self.check_board(b, self.issue_reader())
+            if not r.ok:
+                bad.append(f"board {b.ref}: {r.detail}")
+        return CheckResult(not bad, "; ".join(bad))
+
+    def _check_repos(self) -> CheckResult:
+        bad = []
+        for r in self.config().repos:
+            result = self.check_repo(r)
+            if not result.ok:
+                bad.append(f"{r.name}: {result.detail}")
+        return CheckResult(not bad, "; ".join(bad))
+
+    def _check_apps(self) -> CheckResult:
+        app = self.check_saved_app()
+        return CheckResult(True, "no app command is saved") if app is None else CheckResult(bool(app["ok"]), app["message"])
+
+    def check_saved_app(self) -> dict | None:
+        """Start the saved app command again, or None when none is saved (or checks are off). For `pokepod doctor`."""
+        c = self.config()
+        registered = [a for a in app_registry.parse(c.agents.apps) if a["command"] and not a["untestable"]]
+        if registered and c.repos:  # each saved app has to start and render, and the first that does not is reported
+            last = None
+            for a in registered:
+                last = prove_app_command(a["command"], repo=c.repos[0].path, url=a["url"], shoot=lambda *_: "", route=a["route"])
+                if not last["ok"]:
+                    return {**last, "message": f"{a['name']}: {last['message']}"}
+            return last
+        typed = c.agents.app_cmd.strip()
+        if not typed or typed == find_tests.OFF or not c.repos:
+            return None
+        return prove_app_command(typed, repo=c.repos[0].path, url=c.agents.app_url, shoot=lambda *_: "")
 
     def project_commands(self) -> dict:
         """For Settings: the test command the person typed, the one found in the repo, and the one that runs."""
@@ -723,11 +1769,16 @@ class Container:
         return {"test_cmd": typed, "found": _found_test_command(c), "runs": _test_command(c), "install_cmd": a.install_cmd,
                 "build_cmd": "\n".join(build_commands(a.build_cmd)),
                 "install_found": _found(c, lambda names, read: find_tests.install(names)),
-                "app_found": _found(c, find_tests.app), "app_cmd": a.app_cmd, "app_url": a.app_url}
+                "app_found": "" if _unset_apps(c) else _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
     def set_intake(self, enabled: bool) -> None:
         c = self.config()
         c.set_intake(enabled)
+        self.save_config(c)
+
+    def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
+        c = self.config()
+        c.set_work_checks(qa_planner, work_review)
         self.save_config(c)
 
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
@@ -736,11 +1787,12 @@ class Container:
         self.save_config(c)
 
     def telemetry_unanswered(self) -> bool:
-        return not self.config().telemetry.consent
+        asked = self.config().telemetry
+        return not asked.consent or (asked.consent == "yes" and not asked.share)
 
-    def set_telemetry_consent(self, yes: bool) -> None:
+    def set_telemetry_consent(self, yes: bool, public: bool = False) -> None:
         c = self.config()
-        c.set_telemetry_consent(yes, int(self.clock()))
+        c.set_telemetry_consent(yes, int(self.clock()), public)
         self.save_config(c)  # the person's answer first: nothing after it may stop "off" from being off
         if not yes:
             try:
@@ -748,6 +1800,17 @@ class Container:
                     s.prediction_store.retire_instance()
             except Exception:
                 pass  # silent, as all of sharing is; with sharing off the id is not used
+
+    def install_facts(self) -> tuple[str, dict[str, str]]:
+        """This install's version and its loaded plugins' versions, for a problem report. Nothing about the person."""
+        from pokepod.adapters.config.lock import core_version
+        return core_version(), {name: str(getattr(m, "version", "")) for name, m in self.plugins.manifests.items()}
+
+    def share_evals(self) -> int:
+        """Share the eval results not yet shared, because the person asked just now. Raises EvalError, saying why, if it fails."""
+        s = self.settings()
+        with self.session() as session:
+            return session.share_evals(s)
 
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
@@ -857,7 +1920,7 @@ class Container:
     def scheduler(self) -> Scheduler:
         """Everything checked in the background, built once: the core's checks and what plugins registered."""
         if self._scheduler is None:
-            built = Scheduler(clock=self.clock)
+            built = Scheduler(clock=self.clock, maintenance=self.maintenance)
             for poller in self._core_pollers():
                 built.add(poller)
             for p in self.plugins.registry.pollers:
@@ -909,6 +1972,12 @@ class Container:
                     s.jira(self.settings()).send_queued()
             return f"sent {waiting} move(s)" if waiting else "nothing waiting"
 
+        def outcomes_check() -> str:
+            """Look at git for the windows (7, 30, 90 days) that are due on Dev's merged changes: read-only and local."""
+            with self.session() as s:
+                made = s.outcomes(self.settings()).check()
+            return f"{made} check(s) made" if made else "nothing due"
+
         return [
             poller("pr-dispatched", "Dispatched pull requests", merges("dispatched"),
                    lambda: self.config().agents.github_check_minutes, 0, group="github", unavailable=no_repo),
@@ -916,6 +1985,8 @@ class Container:
             # writing to the team's Jira on a timer is the person's call: off until they turn it on
             poller("jira-outbox", "Send queued moves to Jira", jira_send, 5, 2, on=False, unavailable=no_token),
             poller("jira-sync", "Refresh from Jira", jira_sync, 30, 3, unavailable=no_token),
+            # reads only this machine's git, and only the windows that have come due: once a day is plenty, and it can be turned off
+            poller("outcomes", "Follow Dev's merged lines in git", outcomes_check, 1440, 6, unavailable=no_repo),
         ]
 
     def set_stale_after(self, hours: int) -> None:
@@ -943,13 +2014,21 @@ class Container:
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
+            apps=tuple(_apps(c)), apps_unset=tuple(_unset_apps(c)), app_candidates=tuple(_candidate_apps(c)),
+            app_answers=tuple(sorted(dict(c.agents.app_answers).items())),
+            app_notes=tuple((k, tuple(map(str, v))) for k, v in sorted(dict(c.agents.app_notes).items())),
+            app_accounts=lambda apps=tuple(_apps(c)): _account_variables(apps),
+            app_run=lambda: self.app_run_facts(),
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             intake=c.agents.intake is True,
+            qa_planner=c.agents.qa_planner is True,
+            work_review=c.agents.work_review is True,
             pr_replies="auto" if c.agents.pr_replies == "auto" else "ask",
             pokerun_approval=c.agents.pokerun_approval is True,
             usage_prediction=c.agents.usage_prediction is True, plan_model_rotation=c.agents.plan_model_rotation is True, telemetry_consent=c.telemetry.consent,
             telemetry_consented_at=c.telemetry.consented_at, telemetry_endpoint=c.telemetry.endpoint,
+            telemetry_share=c.telemetry.share, telemetry_shared_at=c.telemetry.shared_at,
             bot_domain=c.bots.domain if c.bots.enabled else "", bot_credentials=c.bots.credentials_file,
             limits=_limits(c), app_base_port=c.agents.app_base_port,
             commands=dict(c.agents.commands), command_timeout=max(int(c.agents.command_timeout), 1),
@@ -1039,7 +2118,8 @@ class Container:
             runner = factory(gateway_command=gateway_command, claude_bin=claude_bin)
         except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
             return NoAgentRunner(e.message)
-        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED,
+                                 host_env=lambda: run_env.pick(dict(os.environ)))  # PATH, HOME, the cloud profile, toolchain, proxy: never secrets
 
     def send_telemetry_in_background(self, s: Settings) -> None:
         """Send on a thread of its own, one at a time, so a slow or dead server never holds up the loop. Failures are
@@ -1145,10 +2225,12 @@ class Container:
         def run_pass() -> None:
             with self.session() as session:
                 session.passes(s).run_pass()
+                _score_fixes(session)
 
         def auto_pass() -> None:
             with self.session() as session:
                 session.passes(s).run_pass(automation=s.automation)
+                _score_fixes(session)
 
         def pokerun(key: str) -> None:
             with self.session() as session:
@@ -1159,9 +2241,13 @@ class Container:
             with self.session() as session:
                 session.passes(s).run_agent("estimator", key)
 
+        def work_review(key: str) -> None:
+            with self.session() as session:
+                session.passes(s).run_agent("retro", key)
+
         def intake(key: str) -> None:
             with self.session() as session:
                 session.passes(s).run_agent("intake", key)
 
         return BackgroundWork(jira_sync=jira_sync, link_pending=link_pending, run_pass=run_pass,
-                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake)
+                              auto_pass=auto_pass, pokerun=pokerun, explain=explain, intake=intake, review=work_review)

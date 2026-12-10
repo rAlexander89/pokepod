@@ -6,6 +6,16 @@
 <p class="muted">Each box belongs to a plugin and holds the values it uses. Secrets are saved but never shown again; leave a
   secret blank to keep the one that is saved.</p>
 {% if message %}<p class="{{ 'error' if failed else 'ok' }}">{{ message }}</p>{% endif %}
+{% if setup %}
+<div class="panel" id="setup" style="margin:0 0 14px;max-width:760px">
+  <div class="row between" style="gap:10px;flex-wrap:wrap"><b>Setup: {{ setup.done }} of {{ setup.total }} done</b>
+    <form method="post" action="/setup/run-again" style="margin:0"><button class="primary">Run setup again</button></form></div>
+  <p class="muted" style="margin:8px 0">Opens the steps with your current values filled in, and checks again that what is saved still works.</p>
+  <ul style="margin:0;padding:0;list-style:none;display:grid;gap:4px">
+    {% for r in setup.rows %}<li class="row between" style="gap:10px"><span>{{ chip(r.state, state={'done': 'good', 'needs attention': 'bad'}.get(r.state, 'neutral'), compact=true, title=r.reason or r.state) }} {{ r.title }}{% if r.reason %} <span class="muted">{{ r.reason }}</span>{% endif %}</span><a href="/setup/{{ r.id }}">Redo</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
 <div class="panel" id="claude-code-access" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Claude Code access</b><span class="muted" style="font-size:12px">core</span></div>
   <div style="margin-top:2px" class="{{ 'ok' if claude_access else 'bad' }}">{{ 'On: agents can run.' if claude_access else 'Off: agents will not run until you turn this on.' }}</div>
@@ -66,6 +76,10 @@
 <div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds these in your repo; type only to change one. They run on this machine as you.</p>
+  {% if apps_unset_list %}<div class="callout" id="apps-checklist" role="status" style="margin:10px 0 0"><b>Apps: not set up ({{ apps_unset_list|length }} found)</b>
+    <span class="muted">{{ apps_unset_list|map(attribute='name')|join(', ') }}. QA does not open any of them until you set up at least one: a guess can be the wrong app.</span>
+    <a href="/settings/apps#set-up">Set up your apps</a></div>{% endif %}
+  <p style="margin:8px 0 0"><a href="/settings/apps">Apps</a> <span class="muted">for a repo with several apps: QA opens the one a ticket changes.</span></p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="{{ project.runs or 'npm test, pytest, make test' }}">
@@ -78,14 +92,49 @@
     <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.build_cmd %}QA builds when a change calls for it, and the PokeRun always builds.{% else %}None set. Add one if your tests alone do not prove the project still builds.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app ({port} is replaced)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="{{ project.app_found or 'npm run dev -- --port {port}' }}">
-    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command. <a href="/settings/app">Try it</a>.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
-    <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
+    <button class="primary" style="margin-top:12px">Save</button>
+    <button type="submit" formaction="/settings/app/try" style="margin-top:12px" title="Start the app once, as agents will, and show the first screen">Try the app command</button>
+    <span class="submit-hint" data-submit-hint></span>
+    <p class="muted" style="font-size:12px;margin:8px 0 0"><a href="/settings/app">Pick from the commands found in your repo</a>, with why each ranks where it does.</p>
   </form>
 </div>
 {% endif %}
 {% if polling is defined %}
+<div class="panel" id="memory" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Fix memory</h2>
+  <p class="muted" style="margin:0 0 8px">Pocket Pod keeps what you did to unblock a flag and shows it the next time a similar flag comes up, with whether it worked. It stays on this machine.</p>
+  <a class="btn" href="/settings/memory">Open fix memory</a>
+</div>
+<div class="panel" id="reinstall" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Reinstall</h2>
+  <p class="muted" style="margin:0 0 8px">Start over with a fresh install and a fresh setup. It shows what would be removed first, makes a backup, and never touches your repositories.</p>
+  <a class="btn" href="/settings/reinstall">Open reinstall</a>
+</div>
+<div class="panel" id="sound" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Sound</h2>
+  <p class="muted">A soft pop when something needs you: a new flag, question, approval or error. It plays on this device only, nothing is sent, and your browser makes it so it starts after you first click or type on a page.</p>
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <label><input type="checkbox" id="sound-on"> Play a sound when I am needed</label>
+    <label>Volume <select id="sound-volume"><option value="soft">Soft</option><option value="normal">Normal</option></select></label>
+    <button type="button" id="sound-test">Play a sample</button>
+    <span class="muted" id="sound-note" role="status"></span>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {  // the player is defined by the page's own script, after this
+  var on = document.getElementById('sound-on'), vol = document.getElementById('sound-volume'), note = document.getElementById('sound-note');
+  var p = window.PokepodSound.prefs(); on.checked = p.on; vol.value = p.volume;
+  on.addEventListener('change', function () { window.PokepodSound.set({on: on.checked}); });
+  vol.addEventListener('change', function () { window.PokepodSound.set({volume: vol.value}); });
+  document.getElementById('sound-test').addEventListener('click', function () {
+    note.textContent = window.PokepodSound.play(true) ? '' : 'Your browser is holding the sound back. Click anywhere on the page and try again.';
+  });
+});
+</script>
+
 <div class="panel" id="polling" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Polling</b><span class="muted" style="font-size:12px">core</span></div>
   <p class="muted" style="margin:8px 0 0">What Pokepod checks in the background. None of it calls a model, and it carries on while work is paused.</p>
@@ -119,6 +168,20 @@
   </form>
 </div>
 {% endif %}
+{% if qa_planner_on is defined %}
+<div class="panel" id="work-checks" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Right-sizing the work</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">Planners, Dev and QA always record what they planned and did. These two agents each add
+    one run per ticket. The numbers are on the <a href="/usage#work">Tokens</a> page.</p>
+  <form method="post" action="/settings/work-checks" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 8px">
+      <input type="checkbox" name="qa_planner" value="yes" {% if qa_planner_on %}checked{% endif %}>Before QA, decide what to check</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="work_review" value="yes" {% if work_review_on %}checked{% endif %}>After a merge, review whether the plan and the work were the right size</label>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
 {% if prediction_on is defined %}
 <div class="panel" id="prediction" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Token prediction</b><span class="muted" style="font-size:12px">core</span></div>
@@ -134,9 +197,9 @@
     <button class="primary">Save</button>
   </form>
   <form method="post" action="/telemetry" class="row" style="margin-top:14px;gap:10px;align-items:center">
-    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
-    <button name="answer" value="{{ 'no' if telemetry_consent == 'yes' else 'yes' }}">Turn sharing {{ 'off' if telemetry_consent == 'yes' else 'on' }}</button>
-    <a href="/telemetry">See exactly what is sent</a>
+    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}{{ ', listed publicly' if telemetry_share == 'public' else '' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
+    {% if telemetry_consent == 'yes' %}<button name="answer" value="no">Turn sharing off</button>{% endif %}
+    <a href="/telemetry">{{ 'Change what is shared' if telemetry_consent == 'yes' else 'See what would be sent and choose' }}</a>
   </form>
 </div>
 {% endif %}
@@ -196,8 +259,14 @@
     <input type="hidden" name="role" value="{{ r.role }}">
     <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px">{{ r.role|role_name }}
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
-    <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
+    <textarea name="patterns" rows="{{ [r.text.splitlines()|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
+    {% if allow_add and allow_add.role == r.role %}
+    <input type="hidden" name="added" value="{{ allow_add.pattern }}">
+    <label class="callout" style="display:block;margin:8px 0 0"><input type="checkbox" name="confirm" value="yes" required>
+      <b>Allow {{ r.role|role_name }} to run <code>{{ allow_add.pattern }}</code>.</b>
+      <span class="muted">An agent asked for it. It runs in the ticket's worktree with no tokens or cloud credentials, and nothing is saved until you tick this and save.</span></label>
+    {% endif %}
     <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   {% if command_presets %}

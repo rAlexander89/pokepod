@@ -40,7 +40,7 @@ def test_the_prefix_is_the_engines_prefix_for_this_identity():
 def test_the_standard_agents_are_seeded_as_version_one(db):
     repo = AgentRepository(db)
     ids = [a.agent_id for a in repo.list_current()]
-    assert ids == ["dev", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "staff", "triage"]
+    assert ids == ["dev", "env_scout", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "qa_planner", "retro", "staff", "triage"]
     dev = repo.current("dev")
     assert dev.version == 1 and dev.name == "Dev" and dev.role == "dev"
     assert dev.system_prompt.startswith("# Dev agent: system prompt")
@@ -395,7 +395,7 @@ def test_an_older_database_gets_the_models_column_the_prediction_agent_and_a_dev
     repo = AgentRepository(conn)
     dev = repo.current("dev")
     assert dev.system_prompt.startswith("My own dev rules.") and "switch_model(model, reason)" in dev.system_prompt
-    assert dev.tool_grants == ("commit", "switch_model") and dev.personality == "terse" and dev.allowed_models == ()
+    assert dev.tool_grants == ("commit", "switch_model", "record_work", "find_past_fixes") and dev.personality == "terse" and dev.allowed_models == ()
     assert repo.current("estimator").version == 1
     conn.close()
 
@@ -408,3 +408,80 @@ def test_a_model_outside_the_checked_ones_cannot_be_the_starting_model(db):
         repo.update("dev", allowed_models=("--dangerous",))
     saved = repo.update("dev", model="claude-opus-5-5", allowed_models=("claude-opus-5-5", "claude-haiku-5-5"))
     assert saved.allowed_models == ("claude-opus-5-5", "claude-haiku-5-5")
+
+
+def test_agents_that_may_flag_are_told_to_look_up_past_fixes_and_granted_the_tool_where_the_list_is_explicit(tmp_path):
+    conn = sqlite3.connect(str(tmp_path / "w.sqlite"), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    repo = AgentRepository(conn)
+    for role in ("dev", "qa", "triage", "staff"):
+        agent = repo.current(role)
+        assert "find_past_fixes" in agent.system_prompt and "never widen what you may do" in agent.system_prompt, role
+    assert "find_past_fixes" not in repo.current("estimator").system_prompt
+
+
+def _migrated(tmp_path, upto=None):
+    conn = sqlite3.connect(str(tmp_path / "w.sqlite"), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    steps = tuple(migrations.Step(v, n, f) for v, n, f in STEPS if upto is None or v <= upto)
+    migrations.apply(conn, migrations.plan(conn, [migrations.Namespace(IDENTITY, steps, plugin=True)]))
+    return conn
+
+
+def test_qa_and_the_planner_are_told_not_to_test_an_app_from_a_guess_on_a_new_install(tmp_path):
+    repo = AgentRepository(_migrated(tmp_path))
+    qa, planner = repo.current("qa").system_prompt, repo.current("qa_planner").system_prompt
+    for needle in ("configured: false", "Do not call `start_app`, `browser_check` or `bot_login`", "Set up your apps",
+                   "who_fixes: person", "`not_run`", "Still do everything that needs no browser"):
+        assert needle in qa, needle
+    assert "configured: false" in planner and "plan the checks that need no browser" in planner
+    assert "configured: false" not in repo.current("dev").system_prompt
+
+
+def test_an_install_from_before_gets_the_rule_added_and_keeps_its_own_edits_and_gets_the_tool(tmp_path):
+    conn = _migrated(tmp_path, upto=23)
+    repo = AgentRepository(conn)
+    repo.update("qa", system_prompt="My own QA rules.", tool_grants=("record_qa_results",))
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    qa = AgentRepository(conn).current("qa")
+    assert qa.system_prompt.startswith("My own QA rules.") and "configured: false" in qa.system_prompt
+    assert "describe_app" in qa.tool_grants and "record_qa_results" in qa.tool_grants
+
+
+def test_an_older_database_gets_the_environment_scout_and_keeps_the_rest(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:24]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    conn.execute(f"delete from {TABLE} where agent_id = 'env_scout'")  # as a database from before the scout has it
+    assert conn.execute(f"select count(*) from {TABLE} where agent_id = 'env_scout'").fetchone()[0] == 0
+    STEPS[24][2](conn)
+    STEPS[24][2](conn)  # twice: nothing doubles
+    rows = conn.execute(f"select version, role, system_prompt from {TABLE} where agent_id = 'env_scout'").fetchall()
+    assert len(rows) == 1 and rows[0][0] == 1 and rows[0][1] == "env_scout"
+    assert "Names and paths only" in rows[0][2] and "Never a production profile" in rows[0][2]
+    assert conn.execute(f"select count(*) from {TABLE} where agent_id = 'dev'").fetchone()[0] >= 1
+
+
+def test_an_older_dev_prompt_gets_the_new_record_rule_and_keeps_its_own_edits(tmp_path):
+    from pokepod_agents.schema import DEV_NOTE_MARKER, OLD_DEV_WORK_PARAGRAPH
+    conn = _migrated(tmp_path, upto=25)
+    repo = AgentRepository(conn)
+    stock = repo.current("dev")
+    assert OLD_DEV_WORK_PARAGRAPH in stock.system_prompt or DEV_NOTE_MARKER in stock.system_prompt
+    repo.update("dev", system_prompt="My own Dev rules.\n\n" + OLD_DEV_WORK_PARAGRAPH + "\n\nMy ending.")
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    prompt = AgentRepository(conn).current("dev").system_prompt
+    assert prompt.startswith("My own Dev rules.") and prompt.endswith("My ending.")
+    assert DEV_NOTE_MARKER in prompt and "disagreed_done" in prompt and OLD_DEV_WORK_PARAGRAPH not in prompt
+    version = AgentRepository(conn).current("dev").version
+    STEPS[25][2](conn)  # again: nothing doubles
+    assert AgentRepository(conn).current("dev").version == version
+    # a prompt a person rewrote entirely gets the rule added at the end
+    repo.update("dev", system_prompt="Only mine.")
+    STEPS[25][2](conn)
+    assert AgentRepository(conn).current("dev").system_prompt.startswith("Only mine.\n\n**Record your work.**")

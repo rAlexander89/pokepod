@@ -64,5 +64,23 @@
     "name": "Intake",
     "role": "intake",
     "file": "intake.md"
+  },
+  {
+    "agent_id": "qa_planner",
+    "name": "QA planner",
+    "role": "qa_planner",
+    "file": "qa_planner.md"
+  },
+  {
+    "agent_id": "retro",
+    "name": "Work review",
+    "role": "retro",
+    "file": "retro.md"
+  },
+  {
+    "agent_id": "env_scout",
+    "name": "Environment scout",
+    "role": "env_scout",
+    "file": "env_scout.md"
   }
 ]
