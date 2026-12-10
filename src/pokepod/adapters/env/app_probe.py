@@ -8,7 +8,6 @@ makes a working app look broken.
 from __future__ import annotations
 
 import os
-import shlex
 import signal
 import socket
 import tempfile
@@ -91,7 +90,7 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float | None = Non
     address = url.rstrip("/") if fixed else f"http://127.0.0.1:{port}"
     fd, log = tempfile.mkstemp(prefix="pokepod-prove-", suffix=".log")
     try:
-        proc = start.launch(shlex.split(command.replace("{port}", str(port or ""))), cwd=Path(repo),
+        proc = start.launch(app_start.argv(command.replace("{port}", str(port or ""))), cwd=Path(repo),
                             env=start.environment(port=port), log_fd=fd)
     except (OSError, ValueError) as e:
         os.close(fd)

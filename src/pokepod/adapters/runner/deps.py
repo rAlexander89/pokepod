@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shlex
 import subprocess
 from pathlib import Path
 
+from pokepod.adapters.env.app_start import argv
 from pokepod.domain.execution import find_tests, install_error
 
 TIMEOUT = 900
@@ -57,10 +57,10 @@ def ensure(worktree: Path, configured: str = "") -> None:
     if stamp is not None and stamp.exists() and stamp.read_text() == wanted and (not node or "node_modules" in names):
         return
     try:
-        done = subprocess.run(shlex.split(command), cwd=worktree, capture_output=True, text=True, timeout=TIMEOUT,
+        done = subprocess.run(argv(command), cwd=worktree, capture_output=True, text=True, timeout=TIMEOUT,
                               check=False, stdin=subprocess.DEVNULL, env=environment())
     except (OSError, ValueError) as e:
-        why = install_error.Why(install_error.NO_TOOL, f"`{shlex.split(command)[0] if command.strip() else command}` could not start",
+        why = install_error.Why(install_error.NO_TOOL, f"`{command.split()[0] if command.strip() else command}` could not start",
                                 install_error.FIXES[install_error.NO_TOOL]) if isinstance(e, OSError) else None
         raise InstallFailed(f"installing dependencies failed: `{command}` could not start: {e}", command=command,
                             tail=str(e), why=why) from None

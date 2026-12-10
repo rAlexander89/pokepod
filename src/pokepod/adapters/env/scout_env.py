@@ -30,6 +30,7 @@ class MachineEnvironment:
         self._install_cmd, self._prove, self._run = install_cmd, prove, run
         self._install_with = install
         self._root = ""
+        self.install_failure: dict | None = None
 
     def candidates(self, root: str) -> list[dict]:
         self._root = root
@@ -41,16 +42,22 @@ class MachineEnvironment:
     def start(self, command: str, tree: str) -> dict:
         """Start the way agents do (stdin closed, not a terminal) in the scratch checkout and prove it answers; the app is
         stopped when this returns."""
-        return (self._prove or app_probe.prove)(command, repo=tree, shoot=lambda *a, **k: "")
+        res = (self._prove or app_probe.prove)(command, repo=tree, shoot=lambda *a, **k: "")
+        if not res.get("ok") and self.install_failure:  # the install before it failed: that, not the script, is the cause
+            res = {**res, "install": self.install_failure}
+        return res
 
     @contextlib.contextmanager
     def tree(self, carry: dict):
         with self._trees.at("HEAD") as tree:
             env_files.carry(self._repo, str(tree), carry)
+            self.install_failure = None
             try:
                 (self._install_with or deps.ensure)(Path(tree), self._install_cmd)
-            except Exception:
-                pass  # the start that follows says what is missing: its own log is the evidence
+            except Exception as e:  # the start still runs, but if it fails this is what it is told about
+                why = getattr(e, "why", None)
+                self.install_failure = ({"kind": why.kind, "line": why.line, "fix": why.fix} if why else
+                                        {"kind": "other", "line": (str(e).splitlines() or [""])[0][:200], "fix": ""})
             yield str(tree)
 
     def untracked(self) -> list[str]:

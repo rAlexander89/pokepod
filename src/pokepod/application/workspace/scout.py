@@ -24,7 +24,8 @@ from pokepod.domain.shared import start_error
 from pokepod.domain.workspace import app_prereqs, scout as rules
 
 ATTACH, FAILED, UPGRADE, STALE, MANUAL = "attach", "failed", "upgrade", "stale", "manual"
-PERSON_FIXES = (start_error.MISSING_VAR, start_error.MISSING_FILE, start_error.EXPIRED_LOGIN, start_error.SERVICE_DOWN)
+PERSON_FIXES = (start_error.MISSING_VAR, start_error.MISSING_FILE, start_error.EXPIRED_LOGIN, start_error.SERVICE_DOWN,
+                start_error.MISSING_TOOL, start_error.MISSING_DEPS, start_error.WRONG_NODE)
 
 
 class Environment(Protocol):
@@ -218,6 +219,14 @@ class Scout:
             if res.get("ok"):
                 run["tried"].append({"command": command, "outcome": "runs", "line": ""})
                 return {"ok": True, "person": False, "used": tries}
+            if res.get("install"):  # the checkout's install failed, so the start could not have worked: say that, not "wrong script"
+                inst = res["install"]
+                line = rules.clean(inst["line"], secrets)
+                run["known_errors"].append({"kind": "install_failed", "name": inst["kind"], "line": line, "fix": inst["fix"],
+                                            "at": int(self._clock())})
+                run["tried"].append({"command": command, "outcome": "install_failed", "line": line})
+                run["asks"].append(inst["fix"] or "Install the repo's dependencies by hand once, then try again.")
+                return {"ok": False, "person": True, "used": tries}
             said = res.get("finding") or {}
             if said.get("kind") in ("other_port", "ipv6_only"):  # the start itself saw it listening somewhere it was not told to
                 found = start_error.Finding(said["kind"], rules.clean(said.get("line", ""), secrets), str(said.get("name", "")))
@@ -247,7 +256,7 @@ class Scout:
                 else:
                     run["asks"].append(f"`{entry['name']}` is needed and is not in this checkout.")
                 return {"ok": False, "person": True, "used": tries}
-            if kind == start_error.EXPIRED_LOGIN:
+            if kind in (start_error.EXPIRED_LOGIN, start_error.MISSING_TOOL, start_error.MISSING_DEPS, start_error.WRONG_NODE):
                 run["asks"].append(entry["fix"])
                 return {"ok": False, "person": True, "used": tries}
             if kind == start_error.SERVICE_DOWN:

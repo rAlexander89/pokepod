@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import http.cookiejar
 import os
-import shlex
 import signal
 import socket
 import subprocess
@@ -181,7 +180,7 @@ class WorktreeToolbox:
         output = ""
         for command in self._build_cmd:
             try:
-                proc = subprocess.run(shlex.split(command), cwd=self._worktree, capture_output=True, text=True,
+                proc = subprocess.run(app_start.argv(command), cwd=self._worktree, capture_output=True, text=True,
                                       timeout=900, check=False)
                 code, output = proc.returncode, (proc.stdout + proc.stderr)[-4000:]
             except (OSError, ValueError, subprocess.TimeoutExpired) as e:
@@ -197,7 +196,7 @@ class WorktreeToolbox:
             deps.ensure(self._worktree, self._install_cmd)
         except deps.InstallFailed as e:
             return {"exit_code": 1, "output_tail": str(e)[-4000:]}
-        proc = subprocess.run(shlex.split(self._test_cmd), cwd=self._worktree, capture_output=True, text=True,
+        proc = subprocess.run(app_start.argv(self._test_cmd), cwd=self._worktree, capture_output=True, text=True,
                               timeout=900, check=False)
         return {"exit_code": proc.returncode, "output_tail": (proc.stdout + proc.stderr)[-4000:]}
 
@@ -403,8 +402,10 @@ class LocalAppSession:
         log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
         self._log_path = log_path
         env = app_start.environment(port=None if fixed else port)
-        self._app = app_start.launch(shlex.split(cmd), cwd=s.worktree, env=env, log_fd=log_fd)
-        os.close(log_fd)
+        try:
+            self._app = app_start.spawn(cmd, cwd=s.worktree, env=env, log_fd=log_fd)
+        finally:
+            os.close(log_fd)
         self._port = None if fixed else port
         if not fixed:
             url = f"http://127.0.0.1:{port}"
