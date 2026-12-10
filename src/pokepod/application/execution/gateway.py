@@ -515,7 +515,7 @@ class RunTools:
         if recorded and recorded[0] not in fix:  # what the scout already worked out for the person to do
             fix = f"{fix} {recorded[0]}".strip()
         summary = SUMMARIES.get(e.state, SUMMARIES["slow"])
-        if found and found["kind"] != start_error.OTHER and e.state in ("exited", "reported", "slow", "silent"):
+        if found and found["kind"] != start_error.OTHER and e.state in ("exited", "reported", "slow", "silent", "other_port"):
             summary = f"The app did not start: {found['line']}"
         card = flag_card.make("stuck", summary, (fix or e.ask or ASK), detail=str(e),
                               who_fixes="person", action="set_app", app=self._chosen_name())

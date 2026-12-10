@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from pokepod.adapters.env import app_start
+from pokepod.domain.workspace import app_boot
 
 
 def _state_file(state_dir: Path, name: str) -> Path:
@@ -62,7 +63,7 @@ def answers(url: str, timeout: float = 3.0) -> bool:
         return False
 
 
-def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float = 60.0,
+def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float | None = None,
        app_url: str = "") -> dict:
     """Use the app already running at app_url if it answers; otherwise start app_cmd."""
     if app_url and answers(app_url):
@@ -79,6 +80,8 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float =
         return current
     port = _free_port()
     command = app_cmd.replace("{port}", str(port))
+    if timeout is None:  # a slow boot (`sst bind`, `docker compose`) is given the time it takes, a dev server a minute
+        timeout = app_boot.budget(command)
     log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
     proc = app_start.launch(shlex.split(command), cwd=repo, env=app_start.environment(port=port), log_fd=log_fd)
     os.close(log_fd)

@@ -79,7 +79,8 @@ def test_a_command_written_in_a_readme_that_matches_no_script_is_ignored_and_nev
                                        "`pnpm run storybook` shows the components."))
     commands = {c["command"] for c in found}
     assert not any("rm -rf" in c or "storybook" in c or "serve" in c for c in commands)
-    assert all(c["command"].startswith(("pnpm --filter @loanpal/link run", "pnpm run start")) for c in found)
+    assert all(c["command"].startswith(("pnpm --filter @loanpal/link run", "pnpm --filter @loanpal/link exec", "pnpm run start"))
+               for c in found)
 
 
 def test_the_app_readme_is_believed_over_the_repo_readme():
@@ -97,8 +98,18 @@ def test_review_names_a_saved_start_when_the_docs_name_dev_and_nothing_when_they
     found = ac.candidates(*rcc())
     start = {"name": "link", "root": "apps/link", "command": "pnpm --filter @loanpal/link run start --port {port} --host 127.0.0.1"}
     [one] = app_review.review([start], found)
-    assert one["old"] == start["command"] and one["new"].startswith("pnpm --filter @loanpal/link run dev")
+    assert one["old"] == start["command"] and one["new"].startswith("pnpm --filter @loanpal/link exec")
+    assert 'sst bind --stage dev "astro dev --port {port}' in one["new"]
     assert "will not function" in one["why"] and one["source"] == "apps/link/README.md"
     agreed = {**start, "command": one["new"]}
     assert app_review.review([agreed], found) == []
     assert app_review.review([start], ac.candidates(*rcc(readme=""))) == []  # no docs: nothing to compare
+
+
+def test_a_dev_saved_before_the_quoted_shape_gets_one_review_that_explains_the_port_and_changes_nothing():
+    found = ac.candidates(*rcc())
+    old = {"name": "link", "root": "apps/link", "command": "pnpm --filter @loanpal/link run dev --port {port} --host 127.0.0.1"}
+    [one] = app_review.review([old], found)
+    assert one["old"] == old["command"] and 'sst bind --stage dev "astro dev --port {port}' in one["new"]
+    assert "inside the quoted command" in one["why"] and old["command"].endswith("127.0.0.1")
+    assert app_review.review([{**old, "command": one["new"]}], found) == []  # the quoted shape needs no review

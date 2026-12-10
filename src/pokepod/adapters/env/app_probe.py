@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from pokepod.adapters.env import app_start
-from pokepod.domain.workspace import app_render
+from pokepod.domain.workspace import app_boot, app_render
 
 
 def _free_port() -> int:
@@ -74,16 +74,19 @@ def screenshot(url: str, out: Path) -> str:
         return ""
 
 
-def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoot=screenshot,
-          start=app_start, route: str = "", get=fetch) -> dict:
+def prove(command: str, *, repo: str, url: str = "", timeout: float | None = None, shoot=screenshot,
+          start=app_start, route: str = "", get=fetch, saved: int = 0, recorded: int = 0) -> dict:
     """{ok, url, command, message, tail, screenshot, state}. With no `{port}` in the command and an address given, that
-    address is the one waited for. Nothing is left running."""
+    address is the one waited for. Nothing is left running. `timeout` is how long to wait; left out, it comes from what the
+    command is (a slow boot like `sst bind` gets longer) and from what is saved or recorded for the app."""
     command = command.strip()
     if not command:
         return {"ok": False, "url": "", "command": "", "message": "no command to start", "tail": "", "screenshot": "",
                 "state": "none"}
     repo = os.path.expanduser(repo)
     fixed = bool(url) and "{port}" not in command
+    if timeout is None:
+        timeout = app_boot.budget(command, fixed=fixed, saved=saved, recorded=recorded)
     port = None if fixed else _free_port()
     address = url.rstrip("/") if fixed else f"http://127.0.0.1:{port}"
     fd, log = tempfile.mkstemp(prefix="pokepod-prove-", suffix=".log")
@@ -96,7 +99,7 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoo
                 "screenshot": "", "state": "exited"}
     os.close(fd)
     try:
-        start.wait_for(proc, address, command=command, log_path=log, timeout=timeout)
+        booted = start.wait_for(proc, address, command=command, log_path=log, timeout=timeout)
         seen = render_check(address, route, start.tail(log), get)
         if seen is not None and not seen["ok"]:  # it answered, but a page of it did not render
             excerpt = seen["page"].strip()[:400]
@@ -106,10 +109,11 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoo
                                f"{seen['ask']}" + (f"\nThe page said: {excerpt}" if excerpt else "")}
         shot = shoot(address, Path(tempfile.mkdtemp(prefix="pokepod-prove-")) / "app.png")
         return {"ok": True, "url": address, "command": command, "message": f"answered at {address}", "tail": start.tail(log),
-                "screenshot": shot, "state": "answered", "cause": "", "needs": ""}
+                "screenshot": shot, "state": "answered", "cause": "", "needs": "",
+                "seconds": int(booted) if isinstance(booted, (int, float)) else 0}
     except app_start.StartFailure as e:
         return {"ok": False, "url": address, "command": command, "message": str(e), "tail": e.tail, "screenshot": "",
-                "state": e.state}
+                "state": e.state, "finding": e.finding}
     finally:
         try:
             os.killpg(proc.pid, signal.SIGTERM)

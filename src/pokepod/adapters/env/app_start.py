@@ -13,6 +13,7 @@ import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,8 @@ from pokepod.domain.execution.app_failure import AppStartFailure
 
 TAIL_LINES = 20
 QUIET_SECONDS = 15  # still running and silent for this long is called out as silent
+FATAL_QUIET = 10  # a real error in the log ends the wait early only when the log has then said nothing for this long
+OTHER_PORT_AFTER = 5  # a listener on another port is called out once it has been there this long and the port asked for is silent
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _ASKING = re.compile(r"(\?|:|\(y/n\)|\[y/N\]|\[Y/n\])\s*$", re.I)
 
@@ -86,23 +89,99 @@ def explain(command: str, *, exit_code: int | None, log_path: str, waited: float
         state, what = "silent", f"was still running but printed nothing in {int(waited)}s and never listened"
     else:
         state = "silent" if quiet_for >= QUIET_SECONDS else "slow"
-        what = (f"was still running after {int(waited)}s but did not answer at {url}"
+        what = (f"was still running after {int(waited)}s but never listened at {url}"
                 + (f" and printed nothing for the last {int(quiet_for)}s" if state == "silent" else ""))
     body = shown if shown.strip() else "(it printed nothing)"
-    lead = f"\nThe line that says why: {found.line}" if found else ""
+    lead = f"\nThe line that says why: {found.line}\nMatched as: {found.label}." if found else ""
     message = (f"the app did not start: `{command}` {what}{lead}\n"
                f"The last {TAIL_LINES} lines it printed:\n{body}")
     return StartFailure(message, command=command, state=state, exit_code=exit_code, tail=shown, finding=found.as_dict() if found else None)
 
 
+def listeners(pid: int, *, run=subprocess.run) -> list[tuple[str, int]]:
+    """The TCP ports the process and everything it started are listening on, as (host, port): `*` for every address,
+    `[::1]` for the IPv6 loopback only. Empty when they cannot be read (no `ps` or `lsof`): nothing is claimed then."""
+    try:
+        table = run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True, timeout=5).stdout
+        rows = [tuple(int(x) for x in line.split()) for line in table.splitlines() if len(line.split()) == 3]
+        mine = {pid} | {p for p, _, g in rows if g == pid}
+        grew = True
+        while grew:  # children that left the process group are still its children
+            grew = False
+            for p, parent, _ in rows:
+                if parent in mine and p not in mine:
+                    mine.add(p)
+                    grew = True
+        out = run(["lsof", "-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-p", ",".join(map(str, sorted(mine))), "-Fn"],
+                  capture_output=True, text=True, timeout=8).stdout
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in out.splitlines():
+        if line.startswith("n") and ":" in line:
+            host, _, port = line[1:].rpartition(":")
+            if port.isdigit():
+                found.append((host or "*", int(port)))
+    return sorted(set(found))
+
+
+def _port_of(url: str) -> int | None:
+    try:
+        return urllib.parse.urlsplit(url).port
+    except ValueError:
+        return None
+
+
+def ignored_port(found: list[tuple[str, int]], asked: int | None, answers=None) -> dict | None:
+    """What the listeners say about the port the app was given: {kind, port, host} when it listens somewhere else (or only on
+    the IPv6 loopback, which 127.0.0.1 cannot reach), None when it listens where it was told or says nothing yet."""
+    if asked is None or not found:
+        return None
+    on_asked = [h for h, p in found if p == asked]
+    if on_asked:
+        if all(h.startswith("[::") for h in on_asked):
+            return {"kind": "ipv6_only", "port": asked, "host": on_asked[0]}
+        return None
+    answers = answers or (lambda port: True)
+    for host, port in found:
+        if port != asked and answers(port):  # a port that answers HTTP is the app; a debug or bridge port does not
+            return {"kind": "other_port", "port": port, "host": host}
+    return None
+
+
+def says_ignored(url: str, hit: dict, command: str, tail_text: str) -> StartFailure:
+    asked = _port_of(url)
+    if hit["kind"] == "ipv6_only":
+        what = f"is running and listens on port {asked}, but only on the IPv6 loopback ({hit['host']}), which {url} cannot reach"
+        ask = "Start it with an address of 127.0.0.1 (for example `--host 127.0.0.1`)."
+    else:
+        what = f"is running but ignored the port it was given: it asked for {asked} and listens on {hit['port']}"
+        ask = ("Pass the port to the server itself, inside the quoted command (for example "
+               "`sst bind \"astro dev --port {port} --host 127.0.0.1\"`), so the app listens where Pokepod looks.")
+    message = (f"the app did not start where it was told: `{command}` {what}.\n{ask}\n"
+               f"The last {TAIL_LINES} lines it printed:\n{tail_text or '(it printed nothing)'}")
+    line = (f"The app listens on port {asked} only on the IPv6 loopback ({hit['host']}), which {url} cannot reach"
+            if hit["kind"] == "ipv6_only" else f"The app ignored its port: it was given {asked} and listens on {hit['port']}")
+    return StartFailure(message, command=command, state="other_port", exit_code=None, tail=tail_text, ask=ask,
+                        finding={"kind": hit["kind"], "line": line, "name": str(hit["port"])})
+
+
 def wait_for(proc: subprocess.Popen, url: str, *, command: str, log_path: str, timeout: float, settle: float = 0.0,
-             clock=time.time, sleep=time.sleep, probe=None, secrets=()) -> None:
-    """Return when `url` answers; raise StartFailure when the process exits first or the time runs out. The process is
-    stopped on failure only by the caller. `settle` waits and asks again, for an address that must stay up."""
+             clock=time.time, sleep=time.sleep, probe=None, secrets=(), find_listeners=None, answers_on=None) -> float:
+    """Return how long it took, when `url` answers; raise StartFailure when the process exits first or the time runs out.
+    The process is stopped on failure only by the caller. `settle` waits and asks again, for an address that must stay up.
+
+    What the log says never decides the matter while the app may still come up. If the address answers, it started, whatever
+    the log holds. A warning is not an error, and a real error in the log ends the wait early only when the app has then
+    printed nothing for FATAL_QUIET seconds: a slow boot (`sst bind`, `docker compose`) prints errors it recovers from."""
     probe = probe or _answers(url)
+    find_listeners = find_listeners or (lambda: listeners(proc.pid))
+    answers_on = answers_on or _answers_on(url)
+    asked = _port_of(url)
     began = clock()
     deadline = began + timeout
     last_size, last_change = -1, began
+    other_since = None
     while clock() < deadline:
         code = proc.poll()
         if code is not None:
@@ -113,17 +192,41 @@ def wait_for(proc: subprocess.Popen, url: str, *, command: str, log_path: str, t
             if settle:
                 sleep(settle)
                 probe()
-            return
+            return clock() - began
         except Exception:
             size = _size(log_path)
             if size != last_size:
                 last_size, last_change = size, clock()
-                if start_error.fatal(_whole(log_path)):  # it has said what is wrong: no reason to wait out the clock
-                    raise explain(command, exit_code=proc.poll(), log_path=log_path, waited=clock() - began, url=url,
-                                  quiet_for=0, secrets=secrets)
+            elif clock() - last_change >= FATAL_QUIET and start_error.fatal(_whole(log_path)):
+                # it said what is wrong and has said nothing since: waiting out the clock only delays the answer
+                raise explain(command, exit_code=proc.poll(), log_path=log_path, waited=clock() - began, url=url,
+                              quiet_for=clock() - last_change, secrets=secrets)
+            if asked is not None and clock() - began >= OTHER_PORT_AFTER:
+                hit = ignored_port(find_listeners(), asked, answers_on)
+                if hit is None:
+                    other_since = None
+                else:
+                    other_since = other_since if other_since is not None else clock()
+                    if clock() - other_since >= OTHER_PORT_AFTER:  # it stayed there: the port it was given is not coming
+                        raise says_ignored(url, hit, command, start_error.clean(tail(log_path), secrets))
             sleep(0.5)
     raise explain(command, exit_code=proc.poll(), log_path=log_path, waited=clock() - began, url=url,
                   quiet_for=clock() - last_change, secrets=secrets)
+
+
+def _answers_on(url: str):
+    """Does anything answer HTTP at this host on another port?"""
+    base = urllib.parse.urlsplit(url)
+
+    def ask(port: int) -> bool:
+        try:
+            urllib.request.urlopen(f"{base.scheme}://{base.hostname}:{port}/", timeout=2).close()
+            return True
+        except urllib.error.HTTPError:
+            return True
+        except Exception:
+            return False
+    return ask
 
 
 def _answers(url: str):

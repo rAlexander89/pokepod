@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from typing import Callable
 
 from pokepod.domain.workspace import app_docs
@@ -113,7 +114,7 @@ def _item(command: str, source: str, script: str, name: str = "") -> dict:
     server = sorted(words & SERVERS)
     note = (f"starts a local web server ({server[0]})" if server else "a start script in the repo") if not found else found[0]
     return {"command": command, "source": source, "script": script, "concerns": found, "note": note, "server": bool(server),
-            "name": name, "docs": None, "docs_broken": None, "prereqs": []}
+            "name": name, "docs": None, "docs_broken": None, "prereqs": [], "as_script": ""}
 
 
 def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") -> list[dict]:
@@ -130,11 +131,67 @@ def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") ->
         body = scripts.get(script)
         if not isinstance(body, str) or not body.strip():
             continue
-        out.append(_item(_node_command(manager, script, body, "" if root else (name or f"./{rel}")), source, body, script))
+        package = "" if root else (name or f"./{rel}")
+        item = _item(_node_command(manager, script, body, package), source, body, script)
+        plain = _node_command(manager, script, body, package, bound=False)
+        item["as_script"] = plain if plain != item["command"] else ""  # `run <script>`, to compare with a command saved before the quoted shape
+        out.append(item)
     return out
 
 
-def _node_command(manager: str, script: str, body: str, package: str) -> str:
+_SAFE_WORD = re.compile(r"[\w@./=:+-]+")
+
+
+def _bound_command(body: str, package: str) -> str:
+    """A script that runs its server under `sst bind` takes the port inside the quoted command, because `sst bind astro dev
+    --port 4412` hands --port to sst and the server quietly listens on its own port. Built only from the words of a script
+    that is already in package.json, and only when each is a plain word: "" when the script is not that shape."""
+    try:
+        words = shlex.split(body)
+    except ValueError:
+        return ""
+    if not words or not all(_SAFE_WORD.fullmatch(w) for w in words):
+        return ""
+    at = next((i for i, w in enumerate(words) if w == "sst" and i + 1 < len(words) and words[i + 1] == "bind"), -1)
+    if at < 0:
+        return ""
+    before, rest = words[:at], words[at + 2:]
+    options, inner = [], []
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        if w.startswith("--") and not inner:
+            options.append(w)
+            if i + 1 < len(rest) and not rest[i + 1].startswith("--") and rest[i + 1] not in SERVERS:
+                options.append(rest[i + 1])
+                i += 1
+        elif not inner and w in SERVERS:
+            inner.append(w)
+        elif inner and not w.startswith("--"):
+            inner.append(w)
+        elif inner:  # an option after the server belongs to sst, as before
+            options.append(w)
+            if i + 1 < len(rest) and not rest[i + 1].startswith("--"):
+                options.append(rest[i + 1])
+                i += 1
+        else:
+            return ""
+        i += 1
+    if not inner:
+        return ""
+    server = set(inner)
+    flags = "--port {port} --host 127.0.0.1" if server & _PORT_AND_HOST else "--port {port}" if "next" in server else ""
+    if not flags:
+        return ""
+    run = f"pnpm --filter {package} exec" if package else "pnpm exec"
+    return " ".join([run, *before, "sst", "bind", *options, f'"{" ".join([*inner, flags])}"'])
+
+
+def _node_command(manager: str, script: str, body: str, package: str, bound: bool = True) -> str:
+    if bound and manager == "pnpm" and "sst" in body:
+        bound = _bound_command(body, package)
+        if bound:
+            return bound
     words = set(re.split(r"[\s&|;=]+", body))
     flags = "--port {port} --host 127.0.0.1" if words & _PORT_AND_HOST else "--port {port}" if "next" in words else ""
     if not package:

@@ -20,6 +20,17 @@ MISSING_VAR, MISSING_FILE, EXPIRED_LOGIN, SERVICE_DOWN, PORT_IN_USE, WRONG_SCRIP
 MAX_LINE = 220
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _NAME = r"[`'\"]?([A-Za-z_][A-Za-z0-9_]*)[`'\"]?"
+# A line that opens with a level below "error" says how it feels about itself: `WARNING: X is not set`, `[WARN] ...`,
+# `npm warn ...`, `deprecated ...`, `info ...`, with or without a time in front. It is never the line that stops an app.
+_LEVEL = re.compile(r"^\s*(?:[\d:.,TZ+/\-]+\s+)?(?:[\[(<]\s*)?(?:(?:npm|pnpm|yarn|bun)\s+)?"
+                    r"(?:⚠️?|\(!\)|warn(?:ing)?|deprecat\w*|info|debug|notice|trace|verbose)(?![A-Za-z0-9_])", re.I)
+# A line that says the app goes on without the thing: it is information, whatever words it uses for the lack.
+_SOFT = re.compile(r"defaulting to|using (?:the )?default|falling back|fallback|continuing|skipping|will be skipped|is optional|"
+                   r"not required|deploying without|running without|proceeding without|disabled|"
+                   r"port \d+ is (?:already )?in use,? (?:trying|using)|trying (?:another|a different|\d+)|using \d+ instead", re.I)
+LABELS = {"missing_variable": "missing variable", "missing_file": "missing file", "expired_login": "expired login",
+          "service_down": "service not up", "port_in_use": "port in use", "wrong_script": "wrong script", "other": "error",
+          "other_port": "wrong port", "ipv6_only": "IPv6 only"}
 _NOISE = re.compile(r"unsupported file type|deprecat|\bwarn(?:ing)?\b|experimental|\[vite\].*(?:optimiz|hmr)|npm notice|"
                     r"update available|browserslist|source ?map", re.I)
 
@@ -41,6 +52,11 @@ _RULES = (
 _GENERIC = re.compile(r"\b(error|fatal|exception|failed|cannot|unable)\b", re.I)
 
 
+def benign(line: str) -> bool:
+    """True for a line that is a warning, a deprecation or plain information: it never says why an app did not start."""
+    return bool(_LEVEL.match(line))
+
+
 @dataclass(frozen=True)
 class Finding:
     kind: str
@@ -49,6 +65,11 @@ class Finding:
 
     def as_dict(self) -> dict:
         return {"kind": self.kind, "line": self.line, "name": self.name}
+
+    @property
+    def label(self) -> str:
+        """The kind in words, so a reader can see what the line was taken for."""
+        return LABELS.get(self.kind, self.kind)
 
 
 def clean(text: str, secrets=()) -> str:
@@ -68,7 +89,7 @@ def _line(raw: str) -> str:
 def find(log: str, secrets=()) -> Finding | None:
     """The finding for a start log, or None when nothing in it names a problem. Noise is skipped; the first line that matches
     the most specific rule wins, and a rule beats the generic "an error happened" fallback."""
-    lines = [l for l in clean(log, secrets).splitlines() if l.strip()]
+    lines = [l for l in clean(log, secrets).splitlines() if l.strip() and not benign(l)]
     if not lines:
         return None
     for kind, pattern, group in _RULES:
@@ -80,6 +101,8 @@ def find(log: str, secrets=()) -> Finding | None:
                 continue
             if kind != MISSING_VAR and _NOISE.search(line):
                 continue
+            if kind in (MISSING_VAR, EXPIRED_LOGIN, PORT_IN_USE) and _SOFT.search(line):
+                continue
             name = ""
             if group:
                 name = next((g for g in m.groups() if g), "")
@@ -87,7 +110,7 @@ def find(log: str, secrets=()) -> Finding | None:
                     continue
             return Finding(kind, _line(line), name.strip())
     for line in reversed(lines):  # the last real error is nearer the cause than the first warning
-        if _GENERIC.search(line) and not _NOISE.search(line):
+        if _GENERIC.search(line) and not _NOISE.search(line) and not _SOFT.search(line):
             return Finding(OTHER, _line(line))
     return None
 
@@ -99,6 +122,9 @@ FIXES = {
     SERVICE_DOWN: "Start the service the app connects to (a database or a container), then try again.",
     PORT_IN_USE: "Another program is using the port: stop it, or let Pokepod pick a free port.",
     WRONG_SCRIPT: "That script is not the way to run this app: try the next one.",
+    "other_port": ("It ignored the port it was given and listens on its own: pass the port to the server inside the quoted "
+                   "command, for example `sst bind \"astro dev --port {{port}} --host 127.0.0.1\"`."),
+    "ipv6_only": "It listens on the IPv6 loopback only: start it with `--host 127.0.0.1`.",
     OTHER: "",
 }
 

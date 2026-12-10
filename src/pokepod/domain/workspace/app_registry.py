@@ -15,7 +15,7 @@ import json
 import re
 from typing import Callable
 
-from pokepod.domain.workspace import app_candidates
+from pokepod.domain.workspace import app_boot, app_candidates
 
 DEFAULT = "default"
 NOTE = "app_choice"  # the ticket note that records which app a run chose and why
@@ -29,7 +29,7 @@ _DEPENDENCIES = ("dependencies", "devDependencies", "peerDependencies", "optiona
 
 def app(name: str, *, root: str = "", command: str = "", url: str = "", needs=(), email_env: str = "",
         password_env: str = "", route: str = "", notes: str = "", untestable: bool = False, reason: str = "",
-        profile_ok: str = "") -> dict:
+        profile_ok: str = "", timeout=0, boot_seconds=0) -> dict:
     """One checked entry. What cannot be right is refused with what to send instead."""
     name = str(name).strip()
     if not _NAME.fullmatch(name):
@@ -46,7 +46,8 @@ def app(name: str, *, root: str = "", command: str = "", url: str = "", needs=()
     return {"name": name, "root": root, "command": str(command).strip(), "url": str(url).strip(),
             "needs": [n for n in needs if n in NEEDS], "email_env": str(email_env).strip(),
             "password_env": str(password_env).strip(), "route": str(route).strip()[:200], "notes": str(notes).strip()[:1500],
-            "untestable": bool(untestable), "reason": str(reason).strip()[:300], "profile_ok": profile_ok}
+            "untestable": bool(untestable), "reason": str(reason).strip()[:300], "profile_ok": profile_ok,
+            "timeout": app_boot.seconds(timeout), "boot_seconds": app_boot.seconds(boot_seconds)}
 
 
 def parse(raw) -> list[dict]:
@@ -60,7 +61,8 @@ def parse(raw) -> list[dict]:
                           url=item.get("url", ""), needs=item.get("needs") or (), email_env=item.get("email_env", ""),
                           password_env=item.get("password_env", ""), route=item.get("route", ""),
                           notes=item.get("notes", ""), untestable=item.get("untestable", False),
-                          reason=item.get("reason", ""), profile_ok=item.get("profile_ok", ""))
+                          reason=item.get("reason", ""), profile_ok=item.get("profile_ok", ""),
+                          timeout=item.get("timeout", 0), boot_seconds=item.get("boot_seconds", 0))
         except (ValueError, TypeError):
             continue
         if checked["name"] not in seen:

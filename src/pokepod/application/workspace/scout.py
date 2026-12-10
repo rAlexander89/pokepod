@@ -218,7 +218,11 @@ class Scout:
             if res.get("ok"):
                 run["tried"].append({"command": command, "outcome": "runs", "line": ""})
                 return {"ok": True, "person": False, "used": tries}
-            found = start_error.find((res.get("tail") or "") + "\n" + (res.get("message") or ""), secrets)
+            said = res.get("finding") or {}
+            if said.get("kind") in ("other_port", "ipv6_only"):  # the start itself saw it listening somewhere it was not told to
+                found = start_error.Finding(said["kind"], rules.clean(said.get("line", ""), secrets), str(said.get("name", "")))
+            else:
+                found = start_error.find((res.get("tail") or "") + "\n" + (res.get("message") or ""), secrets)
             kind = found.kind if found else start_error.OTHER
             line = found.line if found else rules.clean((res.get("message") or "did not start").splitlines()[0], secrets)
             entry = {"kind": kind, "name": found.name if found else "", "line": line,
