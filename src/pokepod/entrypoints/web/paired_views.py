@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.bootstrap import Container
 from pokepod.domain.execution.paired import PairedError
 from pokepod.entrypoints.web.rendering import render
@@ -27,8 +29,7 @@ def mount_paired(app: FastAPI, container: Container) -> None:
                         headers={"Content-Disposition": 'attachment; filename="pokepod-paired-runs.json"'})
 
     @app.post("/evals/paired/settings")
-    async def paired_settings(request: Request):
-        form = await request.form()
+    def paired_settings(request: Request, form: FormData = Depends(posted_form)):
         try:
             per_week = int(str(form.get("per_week") or 3))
         except ValueError:
@@ -37,8 +38,8 @@ def mount_paired(app: FastAPI, container: Container) -> None:
         return back("/evals/paired", "Saved.", "#settings")
 
     @app.post("/evals/paired/new")
-    async def paired_new(request: Request):
-        form = {k: str(v) for k, v in (await request.form()).items()}
+    def paired_new(request: Request, posted: FormData = Depends(posted_form)):
+        form = {k: str(v) for k, v in posted.items()}
         try:
             pair_id = container.create_paired(key=form.get("key", "").strip(), title=form.get("title", ""), brief=form.get("brief", ""),
                                               start=form.get("start", ""), test_cmd=form.get("test_cmd", ""),
@@ -53,8 +54,7 @@ def mount_paired(app: FastAPI, container: Container) -> None:
         return HTMLResponse("No such paired run.", status_code=404) if vm is None else render(request, vm)
 
     @app.post("/evals/paired/{pair_id}/verdict")
-    async def paired_verdict(request: Request, pair_id: int):
-        form = await request.form()
+    def paired_verdict(request: Request, pair_id: int, form: FormData = Depends(posted_form)):
         try:
             container.paired_verdict(pair_id, str(form.get("choice") or ""), str(form.get("reason") or ""),
                                      {"A": form.get("score_A"), "B": form.get("score_B")})
@@ -64,8 +64,7 @@ def mount_paired(app: FastAPI, container: Container) -> None:
         return back(f"/evals/paired/{pair_id}", msg)
 
     @app.post("/evals/paired/{pair_id}/adopt")
-    async def paired_adopt(request: Request, pair_id: int):
-        form = await request.form()
+    def paired_adopt(request: Request, pair_id: int, form: FormData = Depends(posted_form)):
         try:
             container.paired_adopt(pair_id, str(form.get("arm") or ""), str(form.get("key") or "").strip())
             msg = "Applied to the ticket's checkout. The other result is kept here."

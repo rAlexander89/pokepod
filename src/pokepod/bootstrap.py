@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlparse
 from contextlib import contextmanager
 import dataclasses
+import functools
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterator
@@ -164,6 +165,22 @@ CLAUDE_CODE = "claude-code"  # the plugin that provides the agent runner and the
 JIRA = "jira"  # the plugin that provides the Jira item source
 JIRA_NOT_ENABLED = ("Jira is not installed or not enabled; enable the rAlexander89/jira plugin in the config "
                     "to sync with Jira")
+
+
+# Web requests run in worker threads, so two of them can be here at once. A change to the config file reads it and writes it
+# back: one at a time, or one change is lost.
+_CONFIG_LOCK = threading.RLock()
+_UPDATE_LOCK = threading.Lock()  # two presses of "Update" start one update
+
+
+def _one_at_a_time(lock):
+    def wrap(fn):
+        @functools.wraps(fn)
+        def locked(*args, **kwargs):
+            with lock:
+                return fn(*args, **kwargs)
+        return locked
+    return wrap
 
 
 class _NoRepoWorkspace:
@@ -1095,6 +1112,7 @@ class Container:
                                       href="/setup/machine", link_text="Turn it on")
         return True
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_memory(self, *, enabled: bool, embedder: str, remote_endpoint: str, rescore_runs: str, stale_days: str,
                    max_records: str, redact: str, confirm_remote: bool) -> str:
         """Save the fix memory settings. Returns what to tell the person. A remote embedder sends the text of flags to the
@@ -1138,6 +1156,7 @@ class Container:
         self.set_project_commands(**{c["key"].removeprefix("agents."): c["new"] for c in todo})
         return "Applied: " + ", ".join(f"{c['key']} is now {c['new']!r}" for c in todo) + "."
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
                              install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:
         """Save the test and app commands. The next run reads them, so no restart is needed."""
@@ -1291,6 +1310,7 @@ class Container:
     def _spawn_scout(self, work) -> None:
         threading.Thread(target=work, name="scout", daemon=True).start()
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def _set_worktree_file(self, path: str, decision: str) -> None:
         c = self.config()
         c.agents = replace(c.agents, worktree_files={**dict(c.agents.worktree_files or {}), path: decision})
@@ -1437,6 +1457,7 @@ class Container:
             carried=lambda: dict(self.config().agents.worktree_files or {}),
             on=lambda: bool(self.config().agents.scout_agent), max_cost=lambda: float(self.config().agents.scout_max_usd or 0))
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_scout_settings(self, attempts, model: str, agent: bool, on_attach: bool = True, max_usd=None) -> None:
         c = self.config()
         c.agents = replace(c.agents, scout_attempts=scout_rules.attempts(attempts), scout_agent=bool(agent),
@@ -1693,6 +1714,7 @@ class Container:
         until then agents do not test a guess, and the Settings checklist says so."""
         return _unset_apps(self.config())
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def upsert_app(self, entry: dict, replacing: str = "") -> None:
         """Add or replace one app in the registry. The first save starts the registry from what runs today, so nothing that
         worked stops working."""
@@ -1711,17 +1733,20 @@ class Container:
         except Exception:
             pass
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def remove_app(self, name: str) -> None:
         c = self.config()
         kept = [a for a in _apps(c) if a["name"] != name]
         c.agents = replace(c.agents, apps=kept)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def skip_apps_setup(self) -> None:
         c = self.config()
         c.agents = replace(c.agents, apps_skipped=True)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def add_app_note(self, app: str, text: str) -> None:
         """Save what a person said about running an app, so the next run starts with it. Short, and never a secret."""
         text = " ".join(str(text).split())[:400]
@@ -1734,6 +1759,7 @@ class Container:
         c.agents = replace(c.agents, app_notes=notes)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def remember_app_choice(self, package: str, app: str) -> None:
         """Keep the person's answer to "which app for changes in this package", so it is asked once."""
         if app not in {a["name"] for a in _apps(self.config())} or not package:
@@ -1823,6 +1849,7 @@ class Container:
         self._note_sign_in(found, app_login.words({"how": "session"}, name, False))
         return {"saved": count, "address": address}
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def _set_app_login(self, name: str, login: dict) -> None:
         c = self.config()
         apps = app_registry.parse(c.agents.apps)
@@ -1839,6 +1866,7 @@ class Container:
         except Exception:
             pass
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def record_boot(self, name: str, took) -> None:
         """How long this app's start took, so the next wait follows it. The first start is kept; a slower one replaces it."""
         try:
@@ -2275,16 +2303,19 @@ class Container:
                 "install_found": _found(c, find_tests.install),
                 "app_found": "" if _unset_apps(c) else _guessed_app(c), "app_cmd": a.app_cmd, "app_url": a.app_url}
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_intake(self, enabled: bool) -> None:
         c = self.config()
         c.set_intake(enabled)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_work_checks(self, qa_planner: bool, work_review: bool) -> None:
         c = self.config()
         c.set_work_checks(qa_planner, work_review)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_paired_runs(self, enabled: bool, per_week: int | None = None) -> None:
         c = self.config()
         c.set_paired_runs(enabled, per_week)
@@ -2332,6 +2363,7 @@ class Container:
 
         threading.Thread(target=work, name=f"paired-{pair_id}", daemon=True).start()
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_token_prediction(self, enabled: bool, rotate_planning: bool | None = None) -> None:
         c = self.config()
         c.set_token_prediction(enabled, rotate_planning)
@@ -2341,6 +2373,7 @@ class Container:
         asked = self.config().telemetry
         return not asked.consent or (asked.consent == "yes" and not asked.share)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_telemetry_consent(self, yes: bool, public: bool = False) -> None:
         c = self.config()
         c.set_telemetry_consent(yes, int(self.clock()), public)
@@ -2365,12 +2398,14 @@ class Container:
             self.last_share_report = dict(getattr(session, "share_report", {}))  # e.g. the server has no address for paired runs yet
             return sent
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_pokerun_approval(self, enabled: bool) -> None:
         """Whether each PokeRun plan waits for a person. The next cycle reads it, so no restart is needed."""
         c = self.config()
         c.set_pokerun_approval(enabled)
         self.save_config(c)
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_automation(self, preset: str, steps: list | tuple = ()):
         """Save which steps the loop starts by itself. The next cycle reads it, so no restart is needed."""
         c = self.config()
@@ -2378,6 +2413,7 @@ class Container:
         self.save_config(c)
         return chosen
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_concurrency(self, total, per_role: dict | None = None, safe_repos: list | None = None,
                         base_port=None) -> list[str]:
         """Save how many agent runs may be in flight. The next pass reads it, so no restart is needed. Returns what was
@@ -2398,6 +2434,7 @@ class Container:
         shell and a line the policy would never run; nothing is saved then. The next run reads it."""
         self._set_commands(role, command_policy.entries_from_text(text))
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def _set_commands(self, role: str, entries: list[dict]) -> None:
         clean = []
         for e in entries:
@@ -2516,6 +2553,7 @@ class Container:
             text = ""
         return {"running": code is None, "code": code, "to": run["to"], "log": text[-6000:]}
 
+    @_one_at_a_time(_UPDATE_LOCK)
     def start_update(self, to: str) -> tuple[bool, str]:
         """Run `pokepod update --yes --to TAG` in a process of its own, after the person saw the steps and typed the word. Background
         work is stopped first and stays stopped (the code is about to change under this server): restart Pokepod afterwards."""
@@ -2564,6 +2602,7 @@ class Container:
             def kept(field, otherwise):
                 return (self.config().agents.polling.get(name) or {}).get(field, otherwise)
 
+            @_one_at_a_time(_CONFIG_LOCK)
             def change(**what):
                 c = self.config()
                 c.set_poller(name, **what)
@@ -2622,6 +2661,7 @@ class Container:
             poller("updates", "Look for a newer Pokepod", self.check_for_update, 1440, 7),
         ]
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_stale_after(self, hours: int) -> None:
         c = self.config()
         c.set_stale_after(hours)
@@ -2732,6 +2772,7 @@ class Container:
                 return repo.commits or "conventional"
         return "conventional"
 
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_commit_style(self, name: str, style: str) -> None:
         c = self.config()
         c.set_commit_style(name, style)

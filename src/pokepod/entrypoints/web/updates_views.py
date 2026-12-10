@@ -5,9 +5,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.bootstrap import Container
 from pokepod.domain.workspace.update_plan import CONFIRM_WORD
 from pokepod.entrypoints.web.rendering import render
@@ -26,15 +28,13 @@ def mount_updates(app: FastAPI, container: Container) -> None:
         return RedirectResponse(f"/settings/updates?msg={quote(said)}", status_code=303)
 
     @app.post("/settings/updates/daily")
-    async def updates_daily(request: Request):
-        form = await request.form()
+    def updates_daily(request: Request, form: FormData = Depends(posted_form)):
         poller = container.scheduler().pollers["updates"]
         poller.set_enabled(form.get("daily") == "yes")
         return RedirectResponse("/settings/updates", status_code=303)
 
     @app.post("/settings/updates/run")
-    async def updates_run(request: Request):
-        form = await request.form()
+    def updates_run(request: Request, form: FormData = Depends(posted_form)):
         if str(form.get("confirm", "")).strip().lower() != CONFIRM_WORD:
             return RedirectResponse(f"/settings/updates?plan=1&msg={quote('Nothing was changed: type ' + CONFIRM_WORD + ' to confirm.')}", status_code=303)
         _ok, said = container.start_update(str(form.get("to", "")))

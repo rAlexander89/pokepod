@@ -77,7 +77,7 @@
 <div class="panel" id="result" style="max-width:900px;margin:0 0 14px">
   {% if tried.result.ok %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} answered and rendered.</b> <code>{{ tried.result.command or tried.command }}</code></p>
   {% if tried.result.all %}<p>{{ tried.result.all.summary }}</p>{% endif %}
-  {% if tried.result.picture %}<img src="{{ tried.result.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% else %}<p class="muted">No screenshot: no browser could be started here.</p>{% endif %}
+  {% if tried.result.picture %}<img src="{{ tried.result.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% else %}<p class="muted">No screenshot was taken. The server's log says why.</p>{% endif %}
   {% else %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} did not work.</b> <code>{{ tried.command }}</code></p>
   {% if tried.result.all %}<p><b>Every way was looked at.</b> {{ tried.result.all.summary }}</p>
   <ul class="list">{% for t in tried.result.all.tried %}<li>{{ chip({'worked': 'renders', 'prerequisite': 'needs a fix'}.get(t.state, 'does not work'), state={'worked': 'good', 'prerequisite': 'warn'}.get(t.state, 'bad')) }} <code>{{ t.command }}</code> <span class="muted">{{ t.fix or t.said }}</span></li>{% endfor %}</ul>{% endif %}

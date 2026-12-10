@@ -4,6 +4,7 @@ never written here. The types and rules are in `pokepod.domain.workspace.config`
 from __future__ import annotations
 
 import json
+import threading
 import os
 import shutil
 import time
@@ -77,7 +78,7 @@ def save(cfg: Config, path: Path) -> None:
         before = json.loads(path.read_text()) if path.exists() else None
     except (OSError, ValueError):
         before = None
-    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}.{threading.get_ident()}.tmp")  # two saves at once never share one
     tmp.write_text(json.dumps(after, indent=2) + "\n")
     tmp.replace(path)
     if before is not None:  # for fix memory: what a person changed while a flag was open

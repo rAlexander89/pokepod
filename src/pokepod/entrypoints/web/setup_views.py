@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.application.workspace.claude_access import NotAllowed
 from pokepod.bootstrap import Container
 from pokepod.domain.workspace import setup_steps as steps
@@ -77,8 +79,8 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         return render(request, SetupViewModel.load(container, step, result=shown))
 
     @app.post("/setup/{step}/save", response_class=HTMLResponse)
-    async def setup_save(request: Request, step: str):
-        form = {k: str(v) for k, v in (await request.form()).items()}
+    def setup_save(request: Request, step: str, posted: FormData = Depends(posted_form)):
+        form = {k: str(v) for k, v in posted.items()}
         service().begin()  # before anything is saved, so a new install's defaults are not mistaken for choices
         message, failed, confirm = SetupSave.run(container, known(step), form, form.get("confirm") == "yes")
         if failed or confirm:

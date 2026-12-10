@@ -7,7 +7,7 @@ where the agents are listed, edited, and created.
 
 from __future__ import annotations
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from pokepod import plugin_api as api
@@ -17,6 +17,11 @@ from .repository import AgentRepository
 from .schema import STEPS
 
 IDENTITY = "rAlexander89/agents"
+
+
+async def _posted(request: Request):
+    """The form, read first, so the handler can be a plain `def` and run off the server's event loop."""
+    return await request.form()
 
 
 class Plugin:
@@ -55,8 +60,7 @@ class Plugin:
                 return HTMLResponse("no such agent", status_code=404)
             return HTMLResponse(html)
 
-        async def save_edit(agent_id: str, request: Request):
-            form = await request.form()
+        def save_edit(agent_id: str, form=Depends(_posted)):
             r, conn = repo()
             try:
                 status, out = pages.save_edit(r, agent_id, form)
@@ -64,8 +68,7 @@ class Plugin:
                 conn.close()
             return RedirectResponse(out, status_code=303) if status == 303 else HTMLResponse(out, status_code=status)
 
-        async def create(request: Request):
-            form = await request.form()
+        def create(form=Depends(_posted)):
             r, conn = repo()
             try:
                 status, out = pages.save_new(r, form)

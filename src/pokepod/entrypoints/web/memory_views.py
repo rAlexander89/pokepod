@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.datastructures import FormData
 
+from pokepod.entrypoints.web.forms import posted_form
 from pokepod.bootstrap import Container
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
@@ -24,8 +26,7 @@ def mount_memory(app: FastAPI, container: Container) -> None:
         return render(request, MemoryViewModel.load(container, q, verdict, open, msg[:300]))
 
     @app.post("/settings/memory/save")
-    async def save_memory(request: Request):
-        form = await request.form()
+    def save_memory(request: Request, form: FormData = Depends(posted_form)):
         try:
             msg = container.set_memory(
                 enabled=form.get("enabled") == "yes", embedder=str(form.get("embedder", "builtin")),

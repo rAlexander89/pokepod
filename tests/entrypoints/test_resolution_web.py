@@ -122,3 +122,28 @@ def test_the_health_page_offers_a_fix_for_a_failing_check(world):
     body = page(world, "/settings/health")
     assert 'data-failure="claude_code_access"' in body and "Run this fix" in body and "Suggest a different way" in body
     assert world.runner.ran == []
+
+
+def refuse_inside_an_event_loop(monkeypatch):
+    """Playwright's sync API (the browser check) raises when it is started in a thread that has a running event loop."""
+    import asyncio
+
+    def check(self):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return CheckResult(True, "", ())
+        raise RuntimeError("It looks like you are using Playwright Sync API inside the asyncio loop.")
+    monkeypatch.setattr(Container, "_check_machine", check)
+    monkeypatch.setattr(Container, "machine_failures", lambda self: check(self) and [])
+
+
+@pytest.mark.parametrize("route, extra", [("/resolve/check", {}), ("/resolve/run", {}),
+                                          ("/resolve/suggest", {"suggestion": "use another profile"})])
+def test_a_check_that_starts_the_browser_runs_off_the_event_loop(world, monkeypatch, route, extra):
+    client = world
+    body = client.post("/setup/machine/test").text
+    refuse_inside_an_event_loop(monkeypatch)
+    r = client.post(route, data={**fields_of(body), **extra})
+    assert r.status_code == 303
+    assert "asyncio" not in r.headers["location"] and "could+not" not in r.headers["location"]
