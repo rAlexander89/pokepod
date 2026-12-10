@@ -7,12 +7,22 @@ in the environment and in the repo's `.env.local` / `.env` (only the names befor
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 from pathlib import Path
 
 _KEY = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", re.M)
+
+
+def _declares_dependencies(package_json: Path) -> bool:
+    try:
+        data = json.loads(package_json.read_text(errors="replace")[:500_000])
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and any(data.get(k) for k in ("dependencies", "devDependencies", "optionalDependencies",
+                                                               "workspaces"))
 
 
 class Probe:
@@ -53,9 +63,13 @@ class Probe:
         return got[1].strip() if got and got[0] == 0 else ""
 
     def deps_installed(self) -> bool:
-        """Is there a `node_modules` where the app runs, or at the repo root a workspace installs into?"""
+        """Are the app's packages there? A `node_modules` where the app runs or at the repo root a workspace installs into, or
+        Yarn's Plug'n'Play map (no `node_modules` at all); a package that declares no dependencies has nothing to install."""
         repo = Path(os.path.expanduser(self._repo))
-        return any((folder / "node_modules").is_dir() for folder in (repo / self._root, repo))
+        folders = (repo / self._root, repo)
+        if any((f / "node_modules").is_dir() or (f / ".pnp.cjs").is_file() or (f / ".pnp.js").is_file() for f in folders):
+            return True
+        return not any(_declares_dependencies(f / "package.json") for f in folders)
 
     def docker_running(self) -> bool:
         got = self._ok(["docker", "info", "--format", "{{.ServerVersion}}"])

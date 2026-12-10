@@ -172,6 +172,7 @@ def test_the_probe_reads_the_node_version_where_the_app_runs_and_whether_package
 
     probe = Probe(str(tmp_path), "apps/link", run=run)
     assert probe.node_version() == "v20.11.1" and calls[0] == (["node", "--version"], str(tmp_path / "apps" / "link"))
+    (tmp_path / "apps" / "link" / "package.json").write_text('{"name": "link", "dependencies": {"astro": "^4"}}')
     assert probe.deps_installed() is False
     (tmp_path / "node_modules").mkdir()
     assert probe.deps_installed() is True  # a workspace installs at the root
@@ -182,3 +183,12 @@ def test_the_probe_says_empty_when_there_is_no_node():
         raise FileNotFoundError(argv[0])
 
     assert Probe(".", run=run).node_version() == ""
+
+
+def test_yarn_pnp_and_a_package_with_no_dependencies_need_no_node_modules(tmp_path):
+    (tmp_path / "package.json").write_text('{"name": "x", "scripts": {"dev": "node server.js"}}')
+    assert Probe(str(tmp_path)).deps_installed() is True  # nothing to install
+    (tmp_path / "package.json").write_text('{"name": "x", "dependencies": {"vite": "^5"}}')
+    assert Probe(str(tmp_path)).deps_installed() is False
+    (tmp_path / ".pnp.cjs").write_text("// plug'n'play")
+    assert Probe(str(tmp_path)).deps_installed() is True
