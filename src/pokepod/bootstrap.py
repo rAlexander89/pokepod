@@ -28,11 +28,13 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
+from pokepod.domain.workspace import commands as commands_domain
 from pokepod.domain.workspace import app_alternatives, app_boot, app_candidates, app_login, app_prereqs, app_registry, app_review, credential_files
 from pokepod.adapters.env import prereqs as env_prereqs
 from pokepod.adapters.browser import session_store
 from pokepod.adapters.env import app_build, env_files
 from pokepod.adapters.env.scout_env import MachineEnvironment
+from pokepod.application.workspace.claude_access import ClaudeAccess
 from pokepod.application.workspace.scout import Scout
 from pokepod.application.workspace.scout_agent import ScoutAgent, ROLE as SCOUT_ROLE, TOOLS as SCOUT_TOOLS
 from pokepod.application.workspace.scout_desk import ScoutDesk
@@ -100,6 +102,7 @@ from pokepod.adapters.workspace.onboarding import github_remote
 from pokepod.adapters.runner.toolbox import AppSettings, LocalAppSession, WorktreeToolbox
 from pokepod.adapters.tracker import integrations, jira_session
 from pokepod.adapters.system import claude_cli
+from pokepod.adapters.system.entry import running_entry
 from pokepod.adapters.system.preflight import MacMachineChecks
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
@@ -932,10 +935,20 @@ class Container:
         workspace_config.save(cfg, self.config_path)
 
     def set_claude_code_access(self, enabled: bool) -> None:
-        """Turn Claude Code access on or off in the config. The next run reads it, so no restart is needed."""
-        c = self.config()
-        c.set_claude_code_access(enabled)
-        self.save_config(c)
+        """Turn Claude Code access on or off in the config. The next run reads it, so no restart is needed. Raises
+        `claude_access.NotAllowed` where the operator disallowed it."""
+        self.claude_access().set(enabled)
+
+    def announce_claude_access(self) -> bool:
+        """After an upgrade: one notice, on an install in use whose Claude Code access is off while Claude Code is installed
+        and signed in. It offers the button and changes nothing. Raised once."""
+        if self._notice_log.has_raised("claude_access") or not self.claude_access().offer_to_existing():
+            return False
+        self._notice_log.raise_notice("warning", "claude_access",
+                                      "Claude Code is installed and signed in, but Claude Code access is off, so agents cannot "
+                                      "run. Nothing was turned on for you.",
+                                      href="/setup/machine", link_text="Turn it on")
+        return True
 
     def set_memory(self, *, enabled: bool, embedder: str, remote_endpoint: str, rescore_runs: str, stale_days: str,
                    max_records: str, redact: str, confirm_remote: bool) -> str:
@@ -1702,6 +1715,25 @@ class Container:
         installed = sorted(self.plugins.registry.providers.get("SourceControl", {}))
         return installed + [n for n in ("gitlab",) if n not in installed] + ["local"]
 
+    # --- Claude Code access, and commands that run as written (issue 130) --------------------------
+
+    def claude_probe(self) -> tuple[bool, bool]:
+        """(installed, signed in): the cheap question behind Claude Code access. Tests replace this."""
+        return self.machine_checks.claude_probe()
+
+    def claude_access(self) -> ClaudeAccess:
+        return ClaudeAccess(load=self.config, save=self.save_config, probe=lambda: self.claude_probe(), environ=lambda: os.environ)
+
+    def pokepod_entry(self) -> commands_domain.Entry:
+        """How this install is started, so a command shown to a person runs from any shell. Tests replace this."""
+        if getattr(self, "_entry_held", None) is None:  # every page and fragment asks, and the answer does not change while running
+            self._entry_held = running_entry()
+        return self._entry_held
+
+    def shown(self, text: str) -> str:
+        """The text with every `pokepod ...` command spelled to run as written (domain/workspace/commands.py)."""
+        return commands_domain.shown(text, self.pokepod_entry())
+
     def setup_service(self) -> SetupService:
         """The setup steps' states and checks. Saving a step still goes through the methods Settings uses."""
         return SetupService(load=self.config, save=self.save_config, facts=self._setup_facts,
@@ -1717,7 +1749,11 @@ class Container:
         return setup_steps.Facts(missing_paths=missing, test_found=found_test, apps_to_set_up=needs, app_candidates=candidates)
 
     def _check_machine(self) -> CheckResult:
-        checks = self.machine_checks.run_checks(claude_code_access=self.config().model.claude_code_access)
+        access = self.claude_access()
+        access.apply_default()  # a new install that can run Claude Code turns it on, then the checks read the config
+        c = self.config()
+        checks = self.machine_checks.run_checks(claude_code_access=c.model.claude_code_access,
+                                                access_disallowed=access.disallowed(c))
         failed = [ch for ch in checks if ch.failed]
         return CheckResult(not failed, "; ".join(f"{ch.name}: {getattr(ch, 'detail', '') or 'failed'}" for ch in failed),
                            tuple((ch.status, ch.name, ch.detail) for ch in checks))

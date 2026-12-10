@@ -46,6 +46,27 @@
 
     {% if step.id == 'machine' %}
       <p class="muted">The checks: git, your Claude login, the browser for page checks, and <code>gh</code> for GitHub. Each failure says what to do.</p>
+      {% set ca = data.claude %}
+      <div class="panel" id="claude-access" style="margin:12px 0 0">
+        <p style="margin:0 0 4px"><b>Claude Code access</b> {{ chip('on' if ca.on else 'off', state='good' if ca.on else 'bad', compact=true) }}</p>
+        <p style="margin:0 0 6px"><b>{{ ca.headline }}.</b> <span class="muted">{{ ca.detail }}</span></p>
+        {% if ca.auto %}
+        <p class="muted" style="margin:0 0 8px">It was turned on for you, because Claude Code is installed and signed in here. {{ ca.allows }}</p>
+        <form method="post" action="/settings/claude-code" style="margin:0"><button>Turn it off</button></form>
+        {% elif ca.can_enable %}
+        <p class="muted" style="margin:0 0 8px">{{ ca.allows }}</p>
+        <form method="post" action="/setup/machine/enable-claude-code" class="row" style="gap:8px;flex-wrap:wrap;margin:0">
+          <button class="primary">Enable Claude Code on this machine</button>
+        </form>
+        <details style="margin-top:8px"><summary>Show me the command</summary><p style="margin:6px 0 0">Run <code>pokepod model set --enable-claude-code</code> in a terminal, then press Test it.</p></details>
+        {% elif ca.state == 'disallowed' %}
+        <p style="margin:0 0 6px">{{ ca.fix }}</p>
+        <textarea id="claude-request" readonly rows="5" style="width:100%;box-sizing:border-box;font-size:13px">{{ ca.request }}</textarea>
+        <p style="margin:6px 0 0"><button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('claude-request').value)">Copy request</button></p>
+        {% elif not ca.on %}
+        <p style="margin:0">{{ ca.fix }}{% if ca.command %} Run <code>{{ ca.command }}</code> in a terminal.{% endif %}</p>
+        {% endif %}
+      </div>
     {% elif step.id == 'jira' %}
       <p>{% if data.boards %}Linked: {% for b in data.boards %}<b>{{ b.label or b.ref }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}No board is linked yet.{% endif %}</p>
       <p class="muted">Pokepod reads Jira through the Atlassian MCP in your Claude session. In Claude Code, connect the Atlassian (Jira) MCP and sign in, then link the board here.</p>
@@ -88,6 +109,10 @@
       <p class="muted">Apps asks, for each app, how you sign in locally (variable names, never the account itself), where the feature lives, and what it needs.</p>
       <form method="post" action="/setup/apps/save" style="margin-top:8px"><input type="hidden" name="action" value="none"><button>This repo has no app Pokepod can test</button> <span class="muted" style="font-size:12px">Browser checks are off for it, and QA does not flag it.</span></form>
     {% elif step.id == 'agent_commands' %}
+      {% set ca = data.claude %}
+      <p id="agent-engine" style="margin:0 0 10px"><b>What agents run on.</b>
+        {% if ca.on %}Claude Code, on this machine's Claude login, with the model <code>{{ ca.agent_model }}</code>.{% else %}Claude Code, once access is on (step 1). Agents cannot run until then.{% endif %}
+        <span class="muted">Direct model calls from the command line use {{ ca.provider }} {{ ca.model }}{% if ca.provider != 'claude-code' %}, a model you chose or the local default. Agents do not use it{% endif %}.</span></p>
       {% if data.roles %}<ul>{% for r in data.roles %}<li><b>{{ r.role }}</b>: {{ r.patterns|join(', ') }}</li>{% endfor %}</ul>{% else %}<p>No role may run commands. That is the default, and QA cannot run a typecheck.</p>{% endif %}
       <p class="muted">Each role may run only the patterns you allow, with no network and no credentials unless you say so. Nothing here turns any on: you do that, in Agent commands.</p>
       <p class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="/settings#agent-commands">Open Agent commands</a>

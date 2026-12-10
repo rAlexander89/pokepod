@@ -133,3 +133,17 @@ def session(container, conn):
 @pytest.fixture
 def settings(container):
     return container.settings()
+
+
+@pytest.fixture(autouse=True)
+def _claude_code_and_the_command_spelling_stay_out_of_other_tests(monkeypatch):
+    """No test asks the real `claude` whether it is installed or signed in (a machine with it would turn access on by
+    itself), and every test sees commands as the code wrote them. The tests of both turn them on: `claude_probe` is
+    replaced with their own answer, and `pokepod_entry` with an entry."""
+    from pokepod.bootstrap import Container
+    from pokepod.domain.workspace.commands import Entry
+    from pokepod.entrypoints import cli
+    monkeypatch.setattr(Container, "claude_probe", lambda self: (False, False))
+    monkeypatch.setattr(Container, "pokepod_entry", lambda self: Entry())
+    monkeypatch.setattr(cli, "_spell_entry", lambda: Entry())
+    monkeypatch.delenv("POKEPOD_DISALLOW_CLAUDE_CODE", raising=False)

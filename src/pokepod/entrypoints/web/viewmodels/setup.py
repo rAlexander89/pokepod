@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
 from pokepod.domain.workspace import setup_steps as steps
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
@@ -61,6 +62,18 @@ class SetupViewModel(ViewModel):
                    finished=snap["finished"])
 
 
+def _claude(container) -> dict:
+    """Where Claude Code access stands, for the machine step (the button, or who can turn it on) and for step 6 (what
+    agents run on). A machine that cannot be asked shows the state as not installed, never a failed page."""
+    try:
+        view = container.claude_access().view()
+    except Exception:
+        view = {"state": "not_installed", "headline": "Claude Code could not be checked", "detail": "", "fix": "", "on": False,
+                "can_enable": False, "request": "", "auto": False, "provider": "", "model": "", "agent_model": ""}
+    view["allows"] = CLAUDE_CODE_ACCESS_ALLOWS
+    return view
+
+
 def _data(container, step_id: str, sts) -> dict:
     c = container.config()
     if step_id == "jira":
@@ -75,8 +88,10 @@ def _data(container, step_id: str, sts) -> dict:
         return {"apps": view["apps"], "found": len(view["found"]), "found_apps": view["found"][:4], "review": view.get("review", []),
                 "needs_setup": view["needs_setup"], "scout": container.scout_view() if c.repos else [],
                 "skipped": view["skipped"], "has_repo": bool(c.repos), "app_cmd": c.agents.app_cmd}
+    if step_id == "machine":
+        return {"claude": _claude(container)}
     if step_id == "agent_commands":
-        return {"roles": [{"role": r, "patterns": [e["pattern"] for e in entries]} for r, entries in sorted(c.agents.commands.items())]}
+        return {"claude": _claude(container), "roles": [{"role": r, "patterns": [e["pattern"] for e in entries]} for r, entries in sorted(c.agents.commands.items())]}
     if step_id == "automation":
         return {"preset": "autopilot" if c.agents.auto_run else "manual", "total": c.agents.max_concurrent_runs,
                 "consequences": CONSEQUENCES}

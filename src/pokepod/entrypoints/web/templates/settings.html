@@ -21,11 +21,18 @@
   <div style="margin-top:2px" class="{{ 'ok' if claude_access else 'bad' }}">{{ 'On: agents can run.' if claude_access else 'Off: agents will not run until you turn this on.' }}</div>
   <p class="muted" style="margin:8px 0 0">{{ claude_allows }}</p>
   {% for p in claude_problems %}<p class="error" style="margin:8px 0 0">{{ p }}</p>{% endfor %}
+  {% if claude_view and claude_view.auto %}<p class="muted" style="margin:8px 0 0">It was turned on for you, because Claude Code is installed and signed in here.</p>{% endif %}
+  {% if claude_view and claude_view.state == 'disallowed' %}
+  <p class="error" style="margin:8px 0 0"><b>{{ claude_view.headline }}.</b> {{ claude_view.fix }}</p>
+  <textarea id="claude-request" readonly rows="4" style="width:100%;box-sizing:border-box;font-size:13px;margin-top:6px">{{ claude_view.request }}</textarea>
+  <p style="margin:6px 0 0"><button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('claude-request').value)">Copy request</button></p>
+  {% else %}
   <form method="post" action="/settings/claude-code" style="margin-top:12px">
     <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
       <input type="checkbox" name="enabled" value="yes" {% if claude_access %}checked{% endif %}>Let agents run Claude Code on this machine</label>
     <button class="primary">Save</button>
   </form>
+  {% endif %}
 </div>
 {% if automation is defined and automation %}
 <div class="panel" id="automation" style="margin:0 0 14px;max-width:760px">
