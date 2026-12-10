@@ -15,8 +15,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
-from pokepod.adapters.system.claude_cli import CLAUDE_BIN, subscription_env
+from pokepod.adapters.system.claude_cli import CLAUDE_BIN, cli_flags, subscription_env
 from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
+from pokepod.plugin_api import claude_lock
 
 READ_TOOLS = [
     "mcp__atlassian__getAccessibleAtlassianResources",
@@ -77,7 +78,7 @@ Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
 
 def default_runner(argv: list[str], cwd: Path, timeout: float) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False,
-                          env=subscription_env())
+                          env=claude_lock.locked_env(subscription_env()))
 
 
 def _json_from(text: str) -> Any:
@@ -102,8 +103,11 @@ def session(prompt: str, *, allowed: list[str], access: bool, workdir: Path, mod
     if not claude_bin:
         raise ProviderNotAllowed("the claude CLI is not on PATH")
     workdir.mkdir(parents=True, exist_ok=True)
-    argv = [claude_bin, "-p", prompt, "--model", model, "--output-format", "json",
-            "--allowedTools", *allowed, "--disallowedTools", *BUILTIN_OFF,
+    # the ticket text a stranger wrote is read here: nothing from the person's settings may widen what this session can do
+    flags = cli_flags(claude_bin) if runner is None else frozenset()
+    denied = [*BUILTIN_OFF, *(t for t in WRITE_TOOLS if t not in allowed), *claude_lock.DENY]
+    argv = [claude_bin, "-p", prompt, "--model", model, "--output-format", "json", *claude_lock.connector_lock(flags),
+            "--allowedTools", *allowed, "--disallowedTools", *denied,
             "--permission-mode", "default", "--no-session-persistence"]
     proc = (runner or default_runner)(argv, workdir, timeout)
     if proc.returncode != 0:
