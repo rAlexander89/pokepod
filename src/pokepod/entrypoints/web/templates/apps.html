@@ -17,6 +17,7 @@
     <label style="flex:1;min-width:200px"><b>Address</b> <span class="muted">(only if the command has no {port})</span><br><input name="url" value="{{ a.url }}" placeholder="http://127.0.0.1:3000" style="width:100%;box-sizing:border-box"></label>
     <label style="flex:1;min-width:200px"><b>Where the feature lives</b> <span class="muted">(a route; also checked)</span><br><input name="route" value="{{ a.route }}" placeholder="/calculators" style="width:100%;box-sizing:border-box"></label>
   </div>
+  <label><b>How long to wait for it to answer</b> <span class="muted">(seconds; empty: Pokepod uses {% if a.boot_seconds %}twice the {{ a.boot_seconds }}s its last start took{% else %}the command's own kind of wait and learns from the first start{% endif %})</span><br><input name="timeout" value="{{ a.timeout or '' }}" inputmode="numeric" pattern="[0-9]*" style="width:8em"></label>
   <div class="row" {% if focus %}id="sign-in"{% endif %} style="gap:10px;flex-wrap:wrap;scroll-margin-top:12px">
     <label style="flex:1;min-width:200px"><b>Sign-in email: variable name</b><br><input name="email_env" value="{{ a.email_env }}" placeholder="LINK_TEST_EMAIL" style="width:100%;box-sizing:border-box"></label>
     <label style="flex:1;min-width:200px"><b>Sign-in password: variable name</b><br><input name="password_env" value="{{ a.password_env }}" placeholder="LINK_TEST_PASSWORD" style="width:100%;box-sizing:border-box"></label>
@@ -70,14 +71,14 @@
   <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ tried.result.message }}</pre>
   {% if not tried.result.all and (tried.result.needs or tried.result.state == 'broken') %}
   <form method="post" action="/settings/apps/try-all" style="margin:0 0 6px">
-    {% for k in ['name','root','command','url','route','notes','email_env','password_env'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env','timeout'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
     <button>Try every other way first</button> <span class="muted" style="font-size:12px">A different command may render. "Cannot be tested locally" comes after every way was tried.</span>
   </form>
   {% endif %}
   {% if tried.result.all and tried.result.all.offer_untestable %}
   <form method="post" action="/settings/apps/save" style="margin:0 0 6px">
     <input type="hidden" name="replacing" value="{{ tried.replacing }}">
-    {% for k in ['name','root','command','url','route','notes','email_env','password_env'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env','timeout'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
     <input type="hidden" name="needs" value="{{ tried.result.needs }}"><input type="hidden" name="untestable" value="yes"><input type="hidden" name="reason" value="every way to start it was tried: {{ tried.result.all.summary[:200] }}">
     <button>Mark it cannot be tested locally</button> <span class="muted" style="font-size:12px">QA then skips it without a flag.</span>
   </form>

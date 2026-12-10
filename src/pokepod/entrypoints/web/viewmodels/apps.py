@@ -47,4 +47,4 @@ def entry(form) -> dict:
             "email_env": form.get("email_env", ""), "password_env": form.get("password_env", ""),
             "needs": [n for n in form.getlist("needs") if n in app_registry.NEEDS] if hasattr(form, "getlist") else [],
             "untestable": form.get("untestable") == "yes", "reason": form.get("reason", ""),
-            "profile_ok": str(form.get("profile_ok", "")).strip()}
+            "profile_ok": str(form.get("profile_ok", "")).strip(), "timeout": str(form.get("timeout", "")).strip()}

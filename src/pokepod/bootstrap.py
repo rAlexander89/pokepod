@@ -28,7 +28,7 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_candidates, app_prereqs, app_registry, app_review
+from pokepod.domain.workspace import app_boot, app_candidates, app_prereqs, app_registry, app_review
 from pokepod.adapters.env import prereqs as env_prereqs
 from pokepod.adapters.env import env_files
 from pokepod.adapters.env.scout_env import MachineEnvironment
@@ -1412,8 +1412,11 @@ class Container:
         worked stops working."""
         checked = app_registry.app(**{k: entry.get(k, "" if k not in ("needs",) else ()) for k in
                                       ("name", "root", "command", "url", "needs", "email_env", "password_env", "route",
-                                       "notes", "reason", "profile_ok")}, untestable=bool(entry.get("untestable")))
+                                       "notes", "reason", "profile_ok", "timeout")}, untestable=bool(entry.get("untestable")))
         c = self.config()
+        before = next((a for a in _apps(c) if a["name"] in (checked["name"], replacing)), None)
+        if before and before.get("command") == checked["command"]:  # the same command: what its start took is still true
+            checked["boot_seconds"] = app_boot.seconds(before.get("boot_seconds", 0))
         current = [a for a in _apps(c) if a["name"] not in (checked["name"], replacing)]
         c.agents = replace(c.agents, apps=[*current, checked], apps_skipped=False)
         self.save_config(c)
@@ -1478,10 +1481,29 @@ class Container:
         held = self._held_by_prerequisite(command, repo, profile_ok)
         if held:
             return held
-        result = prove_app_command(command, repo=repo, url=url, route=route)
+        saved = next((a for a in _apps(c) if a["command"].strip() == command.strip()), None) or {}
+        result = prove_app_command(command, repo=repo, url=url, route=route, saved=saved.get("timeout", 0),
+                                   recorded=saved.get("boot_seconds", 0))
         if result["ok"]:
             self._app_proven.add((command.strip(), url.strip()))
+            if saved:
+                self.record_boot(saved["name"], result.get("seconds", 0))
         return result
+
+    def record_boot(self, name: str, took) -> None:
+        """How long this app's start took, so the next wait follows it. The first start is kept; a slower one replaces it."""
+        try:
+            c = self.config()
+            apps = app_registry.parse(c.agents.apps)  # only apps the person saved: a guess is not written into the config
+            mine = next((a for a in apps if a["name"] == name), None)
+            if mine is None:
+                return
+            kept = app_boot.remembered(mine.get("boot_seconds", 0), took)
+            if kept and kept != app_boot.seconds(mine.get("boot_seconds", 0)):
+                c.agents = replace(c.agents, apps=[{**a, "boot_seconds": kept} if a["name"] == name else a for a in apps])
+                self.save_config(c)
+        except Exception:
+            pass  # a start that worked is not undone because its time could not be written down
 
     def save_app(self, command: str, url: str = "") -> None:
         """Save an app command that answered when tried, and only one that did."""

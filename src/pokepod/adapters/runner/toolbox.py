@@ -19,6 +19,7 @@ from pathlib import Path
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.env import app_probe, app_start, local_app
+from pokepod.domain.workspace import app_boot
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
@@ -285,6 +286,9 @@ class AppSettings:
     app_name: str = ""  # the registry app this session runs ("" for the one command a repo always had)
     email_env: str = ""  # the NAMES of the variables that hold this app's test account; the values are never stored
     password_env: str = ""
+    start_timeout: int = 0  # seconds the person saved for this app to answer; 0 is by the kind of command
+    boot_seconds: int = 0  # how long its last successful start took; the wait follows it
+    on_boot: object = None  # called with the seconds a successful start took, to be written down for the next wait
 
 
 class LocalAppSession:
@@ -404,8 +408,14 @@ class LocalAppSession:
         if not fixed:
             url = f"http://127.0.0.1:{port}"
         try:  # make go builds and starts four services, so a fixed address gets longer
-            app_start.wait_for(self._app, url, command=cmd, log_path=self._log_path, timeout=300 if fixed else 60,
-                               settle=3.0 if fixed else 0.0)
+            took = app_start.wait_for(self._app, url, command=cmd, log_path=self._log_path,
+                                      timeout=app_boot.budget(cmd, fixed=fixed, saved=s.start_timeout, recorded=s.boot_seconds),
+                                      settle=3.0 if fixed else 0.0)
+            if callable(s.on_boot):
+                try:
+                    s.on_boot(took)
+                except Exception:
+                    pass  # not being able to write the time down never fails a start that worked
         except app_start.StartFailure:
             self.stop_app()
             raise

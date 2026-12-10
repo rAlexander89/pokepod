@@ -57,3 +57,19 @@ def test_asking_again_does_not_stack_a_second_flag(board, tmp_path):
     call(g, "start_app")
     call(g, "start_app")
     assert len(open_flag(board)) == 1
+
+
+def test_an_app_that_listens_on_another_port_asks_the_person_for_the_quoted_command_not_for_a_new_app_command(board, tmp_path, monkeypatch):
+    """Issue 111: the app is up, on a port it picked itself. The flag says so and what to change, with the line quoted."""
+    from pokepod.adapters.env import app_start
+
+    def wait_for(proc, url, **kw):
+        raise app_start.says_ignored(url, {"kind": "other_port", "port": 4321, "host": "[::1]"}, kw["command"], "astro ready")
+    monkeypatch.setattr(app_start, "wait_for", wait_for)
+    g = prompting(board, browser_app.make(tmp_path / "repo"))
+    error, text = call(g, "start_app")
+    assert error and "ignored the port it was given" in text and "needs-human" in text
+    [f] = open_flag(board)
+    card = f["card"]
+    assert card["who_fixes"] == "person" and "ignored its port" in card["summary"]
+    assert "quoted command" in card["ask"] and "4321" in card["summary"]

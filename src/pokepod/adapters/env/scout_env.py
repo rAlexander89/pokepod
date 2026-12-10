@@ -41,7 +41,7 @@ class MachineEnvironment:
     def start(self, command: str, tree: str) -> dict:
         """Start the way agents do (stdin closed, not a terminal) in the scratch checkout and prove it answers; the app is
         stopped when this returns."""
-        return (self._prove or app_probe.prove)(command, repo=tree, timeout=45.0, shoot=lambda *a, **k: "")
+        return (self._prove or app_probe.prove)(command, repo=tree, shoot=lambda *a, **k: "")
 
     @contextlib.contextmanager
     def tree(self, carry: dict):
