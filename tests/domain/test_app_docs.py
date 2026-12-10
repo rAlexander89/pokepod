@@ -138,3 +138,23 @@ def test_a_docs_file_name_is_judged_by_its_words_not_by_a_letter_run():
         assert app_docs.is_run_doc(yes), yes
     for no in ("app-run-catalog.md", "architecture.md", "TODO.md", "plan.md", "outbox.md", "threat-model-run-command.md"):
         assert not app_docs.is_run_doc(no), no
+
+
+def test_a_sentence_that_only_mentions_migrations_or_a_seed_is_not_a_step():
+    texts = [("README.md", "Migrations: can never leave it half-migrated.\nThe random seed is fixed for tests.\n"
+                           "Migrations must be reversible.\n")]
+    assert app_docs.scan(texts)["steps"] == []
+
+
+def test_a_sentence_that_tells_you_to_seed_or_migrate_is_a_step():
+    texts = [("README.md", "Seed the database first with `pnpm run db:seed`.\nRun the migrations before you start.\n"
+                           "Then `pnpm db:migrate` applies them.\n")]
+    kinds = sorted(s["kind"] for s in app_docs.scan(texts)["steps"])
+    assert kinds == ["migrate", "migrate", "seed"]
+
+
+def test_the_word_container_alone_is_not_docker_but_a_named_container_or_docker_is():
+    assert app_docs.scan([("README.md", "A command asks the container for use cases.\n")])["docker"] is None
+    assert app_docs.scan([("README.md", "`pnpm run dev` uses a local Postgres container.\n")])["docker"]
+    assert app_docs.scan([("README.md", "Start Docker before you run the tests.\n")])["docker"]
+    assert app_docs.scan([("README.md", "The containers must be running first.\n")])["docker"]
