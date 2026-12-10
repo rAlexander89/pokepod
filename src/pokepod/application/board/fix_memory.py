@@ -98,6 +98,8 @@ class FixMemory:
         changed = 0
         now = self._now()
         for r in self._store.open_for_scoring(now - 14 * 86400):
+            if r["ticket"].startswith("resolve:"):  # a fix Pokepod ran for a check: its verdict is the re-check, never a ticket's history
+                continue
             try:
                 seen = rules.facts(self._history(r["ticket"]), stage=r["stage"], fingerprint_=r["fingerprint"], at=r["at"],
                                    runs_started=self._runs(r["ticket"]))
@@ -117,6 +119,22 @@ class FixMemory:
             return False
         self._store.set_verdict(record_id, "did_not_work", f"an agent tried it on {key} and it did not work", self._now())
         return True
+
+    # --- fixes Pokepod ran for a failed setup step or check (the resolution flow) ----------------------------------------
+
+    def resolutions(self, check: str, text: str) -> list[dict]:
+        """Earlier fixes for this check and failure words: what was run, and whether the re-check passed. Empty with memory off."""
+        if not self.on:
+            return []
+        want = rules.fingerprint("stuck", "resolver", f"{check}: {text}")
+        return [r for r in self._store.rows() if r["ticket"].startswith("resolve:") and r["fingerprint"] == want]
+
+    def record_resolution(self, record: dict) -> int:
+        """Keep a fix Pokepod ran on the person's press, scored by the re-check straight away. With memory off nothing is kept."""
+        if not self.on:
+            return 0
+        vector, name = self._vector(rules.search_text(record["summary"], "", ""))
+        return self._store.add(record, vector, name)
 
     # --- finding -----------------------------------------------------------------------------------------------
 

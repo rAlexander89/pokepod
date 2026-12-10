@@ -82,5 +82,11 @@
     "name": "Environment scout",
     "role": "env_scout",
     "file": "env_scout.md"
+  },
+  {
+    "agent_id": "resolver",
+    "name": "Resolver",
+    "role": "resolver",
+    "file": "resolver.md"
   }
 ]

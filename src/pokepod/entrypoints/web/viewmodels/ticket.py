@@ -209,6 +209,20 @@ def _with_seen_before(container, card: dict | None) -> dict | None:
     return {**card, "seen": seen}
 
 
+def _with_resolution(container, key: str, card: dict | None, note: dict | None = None) -> dict | None:
+    """When the flag is about something Pokepod can investigate (an app that will not start, an account, a command that is off),
+    the card gets the same diagnosis and fix every failed step gets. A question an agent asks of the person gets none."""
+    if not card:
+        return card
+    from pokepod.entrypoints.web.viewmodels import resolution
+    try:
+        failure = container.flag_failure(card)
+        shown = resolution.cards(container, [failure], f"/sprints/ticket/{key}", note) if failure else []
+    except Exception:
+        shown = []
+    return {**card, "resolution": shown[0] if shown else None}
+
+
 def _report_link(summary: str, detail: str) -> str:
     """The Report a problem page with this problem filled in. The ticket's key is not in it, and the text was hidden
     of tokens already; the person reads and edits it there before anything goes to GitHub."""
@@ -377,7 +391,7 @@ class TicketViewModel(ViewModel):
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise),
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
-                card=_with_seen_before(container, _with_app_choices(container, key, card)) if t["flag_list"] else None,
+                card=_with_resolution(container, key, _with_seen_before(container, _with_app_choices(container, key, card))) if t["flag_list"] else None,
                 also_asked=[flag_card.question(f) for f in s.tickets.open_questions(key)[:-1] if f["actor"] != "user"],
                 needs_sig=needs_signature(t["flag_list"], s.tickets.open_questions(key)),
                 sprint=sprint, button=dispatch_button(status.get("proposal")), rerun=(rerun := rerun_control(container, key)),

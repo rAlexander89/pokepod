@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% from "_resolve.html" import resolve_all %}
+{% block title %}Health{% endblock %}
+{% block content %}
+<div class="panel" style="margin:0 0 14px">
+  <h2 style="margin:0 0 6px">Health</h2>
+  <p class="muted" style="margin:0">What <code>pokepod doctor</code> checks, with a fix for each thing that fails. Nothing runs until you press Run this fix.</p>
+</div>
+<div class="panel">
+  <ul class="list" style="margin:0">
+  {% for line in lines %}<li style="display:block;padding:4px 0;border:0">{{ chip(line.status, state={'ok': 'good', 'note': 'neutral', 'FAILED': 'bad'}.get(line.status, 'neutral'), compact=true) }} {{ line.text }}</li>{% endfor %}
+  </ul>
+  {% if not failures %}<p style="margin:10px 0 0"><b>Everything passes.</b></p>{% endif %}
+</div>
+{% if failures %}<div id="resolutions" aria-label="What to do about it">{{ resolve_all(failures) }}</div>{% endif %}
+{% endblock %}

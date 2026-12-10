@@ -1,0 +1,62 @@
+{% from "_macros.html" import chip %}
+{# One failure and what to do about it: what Pokepod found and how sure it is, the one fix it proposes with its exact command,
+   and the person's other choices. Nothing here runs until a button is pressed. `r` is a card from viewmodels/resolution.py. #}
+{% macro resolve(r) %}
+<div class="resolve" id="resolve-{{ r.id }}" data-failure="{{ r.check }}" data-resolution="{{ r.action.kind }}" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0;display:grid;gap:8px;min-width:0">
+  <div><b>{{ r.summary }}</b> {{ chip(r.confidence, state=r.tone, compact=true, title=r.says) }}</div>
+  <div class="muted" style="font-size:13px">{{ r.cause }} {{ r.why }}</div>
+  {% if r.evidence %}<details><summary class="muted" style="font-size:12px">What Pokepod looked at</summary><ul style="margin:4px 0;padding-left:18px">{% for e in r.evidence %}<li><code>{{ e }}</code></li>{% endfor %}</ul></details>{% endif %}
+  {% if r.known %}<div>{{ chip(r.known, state='good', compact=true) }}</div>{% endif %}
+  {% if r.tried %}<div style="font-size:13px"><b>Already tried:</b>
+    <ul style="margin:4px 0;padding-left:18px">{% for t in r.tried %}<li>{{ t.label }}{% if t.command %} <code>{{ t.command }}</code>{% endif %}: {{ t.outcome }}{% if t.output %} <details style="display:inline"><summary class="muted" style="font-size:12px">output</summary><pre style="white-space:pre-wrap;max-height:160px;overflow:auto;margin:0;font-size:12px">{{ t.output }}</pre></details>{% endif %}</li>{% endfor %}</ul></div>{% endif %}
+  {% if r.message %}<p role="status" style="margin:0"><b>{{ r.message }}</b></p>{% endif %}
+  {% if r.output %}<pre style="white-space:pre-wrap;max-height:200px;overflow:auto;margin:0;font-size:12px">{{ r.output }}</pre>{% endif %}
+
+  {% set a = r.action %}
+  {% if r.status == 'skipped' %}
+    <p class="muted" style="margin:0">Left for now. It stays on the list until it is done.</p>
+  {% endif %}
+  <div>
+    <b>{{ a.label }}</b>
+    {% if a.runnable %}
+      <div style="margin:4px 0"><code>{{ a.command }}</code></div>
+      <div class="muted" style="font-size:12px">{{ a.touches }}</div>
+      {% if a.starts and a.steps %}<ol style="margin:4px 0;padding-left:18px;font-size:13px">{% for s in a.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
+    {% else %}
+      {% if a.who %}<div class="muted" style="font-size:12px">{{ a.who }}</div>{% endif %}
+      <ol style="margin:4px 0;padding-left:18px;font-size:13px">{% for s in a.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+      {% if a.operator %}<label style="font-size:12px" class="muted">Message to send</label>
+        <textarea readonly rows="3" style="width:100%;box-sizing:border-box" aria-label="Request to copy" id="req-{{ r.id }}">{{ a.request }}</textarea>
+        <button type="button" data-copy="req-{{ r.id }}" onclick="var t=document.getElementById('req-{{ r.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Copied'">Copy request</button>{% endif %}
+      {% if a.link %}<div><a href="{{ a.link }}">{{ a.link }}</a></div>{% endif %}
+    {% endif %}
+  </div>
+
+  <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+    {% if a.runnable %}
+    <form method="post" action="/resolve/run" class="row" style="margin:0;gap:8px;flex-wrap:wrap;align-items:center">
+      {{ resolve_hidden(r) }}
+      {% if a.risk %}<label style="font-size:13px"><input type="checkbox" name="confirmed" value="yes" required> {{ a.risk }}</label>{% endif %}
+      <button class="primary">{{ 'Start it' if a.starts else 'Run this fix' }}</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/resolve/check" style="margin:0">{{ resolve_hidden(r) }}<button>Check again</button></form>
+    <details style="display:inline"><summary class="btn" style="display:inline-block;cursor:pointer">Show me the command</summary>
+      <div style="margin-top:6px;font-size:13px">{% if a.command %}<code>{{ a.command }}</code>{% else %}<span class="muted">There is no command: the steps above are the whole fix.</span>{% endif %}
+        <div class="muted" style="font-size:12px">Run it yourself in a terminal if you prefer. Nothing runs from this page.</div></div></details>
+    <form method="post" action="/resolve/skip" style="margin:0">{{ resolve_hidden(r) }}<button>Skip for now</button></form>
+  </div>
+  <form method="post" action="/resolve/suggest" style="margin:0;display:grid;gap:6px">
+    {{ resolve_hidden(r) }}
+    <label for="suggest-{{ r.id }}" style="font-size:13px"><b>Suggest a different way</b> <span class="muted">Say what to try instead; Pokepod looks again with that.</span></label>
+    <textarea id="suggest-{{ r.id }}" name="suggestion" rows="2" maxlength="600" placeholder="For example: I use a different login, or the app starts from another folder" style="width:100%;box-sizing:border-box">{{ r.suggestion }}</textarea>
+    <div><button>Look again</button></div>
+  </form>
+</div>
+{% endmacro %}
+
+{% macro resolve_hidden(r) -%}
+<input type="hidden" name="check" value="{{ r.check }}"><input type="hidden" name="kind" value="{{ r.kind }}"><input type="hidden" name="subject" value="{{ r.subject }}"><input type="hidden" name="text" value="{{ r.text }}"><input type="hidden" name="back" value="{{ r.back }}">
+{%- endmacro %}
+
+{% macro resolve_all(cards) %}{% for r in cards %}{{ resolve(r) }}{% endfor %}{% endmacro %}

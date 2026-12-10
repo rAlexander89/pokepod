@@ -1,102 +1,102 @@
 {
  "index agent_run_key": {
-  "table": "agent_run",
   "columns": [
    "key",
    "stage"
-  ]
+  ],
+  "table": "agent_run"
  },
  "index eval_result_variant": {
-  "table": "eval_result",
   "columns": [
    "variant",
    "case_id"
-  ]
+  ],
+  "table": "eval_result"
  },
  "index fix_memory_fingerprint": {
-  "table": "fix_memory",
   "columns": [
    "fingerprint",
    "fix_key"
-  ]
+  ],
+  "table": "fix_memory"
  },
  "index fix_memory_ticket": {
-  "table": "fix_memory",
   "columns": [
    "ticket",
    "verdict"
-  ]
+  ],
+  "table": "fix_memory"
  },
  "index lifecycle_issue": {
-  "table": "lifecycle",
   "columns": [
    "issue_key",
    "to_status"
-  ]
+  ],
+  "table": "lifecycle"
  },
  "index llm_calls_agent": {
-  "table": "llm_calls",
   "columns": [
    "agent"
-  ]
+  ],
+  "table": "llm_calls"
  },
  "index outbox_status": {
-  "table": "outbox",
   "columns": [
    "status"
-  ]
+  ],
+  "table": "outbox"
  },
  "index outbox_ticket": {
-  "table": "outbox",
   "columns": [
    "ticket_key",
    "status"
-  ]
+  ],
+  "table": "outbox"
  },
  "index sprint_state": {
-  "table": "sprint",
   "columns": [
    "state"
-  ]
+  ],
+  "table": "sprint"
  },
  "index ticket_comment_key": {
-  "table": "ticket_comment",
   "columns": [
    "ticket_key",
    "created_at"
-  ]
+  ],
+  "table": "ticket_comment"
  },
  "index ticket_event_key": {
-  "table": "ticket_event",
   "columns": [
    "ticket_key",
    "at"
-  ]
+  ],
+  "table": "ticket_event"
  },
  "index ticket_project": {
-  "table": "ticket",
   "columns": [
    "project_key"
-  ]
+  ],
+  "table": "ticket"
  },
  "index ticket_sprint_id": {
-  "table": "ticket",
   "columns": [
    "sprint_id"
-  ]
+  ],
+  "table": "ticket"
  },
  "index ticket_stage": {
-  "table": "ticket",
   "columns": [
    "stage"
-  ]
+  ],
+  "table": "ticket"
  },
  "index token_prediction_open": {
-  "table": "token_prediction",
   "columns": [
    "outcome",
    "ticket_key"
-  ]
+  ],
+  "table": "token_prediction"
  },
  "table agent_run": {
   "columns": [
@@ -327,6 +327,22 @@
   "foreign_keys": [
    "(0, 0, 'project', 'project_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
   ]
+ },
+ "table resolutions": {
+  "columns": [
+   "(0, 'id', 'TEXT', 0, None, 1)",
+   "(1, 'check_id', 'TEXT', 1, None, 0)",
+   "(10, 'updated', 'INTEGER', 1, '0', 0)",
+   "(2, 'kind', 'TEXT', 1, None, 0)",
+   "(3, 'subject', 'TEXT', 1, \"''\", 0)",
+   "(4, 'failure', 'TEXT', 1, \"''\", 0)",
+   "(5, 'status', 'TEXT', 1, \"'open'\", 0)",
+   "(6, 'tried', 'TEXT', 1, \"'[]'\", 0)",
+   "(7, 'suggestion', 'TEXT', 1, \"''\", 0)",
+   "(8, 'current', 'TEXT', 1, \"''\", 0)",
+   "(9, 'waits', 'INTEGER', 1, '0', 0)"
+  ],
+  "foreign_keys": []
  },
  "table runs": {
   "columns": [

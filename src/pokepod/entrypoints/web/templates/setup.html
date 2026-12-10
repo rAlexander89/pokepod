@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip %}
 {% from "_app_run.html" import run_facts %}
+{% from "_resolve.html" import resolve_all %}
 {% block title %}Set up Pokepod{% endblock %}
 {% set tone = {'done': 'good', 'needs attention': 'bad', 'skipped': 'neutral', 'not started': 'neutral'} %}
 {% set short = {'done': 'done', 'needs attention': 'check', 'skipped': 'skipped', 'not started': 'to do'} %}
@@ -24,6 +25,7 @@
     <h2 id="step-title" style="margin:4px 0 6px">{{ step.title }}</h2>
     <p style="margin:0 0 12px">{{ step.why }}</p>
     {% if step.reason %}<p class="error" role="alert" style="margin:0 0 12px">Needs attention: {{ step.reason }}</p>{% endif %}
+    {% if resolutions %}<div id="resolutions" aria-label="What to do about it">{{ resolve_all(resolutions) }}</div>{% endif %}
 
     {% if confirm %}
     <div class="callout" role="alertdialog" aria-label="Confirm the change" style="margin:0 0 14px">
@@ -95,9 +97,9 @@
       {% if data.found and not data.test_cmd %}<form method="post" action="/setup/commands/confirm" style="margin-top:10px"><button>Use <code>{{ data.found }}</code>, found in my repo</button></form>{% endif %}
     {% elif step.id == 'apps' %}
       {% if data.apps %}<p>Saved apps: {% for a in data.apps %}<b>{{ a.name }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-      {% for a in data.apps %}{% if a.run or a.checks or a.broken %}<div><b>{{ a.name }}</b> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks) }}</div>{% endif %}{% endfor %}
+      {% for a in data.apps %}{% if a.run or a.checks or a.broken %}<div><b>{{ a.name }}</b> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks, '/setup/apps') }}</div>{% endif %}{% endfor %}
       {% elif data.app_cmd %}<p>App command: <code>{{ data.app_cmd }}</code></p>{% endif %}
-      {% for a in data.found_apps %}<div style="margin:6px 0"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks) }}</div>{% endfor %}
+      {% for a in data.found_apps %}<div style="margin:6px 0"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks, '/setup/apps') }}</div>{% endfor %}
       {% if data.review %}<p class="error">The repo's own instructions name a different command than a saved one for {{ data.review|map(attribute='app')|join(', ') }}. <a href="/settings/apps#review">Review</a></p>{% endif %}
       {% if data.needs_setup %}<p class="error">This repo holds several apps and none is set up, so QA could open the wrong one.</p>{% endif %}
       {% if data.scout %}<div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><b>The environment scout</b> <span class="muted" style="font-size:12px">tries each app in a scratch checkout and writes down how it is run</span>
@@ -141,6 +143,7 @@
     {% elif step.id == 'summary' %}
       <table style="width:100%;border-collapse:collapse"><tbody>{% for r in data.rows %}
         <tr><td style="padding:4px 8px 4px 0"><a href="/setup/{{ r.id }}">{{ r.title }}</a></td><td>{{ chip(r.state, state=tone[r.state], compact=true) }}</td><td class="muted">{{ r.reason or r.costs }}</td></tr>{% endfor %}</tbody></table>
+      {% if coverage %}<p class="muted" id="resolve-coverage" style="margin:10px 0 0">{{ coverage }}</p>{% endif %}
       <form method="post" action="/setup/finish" style="margin-top:14px"><button class="primary">Finish</button> <span class="muted" style="font-size:12px">You can run setup again from Settings at any time.</span></form>
     {% endif %}
 

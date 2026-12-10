@@ -43,10 +43,12 @@ class SetupViewModel(ViewModel):
     prev: str = ""
     next: str = ""
     finished: bool = False
+    resolutions: list = field(default_factory=list)  # a fix to offer for each failure on this step
+    coverage: str = ""
 
     @classmethod
-    def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, result=None, confirm=None
-             ) -> "SetupViewModel":
+    def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, result=None, confirm=None,
+             note: dict | None = None) -> "SetupViewModel":
         snap = container.setup_service().snapshot()
         sts = snap["statuses"]
         current = step_id if step_id in steps.IDS else snap["resume"]
@@ -59,7 +61,18 @@ class SetupViewModel(ViewModel):
         return cls(step=step, steps=rows, done=snap["done"], total=snap["total"], new=snap["new"], message=message,
                    failed=failed, result=result, confirm=confirm, data=_data(container, current, sts),
                    prev=_prev(current) if current != ORDER[0] else "", next=_next(current) if current != ORDER[-1] else "",
-                   finished=snap["finished"])
+                   finished=snap["finished"],
+                   resolutions=_resolutions(container, current, result, note), coverage=container.resolution_coverage() if current == "summary" else "")
+
+
+def _resolutions(container, step_id: str, result, note) -> list:
+    """What to do about each failure on this step, whether it was just found by Test it or was already open when the page loaded."""
+    from pokepod.entrypoints.web.viewmodels import resolution
+    try:
+        found = container.step_failures(step_id, result)
+    except Exception:
+        return []
+    return resolution.cards(container, found, f"/setup/{step_id}", note)
 
 
 def _claude(container) -> dict:

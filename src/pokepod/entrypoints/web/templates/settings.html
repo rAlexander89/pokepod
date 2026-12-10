@@ -86,6 +86,7 @@
   {% if apps_unset_list %}<div class="callout" id="apps-checklist" role="status" style="margin:10px 0 0"><b>Apps: not set up ({{ apps_unset_list|length }} found)</b>
     <span class="muted">{{ apps_unset_list|map(attribute='name')|join(', ') }}. QA does not open any of them until you set up at least one: a guess can be the wrong app.</span>
     <a href="/settings/apps#set-up">Set up your apps</a></div>{% endif %}
+  <p style="margin:8px 0 0"><a href="/settings/health">Health</a> <span class="muted">what <code>pokepod doctor</code> checks, and a fix for each thing that fails.</span></p>
   <p style="margin:8px 0 0"><a href="/settings/apps">Apps</a> <span class="muted">for a repo with several apps: QA opens the one a ticket changes.</span></p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>

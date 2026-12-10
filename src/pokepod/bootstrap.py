@@ -69,7 +69,9 @@ from pokepod.adapters.memory import embedders as memory_embedders
 from pokepod.adapters.config import changes as config_changes
 from pokepod.application.board.fix_memory import FixMemory
 from pokepod.application.workspace.setup import CheckResult, SetupService
+from pokepod.application.workspace.resolution import ResolutionService
 from pokepod.domain.workspace import setup_steps
+from pokepod.domain.workspace import resolution as resolution_rules, resolvers as resolution_registry
 from pokepod.adapters.persistence.sqlite.predictions import SqlitePredictions
 from pokepod.adapters.workspace.scratch import ScratchTrees, run_tests as run_scratch_tests
 from pokepod.application.execution import eval_share
@@ -104,6 +106,7 @@ from pokepod.adapters.tracker import integrations, jira_session
 from pokepod.adapters.system import claude_cli
 from pokepod.adapters.system.entry import running_entry
 from pokepod.adapters.system.preflight import MacMachineChecks
+from pokepod.adapters.system.resolve_runner import FixRunner, ReadOnlyProbe
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
 from pokepod.adapters.system.telemetry import deactivate, fetch_token, post_json, register
@@ -182,6 +185,10 @@ class Overrides:
     telemetry_token: Callable | None = None  # asks the server for a token: (endpoint, instance) -> token
     telemetry_register: Callable | None = None  # asks the server for this copy's id: (endpoint) -> id
     telemetry_deactivate: Callable | None = None  # tells the server an id is ended: (endpoint, id)
+    resolve_probe: Callable | None = None  # a read-only probe for the resolution flow: (argv) -> {code, out}
+    resolve_runner: object | None = None  # runs an approved fix: .run(argv) / .start(argv) -> {code, out}
+    resolve_checks: dict | None = None  # {check id: () -> [Failure]}: what a check finds now, in place of the real one
+    resolve_investigator: object | None = None  # the investigator that reads more than the rules can
 
 
 class NullLog:
@@ -797,6 +804,56 @@ def _limits(c) -> Limits:
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
+class _ResolutionsOnDisk:
+    """What was tried for each failure, in the database, one short connection for each call: the pages and the terminal share it."""
+
+    def __init__(self, db_path: Path):
+        self._path = Path(db_path)
+
+    def _do(self, call):
+        from pokepod.adapters.persistence.sqlite.resolutions import SqliteResolutions
+        conn = sqlite3.connect(str(self._path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            return call(SqliteResolutions(conn))
+        finally:
+            conn.close()
+
+    def get(self, rid: str):
+        return self._do(lambda s: s.get(rid))
+
+    def put(self, row: dict) -> None:
+        self._do(lambda s: s.put(row))
+
+    def rows(self) -> list[dict]:
+        return self._do(lambda s: s.rows())
+
+
+class _ResolveMemory:
+    """The fix memory, for the fixes Pokepod ran on a person's press: kept on this machine, and nothing at all with memory off."""
+
+    def __init__(self, container: "Container"):
+        self._c = container
+
+    def _do(self, call):
+        from pokepod.adapters.persistence.sqlite.fix_memory import SqliteFixMemory
+        cfg = self._c.config()
+        conn = sqlite3.connect(str(self._c.db_path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            memory = FixMemory(store=SqliteFixMemory(conn), embedder=memory_embedders.build(cfg.memory.embedder, cfg.memory.remote_endpoint),
+                               clock=self._c.clock, config=cfg.memory, history=lambda key: [], runs=lambda key: [])
+            return call(memory)
+        finally:
+            conn.close()
+
+    def resolutions(self, check: str, text: str) -> list[dict]:
+        return self._do(lambda m: m.resolutions(check, text))
+
+    def record_resolution(self, record: dict) -> int:
+        return self._do(lambda m: m.record_resolution(record))
+
+
 class _NotesOnDisk:
     """The scout's notes over the fix memory's database, one short connection for each call: the scout runs on threads."""
 
@@ -869,6 +926,7 @@ class Container:
         self._checks_seen: dict[tuple, tuple[float, list]] = {}
         self._scout_desk: ScoutDesk | None = None
         self._scout_run: Scout | None = None
+        self._resolution: ResolutionService | None = None
         self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
         self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
@@ -1059,6 +1117,10 @@ class Container:
             return seen[1]
         rows = app_prereqs.evaluate(cand["prereqs"], self.prereq_probe(repo, app_candidates.root_of(cand)), cand["command"],
                                     confirmed)
+        for r in rows:  # a row that is not met says which failure of the registry it is, so a page can offer its fix
+            f = resolution_registry.from_prereq_row(cand.get("name", ""), r)
+            if f:
+                r["failure"] = {"check": f.check, "kind": f.kind, "text": f.text, "subject": f.subject}
         self._checks_seen[key] = (now, rows)
         return rows
 
@@ -1796,6 +1858,295 @@ class Container:
         if not typed or typed == find_tests.OFF or not c.repos:
             return None
         return prove_app_command(typed, repo=c.repos[0].path, url=c.agents.app_url, shoot=lambda *_: "")
+
+    # --- failed steps and checks: investigate, diagnose, propose, run on a press (issue 129) ---------------------
+
+    def resolution(self) -> ResolutionService:
+        """The one place a failure is investigated and a fix is run, for the wizard, the Apps page, a flag card and `doctor --fix`."""
+        if self._resolution is None:
+            ov = self.overrides
+            self._resolution = ResolutionService(
+                store=_ResolutionsOnDisk(self.db_path), probe=ov.resolve_probe or ReadOnlyProbe(cwd=self._scout_repo, timeout=8.0),
+                runner=ov.resolve_runner or FixRunner(cwd=self._scout_repo), recheck=self.recheck_failure, clock=self.clock,
+                memory=_ResolveMemory(self), investigator=ov.resolve_investigator or self._investigator(),
+                extra_facts=self._resolution_facts, apply_setting=self._apply_fix_setting)
+        return self._resolution
+
+    def _investigator(self):
+        """The resolver agent, for when the rules have no fix left or the person suggests another way. Read-only tools only. It
+        starts a model run, so it is built only when agents may run and the setting is on."""
+        from pokepod.application.workspace.resolver_agent import ResolverAgent, ROLE as RESOLVER_ROLE
+
+        def role_prompt(role: str) -> str:
+            with self.session() as s:
+                return s.prompt_library().role_prompt(role)
+
+        def tools() -> tuple[str, ...]:
+            with self.session() as s:
+                return tuple(s.prompt_library().tool_grants(RESOLVER_ROLE) or ())
+
+        def scratch():
+            import contextlib
+            import tempfile
+
+            @contextlib.contextmanager
+            def folder():
+                with tempfile.TemporaryDirectory(prefix="pokepod-resolve-") as d:
+                    yield d
+            return folder()
+
+        def read(path) -> str:
+            try:
+                return Path(path).read_text()
+            except OSError:
+                return ""
+
+        c = self.config()
+        return ResolverAgent(
+            runner=self.overrides.agent_runner or self.agent_runner(GATEWAY_COMMAND, self.claude_bin()), role_prompt=role_prompt,
+            scratch=scratch, runs_dir=Path(os.path.expanduser(c.agents.runs_dir)), db_path=str(self.db_path), clock=self.clock,
+            usage=self.usage_log(), model=lambda: self.config().agents.scout_model or self.config().agents.model,
+            access=lambda: bool(self.config().model.claude_code_access), tools=tools,
+            on=lambda: bool(self.config().agents.resolver_agent), read_file=read)
+
+    def resolve_facts(self, failure: dict) -> dict:
+        """For the resolver agent: what is known about a failure, read-only."""
+        return self.resolution().briefing(resolution_rules.Failure(
+            str(failure.get("check", "")), str(failure.get("kind", "")), str(failure.get("text", "")), str(failure.get("subject", ""))))
+
+    def resolve_probe_run(self, argv: tuple[str, ...]) -> dict:
+        """For the resolver agent: one read-only command from the allow-list; anything else is refused before a process starts."""
+        probe = self.overrides.resolve_probe or ReadOnlyProbe(cwd=self._scout_repo, timeout=8.0)
+        return probe(tuple(argv))
+
+    def _resolution_facts(self, failure) -> dict:
+        facts: dict = {}
+        if failure.check == "claude_code_access":  # a person who cannot write the config cannot turn it on: the operator must
+            facts["locked"] = bool(os.environ.get("POKEPOD_OPERATOR_LOCKED")) or not os.access(self.config_path, os.W_OK)
+        if failure.check == "commands":
+            facts["found_test"] = _found_test_command(self.config()) or ""
+        if failure.check == "summary":
+            left = setup_steps.remaining(self.setup_service().statuses())
+            facts["first_open"] = left[0].step.id if left else ""
+        return facts
+
+    def _apply_fix_setting(self, pairs) -> None:
+        """The few saved settings a fix may change, each through the method Settings uses. Anything else is refused."""
+        for key, value in pairs:
+            c = self.config()
+            if key == "agents.app_cmd":
+                self.set_project_commands(app_cmd=value)
+            elif key == "agents.test_cmd":
+                self.set_project_commands(test_cmd=value)
+            elif key == "agents.max_concurrent_runs":
+                self.set_concurrency(int(value), c.agents.max_concurrent)
+            elif key == "telemetry.consent":
+                self.set_telemetry_consent(value == "yes")
+            else:
+                raise ValueError(f"no fix may change {key}")
+
+    # where failures come from: what each check finds now, as failures of the registry
+
+    def _machine_checks_now(self) -> list:
+        c = self.config()
+        return self.machine_checks.run_checks(claude_code_access=c.model.claude_code_access,
+                                              access_disallowed=self.claude_access().disallowed(c))
+
+    def machine_failures(self) -> list:
+        checks = self._machine_checks_now()
+        return [f for ch in checks if (f := resolution_registry.from_doctor_check(ch.name, ch.status, getattr(ch, "detail", "")))]
+
+    def config_failures(self, step_id: str) -> list:
+        """The failures the saved settings alone show, with nothing started and nothing slow: they can be read on every page."""
+        c = self.config()
+        F = resolution_rules.Failure
+        if step_id == "commands":
+            out = []
+            for name, cmd in (("test", c.agents.test_cmd), ("install", c.agents.install_cmd)):
+                word = (cmd or "").split()[:1]
+                if word and cmd.strip() not in setup_steps.UNSET_TEST_COMMANDS and not shutil.which(word[0]):
+                    out.append(F("commands", "command_missing", f"The {name} command starts with `{word[0]}`, which is not on this machine."))
+            return out
+        if step_id == "agent_commands":
+            bad = []
+            for role, entries in c.agents.commands.items():
+                for e in entries:
+                    try:
+                        command_policy.parse_pattern(e["pattern"])
+                    except (ValueError, KeyError) as e2:
+                        bad.append(f"{role}: {e2}")
+            return [F("agent_commands", "invalid_pattern", "; ".join(bad))] if bad else []
+        if step_id == "automation":
+            n = c.agents.max_concurrent_runs
+            return [F("automation", "bad_concurrency", f"{n} runs at once is not usable: use a whole number from 1 to 32.")] if not 1 <= n <= 32 else []
+        if step_id == "integrations":
+            lost = [n for n in c.enabled_plugins() if n not in self.plugins.manifests]
+            return [F("integrations", "plugin_failed", f"{', '.join(lost)} is turned on but did not load.")] if lost else []
+        if step_id == "summary":
+            left = setup_steps.remaining(self.setup_service().statuses())
+            return [F("summary", "steps_left", f"{len(left)} step{'s' if len(left) != 1 else ''} not finished: " +
+                      ", ".join(x.step.title for x in left))] if left and c.setup.finished else []
+        return []
+
+    def step_failures(self, step_id: str, result: dict | None = None) -> list:
+        """What is wrong with a setup step, to show beside it: from the check just run, else from what the last check noted, plus
+        what the saved settings show. Reads only, so any page may call it."""
+        F, reg = resolution_rules.Failure, resolution_registry
+        out: list = []
+        c = self.config()
+        if result is not None and not result.get("ok", True):
+            if step_id == "machine":
+                out = [f for st, name, detail in result.get("lines", []) if (f := reg.from_doctor_check(name, st, detail))]
+            else:
+                out = [reg.from_step_message(step_id, result.get("message", ""))]
+        elif (note := c.setup.broken.get(step_id, "")):
+            if step_id == "machine":
+                names = "|".join(re.escape(n) for n in resolution_registry.DOCTOR_NAMES)  # a detail may hold "; " itself
+                for part in re.split(rf"; (?=(?:{names}): )", note):
+                    name, _, detail = part.partition(": ")
+                    f = reg.from_doctor_check(name, "fail", detail)
+                    if f:
+                        out.append(f)
+            else:
+                out = [reg.from_step_message(step_id, note)]
+        out += self.config_failures(step_id)
+        if step_id == "apps" and c.repos and self.apps_unset():
+            out.append(F("apps_unset", "none_saved", "This repo holds several apps and none is set up."))
+        seen, unique = set(), []
+        for f in out:
+            if f.id not in seen:
+                seen.add(f.id)
+                unique.append(f)
+        return unique
+
+    def prereq_failures(self) -> list:
+        out = []
+        for entry in self.app_prereq_report():
+            for row in entry["rows"]:
+                f = resolution_registry.from_prereq_row(entry["app"], row)
+                if f:
+                    out.append(f)
+        return out
+
+    def flag_failure(self, card: dict):
+        """The failure a Needs-you flag is about, when Pokepod raised it for a cause of its own (an app that will not start, an
+        account, a command that is off). A decision an agent asks of the person is not a failure and has no resolution."""
+        from pokepod.domain.board import flag_cause
+        from pokepod.domain.execution.app_failure import SUMMARIES
+        F, reg = resolution_rules.Failure, resolution_registry
+        text = " ".join(str(card.get(k, "")) for k in ("summary", "detail"))
+        app = card.get("app", "")
+        if card.get("action") == "set_apps":
+            return F("apps_unset", "none_saved", card.get("summary", ""))
+        if card.get("action") == "set_app_login":
+            return F("app_signin", "account_missing", card.get("summary", ""), app)
+        if card.get("action") == "choose_app":
+            return F("app_selection", "choose", card.get("summary", ""), app)
+        if card.get("action") == "set_app":
+            state = next((k for k, v in SUMMARIES.items() if v in text), "")
+            return reg.from_start_text(text, app, state)
+        found = flag_cause.causes(card)
+        if flag_cause.COMMANDS in found:
+            return F("agent_commands", "commands_off", card.get("summary", ""))
+        if flag_cause.PREREQS in found:
+            return reg.from_start_text(text, app, "broken")
+        return None
+
+    def recheck_failure(self, failure) -> list:
+        """Run the check behind this failure again, and say what it finds now. Never changes anything."""
+        ov = self.overrides.resolve_checks or {}
+        if failure.check in ov:
+            return list(ov[failure.check]())
+        F, reg, c = resolution_rules.Failure, resolution_registry, failure.check
+        if c in reg.DOCTOR_IDS or c == "machine":
+            return [f for f in self.machine_failures() if c == "machine" or f.check == c]
+        if c in ("jira", "repos"):
+            r = self.setup_service().check(c)
+            return [] if r is None or r.ok else [reg.from_step_message(c, r.message)]
+        if c in ("app_start", "apps", "app_start_failure", "start_error", "app_signin"):
+            app = self.check_saved_app()
+            return [] if app is None or app["ok"] else [F(failure.check, failure.kind, app["message"], failure.subject)]
+        if c in ("apps_unset", "app_selection"):
+            return [F(c, failure.kind, "This repo holds several apps and none is set up.", failure.subject)] if self.apps_unset() else []
+        if c == "apps_leftover":
+            return [F(c, "running", "An app a killed run left is still running.")] if self.runtime_view()["leftovers"] else []
+        if c == "agent_environment":
+            dropped = [r["name"] for r in self.env_diagnostic() if r["state"] == "dropped"]
+            return [F(c, "dropped", f"{', '.join(dropped)} do not reach the gateway.")] if dropped else []
+        if c == "scout":
+            bad = [r for r in self.scout_view() if r["note"] and (r["stale"] or r["note"]["outcome"] != "runs")]
+            return [F(c, "stale" if r["stale"] else "failed", r["summary"], r["name"]) for r in bad]
+        if c in reg.PREREQ_IDS:
+            return [f for f in self.prereq_failures() if f.check == c and f.subject == failure.subject]
+        return self.config_failures(c)
+
+    def doctor_report(self) -> dict:
+        """Everything `pokepod doctor` checks, once: the lines to print in order, how many failed beyond the machine checks, and
+        each failure as the registry knows it. The terminal and the Health page both read this."""
+        checks = self._machine_checks_now()
+        F, reg = resolution_rules.Failure, resolution_registry
+        failures = [f for ch in checks if (f := reg.from_doctor_check(ch.name, ch.status, getattr(ch, "detail", "")))]
+        lines: list[str] = []
+        extra = 0
+        unset = self.apps_unset()
+        if unset:  # a failing check, not a note: until an app is saved QA opens none of them
+            lines += [f"FAILED apps: this repo holds {len(unset)} apps ({', '.join(a['name'] for a in unset)}) and none is set up, "
+                      "so QA does not open any of them.",
+                      "       Open Settings > Apps (/settings/apps#set-up) and save at least one, or run `pokepod app find`."]
+            extra += 1
+            failures.append(F("apps_unset", "none_saved", f"This repo holds {len(unset)} apps and none is set up."))
+        app = self.check_saved_app()
+        if app is not None:  # the saved app command still has to start, or QA cannot open the app
+            lines.append(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
+            if not app["ok"]:
+                lines.append("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
+                extra += 1
+                failures.append(F("app_start", "saved_command_fails", app["message"]))
+        lacking = 0
+        left = self.runtime_view()["leftovers"]
+        if left:  # an app a killed run left holds its port; it is stopped before the next start, or now with `pokepod app leftovers`
+            lacking += 1
+            lines += [f"FAILED apps left running: {len(left)} app(s) Pokepod started are still running with no run behind them "
+                      f"(pid {', '.join(str(r['pid']) for r in left)}).",
+                      "       Run `pokepod app leftovers` to stop them. They are stopped before the next start anyway."]
+            failures.append(F("apps_leftover", "running", f"{len(left)} app(s) left running."))
+        dropped = [r["name"] for r in self.env_diagnostic() if r["state"] == "dropped"]
+        if dropped:  # a tool an agent runs would not find these, and fails without saying why
+            lacking += 1
+            lines.append(f"FAILED agent environment: {', '.join(dropped)} do not reach the gateway the way an agent run starts it.")
+            failures.append(F("agent_environment", "dropped", f"{', '.join(dropped)} do not reach the gateway."))
+        else:
+            lines.append("ok     agent environment: PATH, HOME and the rest of the list reach the gateway (names only checked)")
+        for entry in self.app_prereq_report():  # what each saved app takes, and whether it is there
+            for r in entry["rows"]:
+                if r["state"] == "met":
+                    lines.append(f"ok     app {entry['app']}: {r['label']}")
+                elif r["state"] == "note":  # a build Pokepod runs, or a seed or migration to know about: not a failure
+                    lines.append(f"note   app {entry['app']}: {r['label']}")
+                    if r["fix"]:
+                        lines.append(f"       {r['fix']}")
+                else:
+                    lacking += 1
+                    lines.append(f"FAILED app {entry['app']}: {r['label']}")
+                    if r["fix"]:
+                        lines.append(f"       {r['fix']}")
+                    f = reg.from_prereq_row(entry["app"], r)
+                    if f:
+                        failures.append(f)
+        for row in self.scout_view():  # what the scout wrote about each app, and whether it is out of date
+            if row["note"] and row["note"]["written_at"]:
+                tag = "ok    " if row["note"]["outcome"] == "runs" else "FAILED"
+                lacking += tag == "FAILED"
+                lines.append(f"{tag} scout {row['name']}: {row['summary']}" + (" (stale: the repo's run instructions changed; `pokepod scout run`)" if row["stale"] else ""))
+                if tag == "FAILED":
+                    failures.append(F("scout", "failed", row["summary"], row["name"]))
+                elif row["stale"]:
+                    failures.append(F("scout", "stale", row["summary"], row["name"]))
+        return {"checks": checks, "lines": lines, "extra": extra + lacking, "failures": failures}
+
+    def resolution_coverage(self) -> str:
+        return resolution_registry.coverage_line()
+
 
     def project_commands(self) -> dict:
         """For Settings: the test command the person typed, the one found in the repo, and the one that runs."""

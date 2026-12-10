@@ -41,7 +41,7 @@
         <button>Try it</button>
         <span class="muted" style="font-size:12px">{% if c.concerns and not c.docs %}Needs care: {% endif %}from {{ c.source }}: {{ c.note }}</span>
       </form>
-      {{ run_facts(c.docs, c.docs_broken, c.checks) }}
+      {{ run_facts(c.docs, c.docs_broken, c.checks, '/settings/app') }}
     </li>
     {% else %}
     <li class="muted">No start command found in the repo's scripts, Makefile or compose files. Type yours below.</li>
