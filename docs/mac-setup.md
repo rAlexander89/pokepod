@@ -29,11 +29,20 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-## 4. Enable access on this machine (operator-provisioned users only)
+## 4. Claude Code access on this machine
+
+On a new install it turns on by itself when `claude` is installed and signed in. Check with `pokepod doctor`. If it is off
+and you may turn it on, use the **Enable** button on the setup page (step 1) or:
 
 ```bash
-pokepod model set --provider claude-code --model <model-name> --enable-claude-code
+pokepod model set --enable-claude-code
 ```
+
+A machine whose operator forbids it (`POKEPOD_DISALLOW_CLAUDE_CODE=1`, or `model.claude_code_disallowed` in the config)
+says so, and who can allow it; setup gives a request to send them.
+
+Commands that Pokepod shows you run as written: they name the install's own `pokepod` by its full path, with `POKEPOD_HOME`
+or `POKEPOD_DB` in front when you use them.
 
 ## 5. Check the machine
 

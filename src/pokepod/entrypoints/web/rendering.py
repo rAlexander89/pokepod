@@ -59,14 +59,32 @@ for _filter in (agent_name, role_name, role_words, stage_name):
     templates.env.filters[_filter.__name__] = _filter
 
 
+# Every command a page shows is spelled so it runs from any shell: the app sets this to the Container's `shown` (issue 130).
+# Both ways a page is made pass through it, so no template or message can show a bare `pokepod ...` by being forgotten.
+_spell = lambda text: text  # noqa: E731
+
+
+def set_spelling(spell) -> None:
+    global _spell
+    _spell = spell
+
+
+def spelled(response: HTMLResponse) -> HTMLResponse:
+    """A rendered page with its commands spelled out."""
+    body = _spell(response.body.decode("utf-8", "replace")).encode("utf-8")
+    response.body = body
+    response.headers["content-length"] = str(len(body))
+    return response
+
+
 def render(request: Request, vm: ViewModel, status_code: int = 200) -> HTMLResponse:
     """The view model bound to its template."""
-    return templates.TemplateResponse(request, vm.template, vm.bindings(), status_code=status_code)
+    return spelled(templates.TemplateResponse(request, vm.template, vm.bindings(), status_code=status_code))
 
 
 def render_to_string(vm: ViewModel, template: str = "") -> str:
     """The same, as text: for the live stream, which sends fragments. `template` picks another fragment of the model."""
-    return templates.get_template(template or vm.template).render(**vm.bindings())
+    return _spell(templates.get_template(template or vm.template).render(**vm.bindings()))
 
 
 def redirect(url: str) -> RedirectResponse:

@@ -313,9 +313,13 @@ POKEPOD_DB=pokepod.sqlite POKEPOD_CONFIG=workflow.json \
 
 Only the app's own pages can change anything; requests from other websites are refused. If you open it under a domain name of your own, set `POKEPOD_ALLOWED_HOSTS=your.name`.
 
-Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
-Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
-same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), check the test command under **Tests and app**, then connect Jira. Pokepod finds it in your first linked repo (a `test` target in a Makefile, a `test` script in `package.json`, pytest, Go, Rust, Elixir, Gradle, Maven or RSpec); type your own there, or run `pokepod config set agents.test_cmd "npm test"`, if it should be something else. Then use **Sync from Jira** and **Run a pass** on the Board.
+Open http://127.0.0.1:8000. **Claude Code access** is on by itself on a new install when the `claude` command is installed and signed in
+(agents run Claude Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to
+Claude; the setup page says so and has a **Turn it off** button). If it is off, setup shows an **Enable Claude Code on this
+machine** button; the same switch is in Settings and `pokepod model set --enable-claude-code`. Someone who runs a machine
+can forbid it there with `POKEPOD_DISALLOW_CLAUDE_CODE=1` (or `model.claude_code_disallowed` in the config); setup then says
+who can allow it and gives a request to send. An install already in use is never switched on for you: it gets one notice
+offering the button. Check the test command under **Tests and app**, then connect Jira. Pokepod finds it in your first linked repo (a `test` target in a Makefile, a `test` script in `package.json`, pytest, Go, Rust, Elixir, Gradle, Maven or RSpec); type your own there, or run `pokepod config set agents.test_cmd "npm test"`, if it should be something else. Then use **Sync from Jira** and **Run a pass** on the Board.
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
