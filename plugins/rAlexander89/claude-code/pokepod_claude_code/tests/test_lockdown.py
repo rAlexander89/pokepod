@@ -116,8 +116,10 @@ def test_listed_skills_are_the_only_ones_handed_over(tmp_path, monkeypatch):
     assert [p.name for p in (plugin / "skills").iterdir()] == ["wanted"]
 
 
-@pytest.mark.parametrize("flags,lock", [(NEW, ["--restricted"]), (frozenset(), ["--settings", '{"disableAllHooks": true}'])])
-def test_a_connector_run_keeps_the_connectors_and_drops_the_rest(tmp_path, flags, lock):
+# --restricted and `--setting-sources ""` both lose a connector set up in the user settings, so neither is used here
+@pytest.mark.parametrize("flags", [NEW, frozenset()])
+def test_a_connector_run_keeps_the_connectors_and_drops_the_rest(tmp_path, flags):
+    lock = ["--setting-sources", "user", "--settings", '{"disableAllHooks": true}']
     seen = {}
 
     def fake(argv, cwd, timeout):
@@ -131,5 +133,5 @@ def test_a_connector_run_keeps_the_connectors_and_drops_the_rest(tmp_path, flags
     argv = seen["argv"]
     start = argv.index("--verbose") + 1
     assert argv[start:start + len(lock)] == lock
-    assert "--strict-mcp-config" not in argv and "--setting-sources" not in argv
+    assert "--strict-mcp-config" not in argv and "--restricted" not in argv
     assert argv[argv.index("--disallowedTools") + 1: argv.index("--permission-mode")] == DENY
