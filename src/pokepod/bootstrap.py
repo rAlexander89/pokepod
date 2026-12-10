@@ -59,6 +59,9 @@ from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
 from pokepod.adapters.persistence.sqlite.fix_memory import SqliteFixMemory
+from pokepod.adapters.persistence.sqlite.outcomes import SqliteOutcomes
+from pokepod.adapters.workspace.blame import BlameReader
+from pokepod.application.delivery.outcomes import OutcomeTracker
 from pokepod.adapters.memory import embedders as memory_embedders
 from pokepod.adapters.config import changes as config_changes
 from pokepod.application.board.fix_memory import FixMemory
@@ -445,6 +448,25 @@ class Session:
                        role_prompt=self.prompt_library().role_prompt, runs_dir=s.runs_dir,
                        db_path=str(s.runs_dir / "evals" / "scratch.sqlite"), clock=self._c.clock,
                        test_runner=run_scratch_tests, access=access)
+
+    def outcomes_summary(self) -> dict | None:
+        """What git showed of Dev's merged lines, as last checked (nothing is read from git here)."""
+        store = SqliteOutcomes(self.conn)
+        if not store.changes():
+            return None
+        return OutcomeTracker(store=store, keys=lambda: [], history=lambda k: [], reader=None, model_for=lambda k: "",
+                              clock=self._c.clock).summary()
+
+    def outcomes(self, s: Settings) -> OutcomeTracker:
+        """Follows merged changes in the linked repo: sync, then check the windows that are due."""
+        by_key: dict[str, str] = {}
+        for r in self._c.usage_log().run_usage():
+            if str(r.role) == "dev" and r.tokens is not None and r.tokens.model:
+                by_key[r.key] = r.tokens.model
+        return OutcomeTracker(
+            store=SqliteOutcomes(self.conn), keys=lambda: [r["key"] for r in self.queries.pipeline_rows()],
+            history=self.tickets.history, reader=BlameReader(s.repo_path()), model_for=lambda key: by_key.get(key, ""),
+            clock=self._c.clock)
 
     def eval_preview(self) -> list[dict]:
         """What sharing the eval results made so far would send, exactly."""

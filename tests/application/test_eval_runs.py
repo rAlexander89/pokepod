@@ -114,3 +114,17 @@ def test_hidden_test_paths_cannot_leave_the_repo():
         evals.case("t", "b", "abc", "tests", "x", hidden={"commit": "c", "files": ["../etc/passwd"]})
     with pytest.raises(evals.EvalError):
         evals.case("t", "b", "abc", "tests", "x", hidden={"commit": "c", "files": ["/etc/passwd"]})
+
+
+def test_dev_words_on_a_replay_are_kept_and_counted_not_shared(repo, tmp_path):
+    class Says(FakeAgent):
+        def run(self, request):
+            out = super().run(request)
+            return RunResult(0, False, out.output_path, {"result": "Done.\nOutcome: better_way - a one-line fix"}, out.usage)
+    lab_ = lab(repo, tmp_path, Says())
+    case_id = add(lab_, repo)
+    out = lab_.run(case_id, variant="base")
+    assert out["report"] == "better_way" and "Outcome:" in lab_._runner.requests[0].prompt
+    row = evals.compare(lab_._store.results())[0]
+    assert row["reports"] == {"followed": 0, "better_way": 1, "found_bug": 0, "disagreed": 0}
+    assert "report" not in evals.public(lab_._store.results(), {case_id: "bug_fix"})["runs"][0]

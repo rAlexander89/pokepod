@@ -2,7 +2,8 @@
 
     python evals/ticket_report.py path/to/pokepod.sqlite [--json]
 
-Read only. It reads the run records and each run's transcript (output.jsonl). Nothing is sent anywhere, and the output
+Read only. It reads the run records, each run's transcript (output.jsonl) and Dev's record of its work against the plan: its
+overall word (followed, better way, found a bug, disagreed), how many plan steps it called not needed, and how many it disagreed with. Nothing is sent anywhere, and the output
 names files and ticket keys from your repo, so keep it on your machine.
 
 These are signals, not verdicts: a file a planner read and dev never opened may still have settled a design question.
@@ -89,23 +90,50 @@ def ticket_row(key: str, runs: list[dict]) -> dict:
     }
 
 
+def dev_notes(conn) -> dict[str, dict]:
+    """Per ticket, what Dev said of the plan: from the newest work_log and plan_steps notes. Only counts and one word."""
+    latest: dict[tuple[str, str], dict] = {}
+    for row in conn.execute("select ticket_key, kind, detail from ticket_event where kind in ('work_log', 'plan_steps') order by id"):
+        try:
+            data = json.loads(row["detail"] or "")
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            latest[(row["ticket_key"], row["kind"])] = data
+    out = {}
+    for key in {k for k, _ in latest}:
+        did, planned = latest.get((key, "work_log")), latest.get((key, "plan_steps"))
+        steps = (did or {}).get("steps", [])
+        out[key] = {"dev_overall": (did or {}).get("overall") or None,
+                    "planned_steps": len((planned or {}).get("steps", [])),
+                    "steps_not_needed": sum(1 for x in steps if x.get("outcome") == "not_needed"),
+                    "steps_disagreed": sum(1 for x in steps if x.get("outcome") in ("disagreed", "disagreed_done")),
+                    "work_not_in_plan": sum(1 for x in steps if x.get("outcome") == "added")}
+    return out
+
+
+NO_NOTE = {"dev_overall": None, "planned_steps": 0, "steps_not_needed": 0, "steps_disagreed": 0, "work_not_in_plan": 0}
+
+
 def report(db: Path) -> list[dict]:
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     tickets: dict[str, list[dict]] = defaultdict(list)
     for row in conn.execute("select key, role, output_path from agent_run order by id"):
         tickets[row["key"]].append({"role": row["role"], **transcript(Path(row["output_path"]))})
-    return [ticket_row(key, runs) for key, runs in sorted(tickets.items())]
+    notes = dev_notes(conn)
+    return [{**ticket_row(key, runs), **notes.get(key, NO_NOTE)} for key, runs in sorted(tickets.items())]
 
 
 def table(rows: list[dict]) -> str:
     out = [f"{'ticket':10} {'cost $':>8} {'plan %':>6} {'QA runs':>7} {'planner read':>12} {'dev used':>8} "
-           f"{'dev edited':>10} {'no log':>6}"]
+           f"{'dev edited':>10} {'no log':>6} {'dev note':>12} {'not needed':>10}"]
     for r in rows:
         share = "-" if r["planning_share"] is None else f"{r['planning_share']:.0%}"
         out.append(f"{r['key']:10} {r['usd']:8.2f} {share:>6} {r['roles'].get('qa', {}).get('runs', 0):7} "
                    f"{r['planner_files']:12} {r['planner_files_dev_used']:8} {r['dev_files_edited']:10} "
-                   f"{r['missing_transcripts']:6}")
+                   f"{r['missing_transcripts']:6} {(r['dev_overall'] or '-'):>12} "
+                   f"{(str(r['steps_not_needed']) + '/' + str(r['planned_steps'])) if r['planned_steps'] else '-':>10}")
     by_role: dict[str, list[float]] = defaultdict(lambda: [0, 0.0])
     for r in rows:
         for name, role in r["roles"].items():

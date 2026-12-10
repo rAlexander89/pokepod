@@ -11,6 +11,7 @@
   <div><dt>QA checks failed</dt><dd>{{ work.qa.failed }} <small>of {{ work.qa.checks }}</small></dd></div>
   <div><dt>Reviewed after merging</dt><dd>{{ work.reviewed_tickets }}</dd></div>
 </dl>
+{% include "_dev_reports.html" %}
 {% if work.reviewed_tickets %}<p style="margin:10px 0 0">{% for id, name in verdict_names.items() if work.verdicts[id] %}{{ chip(name ~ ': ' ~ work.verdicts[id], state=tone[id]) }} {% endfor %}</p>{% endif %}
 <p class="muted" style="margin:8px 0 0">A few tickets say little: wait for more before changing anything.</p>
 
@@ -37,17 +38,17 @@
 
 {% if work.categories %}
 <h2>Plan steps by kind of work</h2>
-<div class="table-scroll"><table><tr><th>Kind</th><th class="num">Planned</th><th style="width:26%">What Dev did</th><th class="num">Done</th><th class="num">Changed</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">Review: not needed</th></tr>
-  {% for c in work.categories %}{% set all = c.done + c.changed + c.not_needed + c.added %}<tr><td>{{ c.name }}</td><td class="num">{{ c.planned }}</td>
+<div class="table-scroll"><table><tr><th>Kind</th><th class="num">Planned</th><th style="width:26%">What Dev did</th><th class="num">Done</th><th class="num">Changed</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">Disagreed</th><th class="num">Review: not needed</th></tr>
+  {% for c in work.categories %}{% set all = c.done + c.changed + c.not_needed + c.added + c.disagreed + c.disagreed_done %}<tr><td>{{ c.name }}</td><td class="num">{{ c.planned }}</td>
     <td><span class="meter" aria-hidden="true">{% if all %}<i class="ok" style="width:{{ c.done * 100 / all }}%"></i><i class="info" style="width:{{ c.changed * 100 / all }}%"></i><i class="warn" style="width:{{ c.not_needed * 100 / all }}%"></i><i class="plain" style="width:{{ c.added * 100 / all }}%"></i>{% endif %}</span></td>
-    <td class="num">{{ c.done }}</td><td class="num">{{ c.changed }}</td><td class="num">{{ c.not_needed }}</td><td class="num">{{ c.added }}</td><td class="num">{{ c.judged_not_needed }}</td></tr>{% endfor %}</table></div>
+    <td class="num">{{ c.done }}</td><td class="num">{{ c.changed }}</td><td class="num">{{ c.not_needed }}</td><td class="num">{{ c.added }}</td><td class="num">{{ c.disagreed + c.disagreed_done }}</td><td class="num">{{ c.judged_not_needed }}</td></tr>{% endfor %}</table></div>
 <p class="key"><span class="ok">Done</span><span class="info">Changed</span><span class="warn">Not needed</span><span>Added</span></p>
 {% endif %}
 
 <h2>How each ticket went</h2>
-<div class="table-scroll"><table><tr><th>Ticket</th><th>Work review</th><th class="num">Planned</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">QA failed</th><th class="num">Tokens</th></tr>
+<div class="table-scroll"><table><tr><th>Ticket</th><th>Work review</th><th class="num">Planned</th><th>Dev's note</th><th class="num">Not needed</th><th class="num">Added</th><th class="num">QA failed</th><th class="num">Tokens</th></tr>
   {% for t in work.tickets %}<tr><td><a href="/sprints/ticket/{{ t.key }}#work">{{ t.key }}</a></td>
     <td>{% if t.verdict %}{{ chip(verdict_names[t.verdict], state=tone[t.verdict]) }}{% else %}<span class="muted">not reviewed</span>{% endif %}</td>
-    <td class="num">{{ t.planned }}</td><td class="num">{{ t.not_needed }}</td><td class="num">{{ t.added }}</td>
+    <td class="num">{{ t.planned }}</td><td>{% if t.overall %}{{ overall_names[t.overall] }}{% else %}<span class="muted">none</span>{% endif %}</td><td class="num">{{ t.not_needed }}</td><td class="num">{{ t.added }}</td>
     <td class="num">{% if t.checks %}{{ t.failed }} of {{ t.checks }}{% else %}<span class="muted">no plan</span>{% endif %}</td><td class="num">{{ n(t.tokens) }}</td></tr>{% endfor %}</table></div>
 {% endif %}

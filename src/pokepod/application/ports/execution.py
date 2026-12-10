@@ -91,6 +91,10 @@ class Toolbox(Protocol):
         """The commit checked out in the run's worktree. Raises ValueError if the run has no worktree."""
         ...
 
+    def branch_ids(self) -> list[str]:
+        """The ids of the commits the run's branch adds to the default branch, oldest first (empty if it cannot say)."""
+        ...
+
     def stray_commits(self) -> tuple[bool, list[str]]:
         """(ok, stray): ok when every commit the branch adds to the remote main carries the ticket key."""
         ...

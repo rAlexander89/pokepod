@@ -491,11 +491,14 @@ WORK_PARAGRAPHS = {
     'staff': '**Record the plan.** Before you move the ticket, call `record_plan` with the plan as its steps, each with a category. Plan only what the ticket needs: a step that changes nothing is cost, and a review after the merge will say so.',
     'product': '**Record the plan.** When you are the one handing the ticket on (Staff was skipped), call `record_plan` with the plan as its steps, each with a category, before you move it.',
     'intake': '**Record the steps.** With product and staff both false, also call `record_plan` with the one or two steps of your plan.',
-    'dev': '**Record your work.** Before you move the ticket to review, call `record_work`: what happened to every plan step (done, changed, not_needed) and, as step 0 with outcome `added`, anything you did that the plan did not ask for. Be honest about steps that were not needed and shortcuts you found; nobody is marked down for it.',
+    'dev': '**Record your work.** Before you move the ticket to review, call `record_work`. It becomes the one comment on the pull request, so write it for the reviewer. For every plan step say what happened: `done`, `changed` (done differently), `not_needed`, `disagreed` (you did not do it because you think the plan is wrong) or `disagreed_done` (you did it anyway), with a one-line `why` for each but `done`. Put anything the plan did not ask for as step 0 with outcome `added` and its reason: a hidden bug you found, a prerequisite you hit, a simpler way. Then give the `overall` outcome: `followed` (the plan as written), `better_way`, `found_bug` or `disagreed`. On a rework, the note says what changed since your last record. Be honest about steps that were not needed, shortcuts you found and plans you disagree with; nobody is marked down for it. Never put a credential or a value from an env file in it.',
     'qa': "**The QA plan.** When the brief lists the QA planner's checks, run those and not more than the change needs, then call `record_qa_results` with a result for each before you approve or send back.",
 }
 WORK_TOOLS = {"staff": "record_plan", "product": "record_plan", "intake": "record_plan", "dev": "record_work",
               "qa": "record_qa_results"}
+
+
+OLD_DEV_WORK_PARAGRAPH = '**Record your work.** Before you move the ticket to review, call `record_work`: what happened to every plan step (done, changed, not_needed) and, as step 0 with outcome `added`, anything you did that the plan did not ask for. Be honest about steps that were not needed and shortcuts you found; nobody is marked down for it.'
 
 
 def _agents_record_their_work(conn: sqlite3.Connection) -> None:
@@ -605,6 +608,30 @@ def _add_env_scout(conn: sqlite3.Connection) -> None:
              int(time.time())))
 
 
+DEV_NOTE_MARKER = "`overall` outcome"
+
+
+def _dev_comments_on_the_plan(conn: sqlite3.Connection) -> None:
+    """Dev's record says why: each step's outcome with a reason, and one overall outcome. A new version of dev's prompt that
+    replaces the old paragraph where it is still as written, and adds the new one where a person changed it. Its own edits are kept."""
+    row = conn.execute(
+        f"select agent_id, version, name, role, system_prompt, personality, task_template, model, tool_grants, bot_email, "
+        f"skills, allowed_models from {TABLE} d where role = 'dev' "
+        f"and version = (select max(version) from {TABLE} e where e.agent_id = d.agent_id)").fetchone()
+    if row is None:
+        return
+    (agent_id, version, name, role, prompt, personality, template, model, grants, bot_email, skills, allowed) = tuple(row)
+    if DEV_NOTE_MARKER in prompt:
+        return
+    new = WORK_PARAGRAPHS["dev"]
+    prompt = prompt.replace(OLD_DEV_WORK_PARAGRAPH, new) if OLD_DEV_WORK_PARAGRAPH in prompt else prompt.rstrip() + "\n\n" + new
+    conn.execute(
+        f"insert into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, model, "
+        "tool_grants, bot_email, updated_at, skills, allowed_models) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (agent_id, version + 1, name, role, prompt, personality, template, model, grants, bot_email, int(time.time()), skills,
+         allowed))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -631,4 +658,5 @@ STEPS = (
     (23, "agents look at past fixes before they flag", _agents_look_at_past_fixes),
     (24, "QA and the QA planner do not test an app from a guess", _qa_does_not_test_a_guess),
     (25, "the environment scout joins the standard agents", _add_env_scout),
+    (26, "dev says why in its record, and gives one overall outcome", _dev_comments_on_the_plan),
 )

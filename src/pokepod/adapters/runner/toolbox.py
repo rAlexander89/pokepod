@@ -70,6 +70,16 @@ class WorktreeToolbox:
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self._worktree, capture_output=True, text=True,
                               check=True).stdout.strip()
 
+    def branch_ids(self) -> list[str]:
+        """The ids of the commits this ticket's branch adds to the default branch on origin, oldest first. Empty when
+        there is nothing to compare with."""
+        if self._worktree is None:
+            raise ValueError("no worktree for this run")
+        name = default_branch(self._worktree)
+        out = subprocess.run(["git", "rev-list", "--reverse", f"refs/remotes/origin/{name}..HEAD"], cwd=self._worktree,
+                             capture_output=True, text=True)
+        return out.stdout.split() if out.returncode == 0 else []
+
     def stray_commits(self) -> tuple[bool, list[str]]:
         return GitWorkspace(self._worktree).stray_commits(self._key)
 

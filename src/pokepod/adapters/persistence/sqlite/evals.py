@@ -31,7 +31,8 @@ create table if not exists eval_result (
     steps_not_needed integer not null default 0,
     run_dir          text not null default '',
     shared_at        integer,
-    created_at       integer not null
+    created_at       integer not null,
+    report           text not null default ''
 );
 create index if not exists eval_result_variant on eval_result (variant, case_id);
 """
@@ -47,7 +48,7 @@ def _result(r) -> dict:
     return {"id": r["id"], "case_id": r["case_id"], "variant": r["variant"], "model": r["model"],
             "changed_roles": json.loads(r["changed_roles"]), "passed": None if r["passed"] is None else bool(r["passed"]),
             "tokens": json.loads(r["tokens"]), "seconds": r["seconds"], "plan_steps": r["plan_steps"],
-            "steps_not_needed": r["steps_not_needed"], "run_dir": r["run_dir"], "shared_at": r["shared_at"],
+            "steps_not_needed": r["steps_not_needed"], "report": r["report"], "run_dir": r["run_dir"], "shared_at": r["shared_at"],
             "created_at": r["created_at"]}
 
 
@@ -75,10 +76,10 @@ class SqliteEvals:
     def add_result(self, r: dict, run_dir: str, now: int) -> int:
         cur = self._conn.execute(
             "insert into eval_result (case_id, variant, model, changed_roles, passed, tokens, seconds, plan_steps, "
-            "steps_not_needed, run_dir, created_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+            "steps_not_needed, report, run_dir, created_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["case_id"], r["variant"], r["model"], json.dumps(r["changed_roles"]),
              None if r["passed"] is None else int(r["passed"]), json.dumps(r["tokens"]), r["seconds"], r["plan_steps"],
-             r["steps_not_needed"], run_dir, now))
+             r["steps_not_needed"], r.get("report", ""), run_dir, now))
         self._conn.commit()
         return cur.lastrowid
 

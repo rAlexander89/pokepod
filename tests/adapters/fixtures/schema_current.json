@@ -133,6 +133,16 @@
   ],
   "foreign_keys": []
  },
+ "table dev_change": {
+  "columns": [
+   "(0, 'ticket_key', 'TEXT', 0, None, 1)",
+   "(1, 'commits', 'TEXT', 1, \"'[]'\", 0)",
+   "(2, 'merged_at', 'INTEGER', 1, None, 0)",
+   "(3, 'overall', 'TEXT', 1, \"''\", 0)",
+   "(4, 'model', 'TEXT', 1, \"''\", 0)"
+  ],
+  "foreign_keys": []
+ },
  "table eval_case": {
   "columns": [
    "(0, 'id', 'INTEGER', 0, None, 1)",
@@ -155,6 +165,7 @@
    "(10, 'run_dir', 'TEXT', 1, \"''\", 0)",
    "(11, 'shared_at', 'INTEGER', 0, None, 0)",
    "(12, 'created_at', 'INTEGER', 1, None, 0)",
+   "(13, 'report', 'TEXT', 1, \"''\", 0)",
    "(2, 'variant', 'TEXT', 1, None, 0)",
    "(3, 'model', 'TEXT', 1, \"''\", 0)",
    "(4, 'changed_roles', 'TEXT', 1, \"'[]'\", 0)",
@@ -271,6 +282,21 @@
   "foreign_keys": [
    "(0, 0, 'ticket', 'ticket_key', 'key', 'NO ACTION', 'NO ACTION', 'NONE')"
   ]
+ },
+ "table outcome_check": {
+  "columns": [
+   "(0, 'ticket_key', 'TEXT', 1, None, 1)",
+   "(1, 'days', 'INTEGER', 1, None, 2)",
+   "(2, 'written', 'INTEGER', 1, '0', 0)",
+   "(3, 'traced', 'INTEGER', 1, '0', 0)",
+   "(4, 'unattributable', 'INTEGER', 1, '0', 0)",
+   "(5, 'surviving', 'INTEGER', 1, '0', 0)",
+   "(6, 'rewritten', 'INTEGER', 1, '0', 0)",
+   "(7, 'fixes', 'INTEGER', 1, '0', 0)",
+   "(8, 'reason', 'TEXT', 1, \"''\", 0)",
+   "(9, 'checked_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
  },
  "table processed_changes": {
   "columns": [

@@ -247,11 +247,32 @@ def cmd_eval_results(args, container, sess, s) -> int:
     for row in evals.compare(results):
         rate = "-" if row["pass_rate"] is None else f"{row['pass_rate']:.0%}"
         note = "" if row["enough"] else "  (too few checked runs to say much)"
+        words = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in row["reports"].items() if n)
         print(f"{row['variant']:<20} pass {rate:>4} of {row['checked']} checked  {row['mean_tokens']:>9,} tokens/run"
-              f"  {row['runs']} run(s){note}")
+              f"  {row['runs']} run(s){note}" + (f"  Dev said: {words}" if words else ""))
     if args.against:
         a, b = args.against
         print(f"\nCases both ran: {', '.join(map(str, evals.same_cases(results, a, b))) or 'none'}")
+    return 0
+
+
+@_eval_cmd
+def cmd_outcomes(args, container, sess, s) -> int:
+    """Look at what git shows of the lines Dev wrote in merged tickets (read-only, local), then print the numbers."""
+    tracker = sess.outcomes(s)
+    if args.outcomes_cmd == "check":
+        print(f"{tracker.check()} check(s) made")
+    summary = sess.outcomes_summary()
+    if summary is None:
+        print("no merged change with a Dev record is followed yet")
+        return 0
+    print(f"{summary['followed']} change(s) followed, {summary['checked']} checked, {summary['untraced']} not in this repo; "
+          f"{summary['unattributable']} of {summary['written']} lines could not be traced")
+    for title, rows, key in (("by Dev's note", summary["by_outcome"], "overall"), ("by model", summary["by_model"], "model")):
+        for r in rows:
+            rate = lambda v: "-" if v is None else f"{v:.0%}"
+            print(f"  {title:14} {r[key]:<14} after {r['days']:>2} days: {r['tickets']} change(s), {r['traced']} lines, "
+                  f"still there {rate(r['survival'])}, rewritten {rate(r['churn'])}, {r['fixes']} fix commit(s)")
     return 0
 
 
@@ -1312,6 +1333,12 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     common(esh)
     esh.add_argument("--yes", action="store_true", help="do not ask first")
     esh.set_defaults(func=cmd_eval_share)
+
+    oc = sub.add_parser("outcomes", help="what became of the lines Dev wrote: still there, rewritten, fixed (reads git; local)")
+    oc.add_argument("outcomes_cmd", choices=["check", "show"], help="check: look at git for the windows that are due. show: the numbers")
+    oc.add_argument("--repo", default=None, help="which linked repo (needed when several are linked)")
+    oc.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
+    oc.set_defaults(func=cmd_outcomes)
 
     rt = sub.add_parser("route", help="show which agent owns a ticket status")
     rt.add_argument("status")

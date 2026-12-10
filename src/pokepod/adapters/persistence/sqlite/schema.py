@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pokepod import plugin_api as api
-from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, pause, predictions, runs, usage
+from pokepod.adapters.persistence.sqlite import agent_runs, changes, evals, fix_memory, lifecycle, migrations, outcomes, pause, predictions, runs, usage
 from pokepod.adapters.persistence.sqlite.migrations import Namespace, NotCurrent, Step
 
 SCHEMA = """
@@ -336,6 +336,15 @@ def _step_18(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _step_19(conn: sqlite3.Connection) -> None:
+    """What became of Dev's merged lines, and the overall outcome Dev reported on each eval run."""
+    for statement in outcomes.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+    if "report" not in [r[1] for r in conn.execute("pragma table_info(eval_result)")]:
+        conn.execute("alter table eval_result add column report text not null default ''")
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -355,6 +364,7 @@ CORE = Namespace("core", (
     Step(16, "eval cases and results", _step_16),
     Step(17, "fix memory", _step_17),
     Step(18, "app notes from the environment scout", _step_18),
+    Step(19, "outcomes of Dev's merged lines, and Dev's report on eval runs", _step_19),
 ))
 
 

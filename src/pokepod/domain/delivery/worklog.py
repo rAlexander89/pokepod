@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 
 PLAN, WORK, QA_PLAN, QA_RESULTS, REVIEW = "plan_steps", "work_log", "qa_plan", "qa_results", "work_review"
+NO_RECORD = "dev_no_record"  # the harness's note: a Dev run ended and the work was not recorded
 NOTES = (PLAN, WORK, QA_PLAN, QA_RESULTS, REVIEW)
 
 CATEGORIES = {
@@ -18,7 +19,12 @@ CATEGORIES = {
     "state": "Front-end and component state", "tests": "Tests", "docs": "Documentation",
     "investigation": "Investigation",
 }
-DONE = ("done", "changed", "not_needed", "added")  # added: work no step asked for
+DONE = ("done", "changed", "not_needed", "added", "disagreed", "disagreed_done")  # added: work no step asked for
+# disagreed: Dev did not do the step because it thought the plan was wrong. disagreed_done: it did the step anyway.
+DISAGREED = ("disagreed", "disagreed_done")
+NEEDS_WHY = ("changed", "not_needed", "added", "disagreed", "disagreed_done")  # a step that went as planned needs no reason
+OVERALL = {"followed": "Followed the plan", "better_way": "Found a better way", "found_bug": "Found a hidden bug or surprise",
+           "disagreed": "Disagreed with the plan"}
 QA_OUTCOMES = ("passed", "failed", "not_run")
 VERDICTS = {"right_sized": "About right", "too_big": "Bigger than needed", "too_small": "Missed something",
             "shortcut": "Dev found a shorter way"}
@@ -63,8 +69,11 @@ def plan(steps) -> dict:
                        "files": _files(s.get("files"))} for s in _items(steps, "steps")]}
 
 
-def work(steps, planned: dict | None, note: str = "") -> dict:
-    """Dev's account. Every planned step must be answered, and step 0 is work the plan did not ask for."""
+def work(steps, planned: dict | None, note: str = "", overall: str = "", previous: dict | None = None) -> dict:
+    """Dev's account. Every planned step must be answered, and step 0 is work the plan did not ask for.
+
+    `overall` says in one word how the work went against the plan (OVERALL). A step that did not go as planned says why.
+    `previous` is the record of the earlier round, when this is a rework: the note then says what changed since."""
     count = len((planned or {}).get("steps", []))
     out = []
     for s in _items(steps, "steps"):
@@ -72,14 +81,68 @@ def work(steps, planned: dict | None, note: str = "") -> dict:
         outcome = _one_of(s.get("outcome"), DONE, "outcome")
         if (number == 0) != (outcome == "added"):
             raise ValueError("not recorded: use step 0 with outcome 'added' for work the plan did not ask for, and a "
-                             "plan step's number with done, changed or not_needed")
+                             "plan step's number with done, changed, not_needed, disagreed or disagreed_done")
         category = s.get("category") if number == 0 else planned["steps"][number - 1]["category"]
         out.append({"step": number, "outcome": outcome, "category": _one_of(category, CATEGORIES, "category"),
-                    "what": _text(s.get("what"), "what"), "files": _files(s.get("files"))})
+                    "what": _text(s.get("what"), "what"), "files": _files(s.get("files")),
+                    "why": _text(s.get("why"), "why (one line: the reason this step did not go as planned)",
+                                 required=outcome in NEEDS_WHY)})
     missing = sorted(set(range(1, count + 1)) - {s["step"] for s in out})
     if missing:
         raise ValueError(f"not recorded: say what happened to plan step {', '.join(map(str, missing))} too")
-    return {"steps": out, "note": _text(note, "note", 1000, required=False)}
+    overall = _one_of(overall, OVERALL, "overall")
+    outcomes = {s["outcome"] for s in out}
+    if outcomes & set(DISAGREED) and overall != "disagreed":
+        raise ValueError("not recorded: a step marked disagreed means the overall outcome is 'disagreed'")
+    if overall == "disagreed" and not outcomes & set(DISAGREED):
+        raise ValueError("not recorded: overall 'disagreed' needs the step you disagreed with, marked disagreed or disagreed_done")
+    if overall == "followed" and outcomes & {"changed", "added"}:
+        raise ValueError("not recorded: 'followed' fits only work with no changed or added step; use better_way or found_bug")
+    note = _text(note, "note", 1000, required=False)
+    if previous and not note:
+        raise ValueError("not recorded: this is a rework, so the note says what changed since your last record")
+    return {"steps": out, "note": note, "overall": overall,
+            **({"previous": {"overall": previous.get("overall", ""), "head": previous.get("head", "")}} if previous else {})}
+
+
+def material(log: dict | None) -> list[dict]:
+    """The steps Dev did not do because it disagreed with them: worth a person's look before the work goes on."""
+    return [s for s in (log or {}).get("steps", []) if s["outcome"] == "disagreed"]
+
+
+def comment(log: dict) -> str:
+    """The one comment Dev's record leaves on the ticket's internal pull request: what it did against the plan and why."""
+    lines = [f"Dev note: {OVERALL[log['overall']]}."]
+    if log.get("previous"):
+        was = OVERALL.get(log["previous"].get("overall"), "recorded")
+        lines.append(f"Rework. The last note said: {was}"
+                     + (f" (at {log['previous']['head'][:8]})" if log["previous"].get("head") else "") + ".")
+    if log.get("note"):
+        lines.append(log["note"])
+    for s in log["steps"]:
+        label = f"Step {s['step']}" if s["step"] else "Not in the plan"
+        words = {"done": "done", "changed": "done differently", "not_needed": "not needed", "added": "added",
+                 "disagreed": "disagreed, not done", "disagreed_done": "disagreed, done anyway"}[s["outcome"]]
+        reason = f" Why: {s['why']}" if s.get("why") else ""
+        lines.append(f"- {label} ({words}): {s['what']}.{reason}")
+    return "\n".join(lines)
+
+
+def agreement(found: dict) -> dict | None:
+    """How far the work reviewer's judgement of each plan step matches what Dev said of it. None until both exist.
+
+    Dev's `not_needed` or `disagreed` against the review's `not_needed` or `wrong` is agreement; Dev saying a step was done as
+    planned that the review calls not needed is the case the numbers are for: the plan was bigger than the work and Dev did not say."""
+    did, judged = found.get(WORK), found.get(REVIEW)
+    if not did or not judged or not judged.get("steps"):
+        return None
+    said = {s["step"]: s["outcome"] for s in did["steps"] if s["step"]}
+    pairs = [(said[j["step"]], j["judgement"]) for j in judged["steps"] if j["step"] in said]
+    flagged = ("not_needed", "disagreed")
+    agree = sum((d in flagged) == (j != "needed") for d, j in pairs)
+    return {"compared": len(pairs), "agreed": agree,
+            "dev_missed": sum(d not in flagged and j != "needed" for d, j in pairs),
+            "dev_overcalled": sum(d in flagged and j == "needed" for d, j in pairs)}
 
 
 def qa_plan(checks, note: str = "") -> dict:
@@ -142,14 +205,22 @@ def brief(role: str, history, runs=()) -> str:
     planned = found.get(PLAN)
     steps = "" if not planned else "\n\nThe plan's steps:\n" + _numbered(planned["steps"], lambda s: s["what"])
     did = found.get(WORK)
-    work_text = "" if not did else "\n\nWhat Dev says it did:\n" + "\n".join(
+    work_text = "" if not did else "\n\nWhat Dev says it did" + (
+        f" ({OVERALL[did['overall']].lower()})" if did.get("overall") in OVERALL else "") + ":\n" + "\n".join(
         f"- step {s['step']} ({s['outcome']}): {s['what']}" if s["step"] else f"- added, not planned: {s['what']}"
         for s in did["steps"]) + (f"\nDev's note: {did['note']}" if did.get("note") else "")
     checks = found.get(QA_PLAN)
     if role == "dev":
+        again = found.get(WORK)
         return steps + ("\n\nBefore you move the ticket to review, call record_work once: what happened to every plan step "
-                        "(done, changed or not_needed), and anything you added as step 0. Say so when a step was not needed "
-                        "or you found a shorter way.")
+                        "(done, changed, not_needed, disagreed or disagreed_done, each with a one-line why), anything you "
+                        "added as step 0, and the overall outcome: followed, better_way, found_bug or disagreed. It becomes "
+                        "the comment on the pull request. Say so when a step was not needed, you found a shorter way, you "
+                        "found a bug, or you think the plan is wrong." + (
+                            f" This is a rework: your last record said '{OVERALL.get(again.get('overall'), 'nothing')}'. "
+                            "Say in the note what changed since." if again else "")
+                        + ("\n\nYour last run ended without record_work. Call it before you stop."
+                           if any(e.kind == NO_RECORD for e in since_stage(history, "in_dev")) else ""))
     if role == "qa_planner":
         return steps + work_text
     if role == "qa" and checks and latest(since_stage(history, "ready_for_qa")).get(QA_PLAN):
@@ -200,8 +271,10 @@ def public(found: dict, used: dict | None = None) -> dict:
 
 def summarize(records: list[dict]) -> dict:
     """The numbers over many tickets, each given as `latest` of its history."""
-    categories = {c: {"planned": 0, "done": 0, "changed": 0, "not_needed": 0, "added": 0, "judged_not_needed": 0}
-                  for c in CATEGORIES}
+    categories = {c: {"planned": 0, "done": 0, "changed": 0, "not_needed": 0, "added": 0, "disagreed": 0,
+                      "disagreed_done": 0, "judged_not_needed": 0} for c in CATEGORIES}
+    overall = dict.fromkeys(OVERALL, 0)
+    agreed = {"compared": 0, "agreed": 0, "dev_missed": 0, "dev_overcalled": 0}
     verdicts = dict.fromkeys(VERDICTS, 0)
     qa = {"tickets": 0, "checks": 0, "passed": 0, "failed": 0, "not_run": 0, "verdicts": dict.fromkeys(QA_VERDICTS, 0)}
     planned_tickets = logged = 0
@@ -211,6 +284,10 @@ def summarize(records: list[dict]) -> dict:
         for s in steps:
             categories[s["category"]]["planned"] += 1
         logged += bool(r.get(WORK))
+        if r.get(WORK, {}).get("overall") in OVERALL:
+            overall[r[WORK]["overall"]] += 1
+        for name, value in (agreement(r) or {}).items():
+            agreed[name] += value
         for s in r.get(WORK, {}).get("steps", []):
             categories[s["category"]][s["outcome"]] += 1
         judged = r.get(REVIEW)
@@ -228,4 +305,5 @@ def summarize(records: list[dict]) -> dict:
     return {"categories": [{"id": c, "name": CATEGORIES[c], **n} for c, n in categories.items()
                            if any(n.values())],
             "verdicts": verdicts, "qa": qa, "planned_tickets": planned_tickets, "logged_tickets": logged,
+            "overall": overall, "agreement": agreed,
             "reviewed_tickets": sum(verdicts.values())}

@@ -6,18 +6,19 @@ from pokepod.domain.delivery import worklog
 from tests.application.test_intake import next_role, run, stage, tools, world
 
 PLAN = [{"category": "investigation", "what": "read how search works"}, {"category": "logic", "what": "match on title"}]
-WORK = [{"step": 1, "outcome": "not_needed", "what": "the function was obvious"},
+WORK = [{"step": 1, "outcome": "not_needed", "what": "the function was obvious", "why": "it is one line"},
         {"step": 2, "outcome": "done", "what": "matched on title", "files": ["search.py"]},
-        {"step": 0, "outcome": "added", "category": "tests", "what": "a test for it"}]
+        {"step": 0, "outcome": "added", "category": "tests", "what": "a test for it", "why": "the plan had none"}]
+OVERALL = "better_way"
 
 
 def test_a_work_log_answers_every_planned_step():
     planned = worklog.plan(PLAN)
     with pytest.raises(ValueError, match="plan step 1"):
-        worklog.work(WORK[1:], planned)
+        worklog.work(WORK[1:], planned, overall=OVERALL)
     with pytest.raises(ValueError, match="step 0"):
-        worklog.work([{"step": 1, "outcome": "added", "what": "x"}], planned)
-    log = worklog.work(WORK, planned)
+        worklog.work([{"step": 1, "outcome": "added", "what": "x"}], planned, overall=OVERALL)
+    log = worklog.work(WORK, planned, overall=OVERALL)
     assert [s["category"] for s in log["steps"]] == ["investigation", "logic", "tests"]
     with pytest.raises(ValueError, match="category"):
         worklog.plan([{"category": "vibes", "what": "x"}])
@@ -26,7 +27,7 @@ def test_a_work_log_answers_every_planned_step():
 def test_the_numbers_show_what_was_planned_and_not_needed():
     planned = worklog.plan(PLAN)
     judged = worklog.review("too_big", "step 1 changed nothing", [{"step": 1, "judgement": "not_needed"}], planned=planned)
-    numbers = worklog.summarize([{worklog.PLAN: planned, worklog.WORK: worklog.work(WORK, planned), worklog.REVIEW: judged}])
+    numbers = worklog.summarize([{worklog.PLAN: planned, worklog.WORK: worklog.work(WORK, planned, overall=OVERALL), worklog.REVIEW: judged}])
     by_kind = {c["id"]: c for c in numbers["categories"]}
     assert by_kind["investigation"]["not_needed"] == 1 and by_kind["investigation"]["judged_not_needed"] == 1
     assert by_kind["tests"]["added"] == 1 and numbers["verdicts"]["too_big"] == 1
@@ -41,7 +42,7 @@ def test_dev_records_its_work_before_the_ticket_goes_to_review(tmp_path):
     with pytest.raises(ValueError, match="record your work first"):
         tools(container, "dev", "ABC-1", lambda t: t.move_ticket("pr_open", "done"))
     with pytest.raises(PermissionError):
-        tools(container, "qa", "ABC-1", lambda t: t.record_work([{"step": 0, "outcome": "added", "category": "ui", "what": "x"}]))
+        tools(container, "qa", "ABC-1", lambda t: t.record_work([{"step": 0, "outcome": "added", "category": "ui", "what": "x", "why": "y"}], overall="better_way"))
 
 
 def test_qa_gets_a_plan_first_and_answers_every_check(tmp_path):
@@ -93,7 +94,7 @@ def test_the_records_show_on_the_ticket_and_the_tokens_page(tmp_path):
     from pokepod.entrypoints.web.app import create_app
     container, _ = world(tmp_path)
     tools(container, "staff", "ABC-1", lambda t: t.record_plan(PLAN))
-    tools(container, "dev", "ABC-1", lambda t: t.record_work(WORK))
+    tools(container, "dev", "ABC-1", lambda t: t.record_work(WORK, overall=OVERALL))
     tools(container, "qa_planner", "ABC-1", lambda t: t.record_qa_plan([{"category": "ui", "what": "it shows", "how": "open /"}]))
     tools(container, "qa", "ABC-1", lambda t: t.record_qa_results([{"check": 1, "outcome": "passed"}]))
     tools(container, "retro", "ABC-1", lambda t: t.record_review("too_big", "step 1 was not needed",
@@ -124,7 +125,7 @@ def test_what_is_shared_has_counts_and_listed_words_only():
     secret = "SECRET-customer-name"
     planned = worklog.plan([{"category": "logic", "what": secret, "files": [secret]}])
     found = {worklog.PLAN: planned,
-             worklog.WORK: worklog.work([{"step": 1, "outcome": "done", "what": secret, "files": [secret]}], planned, secret),
+             worklog.WORK: worklog.work([{"step": 1, "outcome": "done", "what": secret, "files": [secret]}], planned, secret, "followed"),
              worklog.QA_PLAN: worklog.qa_plan([{"category": "ui", "what": secret, "how": secret}], secret),
              worklog.REVIEW: worklog.review("shortcut", secret, [{"step": 1, "judgement": "wrong", "why": secret}],
                                             [secret], "useful", planned)}

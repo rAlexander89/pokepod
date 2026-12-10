@@ -22,11 +22,20 @@ from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeede
                                                   AppStartFailure, NoAppToTest)
 from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
-from pokepod.domain.shared import start_error
+from pokepod.domain.shared import redaction, start_error
 from pokepod.domain.shared import browser as browser_rules
 
 BROWSER_ROLES = ("dev", "qa")  # who may run a browser check; reviewers may not
 MAX_ERRORS_TOLD = 30  # of a check's errors, in the tool's answer; the report has them all
+
+
+def _clean(steps):
+    """Dev's steps with anything that looks like a credential taken out of the words, before they are kept or shown."""
+    if not isinstance(steps, list):
+        return steps
+    return [{**s, **{k: redaction.redact(s[k]) for k in ("what", "why") if isinstance(s.get(k), str)},
+             **({"files": [redaction.redact(f) for f in s["files"]]} if isinstance(s.get("files"), list) else {})}
+            if isinstance(s, dict) else s for s in steps]
 
 
 @dataclass(frozen=True)
@@ -141,12 +150,33 @@ class RunTools:
         self._record(("staff", "product", "intake"), worklog.PLAN, data)
         return {"recorded": len(data["steps"])}
 
-    def record_work(self, steps, note: str = "") -> dict:
-        data = worklog.work(steps, worklog.latest(self._commands.history(self.key)).get(worklog.PLAN), note)
+    def record_work(self, steps, note: str = "", overall: str = "") -> dict:
+        """Dev's account of the work against the plan. It becomes one comment on the internal pull request, and a step Dev
+        refused to do raises a flag for the person. Names and reasons are redacted before they are stored."""
+        if str(self.role) != "dev":
+            raise PermissionError("only dev may record this")
+        history = list(self._commands.history(self.key))
+        found = worklog.latest(history)
+        if worklog.latest(worklog.since_stage(history, "in_dev")).get(worklog.WORK):
+            raise ValueError("your work is already recorded for this round and its note is on the pull request: "
+                             "commit anything else, then move the ticket")
+        data = worklog.work(_clean(steps), found.get(worklog.PLAN), redaction.redact(note), overall, found.get(worklog.WORK))
         if self._toolbox is not None:
             data["head"] = self._toolbox.head()
+            try:
+                data["commits"] = list(self._toolbox.branch_ids())
+            except Exception:
+                data["commits"] = []  # a run with no branch to list: the outcomes cannot be traced, and say so
         self._record(("dev",), worklog.WORK, data)
-        return {"recorded": len(data["steps"])}
+        self._commands.add_comment(self.key, self.role, worklog.comment(data))
+        refused = worklog.material(data)
+        if refused:
+            first = refused[0]
+            self._commands.set_flag(self.key, "needs-human", self.role, f"Dev did not do plan step {first['step']}", card=flag_card.make(
+                "question", f"Dev did not do plan step {first['step']}: it disagrees with the plan.",
+                "Is Dev right to skip it, or should it be done as planned?",
+                ("Dev is right, carry on", "Do it as planned"), f"Dev's reason: {first['why']}"))
+        return {"recorded": len(data["steps"]), "overall": data["overall"], "commented": True, "flagged": bool(refused)}
 
     def record_qa_plan(self, checks, note: str = "") -> dict:
         data = worklog.qa_plan(checks, note)

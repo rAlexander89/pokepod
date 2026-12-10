@@ -154,4 +154,22 @@ class AgentRunService:
             # run_id is the run's log path, the same value agent_run holds: that is how the two are joined
             self._usage.record(UsageRecord(role, u.model or model, u.new_input, u.output, u.cache_read, u.cache_write,
                                            run_id=str(result.output_path), ticket=key))
+        if str(role) == "dev" and result.exit_code == 0 and not result.timed_out:  # a failed run is already handled as one
+            self._note_unrecorded_work(key)
         return AgentResult(key, stage, role, result)
+
+    def _note_unrecorded_work(self, key: str) -> None:
+        """A Dev run that ends well, with the ticket still in dev and its work not recorded, is noted; the next run is told. The
+        second such run flags the ticket, so a Dev that never records does not pass silently or loop for ever."""
+        detail = self._queries.ticket_detail(key)
+        if detail is None or detail["ticket"]["stage"] != "in_dev":
+            return
+        round_ = worklog.since_stage(self._commands.history(key), "in_dev")
+        if any(e.kind == worklog.WORK for e in round_):
+            return
+        self._commands.record_note(key, "harness", worklog.NO_RECORD, f"dev-{int(self._clock())}")
+        if sum(e.kind == worklog.NO_RECORD for e in round_) + 1 >= 2:
+            self._commands.set_flag(key, "needs-human", "harness", "Dev ended twice without recording its work", card=flag_card.make(
+                "stuck", "Dev ended two runs without recording its work against the plan.",
+                "Send it back to Dev, or move the ticket on yourself.", (), "Dev must call record_work before it moves the "
+                "ticket to review. Its notes say it did not.", "agent"))
