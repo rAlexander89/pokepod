@@ -95,13 +95,18 @@ def _python(rel: str, inside: set, read, listdir) -> list[dict]:
         return []
     deps = " ".join(read(_at(rel, m)).lower()[:60_000] for m in ("pyproject.toml", "requirements.txt", "Pipfile") if m in inside)
     out: list[dict] = []
-    for path, obj, kind in _entry(rel, inside, read):
+    for path, obj, kind in _entry(rel, inside, read, listdir):
         module = path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        if path.startswith("src/") and path.count("/") >= 2:  # src/<package>/...: the package is importable by its own name
+            module = module.removeprefix("src.")
         if not all(_SAFE.fullmatch(p) for p in module.split(".")) or not _SAFE.fullmatch(obj):
             continue
         if kind == "asgi":
             out.append(_python_item(rel, marker, f"{py} -m uvicorn {module}:{obj} --host 127.0.0.1 --port {{port}}", "uvicorn",
                                     runner, interpreter, "uvicorn"))
+        elif kind == "asgi_factory":
+            out.append(_python_item(rel, marker, f"{py} -m uvicorn --factory {module}:{obj} --host 127.0.0.1 --port {{port}}",
+                                    "uvicorn", runner, interpreter, "uvicorn"))
         elif kind == "flask":
             out.append(_python_item(rel, marker, f"{py} -m flask --app {module}:{obj} run --host 127.0.0.1 --port {{port}}",
                                     "flask", runner, interpreter, "flask"))
@@ -132,12 +137,17 @@ def _interpreter(inside: set) -> str:
     return next((f"{env}/bin/python" for env in (".venv", "venv") if env in inside), "python3")
 
 
-def _entry(rel: str, inside: set, read) -> list[tuple[str, str, str]]:
-    """[(file, object, kind)] for the files that make the web app object: kind is asgi, flask or wsgi."""
+def _entry(rel: str, inside: set, read, listdir=lambda folder: []) -> list[tuple[str, str, str]]:
+    """[(file, object, kind)] for the files that make the web app object: kind is asgi, asgi_factory, flask or wsgi."""
     paths = list(_ENTRIES)
     for name in sorted(inside):
         if name not in _SKIP_DIRS and not name.startswith(".") and _SAFE.fullmatch(name) and "." not in name and len(paths) < 30:
             paths += [f"{name}/main.py", f"{name}/app.py"]
+    if "src" in inside:  # src layout: src/<package>/app.py, src/<package>/web/app.py, src/<package>/entrypoints/web/app.py ...
+        for package in sorted(listdir(_at(rel, "src")))[:6]:
+            if _SAFE.fullmatch(package) and "." not in package:
+                paths += [f"src/{package}/{where}{name}.py" for where in ("", "web/", "api/", "server/", "entrypoints/web/", "entrypoints/api/")
+                          for name in ("app", "main")]
     seen: set = set()
     out: list[tuple[str, str, str]] = []
     for p in dict.fromkeys(paths):
@@ -154,6 +164,8 @@ def _entry(rel: str, inside: set, read) -> list[tuple[str, str, str]]:
         factory = _FACTORY.search(text)
         if len(out) == before and factory and re.search(r"\bFlask\b", text):
             out.append((p, factory.group(1), "flask"))
+        elif len(out) == before and factory and re.search(r"\b(FastAPI|Starlette|Litestar|Quart)\s*\(", text):
+            out.append((p, factory.group(1), "asgi_factory"))
         elif len(out) == before and p.endswith("wsgi.py") and _WSGI.search(text):
             out.append((p, _WSGI.search(text).group(1), "wsgi"))
     return out
