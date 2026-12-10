@@ -25,6 +25,7 @@ from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rule
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
+from pokepod.domain.execution import login_form
 from pokepod.domain.execution.app_failure import AppLoginMissing, AppStartFailure
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
@@ -654,6 +655,60 @@ class LocalAppSession:
         except urllib.error.HTTPError as e:
             return e.code, e.headers.get("Location", "")
 
+    def _get_page(self, url: str) -> tuple[int, str, str]:
+        """(status, Location, first part of the body) of one page, redirects not followed, the bot's cookies kept."""
+        req = urllib.request.Request(url, headers=self._headers(url))
+        try:
+            with self._opener().open(req, timeout=20) as resp:
+                return resp.status, resp.headers.get("Location", ""), resp.read(200_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers.get("Location", ""), e.read(200_000).decode("utf-8", "replace")
+        except OSError:
+            return 0, "", ""
+
+    def _find_login_form(self, base: str) -> "login_form.Form | None":
+        """The app's own sign-in form: where a signed-out visit to `/` ends up, else the usual paths. None when the pages show
+        none (then the plain `/login` with `email` and `password` is tried, as before)."""
+        base = base.rstrip("/")
+        seen: set[str] = set()
+        for start in ("/", *login_form.COMMON_PATHS):
+            url = base + start
+            for _ in range(5):  # follow redirects by hand, so each hop stays on the app's own host
+                if url in seen:
+                    break
+                seen.add(url)
+                status, location, body = self._get_page(url)
+                found = login_form.find(body, url) if status == 200 else None
+                if found:
+                    return found
+                if 300 <= status < 400 and location:
+                    url = urllib.parse.urljoin(url, location)
+                    if not _same_host(url, base):
+                        break
+                    continue
+                break
+        return None
+
+    def _sign_in(self, base: str, user: str, password: str) -> bool | None:
+        """Sign in through the app's own form with the user and password given. True when it worked, False when it refused,
+        None when the app has no form to read (the caller then tries the plain `/login`). Nothing here is logged."""
+        form = self._find_login_form(base)
+        if form is None:
+            return None
+        if not _same_host(form.action, base):
+            raise PermissionError(f"the sign-in form posts to another site ({urllib.parse.urlsplit(form.action).hostname}): "
+                                  "QA signs in only to the app's own address")
+        before = {(c.name, c.value) for c in (self._bot_jar or [])}
+        data = urllib.parse.urlencode(form.data(user, password)).encode()
+        req = urllib.request.Request(form.action, data=data, method="POST", headers=self._headers(form.action))
+        try:
+            with self._opener().open(req, timeout=20) as resp:
+                status, location, body = resp.status, resp.headers.get("Location", ""), resp.read(200_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            status, location, body = e.code, e.headers.get("Location", ""), e.read(200_000).decode("utf-8", "replace")
+        after = {(c.name, c.value) for c in (self._bot_jar or [])}
+        return login_form.succeeded(status, location, body, after != before)
+
     def _account(self) -> tuple[str, str] | None:
         """(email, password) of the account this app's settings name by environment variable, or None when they name none.
         A name that is not set in the environment is reported by name; no value is ever stored or logged."""
@@ -680,6 +735,11 @@ class LocalAppSession:
             return self._login_with(account)
         if not s.bot_email:
             raise ValueError("this run has no bot account")
+        worked = self._sign_in(s.bot_app, s.bot_email, self._password())
+        if worked is True:
+            return {"logged_in": True, "email": s.bot_email}
+        if worked is False:
+            raise PermissionError(f"login failed for {s.bot_email}: the app's own sign-in form refused it")
         status, location = self._form("/login", {"email": s.bot_email, "password": self._password()})
         if status != 303 or location.startswith("/login"):
             raise PermissionError(f"login failed for {s.bot_email} (HTTP {status})")
@@ -697,9 +757,15 @@ class LocalAppSession:
     def _login_with(self, account: tuple[str, str]) -> dict:
         """Sign in to the app this session started, with the account its settings name."""
         base = self._base_url()
+        name = self._s.app_name or "default"
+        worked = self._sign_in(base, account[0], account[1])
+        if worked is True:
+            return {"logged_in": True}
+        if worked is False:
+            raise PermissionError(f"login failed for the {name} app's account: its own sign-in form refused it")
         status, location = self._form("/login", {"email": account[0], "password": account[1]}, base=base)
         if status >= 400 or location.startswith("/login"):
-            raise PermissionError(f"login failed for the {self._s.app_name or 'default'} app's account (HTTP {status})")
+            raise PermissionError(f"login failed for the {name} app's account (HTTP {status})")
         return {"logged_in": True}
 
     def bot_logout(self) -> dict:
