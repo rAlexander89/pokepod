@@ -23,6 +23,7 @@ class AppsViewModel(ViewModel):
     tried: dict = field(default_factory=dict)  # the app that was tried, as the form held it, plus `result`
     message: str = ""
     needs: tuple = app_registry.NEEDS
+    review: list = field(default_factory=list)  # saved apps whose command is not the one the repo's docs name
 
     @classmethod
     def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "") -> "AppsViewModel":
@@ -32,7 +33,7 @@ class AppsViewModel(ViewModel):
             shown["result"] = {**shown["result"], "picture": picture(shown["result"].get("screenshot", ""))}
         return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
                    needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
-                   message=message)
+                   message=message, review=view.get("review", []))
 
 
 def entry(form) -> dict:
@@ -41,4 +42,5 @@ def entry(form) -> dict:
             "url": form.get("url", ""), "route": form.get("route", ""), "notes": form.get("notes", ""),
             "email_env": form.get("email_env", ""), "password_env": form.get("password_env", ""),
             "needs": [n for n in form.getlist("needs") if n in app_registry.NEEDS] if hasattr(form, "getlist") else [],
-            "untestable": form.get("untestable") == "yes", "reason": form.get("reason", "")}
+            "untestable": form.get("untestable") == "yes", "reason": form.get("reason", ""),
+            "profile_ok": str(form.get("profile_ok", "")).strip()}

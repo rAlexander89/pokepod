@@ -611,9 +611,15 @@ def cmd_init(args) -> int:
 
 def _show_candidates(found: list[dict]) -> None:
     for i, c in enumerate(found, 1):
-        mark = "  " if not c["concerns"] else "! "
+        mark = "  " if not c["concerns"] or c.get("docs") else "! "
         print(f"  {mark}{i}. {c['command']}")
         print(f"       from {c['source']}: {c['note']}")
+        if c.get("docs"):
+            print(f"       {c['docs']['source']} says: {c['docs']['sentence']}")
+        if c.get("docs_broken"):
+            print(f"       does not work on its own ({c['docs_broken']['source']}): {c['docs_broken']['sentence']}")
+        for r in c.get("checks", []):
+            print(f"       [{'ok' if r['state'] == 'met' else 'needs a fix'}] {r['label']}" + (f": {r['fix']}" if r["fix"] else ""))
 
 
 def _offer_apps(container, interactive: bool) -> int:
@@ -707,7 +713,7 @@ def _set_up_app(container, interactive: bool) -> int:
     found = choices["candidates"]
     print(f"\nStarting the app of {choices['repo']}, so agents can look at it in a browser.")
     if found:
-        print("Commands found, the likeliest first ('!' marks one that needs credentials or starts a whole stack):")
+        print("Commands found, the likeliest first ('!' marks one that needs credentials or starts a whole stack, unless the repo's own instructions name it):")
         _show_candidates(found)
     else:
         print("No start command found in the repo's scripts, Makefile or compose files.")
@@ -1144,10 +1150,20 @@ def cmd_doctor(args) -> int:
         print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
         if not app["ok"]:
             print("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
+    lacking = 0
+    for entry in container.app_prereq_report():  # what each saved app takes, and whether it is there
+        for r in entry["rows"]:
+            if r["state"] == "met":
+                print(f"ok     app {entry['app']}: {r['label']}")
+            else:
+                lacking += 1
+                print(f"FAILED app {entry['app']}: {r['label']}")
+                if r["fix"]:
+                    print(f"       {r['fix']}")
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
-    count = len(failed) + (1 if app is not None and not app["ok"] else 0) + (1 if unset else 0)
+    count = len(failed) + (1 if app is not None and not app["ok"] else 0) + (1 if unset else 0) + lacking
     if count:
         print(f"\n{count} check(s) failed.", file=sys.stderr)
         return 1
@@ -1479,6 +1495,8 @@ def _announce_apps(args) -> None:
             print("Apps: this repo holds several apps and none is set up. See Needs you, or open /settings/apps#set-up.")
         elif container.apps_unset():
             print("Apps: not set up. QA does not open an app until you set up at least one (/settings/apps#set-up).")
+        if container.announce_app_review():
+            print("Apps: the repo's own instructions name a different command than a saved one. See Needs you, or open /settings/apps#review.")
     except Exception:
         pass  # an upgrade never fails over a notice
 

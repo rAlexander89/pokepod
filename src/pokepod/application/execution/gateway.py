@@ -7,7 +7,7 @@ worktree through the Toolbox, and the app through the AppSession.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
@@ -20,7 +20,7 @@ from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.delivery.branches import branch_for
 from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeeded, AppLoginMissing, AppsNotSetUp,
                                                   AppStartFailure, NoAppToTest)
-from pokepod.domain.workspace import app_registry
+from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
 from pokepod.domain.shared import browser as browser_rules
 
@@ -46,6 +46,8 @@ class AppFacts:
     legacy_command: str = ""  # the one command a repo with no registry starts
     workspace: object = None  # () -> the repo's workspace packages
     text: object = None  # () -> the ticket's title and description
+    run: dict = field(default_factory=dict)  # {folder: how the repo says to run the app there, and what that takes}
+    checks: object = None  # (folder, command, profile_ok, prereqs) -> each prerequisite with its state, from this machine
 
 
 class RunTools:
@@ -424,7 +426,23 @@ class RunTools:
     # --- the running app --------------------------------------------------------------------
 
     def start_app(self) -> dict:
+        self._refuse_production_profile()
         return self._flag_unstartable(self._app.start_app)
+
+    def _refuse_production_profile(self) -> None:
+        """An app that would run with a production-looking cloud profile is not started until the person confirms it."""
+        try:
+            rows = self._prerequisites(self._chosen())
+        except Exception:
+            return
+        held = next((r for r in rows if r["state"] == app_prereqs.CONFIRM), None)
+        if held:
+            card = flag_card.make("question", f"The app would start with a production-looking AWS profile ({held.get('profile', '')}).",
+                                  "Confirm that profile on the Apps page, or use a non-production one.", who_fixes="person",
+                                  action="set_app", app=self._chosen_name())
+            self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+            raise RuntimeError(f"{held['fix']}\nThe person has been asked (flag needs-human). The app was not started. "
+                               "Do not flag it again.")
 
     def _flag_unstartable(self, run):
         """Run a step that starts the app. If it will not start, the person is asked to set the app command, with what the
@@ -454,8 +472,9 @@ class RunTools:
         return result
 
     def _ask_for_app_command(self, e: AppStartFailure) -> str:
-        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), e.ask or ASK, detail=str(e), who_fixes="person",
-                              action="set_app", app=self._chosen_name())
+        fix = app_prereqs.ask(self._prerequisites(self._chosen()))  # a missing login or Docker is the fix, not a new command
+        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), (fix or e.ask or ASK), detail=str(e),
+                              who_fixes="person", action="set_app", app=self._chosen_name())
         self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
         return (f"{e}\nThe person has been asked to set the app command for this repo (flag needs-human). "
                 "Do not flag it again; carry on with what does not need the app.")
@@ -493,9 +512,12 @@ class RunTools:
         return (f"{sel['reason']}\nThe person has been asked which app (flag needs-human). Do not flag it again; "
                 "you cannot approve a front-end change until they answer.")
 
-    def _chosen_name(self) -> str:
+    def _chosen(self) -> dict | None:
         select = getattr(self._app, "selection", None)
-        chosen = select()["app"] if select else None
+        return select()["app"] if select else None
+
+    def _chosen_name(self) -> str:
+        chosen = self._chosen()
         return chosen["name"] if chosen else ""
 
     def _record_app_choice(self, sel: dict, why: str = "") -> None:
@@ -518,7 +540,29 @@ class RunTools:
             return {k: sel[k] for k in ("configured", "ask", "app", "skip", "reason", "candidates", "pointed", "guesses")}
         chosen = sel["app"]
         return {**app_registry.describe(chosen, sel["reason"], self._app.notes.get(chosen["name"], []) if chosen else []),
-                "configured": True, "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"]}
+                "configured": True, "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"],
+                **self._run_instructions(chosen)}
+
+    def _prerequisites(self, chosen: dict | None) -> list[dict]:
+        facts = self._app_facts
+        info = facts.run.get(chosen["root"]) if chosen else None
+        if not info or not info.get("prereqs") or not facts.checks:
+            return []
+        return facts.checks(chosen["root"], chosen["command"], chosen.get("profile_ok", ""), info["prereqs"])
+
+    def _run_instructions(self, chosen: dict | None) -> dict:
+        """How the repo's own instructions say to run the chosen app, where that was written, what it takes and whether each
+        thing is in place now, so QA does not guess and can name the fix. Names and states only: no value of any kind."""
+        info = self._app_facts.run.get(chosen["root"]) if chosen else None
+        if not info:
+            return {}
+        rows = self._prerequisites(chosen)
+        return {"run_instructions": {"command": info["command"], "from": info["from"], "sentence": info["sentence"],
+                                     "does_not_work_alone": info["broken"]},
+                "prerequisites": [{k: r[k] for k in ("label", "state", "fix") if k in r} for r in rows],
+                "prerequisites_note": ("A prerequisite is missing: the person fixes it, not you. Flag needs-human naming the "
+                                       "fix (for example `aws sso login --profile X`) and do not report the app as broken.")
+                if app_prereqs.unmet(rows) else ""}
 
     def fetch_local(self, path: str) -> dict:
         path = path if path.startswith("/") else "/" + path

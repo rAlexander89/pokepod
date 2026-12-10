@@ -72,7 +72,8 @@ def _data(container, step_id: str, sts) -> dict:
         return container.project_commands()
     if step_id == "apps":
         view = container.apps_view()
-        return {"apps": view["apps"], "found": len(view["found"]), "needs_setup": view["needs_setup"],
+        return {"apps": view["apps"], "found": len(view["found"]), "found_apps": view["found"][:4], "review": view.get("review", []),
+                "needs_setup": view["needs_setup"],
                 "skipped": view["skipped"], "has_repo": bool(c.repos), "app_cmd": c.agents.app_cmd}
     if step_id == "agent_commands":
         return {"roles": [{"role": r, "patterns": [e["pattern"] for e in entries]} for r, entries in sorted(c.agents.commands.items())]}

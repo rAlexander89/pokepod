@@ -2,6 +2,7 @@
 {% block title %}{{ ticket.key }}{% endblock %}
 {% block content %}
 {% from "_macros.html" import preview, chip, priority %}
+{% from "_app_run.html" import run_facts %}
 <div id="ticket-status">
 <style>
   .thero { background:var(--hero); border:1px solid #fff; border-radius:18px; padding:22px 24px; box-shadow:var(--shadow); margin-bottom:6px; }
@@ -103,6 +104,7 @@ history.replaceState(null, '', location.pathname);
   <div class="flag-label">{{ chip(card.label, state='bad' if card.kind in ('stuck', 'unsafe') else 'warn') }} <span class="muted">{{ ticket.flag_list | join(', ') }}</span></div>
   <div class="flag-summary" style="margin-top:6px;font-weight:600">{{ card.summary|role_words }}</div>
   {% if card.ask %}<div class="flag-ask" style="margin-top:6px"><b>What we need from you:</b> {{ card.ask }}</div>{% endif %}
+  {% if card.prereq_ask and card.prereq_ask not in card.ask %}<div class="flag-ask" style="margin-top:6px"><b>Before the app can start:</b> {{ card.prereq_ask }}</div>{% endif %}
   {% if card.fixer %}<div style="margin-top:6px"><b>Who can fix it:</b> {{ card.fixer }}</div>{% endif %}
   {% for a in card.actions %}<div class="flag-action" style="margin-top:8px"><a class="btn primary" href="{{ a.href }}">{{ a.label }}</a>
     <span class="muted" style="font-size:12px;margin-left:8px">{{ a.note }}</span></div>{% endfor %}
@@ -140,9 +142,10 @@ history.replaceState(null, '', location.pathname);
       <li style="display:grid;gap:4px">
         <form method="post" action="/sprints/ticket/{{ ticket.key }}/app" class="row" style="gap:10px;align-items:center;flex-wrap:wrap;margin:0">
           <input type="hidden" name="command" value="{{ c.command }}">
-          <code>{{ c.command }}</code> <button class="{% if loop.first and not c.concerns %}primary{% endif %}">Try it and save</button>
-          {% if c.note %}<span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}{{ c.note }}</span>{% endif %}
+          <code>{{ c.command }}</code> <button class="{% if loop.first and (not c.concerns or c.docs) %}primary{% endif %}">Try it and save</button>
+          {% if c.note and not c.docs %}<span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}{{ c.note }}</span>{% endif %}
         </form>
+        {{ run_facts(c.docs, c.docs_broken, c.checks) }}
         {% if c.failed %}<details open><summary class="muted" style="font-size:12px">It did not start the app</summary><pre style="white-space:pre-wrap;max-height:200px;overflow:auto;margin:0;font-size:12px">{{ c.failed }}</pre></details>{% endif %}
       </li>
       {% else %}<li class="muted">No start command found in the repo's scripts, Makefile or compose files.</li>{% endfor %}

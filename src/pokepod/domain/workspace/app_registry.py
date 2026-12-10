@@ -28,7 +28,8 @@ _DEPENDENCIES = ("dependencies", "devDependencies", "peerDependencies", "optiona
 
 
 def app(name: str, *, root: str = "", command: str = "", url: str = "", needs=(), email_env: str = "",
-        password_env: str = "", route: str = "", notes: str = "", untestable: bool = False, reason: str = "") -> dict:
+        password_env: str = "", route: str = "", notes: str = "", untestable: bool = False, reason: str = "",
+        profile_ok: str = "") -> dict:
     """One checked entry. What cannot be right is refused with what to send instead."""
     name = str(name).strip()
     if not _NAME.fullmatch(name):
@@ -39,10 +40,13 @@ def app(name: str, *, root: str = "", command: str = "", url: str = "", needs=()
     for label, value in (("email_env", email_env), ("password_env", password_env)):
         if value and not _ENV.fullmatch(str(value).strip()):
             raise ValueError(f"app {name}: {label} is the NAME of an environment variable, never the account itself")
+    profile_ok = str(profile_ok or "").strip()
+    if profile_ok and not re.fullmatch(r"[\w.@-]{1,80}", profile_ok):
+        raise ValueError(f"app {name}: profile_ok is the NAME of an AWS profile you confirmed")
     return {"name": name, "root": root, "command": str(command).strip(), "url": str(url).strip(),
             "needs": [n for n in needs if n in NEEDS], "email_env": str(email_env).strip(),
             "password_env": str(password_env).strip(), "route": str(route).strip()[:200], "notes": str(notes).strip()[:1500],
-            "untestable": bool(untestable), "reason": str(reason).strip()[:300]}
+            "untestable": bool(untestable), "reason": str(reason).strip()[:300], "profile_ok": profile_ok}
 
 
 def parse(raw) -> list[dict]:
@@ -56,7 +60,7 @@ def parse(raw) -> list[dict]:
                           url=item.get("url", ""), needs=item.get("needs") or (), email_env=item.get("email_env", ""),
                           password_env=item.get("password_env", ""), route=item.get("route", ""),
                           notes=item.get("notes", ""), untestable=item.get("untestable", False),
-                          reason=item.get("reason", ""))
+                          reason=item.get("reason", ""), profile_ok=item.get("profile_ok", ""))
         except (ValueError, TypeError):
             continue
         if checked["name"] not in seen:
@@ -207,11 +211,9 @@ def candidates_by_app(found: list[dict], pkgs: dict[str, dict]) -> list[dict]:
     """Apps to suggest at set-up: one for each workspace folder that has a plain start command, with that command."""
     out, seen = [], set()
     for c in found:
-        if c["concerns"] or not c["server"]:
-            continue
-        root = c["source"].removesuffix("/package.json") if c["source"].endswith("/package.json") else ""
-        if c["source"] == "package.json":
-            root = ""
+        if (c["concerns"] and not c.get("docs")) or not (c["server"] or c.get("docs")):
+            continue  # a script the repo's docs name is an app even when it needs a login: that is a prerequisite
+        root = app_candidates.root_of(c)
         name = (pkgs.get(root, {}).get("name") or root.rsplit("/", 1)[-1] or "app").split("/")[-1]
         if root in seen:
             continue

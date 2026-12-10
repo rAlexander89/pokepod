@@ -27,8 +27,9 @@ from pokepod.adapters.config.workspace import upgrade_config
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
-from pokepod.domain.workspace import app_candidates, app_registry
-from pokepod.adapters.env.app_probe import prove as prove_app_command
+from pokepod.domain.workspace import app_candidates, app_prereqs, app_registry, app_review
+from pokepod.adapters.env import prereqs as env_prereqs
+from pokepod.adapters.env.app_probe import prove as prove_app_command, prove_candidates as prove_app_candidates
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -723,6 +724,12 @@ def _apps(c) -> list[dict]:
     return [app_registry.app(app_registry.DEFAULT, command=command, url=c.agents.app_url)] if command or c.agents.app_url else []
 
 
+def _best_for(raw: list[dict], root: str) -> dict | None:
+    """The command to prefer for the app in `root`: what the docs name, else the first plain one."""
+    mine = [x for x in raw if app_candidates.root_of(x) == root]
+    return app_candidates.pick(mine) or (mine[0] if mine else None)
+
+
 def _guessed_app(c) -> str:
     """The command Pokepod would start the app with when nobody typed one: the likeliest plain local web server found in
     the repo. Never a script that needs credentials or starts a whole stack: that is the person's to choose."""
@@ -730,7 +737,8 @@ def _guessed_app(c) -> str:
         return ""
     repo = os.path.expanduser(c.repos[0].path)
     found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
-    return next((x["command"] for x in found if not x["concerns"]), "")
+    best = app_candidates.pick(found)
+    return best["command"] if best else ""
 
 
 def _install_command(c) -> str:
@@ -786,6 +794,8 @@ class Container:
                  claude_bin: Callable[[], str | None] | None = None, overrides: "Overrides | None" = None,
                  plugins: "LoadReport | None" = None):
         self.db_path = Path(db_path)
+        self.prereq_probe = env_prereqs.Probe  # (repo, root) -> what answers the prerequisite checks; replaced in tests
+        self._checks_seen: dict[tuple, tuple[float, list]] = {}
         self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
         self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
@@ -917,7 +927,7 @@ class Container:
             return base
         repo = os.path.expanduser(c.repos[0].path)
         found = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
-        return {**base, "repo": repo, "candidates": found}
+        return {**base, "repo": repo, "candidates": [{**x, "checks": self.checks_for(x, repo)} for x in found]}
 
     # --- the repo's apps (issue 94) ---------------------------------------------------------
 
@@ -934,9 +944,113 @@ class Container:
             suggested = app_registry.candidates_by_app(app_candidates.candidates(names, read, listdir),
                                                        app_registry.packages(names, read, listdir))
             known = {(a["root"], a["command"]) for a in have}
-            view["found"] = [a for a in suggested if (a["root"], a["command"]) not in known and a["name"] not in {x["name"] for x in have}]
+            raw = app_candidates.candidates(names, read, listdir)
+            by = {(app_candidates.root_of(x), x["command"]): x for x in raw}
+            view["found"] = [self._with_run(a, by.get((a["root"], a["command"])), repo) for a in suggested
+                             if (a["root"], a["command"]) not in known and a["name"] not in {x["name"] for x in have}]
+            view["apps"] = [self._with_run(a, by.get((a["root"], a["command"])) or _best_for(raw, a["root"]), repo) for a in have]
+            view["review"] = self.app_review()
             view["repo"] = repo
         return view
+
+    def _with_run(self, a: dict, cand: dict | None, repo: str) -> dict:
+        """An app with how the repo says to run it (`run`: the command, where that came from, the sentence) and each
+        prerequisite with its state (`checks`)."""
+        if not cand:
+            return {**a, "run": None, "checks": [], "broken": None}
+        run = {"command": cand["command"], "source": (cand["docs"] or {}).get("source", ""),
+               "sentence": (cand["docs"] or {}).get("sentence", "")}
+        return {**a, "run": run if run["source"] else None, "broken": cand["docs_broken"],
+                "checks": self.checks_for(cand, repo, a.get("profile_ok", ""))}
+
+    def checks_for(self, cand: dict, repo: str, confirmed: str = "") -> list[dict]:
+        """Each prerequisite of a candidate command with its state, from this machine: a live cloud login, Docker, the
+        containers and variables the docs name. Remembered for half a minute so a page load does not call `aws` every time."""
+        if not cand.get("prereqs"):
+            return []
+        key = (repo, cand["command"], confirmed)
+        now = self.clock()
+        seen = self._checks_seen.get(key)
+        if seen and now - seen[0] < 30:
+            return seen[1]
+        rows = app_prereqs.evaluate(cand["prereqs"], self.prereq_probe(repo, app_candidates.root_of(cand)), cand["command"],
+                                    confirmed)
+        self._checks_seen[key] = (now, rows)
+        return rows
+
+    def prereq_rows(self, repo: str, root: str, command: str, profile_ok: str, prereqs: list) -> list[dict]:
+        """The state of prerequisites that were listed earlier, checked now on this machine (for an agent's describe_app)."""
+        c = self.config()
+        main = os.path.expanduser(c.repos[0].path) if c.repos else repo  # untracked files such as .env.local live here
+        return app_prereqs.evaluate(prereqs, self.prereq_probe(main, root), command, profile_ok)
+
+    def app_run_facts(self) -> dict:
+        """For agents: {folder: {command, from, sentence, broken, prereqs}} for each app's best command by the repo's own
+        instructions. The prerequisites are the list to check, not their state: the gateway checks when it is asked."""
+        c = self.config()
+        if not c.repos:
+            return {}
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        out: dict[str, dict] = {}
+        for x in raw:
+            root = app_candidates.root_of(x)
+            if root in out and not x["docs_broken"]:
+                continue
+            best = _best_for(raw, root)
+            out[root] = {"command": best["command"] if best else "", "from": ((best or {}).get("docs") or {}).get("source", ""),
+                         "sentence": ((best or {}).get("docs") or {}).get("sentence", ""),
+                         "broken": [{"command": b["command"], "from": b["docs_broken"]["source"],
+                                     "sentence": b["docs_broken"]["sentence"]} for b in raw
+                                    if app_candidates.root_of(b) == root and b["docs_broken"]],
+                         "prereqs": (best or {}).get("prereqs", [])}
+        return out
+
+    def app_review(self) -> list[dict]:
+        """The saved apps whose command is not the one the repo's instructions name: [{app, old, new, why, source}]. Nothing
+        is changed here."""
+        c = self.config()
+        if not c.repos:
+            return []
+        saved = [a for a in _apps(c) if a["command"] and not a["untestable"]]
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        return app_review.review(saved, raw)
+
+    def app_prereq_report(self) -> list[dict]:
+        """For doctor: each saved app's prerequisites with their state, [{app, command, rows}]. Apps with none are left out."""
+        c = self.config()
+        if not c.repos:
+            return []
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        out = []
+        for a in _apps(c):
+            cand = next((x for x in raw if x["command"] == a["command"]), None)
+            if cand and not a["untestable"] and cand["prereqs"]:
+                out.append({"app": a["name"], "command": a["command"], "rows": self.checks_for(cand, repo, a.get("profile_ok", ""))})
+        return out
+
+    def announce_app_review(self) -> bool:
+        """After an upgrade: one notice in Needs you when a saved command is not the one the docs name. Raised once."""
+        found = self.app_review()
+        if not found or self._notice_log.has_raised("app_review"):
+            return False
+        names = ", ".join(r["app"] for r in found)
+        self._notice_log.raise_notice("warning", "app_review",
+                                      f"Apps may be started the wrong way: {names}. The repo's own instructions name a "
+                                      "different command than the one saved. Nothing is changed until you confirm.",
+                                      href="/settings/apps#review", link_text="Review")
+        return True
+
+    def try_other_ways(self, root: str, route: str = "", url: str = "") -> dict:
+        """Start each candidate for the app in `root` in turn, best first, until one renders; say which worked and what the
+        others lacked. "cannot be tested locally" is offered only when every one was looked at."""
+        c = self.config()
+        repo = os.path.expanduser(c.repos[0].path) if c.repos else "."
+        raw = [x for x in app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+               if app_candidates.root_of(x) == root.strip("/")]
+        return prove_app_candidates(raw, repo=repo, checks=lambda x: self.checks_for(x, repo), route=route, url=url)
 
     @staticmethod
     def workspace_packages(path) -> dict:
@@ -991,7 +1105,7 @@ class Container:
         worked stops working."""
         checked = app_registry.app(**{k: entry.get(k, "" if k not in ("needs",) else ()) for k in
                                       ("name", "root", "command", "url", "needs", "email_env", "password_env", "route",
-                                       "notes", "reason")}, untestable=bool(entry.get("untestable")))
+                                       "notes", "reason", "profile_ok")}, untestable=bool(entry.get("untestable")))
         c = self.config()
         current = [a for a in _apps(c) if a["name"] not in (checked["name"], replacing)]
         c.agents = replace(c.agents, apps=[*current, checked], apps_skipped=False)
@@ -1028,11 +1142,31 @@ class Container:
         c.agents = replace(c.agents, app_answers={**dict(c.agents.app_answers), package: app})
         self.save_config(c)
 
-    def prove_app(self, command: str, url: str = "", route: str = "") -> dict:
+    def _held_by_prerequisite(self, command: str, repo: str, profile_ok: str = "") -> dict | None:
+        """A command whose cloud login or Docker is not in place, or whose AWS profile looks like production and has not been
+        confirmed, is not started: the answer is what to fix. None when nothing holds it."""
+        path = os.path.expanduser(repo)
+        raw = app_candidates.candidates(repo_file_names(path), _root_text(path), _folder_names(path))
+        cand = next((x for x in raw if x["command"] == command.strip()), None)
+        if not cand:
+            return None
+        rows = self.checks_for(cand, path, profile_ok)
+        hard = [r for r in rows if r["kind"] in ("aws", "docker") and r["state"] != app_prereqs.MET and not r.get("unknown")]
+        if not hard:
+            return None
+        confirm = next((r for r in hard if r["state"] == app_prereqs.CONFIRM), None)
+        return {"ok": False, "url": "", "command": command, "state": "prerequisite", "tail": "", "screenshot": "",
+                "cause": "", "needs": "", "checks": rows, "confirm_profile": confirm.get("profile", "") if confirm else "",
+                "message": "Not started yet. " + app_prereqs.ask(hard)}
+
+    def prove_app(self, command: str, url: str = "", route: str = "", profile_ok: str = "") -> dict:
         """Start the command once, the way agents will, and say whether the app answered. A command that answered may then
         be saved with save_app; nothing is saved here."""
         c = self.config()
         repo = c.repos[0].path if c.repos else "."
+        held = self._held_by_prerequisite(command, repo, profile_ok)
+        if held:
+            return held
         result = prove_app_command(command, repo=repo, url=url, route=route)
         if result["ok"]:
             self._app_proven.add((command.strip(), url.strip()))
@@ -1369,6 +1503,7 @@ class Container:
             app_answers=tuple(sorted(dict(c.agents.app_answers).items())),
             app_notes=tuple((k, tuple(map(str, v))) for k, v in sorted(dict(c.agents.app_notes).items())),
             app_accounts=lambda apps=tuple(_apps(c)): _account_variables(apps),
+            app_run=lambda: self.app_run_facts(),
             model=c.agents.model, claude_code_access=c.model.claude_code_access, automation=automation.from_config(c.agents.auto_run, c.agents.automation),
             plan_approval=c.agents.plan_approval, plan_for_ready_tickets=c.agents.plan_for_ready_tickets,
             intake=c.agents.intake is True,

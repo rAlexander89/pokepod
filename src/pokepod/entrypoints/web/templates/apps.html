@@ -1,9 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import chip %}
+{% from "_app_run.html" import run_facts %}
 {% block title %}Apps{% endblock %}
 {% macro app_form(a, replacing='', open=false, focus=false) %}
 <form method="post" action="/settings/apps/save" class="panel" style="display:grid;gap:8px;max-width:900px;margin:0 0 12px">
   <input type="hidden" name="replacing" value="{{ replacing }}">
+  {{ run_facts(a.run, a.broken, a.checks) }}
+  {% for r in (a.checks or []) if r.state == 'confirm' %}<label><input type="checkbox" name="profile_ok" value="{{ r.profile }}"> <b>Use <code>{{ r.profile }}</code> anyway.</b> I know it looks like production and I want this app to start with it.</label>{% endfor %}
+  {% if a.profile_ok and not (a.checks or []) %}<input type="hidden" name="profile_ok" value="{{ a.profile_ok }}">{% endif %}
   <div class="row" style="gap:10px;flex-wrap:wrap">
     <label style="flex:1;min-width:140px"><b>Name</b><br><input name="name" value="{{ a.name }}" style="width:100%;box-sizing:border-box" required></label>
     <label style="flex:2;min-width:200px"><b>Folder in the repo</b> <span class="muted">(empty: the repo root)</span><br><input name="root" value="{{ a.root }}" placeholder="apps/web" style="width:100%;box-sizing:border-box"></label>
@@ -27,6 +31,7 @@
   <div class="row" style="gap:10px;flex-wrap:wrap">
     <button class="primary">Save</button>
     <button formaction="/settings/apps/try">Try it</button>
+    <button formaction="/settings/apps/try-all" title="Start each way the repo offers, best first, until one renders">Try every way</button>
     {% if replacing %}<button formaction="/settings/apps/remove" name="name" value="{{ replacing }}">Remove</button>{% endif %}
   </div>
 </form>
@@ -44,17 +49,35 @@
 <form method="post" action="/settings/app/skip" style="margin:0"><button>This repo has no app Pokepod can test</button></form>
 {% if needs_setup %}<form method="post" action="/settings/apps/skip" style="margin:0"><button>Not now</button></form>{% else %}<span class="muted">You chose "not now": this stays on the Settings checklist.</span>{% endif %}</div></div>
 {% endif %}
+{% if review %}
+<div class="panel" id="review" style="max-width:900px;margin:0 0 14px"><p style="margin-top:0"><b>Apps may be started the wrong way.</b> The repo's own instructions name a different command than the one saved. Nothing changes until you press Try and switch: it starts the new command, and saves it only if the app renders.</p>
+{% for r in review %}<form method="post" action="/settings/apps/switch" style="display:grid;gap:4px;margin:0 0 10px">
+  <input type="hidden" name="name" value="{{ r.app }}"><input type="hidden" name="root" value="{{ r.root }}"><input type="hidden" name="command" value="{{ r.new }}">
+  <div><b>{{ r.app }}</b> <span class="muted">{{ r.source }}: &ldquo;{{ r.why }}&rdquo;</span></div>
+  <div class="row" style="gap:16px;flex-wrap:wrap"><div>Saved now<br><code>{{ r.old }}</code></div><div>The docs say<br><code>{{ r.new }}</code></div></div>
+  <div><button class="primary">Try and switch</button></div></form>{% endfor %}</div>
+{% endif %}
 {% if tried and tried.result %}
 <div class="panel" id="result" style="max-width:900px;margin:0 0 14px">
-  {% if tried.result.ok %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} answered and rendered.</b> <code>{{ tried.command }}</code></p>
+  {% if tried.result.ok %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} answered and rendered.</b> <code>{{ tried.result.command or tried.command }}</code></p>
+  {% if tried.result.all %}<p>{{ tried.result.all.summary }}</p>{% endif %}
   {% if tried.result.picture %}<img src="{{ tried.result.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% else %}<p class="muted">No screenshot: no browser could be started here.</p>{% endif %}
   {% else %}<p style="margin-top:0"><b>{{ tried.name or 'The app' }} did not work.</b> <code>{{ tried.command }}</code></p>
+  {% if tried.result.all %}<p><b>Every way was looked at.</b> {{ tried.result.all.summary }}</p>
+  <ul class="list">{% for t in tried.result.all.tried %}<li>{{ chip({'worked': 'renders', 'prerequisite': 'needs a fix'}.get(t.state, 'does not work'), state={'worked': 'good', 'prerequisite': 'warn'}.get(t.state, 'bad')) }} <code>{{ t.command }}</code> <span class="muted">{{ t.fix or t.said }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if tried.result.checks %}{{ run_facts(none, none, tried.result.checks) }}{% endif %}
   <pre tabindex="0" style="white-space:pre-wrap;max-height:320px;overflow:auto">{{ tried.result.message }}</pre>
-  {% if tried.result.needs %}
+  {% if not tried.result.all and (tried.result.needs or tried.result.state == 'broken') %}
+  <form method="post" action="/settings/apps/try-all" style="margin:0 0 6px">
+    {% for k in ['name','root','command','url','route','notes','email_env','password_env'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
+    <button>Try every other way first</button> <span class="muted" style="font-size:12px">A different command may render. "Cannot be tested locally" comes after every way was tried.</span>
+  </form>
+  {% endif %}
+  {% if tried.result.all and tried.result.all.offer_untestable %}
   <form method="post" action="/settings/apps/save" style="margin:0 0 6px">
     <input type="hidden" name="replacing" value="{{ tried.replacing }}">
     {% for k in ['name','root','command','url','route','notes','email_env','password_env'] %}<input type="hidden" name="{{ k }}" value="{{ tried[k] }}">{% endfor %}
-    <input type="hidden" name="needs" value="{{ tried.result.needs }}"><input type="hidden" name="untestable" value="yes"><input type="hidden" name="reason" value="needs {{ 'cloud credentials' if tried.result.needs == 'cloud' else 'a login' }}">
+    <input type="hidden" name="needs" value="{{ tried.result.needs }}"><input type="hidden" name="untestable" value="yes"><input type="hidden" name="reason" value="every way to start it was tried: {{ tried.result.all.summary[:200] }}">
     <button>Mark it cannot be tested locally</button> <span class="muted" style="font-size:12px">QA then skips it without a flag.</span>
   </form>
   {% endif %}{% endif %}
