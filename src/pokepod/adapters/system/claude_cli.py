@@ -4,6 +4,9 @@ keeps this one for the checks and the Jira session, which run the CLI too."""
 from __future__ import annotations
 
 import os
+import re
+import subprocess
+from functools import lru_cache
 
 CLAUDE_BIN = "claude"
 
@@ -18,3 +21,13 @@ def subscription_env(environ: dict[str, str] | None = None) -> dict[str, str]:
     for name in KEY_VARS:
         env.pop(name, None)
     return env
+
+
+@lru_cache(maxsize=8)
+def cli_flags(claude_bin: str) -> frozenset[str]:
+    """The flags this CLI says it has, read from `--help`. Empty when it cannot be asked."""
+    try:
+        out = subprocess.run([claude_bin, "--help"], capture_output=True, text=True, timeout=20, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(re.findall(r"--[a-z][a-z-]+", out or ""))

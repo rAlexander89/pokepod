@@ -6,6 +6,9 @@ as it arrives, so the ticket page can follow a run in progress.
 
 The profile is the agent's id (`request.agent`): each profile says which built-in tools and which gateway tools
 the run may use. Shell access is left out, so tests run through a gateway tool that executes them.
+
+A run takes its permissions, tools and servers from here and from nowhere else (`api.claude_lock`): no settings file of the
+person's or the repo's is loaded, and the repo's own CLAUDE.md is added to the system prompt, the same for every role.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Callable
 
 from pokepod import plugin_api as api
 
-from .env import subscription_env
+from .env import cli_flags, subscription_env
 from .model import PROVIDER
 
 GATEWAY_SERVER = "gateway"
@@ -182,10 +185,11 @@ SHORT_STDERR = 8000  # the tail of stderr kept in the run folder
 
 
 def default_runner(argv: list[str], cwd: Path, timeout: float,
-                   stdout_path: Path | None = None) -> "subprocess.CompletedProcess[str]":
+                   stdout_path: Path | None = None, env: dict | None = None) -> "subprocess.CompletedProcess[str]":
     """With `stdout_path`, the process writes its output straight into that file, so it can be read while it runs. The
     returned stdout is the file's content."""
-    kw: dict = dict(cwd=cwd, text=True, timeout=timeout, check=False, env=subscription_env())
+    kw: dict = dict(cwd=cwd, text=True, timeout=timeout, check=False,
+                    env=api.claude_lock.locked_env(subscription_env()) if env is None else env)
     if stdout_path is None:
         return subprocess.run(argv, capture_output=True, **kw)
     fd = os.open(stdout_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -196,6 +200,7 @@ def default_runner(argv: list[str], cwd: Path, timeout: float,
 
 
 default_runner.streams = True  # an injected runner without this returns stdout, and run() writes the file afterwards
+default_runner.takes_env = True
 
 
 def build_argv(
@@ -208,19 +213,27 @@ def build_argv(
     builtin_tools: list[str],
     allowed_tools: list[str],
     add_dir: Path,
+    flags: frozenset[str] = frozenset(),
+    restrict: bool = False,
+    plugin_dir: Path | None = None,
 ) -> list[str]:
-    """mcp_config: the gateway only, for agent runs. None for connector-only runs, which keep the user's own connectors
-    (the Atlassian connector, for example) and so do not use --strict-mcp-config."""
+    """mcp_config: the gateway only, for agent runs, and then no setting source is loaded at all. None for connector-only runs,
+    which keep the user's own connectors (the Atlassian connector, for example) and so do not use --strict-mcp-config.
+    restrict: also keep the file tools inside the worktree, where the CLI can."""
     argv = [claude_bin, "-p", prompt]
     if model:
         argv += ["--model", model]  # empty means the CLI's own default
     return argv + [
         "--append-system-prompt", system_prompt,
         "--output-format", "stream-json", "--verbose",
-        *(["--mcp-config", str(mcp_config), "--strict-mcp-config"] if mcp_config else []),
+        *(["--mcp-config", str(mcp_config), "--strict-mcp-config", "--setting-sources", ""] if mcp_config
+          else api.claude_lock.connector_lock(flags)),
+        *(["--restricted"] if mcp_config and restrict and "--restricted" in flags else []),
+        *(["--plugin-dir", str(plugin_dir)] if plugin_dir else []),
         "--tools", *(builtin_tools or [""]),  # an empty value means no built-in tools
         "--allowedTools", *allowed_tools,
         "--add-dir", str(add_dir),
+        "--disallowedTools", *api.claude_lock.DENY,
         "--permission-mode", "default",
         "--no-session-persistence",
     ]
@@ -304,6 +317,23 @@ def _final_event(stdout: str) -> dict | None:
     return final
 
 
+SKILL_PLUGIN = "pokepod"
+
+
+def _skill_plugin(run_dir: Path, skills: list) -> Path:
+    """A plugin holding only the listed skills. With no setting source loaded the CLI finds no skill by itself, so this is
+    the one way in."""
+    root = run_dir / "skills-plugin"
+    (root / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": SKILL_PLUGIN, "version": "1.0.0"}) + "\n")
+    (root / "skills").mkdir(exist_ok=True)
+    for skill in skills:
+        link = root / "skills" / Path(skill.path).name
+        if not link.exists():
+            link.symlink_to(Path(skill.path).resolve(), target_is_directory=True)
+    return root
+
+
 def _is_worktree(path: Path) -> bool:
     return path.is_dir() and (path / ".git").exists()
 
@@ -312,24 +342,26 @@ class ClaudeCodeRunner:
     """AgentRunner over the Claude Code CLI: one `claude -p` process per run, connected to the gateway."""
 
     def __init__(self, *, gateway_command: list[str], claude_bin: str | None = None, runner: Runner | None = None,
-                 notify: Callable[..., None] | None = None):
+                 notify: Callable[..., None] | None = None, flags: Callable[[], frozenset[str]] | None = None):
         self._notify = notify or (lambda kind, message, action="": None)
         self._gateway_command = list(gateway_command)
         self._claude_bin = claude_bin
         self._runner = runner or default_runner
+        # what this CLI can do, asked of the real one only: an injected runner is not a CLI
+        self._flags = flags or ((lambda: cli_flags(self._claude_bin)) if runner is None else frozenset)
 
-    def _skills(self, request: api.AgentRunRequest, spec: dict, worktree: Path) -> list[str]:
+    def _skills(self, request: api.AgentRunRequest, spec: dict, worktree: Path) -> list:
         """The requested skills that exist on this machine, in order. One that does not is left out, and the person is
         told which, so the run neither fails nor goes quietly without it."""
         if spec is CONNECTOR_ONLY or not request.skills:
             return []
-        have = {s.name for s in api.find_skills(workdir=worktree)}
+        have = {s.name: s for s in api.find_skills(workdir=worktree)}
         wanted = list(dict.fromkeys(request.skills))
         missing = [s for s in wanted if s not in have]
         if missing:
             self._notify("warning", f"The {request.agent} agent lists the skill(s) {', '.join(missing)}, which are not in "
                                     "~/.claude/skills or the repo's .claude/skills. The run started without them.")
-        return [s for s in wanted if s in have]
+        return [have[s] for s in wanted if s in have]
 
     def run(self, request: api.AgentRunRequest) -> api.AgentRunResult:
         profile = request.agent
@@ -362,8 +394,13 @@ class ClaudeCodeRunner:
         skills = self._skills(request, spec, worktree)
         if skills:  # only an agent that lists a skill gets the Skill tool
             builtin, allowed = builtin + ["Skill"], allowed + ["Skill"]
-            system_prompt += (f"\n\nYou may use these skills with the Skill tool: {', '.join(skills)}. "
+            names = [f"{SKILL_PLUGIN}:{Path(s.path).name}" for s in skills]
+            system_prompt += (f"\n\nYou may use these skills with the Skill tool: {', '.join(names)}. "
                               "Use one when it fits the task.")
+        if spec is not CONNECTOR_ONLY:
+            memory = api.claude_lock.repo_memory(worktree)
+            if memory:
+                system_prompt = f"{system_prompt}\n\n{memory}".strip()
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         mcp_config = None if spec is CONNECTOR_ONLY else write_mcp_config(
@@ -377,13 +414,19 @@ class ClaudeCodeRunner:
             builtin_tools=builtin,
             allowed_tools=allowed + list(request.external_tools),
             add_dir=worktree,
+            flags=self._flags(),
+            restrict=no_gateway,
+            plugin_dir=_skill_plugin(run_dir, skills) if skills else None,
         )
+        # a run with no gateway may have a shell of its own, so it is given no way to reach a remote
+        extra = {"env": api.claude_lock.locked_env(subscription_env(), no_remote=no_gateway)} \
+            if getattr(self._runner, "takes_env", False) else {}
 
         output_path = run_dir / "output.jsonl"
         streams = getattr(self._runner, "streams", False)
         try:
             proc = self._runner(argv, worktree, request.timeout_seconds,
-                                **({"stdout_path": output_path} if streams else {}))
+                                **({"stdout_path": output_path} if streams else {}), **extra)
             stdout, stderr, code, timed_out = proc.stdout or "", proc.stderr or "", proc.returncode, False
         except subprocess.TimeoutExpired as e:
             stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")

@@ -73,3 +73,12 @@ def test_send_goes_through_the_outbox_and_writes_only_what_was_planned(tmp_path,
     assert "transitionJiraIssue" in " ".join(calls[0][calls[0].index("--allowedTools") + 1:calls[0].index("--disallowedTools")])
     outbox_service.ack(results)
     assert c.execute("select status from outbox").fetchone()[0] == "sent"
+
+
+def test_a_read_session_denies_the_writes_and_runs_no_hooks(tmp_path):
+    calls = []
+    jira_session.session("x", allowed=jira_session.READ_TOOLS, workdir=tmp_path, runner=fake("{}", calls), **KW)
+    argv = calls[0] if isinstance(calls[0], list) else calls[0][0]
+    denied = argv[argv.index("--disallowedTools") + 1: argv.index("--permission-mode")]
+    assert set(jira_session.WRITE_TOOLS) <= set(denied) and "Bash" in denied
+    assert argv[argv.index("--settings") + 1] == '{"disableAllHooks": true}'

@@ -3,7 +3,7 @@
 {% block title %}Paired runs{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Paired runs</h1>
-<p class="muted">One task, worked down two paths from the same commit: Pokepod's agents, and plain Claude Code with only the task text. Both are measured by the same code, then you judge the two results without being told which is which. <a href="/evals">Evals</a></p></div></div>
+<p class="muted">One task, worked down two paths from the same commit: Pokepod's agents, and plain Claude Code with only the task text. Both are measured by the same code, then you judge the two results without being told which is which. Neither loads your own Claude Code settings, memory, skills or hooks; both are given the repo's CLAUDE.md. <a href="/evals">Evals</a></p></div></div>
 {% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
 
 <div class="panel" id="settings" style="max-width:760px">

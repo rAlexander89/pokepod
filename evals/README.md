@@ -126,6 +126,13 @@ our gateway and no connectors. It can read and edit files, read git history and 
 the same model setting, the same timeout and token cap, and neither pushes, opens a pull request, comments on the tracker or
 touches your board or main checkout.
 
+**The same ground for both.** Neither path loads your Claude Code settings, hooks, plugins, skills, memory or your own
+`CLAUDE.md`, and nor do the settings files in the repo: what a run may do comes from Pokepod alone. The repo's own
+`CLAUDE.md` (and `.claude/CLAUDE.md`) is part of "Claude Code on this repo", so both paths are given its text (without `@`
+imports or `CLAUDE.md` files in subfolders). Pushes are denied, and the plain path, which has a little shell, is started
+with git transport switched off and no SSH agent or GitHub token. Your organisation's managed settings still apply. The
+test command runs code the agent may have written, so this is not a sandbox.
+
 **Measured by the same code.** Tokens by kind, dollars, time, turns, tool calls, files and lines changed, files outside the task's
 area, new tests, the project's test command, and an independent check: one judge agent, with the same prompt for both, that
 reads the task, the checks and the diff and is not told which path made it. You then judge the two as A and B, with the order of
@@ -140,7 +147,7 @@ weekly cap (3 by default) limits how many can start.
 
 **Limits, plainly.**
 - One ticket is an anecdote. A model's answers vary from run to run. Run many, of different kinds, on the same model, before reading anything into the totals; the page says "too few judged runs" until you have enough.
-- The plain path is not a strawman, but it is not the whole of Claude Code either: it has no connectors and only one shell command. That keeps it from pushing or reaching outside the checkout; it also means it cannot try things the harness's dev cannot.
+- The plain path is not a strawman, but it is not the whole of Claude Code either: it has no connectors and only read-only git, `ls` and the test command as shell. That is meant to keep it from pushing or reaching outside the checkout (file tools are held inside it where your Claude Code has `--restricted`); it also means it cannot try things the harness's dev cannot.
 - The harness path here is plan then dev. The board's later steps (QA, review, send-backs, fix memory) are not replayed, as in the single-agent evals above. A harness that does well on those steps is not credited for them.
 - The token cap is checked between agents and after a path, not mid-run: the timeout is the hard stop. A path that goes over is marked as capped.
 - The independent check is one model's opinion, the same for both paths, and can be wrong. The render check is not run in paired runs yet (it shows as not checked).
