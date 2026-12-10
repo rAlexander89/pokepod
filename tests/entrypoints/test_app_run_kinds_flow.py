@@ -161,15 +161,15 @@ def test_a_build_the_app_needs_that_fails_is_a_stuck_flag_about_the_build_and_th
     ran = []
 
     import subprocess
-    real = subprocess.run
+    import types
 
     def failing(argv, **kw):
-        if argv[0] != "pnpm":
-            return real(argv, **kw)
         ran.append(argv)
         return subprocess.CompletedProcess(argv, 1, "", "error TS2307: Cannot find module 'zod'\n")
 
-    monkeypatch.setattr("pokepod.adapters.env.app_build.subprocess.run", failing)
+    # only the build runner sees the fake: whatever other tests did to the global `subprocess.run` cannot reach it
+    monkeypatch.setattr("pokepod.adapters.env.app_build.subprocess", types.SimpleNamespace(
+        run=failing, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired))
     monkeypatch.setattr("pokepod.adapters.runner.toolbox.deps.ensure", lambda *a, **k: None)
     s = container.settings()
     state = {"apps": list(s.apps), "unset": [], "candidates": list(s.app_candidates), "answers": {}, "notes": {}, "run": s.app_run()}
