@@ -29,6 +29,11 @@ def describe() -> str:
                 if member.startswith("_") or not callable(fn):
                     continue
                 lines.append(f"  def {member}{inspect.signature(fn)}")
+        elif inspect.ismodule(obj):  # by name and public functions: its repr holds this machine's own folder
+            lines.append(f"module {name}")
+            for member, fn in sorted(vars(obj).items()):
+                if not member.startswith("_") and inspect.isfunction(fn) and fn.__module__ == obj.__name__:
+                    lines.append(f"  def {member}{inspect.signature(fn)}")
         elif callable(obj):
             lines.append(f"def {name}{inspect.signature(obj)}")
         else:
