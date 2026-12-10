@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from pokepod.application.workspace.claude_access import NotAllowed
 from pokepod.bootstrap import Container
 from pokepod.domain.workspace import setup_steps as steps
 from pokepod.entrypoints.web.rendering import render
@@ -29,12 +30,15 @@ def mount_setup(app: FastAPI, container: Container) -> None:
     @app.get("/setup", response_class=HTMLResponse)
     def setup_start(fresh: str = ""):
         """Resume at the first step still open. After a reinstall `?fresh=1` goes along, so the page clears the browser's notes."""
+        container.claude_access().apply_default()  # a new install that can run Claude Code turns it on (issue 130)
         step = service().snapshot()["resume"]
         return RedirectResponse(f"/setup/{step}" + ("?fresh=1" if fresh == "1" else ""), status_code=303)
 
     @app.get("/setup/{step}", response_class=HTMLResponse)
     def setup_step(request: Request, step: str, msg: str = ""):
         from pokepod.entrypoints.web.resolve_views import notes
+        if step == "machine":
+            container.claude_access().apply_default()
         return render(request, SetupViewModel.load(container, known(step), msg[:300], note=notes(request)))
 
     @app.post("/setup/run-again")
@@ -54,6 +58,17 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         service().dismiss()
         back = request.headers.get("referer", "")
         return RedirectResponse(back if back.startswith(str(request.base_url)) else "/settings#setup", status_code=303)
+
+    @app.post("/setup/machine/enable-claude-code")
+    def setup_enable_claude_code():
+        """The Enable button: allowed, installed, signed in and off becomes on. One setting changes; the check runs again."""
+        try:
+            container.claude_access().enable()
+        except NotAllowed as e:
+            return _to("machine", str(e))
+        result = service().check("machine")
+        said = "Claude Code access is on." if result is None or result.ok else "Claude Code access is on. The check still found: " + result.message
+        return _to("machine", said)
 
     @app.post("/setup/{step}/test", response_class=HTMLResponse)
     def setup_test(request: Request, step: str):

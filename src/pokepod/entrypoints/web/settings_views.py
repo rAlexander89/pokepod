@@ -9,6 +9,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from pokepod.application.workspace.claude_access import NotAllowed
 from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
@@ -29,7 +30,10 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     async def save_claude_code_access(request: Request):
         form = await request.form()
         on = form.get("enabled") == "yes"
-        container.set_claude_code_access(on)  # the same call `pokepod model set` makes
+        try:
+            container.set_claude_code_access(on)  # the same call `pokepod model set` makes
+        except NotAllowed as e:  # the operator of this machine said no: the page says who can change that
+            return RedirectResponse(f"/settings?msg={quote(str(e))}&failed=1", status_code=303)
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 

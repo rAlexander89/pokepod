@@ -19,7 +19,7 @@ from pokepod.application.board.status import board_status
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.bootstrap import (
     CONFIG_FORMAT_VERSION, PLUGIN_API_VERSION, Container, NewerDatabase, NotCurrent, core_version, installed_names,
-    install_home, load_for_config, plugin_namespaces, reinstall_disk, started_apps,
+    install_home, load_for_config, plugin_namespaces, reinstall_disk, running_entry, started_apps,
     upgrade, upgrade_config, workspace_config, write_lock,
 )
 from pokepod.domain.board.errors import BoardError
@@ -29,7 +29,8 @@ from pokepod.domain.execution.agent_run import AgentRunRequest
 from pokepod.domain.execution import evals
 from pokepod.domain.execution.evals import EvalError
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
-from pokepod.domain.workspace import setup_steps
+from pokepod.application.workspace.claude_access import NotAllowed
+from pokepod.domain.workspace import claude_access, commands, setup_steps
 from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, Config, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
 
@@ -439,6 +440,9 @@ class _Init:
 def _init_machine(ctx: _Init) -> int | None:
     if not ctx.open("machine"):
         return None
+    if ctx.container.claude_access().apply_default():  # a new install that can run Claude Code: on, and said so (issue 130)
+        print(f"  Claude Code is installed and signed in, so Claude Code access is on. {CLAUDE_CODE_ACCESS_ALLOWS}")
+        print("  Turn it off any time: `pokepod model set --disable-claude-code`.")
     if not ctx.interactive:
         print("  Run `pokepod doctor` to check this machine.")
         return None
@@ -572,10 +576,11 @@ def _scout_on_attach(container, interactive: bool) -> None:
 def _init_agent_commands(ctx: _Init) -> int | None:
     container, interactive = ctx.container, ctx.interactive
     if getattr(ctx.args, "enable_claude_code", False):  # an explicit yes given on the command line
-        c_ = container.config()
-        c_.set_claude_code_access(True)
-        container.save_config(c_)
-        print("Claude Code access is on.")
+        try:
+            container.claude_access().set(True)
+            print("Claude Code access is on.")
+        except NotAllowed as e:
+            print(str(e), file=sys.stderr)
     else:
         _offer_claude_code_access(container, interactive=interactive)
     print("  Which commands each role may run is off until you allow it: Settings > Agent commands.")
@@ -1034,9 +1039,14 @@ def cmd_model_set(args) -> int:
     updates = {k: v for k, v in {"provider": args.provider, "model": args.model,
                                  "base_url": args.base_url, "api_key_env": args.api_key_env}.items() if v}
     c.model = dataclasses.replace(c.model, **updates)
-    if args.claude_code_access is not None:
-        c.set_claude_code_access(args.claude_code_access)  # the same call the Settings page makes
     container.save_config(c)
+    if args.claude_code_access is not None:
+        try:
+            container.set_claude_code_access(args.claude_code_access)  # the same call the Settings page makes
+        except NotAllowed as e:
+            print(str(e), file=sys.stderr)
+            return 1
+    c = container.config()
     print(f"model set: provider={c.model.provider} model={c.model.model}")
     return 0
 
@@ -1226,15 +1236,25 @@ def cmd_ask(args) -> int:
 
 
 def _offer_claude_code_access(container, *, interactive: bool) -> None:
-    """Ask once whether to turn Claude Code access on. The default is no: it is never turned on without a yes, and a
-    person who is not at a terminal is only told how."""
-    if container.config().model.claude_code_access:
+    """Say where Claude Code access stands and, where a person may turn it on, offer to (issue 130). The offer defaults to
+    yes: they are allowed, Claude Code is installed and signed in, and the one thing left is a switch. Where it is disallowed
+    the operator is named with a request to send, and nothing is offered. A person who is not at a terminal is told the
+    command, spelled so it runs as written."""
+    service = container.claude_access()
+    state = service.state()
+    if state == claude_access.ENABLED:
         return
-    print(f"\nClaude Code access is off, so agents cannot run yet. {CLAUDE_CODE_ACCESS_ALLOWS}")
-    if interactive and _ask("Turn it on now? (y/n)", "n").lower() in ("y", "yes"):
-        c = container.config()
-        c.set_claude_code_access(True)
-        container.save_config(c)
+    w = claude_access.words(state)
+    print(f"\n{w.headline}. {w.detail}")
+    if state == claude_access.DISALLOWED:
+        print(f"{w.fix}\n\n{claude_access.request_text()}")
+        return
+    if state != claude_access.OFF:
+        print(w.fix + (f" Run `{w.command}`." if w.command else ""))
+        return
+    print(CLAUDE_CODE_ACCESS_ALLOWS)
+    if interactive and _ask("Turn it on now? (y/n)", "y").lower() in ("y", "yes"):
+        service.enable()
         print("Claude Code access is on.")
         return
     print("Turn it on later in Settings (the Claude Code access box), or run `pokepod model set --enable-claude-code`.")
@@ -1242,6 +1262,7 @@ def _offer_claude_code_access(container, *, interactive: bool) -> None:
 
 def cmd_doctor(args) -> int:
     container = _container(args)
+    container.claude_access().apply_default()  # a new install that can run Claude Code turns it on (issue 130)
     report = container.doctor_report()
     checks = report["checks"]
     print(container.machine_checks.format_checks(checks))
@@ -1588,7 +1609,7 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     mset.add_argument("--api-key-env", dest="api_key_env", help="env var that holds the key")
     access = mset.add_mutually_exclusive_group()
     access.add_argument("--enable-claude-code", dest="claude_code_access", action="store_const", const=True,
-                        help="allow Claude Code runs on this machine (operator-provisioned only)")
+                        help="allow Claude Code runs on this machine (on by itself on a new install; refused where the operator forbids it)")
     access.add_argument("--disable-claude-code", dest="claude_code_access", action="store_const", const=False)
     mset.set_defaults(func=cmd_model_set)
 
@@ -1861,8 +1882,38 @@ def _plugin_commands(argv: list[str]) -> dict:
     return dict(report.registry.commands)
 
 
+class _Spelled:
+    """A stream that spells each `pokepod ...` command in what is written to it so it runs from any shell (issue 130)."""
+
+    def __init__(self, stream, entry):
+        self._stream, self._entry = stream, entry
+
+    def write(self, text):
+        self._stream.write(commands.shown(text, self._entry) if isinstance(text, str) else text)
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _spell_entry() -> commands.Entry:
+    """How this install is started. A test replaces this to keep its output as the code wrote it."""
+    return running_entry()
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
+    entry = _spell_entry()
+    saved = sys.stdout, sys.stderr
+    if not entry.is_bare:  # what the terminal is told to run is what runs
+        sys.stdout, sys.stderr = _Spelled(sys.stdout, entry), _Spelled(sys.stderr, entry)
+    try:
+        return _main(argv)
+    finally:
+        sys.stdout, sys.stderr = saved
+
+
+def _main(argv: list[str]) -> int:
     try:
         args = build_parser(_plugin_commands(argv)).parse_args(argv)
         return args.func(args)

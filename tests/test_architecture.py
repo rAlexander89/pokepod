@@ -129,7 +129,7 @@ def test_every_layered_module_follows_the_import_rules():
 
 def test_every_module_is_in_a_layer():
     outside = sorted(str(p.relative_to(SRC)) for p in _modules()
-                     if _layer_of(p) is None and p.relative_to(SRC) not in (Path("__init__.py"), Path("bootstrap.py")))
+                     if _layer_of(p) is None and p.relative_to(SRC) not in (Path("__init__.py"), Path("__main__.py"), Path("bootstrap.py")))
     assert not outside, f"put code in domain/, application/, adapters/ or entrypoints/: {outside}"
 
 

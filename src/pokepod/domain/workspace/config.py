@@ -64,9 +64,14 @@ class ModelConfig:
     model: str = "qwen3.5:9b"
     base_url: str = "http://127.0.0.1:11434"  # Ollama only
     api_key_env: str = "ANTHROPIC_API_KEY"  # name of the env var holding the key; the key itself is never stored here
-    # Off by default. Only set on a machine whose operator has provisioned Claude Code
-    # for this workflow. Gates both the claude-code provider and `pokepod run-claude`.
+    # Gates both the claude-code provider and `pokepod run-claude`. A new install turns it on by itself when `claude` is
+    # installed and signed in (domain/workspace/claude_access.py); a person's own choice, either way, is kept.
     claude_code_access: bool = False
+    claude_code_chosen: bool = False  # a person turned it on or off: it is never turned on over that
+    claude_code_auto: bool = False  # it was turned on by the default, not by a person: the setup page says so
+    # The operator of a machine can say Claude Code is not to be used here. The environment variable
+    # POKEPOD_DISALLOW_CLAUDE_CODE=1 does the same without touching the config.
+    claude_code_disallowed: bool = False
 
 
 @dataclass
@@ -223,9 +228,19 @@ class Config:
         return len(self.repos) != before
 
     def set_claude_code_access(self, enabled: bool) -> None:
-        """Turn Claude Code access on or off. It is off in a new config and only a person's explicit choice turns it on:
-        the CLI and the Settings page both come through here."""
-        self.model = replace(self.model, claude_code_access=bool(enabled))
+        """A person turns Claude Code access on or off: the CLI, the Settings page and the Enable button come through here.
+        It is their choice, so the default never turns it on again over an off."""
+        self.model = replace(self.model, claude_code_access=bool(enabled), claude_code_chosen=True, claude_code_auto=False)
+
+    def enable_claude_code_by_default(self) -> None:
+        """A new install that can run Claude Code turns it on. Not a person's choice, so a later off still counts as one.
+        An untouched model setting (the local Ollama one every new config starts with) follows: agents run on Claude Code,
+        so direct model calls use it too. A provider or model a person set is left alone."""
+        m = self.model
+        fresh = ModelConfig()
+        follows = m.provider == fresh.provider and m.model == fresh.model
+        self.model = replace(m, claude_code_access=True, claude_code_auto=True,
+                             **({"provider": "claude-code", "model": self.agents.model} if follows else {}))
 
     def set_project_commands(self, test_cmd: str | None = None, app_cmd: str | None = None, app_url: str | None = None,
                              install_cmd: str | None = None, build_cmd: str | list | None = None) -> None:

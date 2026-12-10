@@ -18,7 +18,7 @@ from pokepod.bootstrap import Container, install_home as home, reinstall_disk
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
 from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web import activity
-from pokepod.entrypoints.web.rendering import go, redirect, render
+from pokepod.entrypoints.web.rendering import go, redirect, render, set_spelling, spelled
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
 from pokepod.entrypoints.web.viewmodels.runs import RunsViewModel, RunStatusViewModel, RunViewModel, start_run
 from pokepod.entrypoints.web.viewmodels.usage import SprintUsageViewModel, TicketUsageViewModel, UsageViewModel
@@ -213,6 +213,7 @@ def create_app(
 
     from pokepod.entrypoints.web.board_views import mount_board
 
+    set_spelling(container.shown)  # every page shows its commands the way they run from any shell (issue 130)
     app.state.notices = container.notices()  # every page shows the open count from this port
     app.state.freshness = container.freshness
     app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
@@ -222,6 +223,7 @@ def create_app(
     try:  # an install that already works has saved no apps: say so once in Needs you
         container.announce_apps_setup()
         container.announce_app_review()
+        container.announce_claude_access()
     except Exception:
         pass  # a notice that cannot be raised changes nothing
     try:  # the scout looks once at each saved app that has no note, and says when the repo's run instructions changed
@@ -281,8 +283,8 @@ def wear_the_shell(app: FastAPI) -> None:
                                                                               if k.lower() != "content-length"},
                             media_type="text/html")
         title = re.search(r"<title>(.*?)</title>", body, re.S)
-        return templates.TemplateResponse(request, "plugin_page.html", {
-            "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code)
+        return spelled(templates.TemplateResponse(request, "plugin_page.html", {
+            "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code))
 
 
 def mount_plugin_screens(app: FastAPI, screens) -> None:

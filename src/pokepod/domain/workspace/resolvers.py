@@ -208,6 +208,29 @@ def _claude_code_access(f, facts):
                           confirm=""))
 
 
+def _access_not_installed(f, facts):
+    return _one(_d("Claude Code is not installed.", "Agents run Claude Code, and this machine does not have it.",
+                   f.text or "`claude` was not found on PATH.", res.SURE),
+                person("Install Claude Code", "Install Claude Code by following Anthropic's instructions for your system (code.claude.com).",
+                       "Open a new terminal and run `claude --version` to see that it answers.", "Then press Check again."))
+
+
+def _access_not_signed_in(f, facts):
+    return _one(_d("Claude Code is not signed in.", "Access cannot be turned on until Claude Code has a login.",
+                   f.text or "`claude auth status` says not logged in.", res.SURE),
+                person("Sign in to Claude Code", "In a terminal, run `claude auth login`.",
+                       "Choose your Claude subscription in the browser window, not an API key.", "Then press Check again."))
+
+
+def _access_disallowed(f, facts):
+    return _one(_d("Whoever runs this machine has turned Claude Code access off.", "A switch only the operator can change forbids it.",
+                   f.text or "POKEPOD_DISALLOW_CLAUDE_CODE or model.claude_code_disallowed is set.", res.SURE),
+                operator("Ask the operator to allow it", "whoever manages this machine",
+                         "Please allow Claude Code for Pokepod on my machine (clear POKEPOD_DISALLOW_CLAUDE_CODE or "
+                         "model.claude_code_disallowed). It lets agents run Claude Code under my Claude login, inside their own git worktrees.",
+                         "This switch is the operator's: Pokepod will not change it.", "Copy the request below and send it."))
+
+
 def _apps_unset(f, facts):
     return [Candidate(_d("This repo holds several apps and none is set up.", "QA would have to guess which one to open, so it opens none.",
                          "Several apps were found and none is saved.", res.SURE),
@@ -561,7 +584,8 @@ for _e in (
     Entry("api_key_vars", "API key variables", DOCTOR, {"set": _api_key_vars}),
     Entry("claude_login", "Claude login", DOCTOR, {"not_logged_in": _login_missing, "api_key_login": _login_api_key}),
     Entry("playwright_browser", "Page-check browser", DOCTOR, {"no_browser": _no_browser}),
-    Entry("claude_code_access", "Claude Code access", DOCTOR, {"not_enabled": _claude_code_access}),
+    Entry("claude_code_access", "Claude Code access", DOCTOR, {"not_enabled": _claude_code_access, "not_installed": _access_not_installed,
+                                                                       "not_signed_in": _access_not_signed_in, "disallowed": _access_disallowed}),
     Entry("apps_unset", "Apps set up", DOCTOR, {"none_saved": _apps_unset}),
     Entry("app_start", "Saved app starts", DOCTOR, {"saved_command_fails": _app_start}),
     Entry("apps_leftover", "Apps left running", DOCTOR, {"running": _leftovers}),
@@ -700,6 +724,10 @@ def from_doctor_check(name: str, status: str, detail: str) -> Failure | None:
     check, kind = found
     if check == "claude_login" and "api key" in detail.lower():
         kind = "api_key_login"
+    if check == "claude_code_access":
+        low = detail.lower()
+        kind = ("not_installed" if "not installed" in low else "not_signed_in" if "not signed in" in low
+                else "disallowed" if "turned off by whoever" in low else "not_enabled")
     return Failure(check, kind, detail)
 
 

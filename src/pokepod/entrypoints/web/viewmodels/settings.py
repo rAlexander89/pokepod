@@ -22,6 +22,7 @@ class SettingsViewModel(ViewModel):
     message: str = ""
     failed: bool = False
     claude_access: bool = False  # Claude Code access, which a person turns on here or with `pokepod model set`
+    claude_view: dict = field(default_factory=dict)  # where it stands: on, off but allowed, disallowed, not installed, not signed in
     claude_allows: str = ""
     claude_problems: list = field(default_factory=list)  # why access will not work yet: no claude CLI, not signed in
     project: dict = field(default_factory=dict)  # how to test and start the repo: test_cmd, app_cmd, app_url
@@ -66,9 +67,14 @@ class SettingsViewModel(ViewModel):
                                      for f in box.fields]})
         access = container.config().model.claude_code_access
         try:
-            checks = container.machine_checks.run_checks(claude_code_access=access)
+            checks = container.machine_checks.run_checks(claude_code_access=access,
+                                                         access_disallowed=container.claude_access().disallowed(container.config()))
         except Exception:  # the page must load even when `claude` cannot be asked
             checks = []
+        try:
+            claude_view = container.claude_access().view()
+        except Exception:
+            claude_view = {"state": "", "can_enable": False, "request": "", "headline": "", "fix": "", "auto": False}
         problems = [f"{c.name}: {c.detail}" for c in checks if c.failed and c.name in ("claude cli", "claude login")]
         roles = [{"role": role, "on": bool(entries), "entries": entries, "text": command_policy.entries_to_text(entries)}
                  for role, entries in container.command_grants().items()]
@@ -82,7 +88,7 @@ class SettingsViewModel(ViewModel):
                 if pattern not in r["text"].splitlines():
                     r["text"] = (r["text"].rstrip("\n") + "\n" if r["text"].strip() else "") + pattern
                 allow = {"role": r["role"], "pattern": pattern}
-        return cls(boxes=boxes, allow_add=allow, apps_unset=container.apps_unset(), setup=setup, message=message, failed=failed, claude_access=access,
+        return cls(boxes=boxes, allow_add=allow, apps_unset=container.apps_unset(), setup=setup, message=message, failed=failed, claude_access=access, claude_view=claude_view,
                    claude_allows=CLAUDE_CODE_ACCESS_ALLOWS, claude_problems=problems, command_roles=roles,
                    command_presets=container.command_presets(), command_howto=command_policy.HOW_TO_ENABLE,
                    concurrency=_concurrency(container), automation=_automation(container),
