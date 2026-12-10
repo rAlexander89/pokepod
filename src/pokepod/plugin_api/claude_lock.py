@@ -77,7 +77,9 @@ def repo_memory(worktree: str | os.PathLike) -> str:
     return "\n\n".join(parts)[:MEMORY_LIMIT]
 
 
-def connector_lock(flags: frozenset[str] | set[str]) -> list[str]:
-    """For a run that needs the person's own connectors, so cannot drop every setting source (their MCP servers may come with
-    them). `--restricted` ignores the settings files and keeps the servers; an older CLI at least runs no hooks."""
-    return ["--restricted"] if "--restricted" in flags else ["--settings", json.dumps({"disableAllHooks": True})]
+def connector_lock(flags: frozenset[str] | set[str] = frozenset()) -> list[str]:
+    """For a run that needs the person's own connectors. A connector can be set up in the person's user settings, so
+    `--restricted` and `--setting-sources ""` both lose it (checked against the real CLI: the Atlassian tools vanished). So the
+    user settings are loaded and nothing from the repo or the folder, with every hook off. What the run may do is still held by
+    the caller: built-in tools off or listed, and a deny list that beats any allow rule. `flags` is kept for callers."""
+    return ["--setting-sources", "user", "--settings", json.dumps({"disableAllHooks": True})]

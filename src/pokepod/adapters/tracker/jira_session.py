@@ -107,6 +107,7 @@ def session(prompt: str, *, allowed: list[str], access: bool, workdir: Path, mod
     flags = cli_flags(claude_bin) if runner is None else frozenset()
     denied = [*BUILTIN_OFF, *(t for t in WRITE_TOOLS if t not in allowed), *claude_lock.DENY]
     argv = [claude_bin, "-p", prompt, "--model", model, "--output-format", "json", *claude_lock.connector_lock(flags),
+            "--tools", "",  # no built-in tool at all, whatever the person's allow rules say
             "--allowedTools", *allowed, "--disallowedTools", *denied,
             "--permission-mode", "default", "--no-session-persistence"]
     proc = (runner or default_runner)(argv, workdir, timeout)
