@@ -40,7 +40,7 @@ def test_the_prefix_is_the_engines_prefix_for_this_identity():
 def test_the_standard_agents_are_seeded_as_version_one(db):
     repo = AgentRepository(db)
     ids = [a.agent_id for a in repo.list_current()]
-    assert ids == ["dev", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "qa_planner", "retro", "staff", "triage"]
+    assert ids == ["dev", "env_scout", "estimator", "intake", "perf_review", "performance", "pr_agent", "pr_review", "product", "qa", "qa_planner", "retro", "staff", "triage"]
     dev = repo.current("dev")
     assert dev.version == 1 and dev.name == "Dev" and dev.role == "dev"
     assert dev.system_prompt.startswith("# Dev agent: system prompt")
@@ -449,3 +449,18 @@ def test_an_install_from_before_gets_the_rule_added_and_keeps_its_own_edits_and_
     qa = AgentRepository(conn).current("qa")
     assert qa.system_prompt.startswith("My own QA rules.") and "configured: false" in qa.system_prompt
     assert "describe_app" in qa.tool_grants and "record_qa_results" in qa.tool_grants
+
+
+def test_an_older_database_gets_the_environment_scout_and_keeps_the_rest(tmp_path):
+    path = tmp_path / "old.sqlite"
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    old = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS[:24]), plugin=True)
+    migrations.apply(conn, [(old, s) for s in old.steps])
+    conn.execute(f"delete from {TABLE} where agent_id = 'env_scout'")  # as a database from before the scout has it
+    assert conn.execute(f"select count(*) from {TABLE} where agent_id = 'env_scout'").fetchone()[0] == 0
+    STEPS[24][2](conn)
+    STEPS[24][2](conn)  # twice: nothing doubles
+    rows = conn.execute(f"select version, role, system_prompt from {TABLE} where agent_id = 'env_scout'").fetchall()
+    assert len(rows) == 1 and rows[0][0] == 1 and rows[0][1] == "env_scout"
+    assert "Names and paths only" in rows[0][2] and "Never a production profile" in rows[0][2]
+    assert conn.execute(f"select count(*) from {TABLE} where agent_id = 'dev'").fetchone()[0] >= 1

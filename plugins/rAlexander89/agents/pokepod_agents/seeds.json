@@ -76,5 +76,11 @@
     "name": "Work review",
     "role": "retro",
     "file": "retro.md"
+  },
+  {
+    "agent_id": "env_scout",
+    "name": "Environment scout",
+    "role": "env_scout",
+    "file": "env_scout.md"
   }
 ]

@@ -591,6 +591,20 @@ def _qa_does_not_test_a_guess(conn: sqlite3.Connection) -> None:
              int(time.time()), skills, allowed))
 
 
+def _add_env_scout(conn: sqlite3.Connection) -> None:
+    """The environment scout joins the standard agents. A database that has it is left alone. Its model is the scout's own setting
+    (agents.scout_model, a small one by default), so the definition leaves it empty."""
+    for seed in json.loads((SEEDS.parent / "seeds.json").read_text()):
+        if seed["agent_id"] != "env_scout":
+            continue
+        conn.execute(
+            f"insert or ignore into {TABLE} (agent_id, version, name, role, system_prompt, personality, task_template, "
+            "model, tool_grants, bot_email, updated_at, skills, allowed_models) "
+            "values (?, 1, ?, ?, ?, '', ?, '', '[]', '', ?, '[]', '[]')",
+            (seed["agent_id"], seed["name"], seed["role"], (SEEDS / seed["file"]).read_text(), DEFAULT_TASK_TEMPLATE,
+             int(time.time())))
+
+
 STEPS = (
     (1, "definitions table", _create),
     (2, "the standard agents, seeded as version 1", _seed),
@@ -616,4 +630,5 @@ STEPS = (
     (22, "each role records its part; the QA planner and the work reviewer join", _agents_record_their_work),
     (23, "agents look at past fixes before they flag", _agents_look_at_past_fixes),
     (24, "QA and the QA planner do not test an app from a guess", _qa_does_not_test_a_guess),
+    (25, "the environment scout joins the standard agents", _add_env_scout),
 )

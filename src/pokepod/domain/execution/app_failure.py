@@ -6,15 +6,18 @@ from __future__ import annotations
 class AppStartFailure(RuntimeError):
     """`state` is "exited", "asking" (it wanted an answer), "silent" (running, no output) or "slow"."""
 
-    def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str, ask: str = ""):
+    def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str, ask: str = "",
+                 finding: dict | None = None):
         super().__init__(message)
         self.command, self.state, self.exit_code, self.tail, self.ask = command, state, exit_code, tail, ask
+        self.finding = finding  # {kind, line, name} for the line of the log that says what is wrong, when there is one
 
 
 SUMMARIES = {"asking": "The app's start command is asking a question, so it could not start.",
              "exited": "The app's start command exited, so QA could not open the app.",
              "silent": "The app's start command ran but printed nothing and never listened.",
              "slow": "The app's start command ran but never answered in time.",
+             "reported": "The app's start command printed the error that stops it.",
              "broken": "The app starts, but its pages do not render."}
 ASK = "Set the app command and URL for this repo"
 

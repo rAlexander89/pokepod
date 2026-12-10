@@ -45,6 +45,15 @@ def _no_real_prerequisite_checks(monkeypatch):
     monkeypatch.setattr(prereqs, "Probe", _EverythingIsThere)
 
 
+@pytest.fixture(autouse=True)
+def _the_scout_never_runs_by_itself(monkeypatch):
+    """The environment scout starts a background run on an upgrade or an attach, and a run starts apps. No test lets one begin
+    unless it hands the desk its own spawn."""
+    from pokepod.bootstrap import Container
+    monkeypatch.setattr(Container, "_spawn_scout", lambda self, work: None)
+    monkeypatch.setattr(Container, "scout_for_failure", lambda self, app: False)
+
+
 @pytest.fixture
 def conn(tmp_path):
     """A connection to a fresh board database, for tests of the SQLite adapters."""

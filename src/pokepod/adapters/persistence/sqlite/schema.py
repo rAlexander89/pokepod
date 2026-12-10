@@ -329,6 +329,13 @@ def _step_17(conn: sqlite3.Connection) -> None:
             conn.execute(statement)
 
 
+def _step_18(conn: sqlite3.Connection) -> None:
+    """The environment scout's notes, one for each app of a repo, in the fix memory's own tables."""
+    for statement in fix_memory.SCHEMA.split(";"):
+        if statement.strip():
+            conn.execute(statement)
+
+
 CORE = Namespace("core", (
     Step(1, "initial schema", _step_1),
     Step(2, "ticket.assignee_name", _step_2),
@@ -347,6 +354,7 @@ CORE = Namespace("core", (
     Step(15, "a notice can be seen, and old review alerts get their link", _step_15),
     Step(16, "eval cases and results", _step_16),
     Step(17, "fix memory", _step_17),
+    Step(18, "app notes from the environment scout", _step_18),
 ))
 
 

@@ -112,6 +112,15 @@
   ],
   "foreign_keys": []
  },
+ "table app_notes": {
+  "columns": [
+   "(0, 'repo', 'TEXT', 1, None, 1)",
+   "(1, 'app', 'TEXT', 1, None, 2)",
+   "(2, 'at', 'INTEGER', 1, None, 0)",
+   "(3, 'body', 'TEXT', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
  "table checkpoints": {
   "columns": [
    "(0, 'thread_id', 'TEXT', 1, None, 1)",

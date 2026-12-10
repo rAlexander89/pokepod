@@ -32,7 +32,14 @@ create table if not exists fix_memory (
     vector      text not null default '[]'
 );
 create index if not exists fix_memory_fingerprint on fix_memory (fingerprint, fix_key);
-create index if not exists fix_memory_ticket on fix_memory (ticket, verdict)
+create index if not exists fix_memory_ticket on fix_memory (ticket, verdict);
+create table if not exists app_notes (
+    repo        text not null,
+    app         text not null,
+    at          integer not null,
+    body        text not null,
+    primary key (repo, app)
+)
 """
 
 _COLUMNS = ("id", "at", "ticket", "flag", "repo", "kind", "role", "stage", "summary", "ask", "evidence", "run_id", "how", "text",
@@ -117,3 +124,34 @@ class SqliteFixMemory:
         row = self._conn.execute("select coalesce(sum(length(summary) + length(ask) + length(evidence) + length(text) + "
                                  "length(settings) + length(vector)), 0) from fix_memory").fetchone()
         return int(row[0])
+
+
+class SqliteAppNotes:
+    """The scout's notes, one for each app of a repo, in the fix memory's own database. Names and paths only: the note is
+    cleaned (see domain/workspace/scout.py) before it reaches here."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def get(self, repo: str, app: str) -> dict | None:
+        r = self._conn.execute("select body from app_notes where repo = ? and app = ?", (repo, app)).fetchone()
+        return json.loads(r["body"]) if r else None
+
+    def put(self, repo: str, app: str, note: dict) -> None:
+        self._conn.execute("insert into app_notes (repo, app, at, body) values (?, ?, ?, ?) "
+                           "on conflict (repo, app) do update set at = excluded.at, body = excluded.body",
+                           (repo, app, int(note.get("written_at") or 0), json.dumps(note, sort_keys=True)))
+        self._conn.commit()
+
+    def all(self, repo: str) -> list[dict]:
+        return [json.loads(r["body"]) for r in self._conn.execute("select body from app_notes where repo = ? order by app", (repo,))]
+
+    def delete(self, repo: str, app: str) -> bool:
+        gone = self._conn.execute("delete from app_notes where repo = ? and app = ?", (repo, app)).rowcount > 0
+        self._conn.commit()
+        return gone
+
+    def clear(self) -> int:
+        gone = self._conn.execute("delete from app_notes").rowcount
+        self._conn.commit()
+        return gone

@@ -56,3 +56,44 @@ def test_a_port_template_is_replaced_in_the_command(tmp_path):
     with pytest.raises(app_start.StartFailure):
         local_app.up("app", repo=tmp_path, app_cmd=cmd, state_dir=tmp_path / "state", timeout=3)
     assert out.read_text().isdigit()
+
+
+# Issue 107: the line that matters, found among warnings, and said at once instead of after the timeout.
+
+NOISY = ("import sys, time; [print('warn: Unsupported file type: assets/img%d.heic' % i) for i in range(50)]; "
+         "print('Error: Missing environment variable: ENCOMPASS_INSTANCE'); sys.stdout.flush(); ")
+
+
+def test_a_start_that_exits_after_fifty_warnings_leads_with_the_missing_variable_line(tmp_path):
+    err = run(tmp_path, NOISY + "raise SystemExit(1)")
+    assert "The line that says why: Error: Missing environment variable: ENCOMPASS_INSTANCE" in str(err)
+    assert err.finding == {"kind": "missing_variable", "line": "Error: Missing environment variable: ENCOMPASS_INSTANCE",
+                           "name": "ENCOMPASS_INSTANCE"}
+    assert str(err).index("The line that says why") < str(err).index("The last 20 lines")
+
+
+def test_a_start_that_stays_running_but_has_said_what_is_wrong_fails_at_once_not_after_the_timeout(tmp_path):
+    import time
+    began = time.time()
+    err = run(tmp_path, NOISY + "time.sleep(60)", timeout=40)  # the timeout is far longer than the test may take
+    assert time.time() - began < 15
+    assert err.state == "reported" and err.exit_code is None
+    assert "has already printed the error that stops the app" in str(err) and "ENCOMPASS_INSTANCE" in str(err)
+    assert "did not answer in time" not in str(err)
+
+
+def test_warnings_alone_do_not_cut_a_start_short(tmp_path):
+    err = run(tmp_path, "import time; [print('warn: deprecated thing %d' % i, flush=True) for i in range(20)]; time.sleep(30)", timeout=3)
+    assert err.state in ("slow", "silent") and err.finding is None
+
+
+def test_a_known_secret_is_taken_out_of_the_failure(tmp_path):
+    log = tmp_path / "log.txt"
+    log.write_text("Missing environment variable: TOKEN_URL postgres://u:S3NTINEL-value-123@h/db\n")
+    err = app_start.explain("x", exit_code=1, log_path=str(log), waited=1, url="http://x", quiet_for=0, secrets={"S3NTINEL-value-123"})
+    assert "S3NTINEL" not in str(err) and "S3NTINEL" not in err.tail and "S3NTINEL" not in json_text(err.finding)
+
+
+def json_text(value) -> str:
+    import json
+    return json.dumps(value)

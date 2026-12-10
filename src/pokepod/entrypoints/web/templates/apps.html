@@ -40,6 +40,7 @@
 <div class="page-head"><div><h1>Apps</h1>
 <p class="muted">A repo can hold several apps. Pokepod picks the one a ticket is about from the files it changes, so QA opens the right app. Try an app to see Pokepod start it the way agents will, fetch its pages and say what is missing. <a href="/settings#project">Back to Settings</a></p></div></div>
 {% if message %}<p class="error" role="alert">{{ message }}</p>{% endif %}
+{% if info %}<p class="muted" role="status" style="max-width:900px">{{ info }}</p>{% endif %}
 {% if not repo %}
 <div class="panel"><p style="margin:0">No repo is linked yet. Link one on <a href="/links">Links</a>, then come back.</p></div>
 {% else %}
@@ -84,6 +85,46 @@
 </div>
 {% endif %}
 
+{% if scout %}
+<section id="scout" style="max-width:900px;margin:0 0 18px;scroll-margin-top:12px">
+<h2 style="margin-bottom:4px">Environment scout</h2>
+<p class="muted" style="margin-top:0">The scout works out how each app is run: it reads the repo's instructions, checks what the app takes, starts it in a scratch checkout and reads the first error. It writes a note every agent starts from. It never changes a saved command, and it never reads a value out of an env file: names and paths only.</p>
+{% for a in scout %}
+<div class="panel" style="margin:0 0 10px;display:grid;gap:6px">
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:baseline"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span>
+    {% if a.running %}{{ chip('looking', state='warn') }}{% elif a.note %}{{ chip({'runs': 'runs', 'needs_person': 'needs you', 'unresolved': 'not running'}[a.note.outcome], state={'runs': 'good', 'needs_person': 'warn', 'unresolved': 'bad'}[a.note.outcome]) }}{% else %}{{ chip('not looked at yet', state='neutral') }}{% endif %}
+    {% if a.stale %}{{ chip('stale', state='warn') }}{% endif %}
+    <form method="post" action="/settings/apps/scout" style="margin:0 0 0 auto"><input type="hidden" name="name" value="{{ a.name }}"><button>{{ 'Run the scout again' if a.note else 'Run the scout' }}</button></form></div>
+  {% if a.running %}<p role="status" style="margin:0">{{ a.progress }}</p>{% endif %}
+  {% if a.stale %}<p class="muted" style="margin:0;font-size:12px">How to run this changed in the repo (its README, scripts, compose file or env example) since this note was written.</p>{% endif %}
+  {% if a.note and a.note.written_at %}
+    {% if a.note.command %}<p style="margin:0">Runs with <code>{{ a.note.command }}</code>{% if a.note.source %} <span class="muted">from {{ a.note.source }}</span>{% endif %}</p>{% endif %}
+    {% for t in a.note.tried if t.outcome != 'runs' %}{% if loop.first %}<p class="muted" style="margin:0;font-size:12px">What was tried and did not work:</p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0"><code>{{ t.command }}</code> <span class="muted">{{ t.line }}</span></li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% if a.note.prerequisites %}<ul class="list prereqs" style="margin:0">{% for p in a.note.prerequisites %}<li style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;align-items:baseline;padding:3px 0;border:0">{{ chip({'met': 'met', 'confirm': 'confirm it'}.get(p.state, 'missing'), state={'met': 'good', 'confirm': 'warn'}.get(p.state, 'bad')) }} <span>{{ p.label }}</span>{% if p.state != 'met' and p.how %}<span class="muted" style="font-size:12px">{{ p.how }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+    {% if a.note.variables %}<p style="margin:0;font-size:13px"><span class="muted">Variables (names only):</span> {% for v in a.note.variables %}<code>{{ v.name }}</code>{% if v.file %} <span class="muted">in {{ v.file }}</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    {% for e in a.note.known_errors %}{% if loop.first %}<p class="muted" style="margin:0;font-size:12px">Errors seen:</p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0"><span>{{ e.line }}</span>{% if e.fix %} <span class="muted">{{ e.fix }}</span>{% endif %}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% for f in a.files %}
+    <form method="post" action="/settings/apps/scout/file" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
+      <input type="hidden" name="app" value="{{ a.name }}"><input type="hidden" name="path" value="{{ f.path }}">
+      <span style="flex:1;min-width:240px"><code>{{ f.path }}</code> is not tracked by git, so ticket checkouts do not have it. {% if f.holds %}<span class="muted">It holds {{ f.holds|length }} variable name{{ '' if f.holds|length == 1 else 's' }}. Agents running in a checkout that has it can read it.</span>{% endif %}</span>
+      {% if f.decision in ('link', 'copy') %}{{ chip('carried: ' ~ f.decision, state='good') }}{% elif f.decision == 'no' %}{{ chip('not carried', state='neutral') }}{% else %}{{ chip('asks you', state='warn') }}{% endif %}
+      <button name="decision" value="link" class="primary" title="One source: the checkout points at the file in your main checkout">Link it</button><button name="decision" value="copy" title="A copy for each checkout; changes to the original do not reach it">Copy it</button><button name="decision" value="no">Do not carry it</button></form>
+    {% endfor %}
+    {% for ask in a.asks %}{% if loop.first %}<p style="margin:0"><b>The scout needs you for:</b></p><ul class="list" style="margin:0">{% endif %}<li style="padding:2px 0;border:0">{{ ask }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    <details><summary class="muted" style="cursor:pointer">Your own words about running it</summary>
+      <form method="post" action="/settings/apps/scout/note" style="display:grid;gap:6px;margin-top:6px"><input type="hidden" name="app" value="{{ a.name }}"><textarea name="text" rows="2" style="width:100%;box-sizing:border-box">{{ a.note.edited }}</textarea><div><button>Save</button></div></form></details>
+    <p class="muted" style="margin:0;font-size:12px">Written against commit <code>{{ a.note.commit or 'unknown' }}</code>.</p>
+  {% elif not a.running %}<p class="muted" style="margin:0">Nothing recorded yet. Run the scout to find out how this app is run.</p>{% endif %}
+</div>
+{% endfor %}
+<details><summary class="muted" style="cursor:pointer">Scout settings</summary>
+<form method="post" action="/settings/apps/scout/settings" class="row" style="gap:10px;flex-wrap:wrap;align-items:end;margin-top:6px">
+  <label>Tries in one run<br><input name="attempts" type="number" min="1" max="20" value="{{ scout_settings.attempts }}" style="width:80px"></label>
+  <label>Model<br><input name="model" value="{{ scout_settings.model }}" style="width:200px"></label>
+  <label><input type="checkbox" name="agent" value="yes" {% if scout_settings.agent %}checked{% endif %}> An agent helps when the rules did not get the app running</label>
+  <button>Save</button></form></details>
+</section>
+{% endif %}
 <h2>Apps agents may start</h2>
 {% if apps %}{% for a in apps %}
 <details {% if (loop.first and apps|length == 1) or a.name == candidate %}open{% endif %} style="max-width:900px;margin:0 0 8px"><summary style="cursor:pointer"><b>{{ a.name }}</b>

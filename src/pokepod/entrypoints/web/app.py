@@ -223,6 +223,10 @@ def create_app(
         container.announce_app_review()
     except Exception:
         pass  # a notice that cannot be raised changes nothing
+    try:  # the scout looks once at each saved app that has no note, and says when the repo's run instructions changed
+        container.scout_notice_pass()
+    except Exception:
+        pass
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings
     mount_settings(app, container)
