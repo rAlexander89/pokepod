@@ -7,6 +7,7 @@ database and config are upgraded for you by `pokepod upgrade` (which `pokepod up
 The numbers are pull requests on [github.com/rAlexander89/pokepod](https://github.com/rAlexander89/pokepod).
 
 ## [Unreleased]
+- `pokepod update` prints release notes as written, without expanding the commands they mention.
 
 ## [0.1.0a1] - 2026-12-10
 

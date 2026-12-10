@@ -2083,7 +2083,7 @@ def cmd_update(args) -> int:
                 say(f"  {found.latest.url}")
             notes = rel_rules.summary([rel_rules.Section(found.latest.version, found.latest.tag, found.latest.published, found.latest.notes)])
             for line in notes.splitlines():
-                say(f"  - {line}")
+                print(f"  - {line}")  # release notes are prose, printed as written
             say("Nothing was installed. Run `pokepod update` to see the steps first.")
         elif found.verdict == "unknown":
             say(f"You run an unreleased build ({found.current}). The newest release is {found.latest.version}.")
@@ -2110,7 +2110,7 @@ def cmd_update(args) -> int:
     say(f"Updated to {prepared.plan.target}. Restart Pokepod to run it." + ("" if result.doctor_ok else " The checks above found problems to look at."))
     for section in result.changes:
         say(f"\n## {section.name}" + (f" ({section.date})" if section.date else ""))
-        say(section.body)
+        print(section.body)
     return 0
 
 

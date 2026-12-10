@@ -148,7 +148,7 @@ def summary(found: list[Section], limit: int = 12) -> str:
     for s in found:
         for line in s.body.splitlines():
             if line.lstrip().startswith(("- ", "* ")):
-                lines.append(line.strip()[2:].strip())
+                lines.append(line.strip()[2:].strip().replace("`", ""))  # prose: never read as a command to spell out
     more = len(lines) - limit
     return "\n".join(lines[:limit]) + (f"\n...and {more} more" if more > 0 else "")
 
