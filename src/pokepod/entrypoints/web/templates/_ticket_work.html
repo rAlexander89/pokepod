@@ -2,26 +2,28 @@
 {% set plan = work.get('plan_steps') %}{% set did = work.get('work_log') %}{% set qa = work.get('qa_plan') %}
 {% set qa_done = work.get('qa_results') %}{% set review = work.get('work_review') %}
 {% from "_macros.html" import chip %}
-{% set tone = {'right_sized': 'good', 'too_big': 'warn', 'too_small': 'bad', 'shortcut': 'neutral', 'done': 'good', 'changed': 'neutral', 'not_needed': 'warn', 'passed': 'good', 'failed': 'bad', 'not_run': 'warn'} %}
+{% set tone = {'right_sized': 'good', 'too_big': 'warn', 'too_small': 'bad', 'shortcut': 'neutral', 'done': 'good', 'changed': 'neutral', 'not_needed': 'warn', 'disagreed': 'bad', 'disagreed_done': 'warn', 'followed': 'good', 'better_way': 'neutral', 'found_bug': 'warn', 'passed': 'good', 'failed': 'bad', 'not_run': 'warn'} %}
 <h2 id="work">Plan and work</h2>
 <div class="panel">
   {% if review %}<div style="padding-bottom:12px">{{ chip(work_words.verdicts[review.verdict], state=tone[review.verdict]) }} <span class="muted" style="font-size:12px">Work review, after merging</span>
     <p style="margin:6px 0 0">{{ review.summary }}</p>
     {% for m in review.missed if m %}<p class="muted" style="margin:4px 0 0">Missed by the plan: {{ m }}</p>{% endfor %}</div>{% endif %}
+  {% if did and did.overall %}<div style="padding-bottom:12px" id="dev-note">{{ chip(work_words.overall[did.overall], state=tone[did.overall]) }} <span class="muted" style="font-size:12px">Dev's note on the pull request{% if did.previous %}, a rework{% endif %}</span>
+    {% if did.note %}<p style="margin:6px 0 0">{{ did.note }}</p>{% endif %}
+    {% if did.previous %}<p class="muted" style="margin:4px 0 0">The note before this one said: {{ work_words.overall.get(did.previous.overall, 'nothing recorded') }}.</p>{% endif %}</div>{% endif %}
   <p class="muted" style="font-size:12px;margin:0 0 4px">{% if plan %}{{ plan.steps|length }} step{{ '' if plan.steps|length == 1 else 's' }} planned{% if plan.by %} by {{ plan.by|capitalize }}{% endif %}{% else %}No plan steps recorded{% endif %}{% if not did %}. Dev has not recorded its work yet{% endif %}.</p>
   <ol class="steps">
   {% for s in (plan.steps if plan else []) %}{% set n = loop.index %}{% set mine = (did.steps if did else [])|selectattr('step', 'equalto', n)|list %}
     <li><span>{{ n }}</span>
       <div><b>{{ s.what }}</b> <span class="muted">{{ work_words.categories[s.category] }}</span>
-        {% for d in mine %}<p class="muted">Dev: {{ d.what }}</p>{% endfor %}
+        {% for d in mine %}<p class="muted">Dev: {{ d.what }}{% if d.why %} <i>Why: {{ d.why }}</i>{% endif %}</p>{% endfor %}
         {% for j in (review.steps if review else []) if j.step == n and j.judgement != 'needed' %}<p class="muted">Work review: {{ j.judgement|replace('_', ' ') }}. {{ j.why }}</p>{% endfor %}</div>
       <div>{% for d in mine %}{{ chip(d.outcome|replace('_', ' ')|capitalize, state=tone[d.outcome]) }}{% endfor %}</div></li>
   {% endfor %}
   {% for d in (did.steps if did else []) if d.step == 0 %}
-    <li><span aria-hidden="true">+</span><div><b>{{ d.what }}</b> <span class="muted">{{ work_words.categories[d.category] }}</span></div><div>{{ chip('Added') }}</div></li>
+    <li><span aria-hidden="true">+</span><div><b>{{ d.what }}</b> <span class="muted">{{ work_words.categories[d.category] }}</span>{% if d.why %}<p class="muted">Why: {{ d.why }}</p>{% endif %}</div><div>{{ chip('Added') }}</div></li>
   {% endfor %}
   </ol>
-  {% if did and did.note %}<p class="muted" style="margin:8px 0 0">Dev's note: {{ did.note }}</p>{% endif %}
   {% if qa %}<p style="margin:16px 0 4px"><b>QA checks</b> <span class="muted" style="font-size:12px">chosen by the QA planner</span></p>
   <ol class="steps">{% for c in qa.checks %}{% set n = loop.index %}
     <li><span>{{ n }}</span><div>{{ c.what }}<p class="muted">{{ c.how }}</p></div>

@@ -224,11 +224,14 @@ TOOLS: list[dict[str, Any]] = [
          "type": "object", "required": ["category", "what"], "properties": {"category": _CATEGORY, "what": {"type": "string"},
          "files": {"type": "array", "items": {"type": "string"}}}}}}}},
     {"name": "record_work", "description": "Dev only: before moving the ticket to review, record what happened to every plan "
-     "step (done, changed, not_needed) and, as step 0 with outcome added, anything the plan did not ask for.",
-     "inputSchema": {"type": "object", "required": ["steps"], "properties": {"note": {"type": "string"}, "steps": {
+     "step (done, changed, not_needed, disagreed, disagreed_done; give a one-line why for each but done), anything the plan "
+     "did not ask for as step 0 with outcome added, and the overall outcome: followed, better_way, found_bug or disagreed. "
+     "It is posted as one comment on the pull request. On a rework, say in the note what changed since your last record.",
+     "inputSchema": {"type": "object", "required": ["steps", "overall"], "properties": {
+         "note": {"type": "string"}, "overall": {"type": "string", "enum": list(worklog.OVERALL)}, "steps": {
          "type": "array", "items": {"type": "object", "required": ["step", "outcome", "what"], "properties": {
              "step": {"type": "integer"}, "outcome": {"type": "string", "enum": list(worklog.DONE)}, "category": _CATEGORY,
-             "what": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}}}}}}},
+             "what": {"type": "string"}, "why": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}}}}}}}},
     {"name": "record_qa_plan", "description": "QA planner only: record what QA should check and how.",
      "inputSchema": {"type": "object", "required": ["checks"], "properties": {"note": {"type": "string"}, "checks": {
          "type": "array", "items": {"type": "object", "required": ["category", "what", "how"], "properties": {
@@ -455,7 +458,7 @@ class Gateway:
         return self._run(lambda t: t.record_plan(args.get("steps")))
 
     def record_work(self, args: dict) -> dict:
-        return self._run(lambda t: t.record_work(args.get("steps"), args.get("note", "")))
+        return self._run(lambda t: t.record_work(args.get("steps"), args.get("note", ""), args.get("overall", "")))
 
     def record_qa_plan(self, args: dict) -> dict:
         return self._run(lambda t: t.record_qa_plan(args.get("checks"), args.get("note", "")))

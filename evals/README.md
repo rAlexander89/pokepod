@@ -102,3 +102,71 @@ to another. Shared runs are listed at pokepod.ai/data. Case text, prompt text, s
 
 Built: the records (plan steps by category, Dev's work log, QA plan and results, the review after merge), the QA planner and work review agents, and the numbers on the Tokens page (`domain/delivery/worklog.py`).
 Not built: replaying the planners and QA, the judge, and calibrating the review agent against your own answers.
+## Dev's note on the plan
+
+When Dev finishes it calls `record_work` once. The record is the one thing three places read:
+
+- **The pull request.** It is posted as one comment, "Dev note", that says in a line whether Dev followed the plan, found a
+  better way, found a hidden bug or surprise, or disagreed with it, then each step with a reason. On a rework the new note says
+  what changed since the last and names what that one said. The ticket page shows it beside the plan.
+- **Per step**, Dev says `done`, `changed` (done differently), `not_needed`, `disagreed` (not done) or `disagreed_done`. Each but
+  `done` carries a one-line why. Work the plan did not ask for is step 0, `added`, with its why. The overall word must fit the
+  steps: a step marked disagreed makes the overall `disagreed`; `followed` cannot sit beside a changed or added step.
+- **A step Dev refused is a flag** for the person ("Dev did not do plan step 2"), with Dev's reason and two answers. One it did
+  anyway is noted and nothing waits. The QA planner and the work reviewer are told Dev's word and its note.
+- **A Dev run that ends well without recording** is noted; the next run is told so; the second such run flags the ticket.
+- Credentials are taken out of the words before they are kept or posted (`domain/shared/redaction.py`). That finds anything
+  shaped like a key, a token or `NAME=value` for a secret-looking name. It cannot know a value that looks like ordinary text.
+
+### What is counted
+
+`ticket_report.py` shows each ticket's overall word, the steps Dev called not needed against the plan, and the steps it disagreed
+with. The Evals page counts the same over the board's tickets, beside the share of plan steps called not needed, work not in the
+plan, and **how far the work review agrees with Dev** step by step. Where the review calls a step not needed and Dev said it
+did it as planned, that is Dev missing a too-big plan, and it is counted apart. Where Dev says `disagreed` and the review sides
+with Dev, read it as a plan failure, not a Dev failure. This is the Judge layer above, built from Dev's side; the judge that
+scores a diff without Dev's word is still not built.
+
+On replays (`pokepod eval run`) Dev has no plan, so it is asked to end with `Outcome: followed|better_way|found_bug|disagreed`
+and a reason, and that word is kept with the run. `pokepod eval results` and the Evals page show it per variant, so a prompt
+change can be compared on how often Dev finds a better way or disagrees, beside the pass rate. It is Dev's word about the
+task, not about a plan.
+
+**None of this is shared.** What a share sends has not changed: categories and counts of plan steps, as before, and for eval
+runs the fields it always had. Dev's words, its reasons and its overall word stay on the machine. (Sharing counts of the
+overall word would need the server to accept a new field; that is a decision for later.)
+
+## Outcomes by git blame (exploratory)
+
+The question: do the lines Dev wrote last? Merged changes are followed, at 7, 30 and 90 days after the merge, and
+`pokepod outcomes check` (or `show`) reads git and prints the numbers; the Evals page shows what was last read.
+Nothing leaves the machine.
+
+For each merged ticket whose Dev record lists its commits:
+
+- **Written**: the lines those commits added.
+- **Still there**: lines `git blame -w -M -C` at the repo as it was that many days after the merge still gives to Dev's commits.
+  Whitespace changes and lines that moved or were copied are followed, and a bulk commit listed in `.git-blame-ignore-revs` does
+  not take lines from Dev.
+- **Rewritten**: lines of Dev's that a later commit removed, from `git diff -w` of each later commit and blame of its parent.
+- **Fix commits**: later commits that removed some of Dev's lines and whose message says fix, bug, revert or regression.
+- **Could not be traced**: lines in files that are gone or cannot be blamed at that date. They are shown next to the rates, not
+  inside them.
+- The rows are grouped by Dev's overall word and by the model Dev ran on, summed in lines so a large change weighs more.
+
+What a scripted repo shows (`tests/adapters/test_blame_outcomes.py`): an untouched line survives; a reformat does not count as a
+rewrite; a refactor that changes a line does; a fix and a revert are counted as fix commits; an ignored bulk commit gives the
+lines back; a removed file is untraceable and left out of the rates.
+
+What is not known yet, and why to be careful:
+
+- **Squash merges.** If a pull request is squash-merged, Dev's own commit ids are not in main and the blame points at the squash
+  commit. Such a change is recorded as "not in this repo" and counted apart; nothing is guessed. Only changes merged with their
+  commits intact are followed today.
+- **A rewrite is not a failure.** A refactor, a rename or a feature that grows the same function takes lines without the first
+  change being bad. Fix commits are found by their words, so a quiet fix is not seen and a message that says "fix" about something
+  else is. Small groups mean nothing.
+- **Survival is not the aim.** Code worth deleting is better deleted. Compare groups, over many tickets, and expect it to say
+  something only about big differences.
+- **No result yet.** Nothing here has run on a real board for long enough to say whether "found a better way" or "disagreed"
+  notes predict code that lasts. When it has, write here what held up and what was noise.

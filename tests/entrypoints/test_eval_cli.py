@@ -48,3 +48,23 @@ def test_share_with_nothing_to_share_says_so(home, capsys):
     main(["eval", "add", "--title", "t", "--brief", "b", "--start", home, "--test-cmd", "true"])
     assert main(["eval", "share"]) == 0
     assert "nothing to share" in capsys.readouterr().out
+
+
+def test_outcomes_with_nothing_merged_says_so_and_reads_nothing(home, capsys):
+    assert main(["outcomes", "check"]) == 0
+    out = capsys.readouterr().out
+    assert "0 check(s) made" in out and "no merged change with a Dev record is followed yet" in out
+    assert main(["outcomes", "show"]) == 0
+
+
+def test_results_show_what_dev_said_on_replays(home, capsys):
+    main(["eval", "add", "--title", "t", "--brief", "b", "--start", home, "--test-cmd", "true"])
+    import sqlite3, os
+    from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
+    from pokepod.domain.execution import evals
+    conn = sqlite3.connect(os.environ["POKEPOD_DB"])
+    SqliteEvals(conn).add_result(evals.result(case_id=1, variant="base", model="claude-sonnet-5-5", changed_roles=[], passed=True,
+                                              tokens={"new_input": 1, "output": 1, "cache_write": 0, "cache_read": 0}, seconds=1,
+                                              report="found_bug"), "/r", 2)
+    assert main(["eval", "results"]) == 0
+    assert "Dev said: 1 found bug" in capsys.readouterr().out

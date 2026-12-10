@@ -1,0 +1,19 @@
+{# outcomes: OutcomeTracker.summary(). What git later showed of the lines Dev wrote. A signal, not a score. #}
+<h3 id="outcomes" style="margin:20px 0 4px">What became of Dev's lines</h3>
+<p class="muted" style="margin:0 0 8px">Read from git after a change merges, at 7, 30 and 90 days. Lines rewritten by someone else or taken away count against
+  the change, but so does a harmless refactor: read it as a hint, and ignore small groups. Whitespace and moved lines are not counted. It never leaves this machine.</p>
+{% if not outcomes.checked %}<p class="muted">{{ outcomes.followed }} merged change{{ '' if outcomes.followed == 1 else 's' }} followed. The first check is due 7 days after a merge. Run <code>pokepod outcomes check</code> to look now.</p>
+{% else %}
+<dl class="figs">
+  <div><dt>Changes followed</dt><dd>{{ outcomes.followed }} <small>{{ outcomes.checked }} checked</small></dd></div>
+  <div><dt>Lines written</dt><dd>{{ outcomes.written }}</dd></div>
+  <div><dt>Could not be traced</dt><dd>{{ outcomes.unattributable }} <small>lines{% if outcomes.untraced %}, and {{ outcomes.untraced }} change{{ '' if outcomes.untraced == 1 else 's' }} not in this repo{% endif %}</small></dd></div>
+</dl>
+{% for title, rows, key in (("By Dev's own note", outcomes.by_outcome, 'overall'), ("By model", outcomes.by_model, 'model')) if rows %}
+<div class="table-scroll" style="margin-top:16px"><table><caption class="muted" style="text-align:left">{{ title }}</caption>
+  <tr><th>{{ 'Note' if key == 'overall' else 'Model' }}</th><th class="num">After days</th><th class="num">Changes</th><th class="num">Lines</th><th class="num">Still there</th><th class="num">Rewritten</th><th class="num">Fix commits</th></tr>
+  {% for r in rows %}<tr><td>{{ overall_names.get(r[key], 'none') if key == 'overall' else (r[key] if r[key] != 'none' else 'unknown') }}</td><td class="num">{{ r.days }}</td><td class="num">{{ r.tickets }}</td><td class="num">{{ r.traced }}</td>
+    <td class="num">{% if r.survival is none %}-{% else %}{{ "{:.0%}".format(r.survival) }}{% endif %}</td><td class="num">{% if r.churn is none %}-{% else %}{{ "{:.0%}".format(r.churn) }}{% endif %}</td><td class="num">{{ r.fixes }}</td></tr>{% endfor %}
+</table></div>
+{% endfor %}
+{% endif %}

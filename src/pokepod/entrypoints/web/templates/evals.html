@@ -35,6 +35,11 @@ pokepod eval results</pre>
 </table></div>
 {% endif %}
 
+<h2 id="dev-notes">Dev's notes on real tickets</h2>
+<p class="muted">What Dev says of each plan, counted from the tickets on this board. This stays on this machine.</p>
+{% include "_dev_reports.html" %}
+{% if outcomes %}{% include "_outcomes.html" %}{% endif %}
+
 <h2 id="share">Share your results</h2>
 <div class="panel">
   <p style="margin-top:0">Optional, and only when you press the button. No sign-in and no name: a share uses a one-time anonymous id that ends straight after. Shared runs are listed publicly on pokepod.ai/data and help improve Pocket Pod.</p>

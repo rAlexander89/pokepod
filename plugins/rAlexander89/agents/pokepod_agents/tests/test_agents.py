@@ -464,3 +464,24 @@ def test_an_older_database_gets_the_environment_scout_and_keeps_the_rest(tmp_pat
     assert len(rows) == 1 and rows[0][0] == 1 and rows[0][1] == "env_scout"
     assert "Names and paths only" in rows[0][2] and "Never a production profile" in rows[0][2]
     assert conn.execute(f"select count(*) from {TABLE} where agent_id = 'dev'").fetchone()[0] >= 1
+
+
+def test_an_older_dev_prompt_gets_the_new_record_rule_and_keeps_its_own_edits(tmp_path):
+    from pokepod_agents.schema import DEV_NOTE_MARKER, OLD_DEV_WORK_PARAGRAPH
+    conn = _migrated(tmp_path, upto=25)
+    repo = AgentRepository(conn)
+    stock = repo.current("dev")
+    assert OLD_DEV_WORK_PARAGRAPH in stock.system_prompt or DEV_NOTE_MARKER in stock.system_prompt
+    repo.update("dev", system_prompt="My own Dev rules.\n\n" + OLD_DEV_WORK_PARAGRAPH + "\n\nMy ending.")
+    full = migrations.Namespace(IDENTITY, tuple(migrations.Step(v, n, f) for v, n, f in STEPS), plugin=True)
+    migrations.apply(conn, migrations.plan(conn, [full]))
+    prompt = AgentRepository(conn).current("dev").system_prompt
+    assert prompt.startswith("My own Dev rules.") and prompt.endswith("My ending.")
+    assert DEV_NOTE_MARKER in prompt and "disagreed_done" in prompt and OLD_DEV_WORK_PARAGRAPH not in prompt
+    version = AgentRepository(conn).current("dev").version
+    STEPS[25][2](conn)  # again: nothing doubles
+    assert AgentRepository(conn).current("dev").version == version
+    # a prompt a person rewrote entirely gets the rule added at the end
+    repo.update("dev", system_prompt="Only mine.")
+    STEPS[25][2](conn)
+    assert AgentRepository(conn).current("dev").system_prompt.startswith("Only mine.\n\n**Record your work.**")

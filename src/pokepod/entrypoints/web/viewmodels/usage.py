@@ -49,12 +49,14 @@ def work_numbers(s, runs: list, keys: set | None = None) -> dict | None:
             cost.append({"name": name, "runs": t.runs, "tokens": spent(t), "share": share})
     numbers["cost"] = cost
     numbers["steps"] = {k: sum(c[k] for c in numbers["categories"])
-                        for k in ("planned", "done", "changed", "not_needed", "added", "judged_not_needed")}
+                        for k in ("planned", "done", "changed", "not_needed", "added", "disagreed", "disagreed_done",
+                                  "judged_not_needed")}
     rows = []
     for key, record in found.items():
         one = worklog.summarize([record])
         count = {k: sum(c[k] for c in one["categories"]) for k in ("planned", "not_needed", "added")}
         rows.append({"key": key, "verdict": (record.get(worklog.REVIEW) or {}).get("verdict"), **count,
+                     "overall": (record.get(worklog.WORK) or {}).get("overall"),
                      "checks": one["qa"]["checks"], "failed": one["qa"]["failed"],
                      "tokens": spent(total([r for r in runs if r.key == key]))})
     numbers["tickets"] = sorted(rows, key=lambda r: -r["tokens"])
@@ -74,6 +76,7 @@ class UsageViewModel(ViewModel):
     predictions: list = field(default_factory=list)  # the newest token predictions against what was used
     work: dict | None = None  # plan against work, and the QA planner's record
     verdict_names: dict = field(default_factory=lambda: dict(worklog.VERDICTS))
+    overall_names: dict = field(default_factory=lambda: dict(worklog.OVERALL))
 
     @classmethod
     def load(cls, container) -> "UsageViewModel":
@@ -100,7 +103,8 @@ class TicketUsageViewModel(ViewModel):
     by_agent: list = field(default_factory=list)
     rounds: list = field(default_factory=list)  # (number, total, [(when, run)])
     record: dict = field(default_factory=dict)  # this ticket's plan, work, QA plan and review
-    work_words: dict = field(default_factory=lambda: {"categories": worklog.CATEGORIES, "verdicts": worklog.VERDICTS})
+    work_words: dict = field(default_factory=lambda: {"categories": worklog.CATEGORIES, "verdicts": worklog.VERDICTS,
+                                                      "overall": worklog.OVERALL})
     by_sprint: list = field(default_factory=list)
 
     @classmethod
@@ -128,6 +132,7 @@ class SprintUsageViewModel(ViewModel):
     by_ticket: list = field(default_factory=list)
     work: dict | None = None
     verdict_names: dict = field(default_factory=lambda: dict(worklog.VERDICTS))
+    overall_names: dict = field(default_factory=lambda: dict(worklog.OVERALL))
 
     @classmethod
     def load(cls, container, sprint: str) -> "SprintUsageViewModel | None":

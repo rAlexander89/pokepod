@@ -19,7 +19,10 @@ from pokepod.domain.execution.agent_run import AgentRunRequest
 
 BRIEF = (
     "This is an evaluation run, not a real ticket. Make the change the task below asks for, in this checkout. Do not "
-    "commit, push, or move anything. Stop when you believe it is done; your work is then checked by tests you cannot see.\n\n"
+    "commit, push, or move anything. Stop when you believe it is done; your work is then checked by tests you cannot see. "
+    "End your last message with one line, `Outcome: ` and one of followed, better_way, found_bug or disagreed (you "
+    "followed the task as written, found a better way, found a hidden bug or surprise, or disagree with the task) and a "
+    "reason.\n\n"
     "# Task: {title}\n\n{brief}\n")
 
 
@@ -63,7 +66,7 @@ class EvalLab:
                   "cache_write": getattr(usage, "cache_write", 0), "cache_read": getattr(usage, "cache_read", 0)}
         record = evals.result(case_id=case_id, variant=variant, model=model or getattr(usage, "model", "") or "",
                               changed_roles=["dev"] if dev_prompt is not None else [], passed=passed, tokens=tokens,
-                              seconds=self._clock() - started)
+                              seconds=self._clock() - started, report=evals.parse_report(outcome.final))
         self._store.add_result(record, str(run_dir), int(self._clock()))
         return record
 
