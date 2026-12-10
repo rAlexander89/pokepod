@@ -185,7 +185,9 @@ class Scout:
     def _note_prerequisites(self, run: dict, rows: list[dict], held: dict, carry: dict) -> None:
         for r in rows:
             how = r["fix"] or {"aws": "an AWS login that is live", "docker": "Docker running",
-                               "container": "the container up"}.get(r["kind"], "set")
+                               "container": "the container up", "build": f"`{r.get('command', '')}` run before the app starts",
+                               "seed": f"`{r.get('command', '')}` run once", "migrate": f"`{r.get('command', '')}` run once",
+                               "tool": "installed", "node": "the Node version the repo asks for"}.get(r["kind"], "set")
             run["prerequisites"].append({"kind": r["kind"], "label": r["label"], "how": how, "state": r["state"]})
             if r["kind"] == "env":
                 name = r["label"].split(" ")[0]

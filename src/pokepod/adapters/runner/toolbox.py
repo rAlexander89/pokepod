@@ -21,7 +21,7 @@ from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.browser import session_store
 from pokepod.adapters.env import app_probe, app_start, leftovers, local_app
-from pokepod.domain.workspace import app_boot, app_login, credential_files
+from pokepod.domain.workspace import app_alternatives, app_boot, app_login, credential_files
 from pokepod.adapters.runner import app_lock, shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
@@ -305,6 +305,9 @@ class AppSettings:
     login: object = None  # how QA signs in, as the person saved it: {how: form | json | session, path, user_field, password_field}
     session_file: str = ""  # where the browser session the person saved for this app lives ("" when none can be)
     route: str = ""  # a page that needs a sign-in, to tell whether a saved session still works
+    app_root: str = ""  # the app's folder in the repo ("" for the root): where its Node version is read from
+    prepare: object = None  # called with the checkout before a start: builds the app needs first (raises AppStartFailure)
+    alternatives: object = None  # called when the app answers with an error page: the other commands worth a try for this app
 
 
 class LocalAppSession:
@@ -314,6 +317,9 @@ class LocalAppSession:
         self._s = settings
         self._app: subprocess.Popen | None = None
         self._port: int | None = None
+        self._use: str | None = None  # the other command this run is trying after the saved one answered with an error page
+        self._trying = False
+        self.switched: dict | None = None  # {saved, used, tried}: the run used another command than the saved one
         self._external: str | None = None
         self._bot_jar = None
         self._sso_host = ""  # the other site a signed-out visit was sent to, when the sign-in is not this app's own
@@ -389,9 +395,11 @@ class LocalAppSession:
             deps.ensure(s.worktree, s.install_cmd)
         except deps.InstallFailed as e:  # the person is told the install failed and why, not that the app "did not start"
             raise _install_failure(e, s.app_cmd, s.login_files) from e
-        cmd = s.app_cmd.replace("{port}", str(port))
+        if callable(s.prepare):  # a package the app imports is built into dist: made here, in this checkout, before the start
+            s.prepare(s.worktree)
+        cmd = (self._use or s.app_cmd).replace("{port}", str(port))
         # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
-        fixed = bool(s.app_url) and "{port}" not in s.app_cmd
+        fixed = bool(s.app_url) and "{port}" not in (self._use or s.app_cmd)
         if fixed:
             url = s.app_url.rstrip("/")
             # A process left from an earlier run may still hold the port: wait for it to go, never test it.
@@ -415,7 +423,7 @@ class LocalAppSession:
         self._log_path = log_path
         env = app_start.environment(port=None if fixed else port)
         try:
-            self._app = app_start.spawn(cmd, cwd=s.worktree, env=env, log_fd=log_fd, key=s.key)
+            self._app = app_start.spawn(cmd, cwd=s.worktree, env=env, log_fd=log_fd, key=s.key, root=s.app_root)
         finally:
             os.close(log_fd)
         self._port = None if fixed else port
@@ -436,14 +444,51 @@ class LocalAppSession:
         seen = app_probe.render_check(url, "", app_start.tail(self._log_path))
         # A page that asks for a sign-in is a working app (QA signs in with bot_login); an error page is not.
         if seen is not None and not seen["ok"] and seen["cause"] != "login":
+            tail = app_start.tail(self._log_path)
             self.stop_app()
-            raise app_start.StartFailure(
+            failure = app_start.StartFailure(
                 f"the app answered at {url}, but / came back as HTTP {seen['status']}.\n{seen['ask']}\n"
                 f"The page said: {seen['page'][:400]}", command=cmd, state="broken", exit_code=None,
-                tail=app_start.tail(self._log_path), ask=seen["ask"])
+                tail=tail, ask=seen["ask"])
+            if fixed:
+                raise failure
+            return self._try_the_others(failure, seen)
         if fixed:
             self._external = url  # the tools fetch and screenshot this address
         return {"url": url, "log": self._log_path}
+
+    def _try_the_others(self, failure, seen: dict) -> dict:
+        """The app started but answered with an error page. Try the other commands for this app, once each and in order, and
+        say which worked. Only for this run: the saved command is not changed. Raises `failure`, with what was tried, when
+        none renders."""
+        s = self._s
+        if self._trying or not callable(s.alternatives):
+            raise failure
+        current = self._use or s.app_cmd
+        try:
+            found = app_alternatives.others(list(s.alternatives() or []), current)
+        except Exception:
+            found = []
+        if not found:
+            raise failure
+        tried = [{"command": current, "short": app_alternatives.short(current), "said": app_alternatives.said(seen)}]
+        self._trying = True
+        try:
+            for other in found:
+                self._use = other
+                try:
+                    result = self.start_app()
+                except app_start.StartFailure as e:
+                    tried.append({"command": other, "short": app_alternatives.short(other), "said": app_alternatives.reason(e)})
+                    continue
+                self.switched = {"saved": s.app_cmd, "used": other, "tried": tried}
+                return {**result, "note": app_alternatives.summary(tried, other), "command": other}
+        finally:
+            self._trying = False
+            if self.switched is None:
+                self._use = None
+        failure.args = (f"{failure.args[0]}\nOther ways to start this app were tried: {app_alternatives.summary(tried)}",)
+        raise failure
 
     def _log_tail(self) -> str:
         return app_start.tail(self._log_path)

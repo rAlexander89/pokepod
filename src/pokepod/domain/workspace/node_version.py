@@ -154,3 +154,74 @@ def _caret(low: tuple, version: str) -> tuple:
 def _tilde(low: tuple, version: str) -> tuple:
     given = len([p for p in version.split(".") if p not in ("x", "X", "*")])
     return (low[0] + 1, 0, 0) if given <= 1 else (low[0], low[1] + 1, 0)
+
+
+# --- running under the version the repo asks for ------------------------------------------------------------------------
+
+MANAGERS = ("volta", "fnm", "mise", "asdf", "nvm")
+_NODE_PROGRAMS = {"pnpm", "npm", "yarn", "bun", "npx", "node", "corepack", "pnpx", "make"}
+_WHOLE = re.compile(r"^\d+(?:\.\d+){0,2}$")
+
+
+def concrete(spec: str) -> str | None:
+    """The one version a manager is asked for, from a spec: `20`, `v20.11.1`, `^20.11.0` and `~20.11` name one (`20`,
+    `20.11.1`, `20.11`); `>=20` names its major as the best guess. A range of alternatives, an upper bound or an alias
+    (`lts/*`) names none, and the app is then left on the machine's own Node."""
+    spec = (spec or "").strip()
+    if not spec or "||" in spec or "<" in spec or " - " in spec or re.search(r"[a-z]{2,}", re.sub(r"\.x\b", "", spec, flags=re.I)):
+        return None
+    m = re.fullmatch(r"(?:(?:>=|\^|~|=)\s*)?v?(\d+(?:\.\d+){0,2})(?:\.[xX*])?", spec)
+    if not m:
+        return None
+    version = m.group(1)
+    if spec.lstrip().startswith(">=") and "." in version:
+        version = version.split(".")[0]
+    return version if _WHOLE.fullmatch(version) else None
+
+
+def manager_order(hint: str = "") -> tuple[str, ...]:
+    """Which managers to look for first: the one the repo's own files name. `.tool-versions` is mise's and asdf's, a `volta`
+    key is Volta's, `.nvmrc` is nvm's and fnm's."""
+    first = {"tool-versions": ("mise", "asdf"), "volta": ("volta",), "nvmrc": ("fnm", "nvm")}.get(hint, ())
+    return tuple(dict.fromkeys([*first, *MANAGERS]))
+
+
+def hint_of(source: str) -> str:
+    """`.tool-versions` / `volta` / `nvmrc` from where the spec was read ("" for anything else)."""
+    if ".tool-versions" in source:
+        return "tool-versions"
+    if "volta" in source:
+        return "volta"
+    return "nvmrc" if ".nvmrc" in source or ".node-version" in source else ""
+
+
+def install_command(manager: str, version: str) -> str:
+    """What the person runs to get a version. Pokepod never runs it."""
+    return {"volta": f"volta install node@{version}", "fnm": f"fnm install {version}", "mise": f"mise install node@{version}",
+            "asdf": f"asdf install nodejs {version}", "nvm": f"nvm install {version}"}.get(manager, "")
+
+
+def uses_node(command: str) -> bool:
+    """Does the command start with a program that runs on Node (after `NAME=value` words and a `cd dir &&`)?"""
+    words = [w for w in re.sub(r"^\s*cd\s+\S+\s*&&\s*", "", command or "").split() if not re.fullmatch(r"[A-Za-z_]\w*=\S*", w)]
+    return bool(words) and words[0].rsplit("/", 1)[-1] in _NODE_PROGRAMS
+
+
+def run_under(manager: str, version: str, command: str, nvm_script: str = "") -> str:
+    """The command, run under a Node version by a manager, in a fixed shape. The version is a plain number, and the command
+    is passed to `sh -c` as one quoted word, so it means to the shell what it meant before."""
+    import shlex
+    if not _WHOLE.fullmatch(version or ""):
+        return command
+    quoted = shlex.quote(command)
+    if manager == "fnm":
+        return f"fnm exec --using={version} sh -c {quoted}"
+    if manager == "volta":
+        return f"volta run --node {version} sh -c {quoted}"
+    if manager == "mise":
+        return f"mise exec node@{version} -- sh -c {quoted}"
+    if manager == "asdf":
+        return f"ASDF_NODEJS_VERSION={version} sh -c {quoted}"
+    if manager == "nvm" and nvm_script:
+        return f"bash -c {shlex.quote(f'. {shlex.quote(nvm_script)} && nvm exec {version} sh -c {quoted}')}"
+    return command

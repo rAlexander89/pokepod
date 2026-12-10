@@ -1267,6 +1267,10 @@ def cmd_doctor(args) -> int:
         for r in entry["rows"]:
             if r["state"] == "met":
                 print(f"ok     app {entry['app']}: {r['label']}")
+            elif r["state"] == "note":  # a build Pokepod runs, or a seed or migration to know about: not a failure
+                print(f"note   app {entry['app']}: {r['label']}")
+                if r["fix"]:
+                    print(f"       {r['fix']}")
             else:
                 lacking += 1
                 print(f"FAILED app {entry['app']}: {r['label']}")

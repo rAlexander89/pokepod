@@ -74,7 +74,8 @@ def screenshot(url: str, out: Path) -> str:
 
 
 def prove(command: str, *, repo: str, url: str = "", timeout: float | None = None, shoot=screenshot,
-          start=app_start, route: str = "", get=fetch, saved: int = 0, recorded: int = 0) -> dict:
+          start=app_start, route: str = "", get=fetch, saved: int = 0, recorded: int = 0, root: str = "",
+          prepare=None) -> dict:
     """{ok, url, command, message, tail, screenshot, state}. With no `{port}` in the command and an address given, that
     address is the one waited for. Nothing is left running. `timeout` is how long to wait; left out, it comes from what the
     command is (a slow boot like `sst bind` gets longer) and from what is saved or recorded for the app."""
@@ -88,9 +89,16 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float | None = Non
         timeout = app_boot.budget(command, fixed=fixed, saved=saved, recorded=recorded)
     port = None if fixed else _free_port()
     address = url.rstrip("/") if fixed else f"http://127.0.0.1:{port}"
+    if callable(prepare):  # a build the app needs first (a package it imports, built into dist), made before the start
+        try:
+            prepare(repo)
+        except app_start.StartFailure as e:
+            return {"ok": False, "url": address, "command": command, "message": str(e), "tail": e.tail, "screenshot": "",
+                    "state": e.state, "finding": e.finding}
     fd, log = tempfile.mkstemp(prefix="pokepod-prove-", suffix=".log")
     try:
-        proc = start.launch(app_start.argv(command.replace("{port}", str(port or ""))), cwd=Path(repo),
+        proc = start.launch(app_start.argv(app_start.under_wanted_node(command.replace("{port}", str(port or "")), repo, root)),
+                            cwd=Path(repo),
                             env=start.environment(port=port), log_fd=fd)
     except (OSError, ValueError) as e:
         os.close(fd)
@@ -129,9 +137,8 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float | None = Non
 
 def _short(command: str) -> str:
     """`pnpm --filter x run dev --port {port}` as `dev`: the script is what a person recognises."""
-    import re
-    m = re.search(r"\b(?:run\s+|make\s+)?(dev|start|serve|run)\b", command)
-    return m.group(1) if m else command
+    from pokepod.domain.workspace import app_alternatives
+    return app_alternatives.short(command)
 
 
 def prove_candidates(found: list[dict], *, repo: str, checks, route: str = "", url: str = "", prove_one=None, **kw) -> dict:

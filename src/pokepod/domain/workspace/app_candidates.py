@@ -14,7 +14,7 @@ import re
 import shlex
 from typing import Callable
 
-from pokepod.domain.workspace import app_docs, node_version
+from pokepod.domain.workspace import app_docs, app_kinds, app_steps, node_version
 
 SCRIPTS = ("dev", "start", "serve")
 SERVERS = {"vite", "astro", "next", "nuxt", "nuxi", "ng", "remix", "webpack-dev-server", "react-scripts", "parcel",
@@ -57,9 +57,12 @@ def candidates(names, read: Callable[[str], str], listdir: Callable[[str], list[
     if "manage.py" in have:
         runner = "uv run " if "uv.lock" in have else "poetry run " if "poetry.lock" in have else ""
         found.append(_item(f"{runner}python3 manage.py runserver 127.0.0.1:{{port}}", "manage.py", "manage.py runserver"))
+    for other in app_kinds.detect(names, read, listdir):  # a Python, Rails or Go app, or a Procfile
+        found.append(_item(other["command"], other["source"], other["script"], other["name"], server=other["server"],
+                           base=other["prereqs"]))
     seen: set[str] = set()
     unique = [c for c in found if not (c["command"] in seen or seen.add(c["command"]))]
-    _read_the_docs(unique, read, listdir)
+    _read_the_docs(unique, read, listdir, have, manager)
     # stable: the repo's own order is kept. A script the docs name leads; one they say does not work on its own is last.
     return sorted(unique, key=lambda c: (bool(c["docs_broken"]), not c["docs"], bool(c["concerns"]) and not c["docs"],
                                          not c["server"]))
@@ -72,26 +75,29 @@ def pick(found: list[dict]) -> dict | None:
 
 
 def root_of(c: dict) -> str:
-    """The folder of the app a candidate starts ("" for the repo root)."""
-    src = c["source"]
-    return src.removesuffix("/package.json") if src.endswith("/package.json") else ""
+    """The folder of the app a candidate starts ("" for the repo root): where its package.json, pyproject.toml, Gemfile,
+    go.mod or Procfile is."""
+    return app_kinds.folder_of(c["source"])
 
 
-def _read_the_docs(items: list[dict], read: Callable[[str], str], listdir: Callable[[str], list[str]]) -> None:
+def _read_the_docs(items: list[dict], read: Callable[[str], str], listdir: Callable[[str], list[str]], have: set = frozenset(),
+                   manager: str = "npm") -> None:
     """Add what the documents say to each candidate: `docs` (named as the way to run: {source, sentence}), `docs_broken`
     (said not to work on its own), and `prereqs` (what running it takes). Only a name that matches a script that exists
     counts; the text is never a command."""
     cache: dict[str, dict] = {}
+    pkgs = app_steps.workspace_packages(workspace_roots(set(have), read, listdir), read) if have else {}
     for c in items:
         root = root_of(c)
         if root not in cache:
             cache[root] = app_docs.scan(app_docs.gather(root, read, listdir))
             cache[root]["node"] = node_version.wanted(root, read)
         facts = cache[root]
-        key = c["name"] if c["name"] in app_docs.SCRIPT_KEYS else ""
+        key = c["name"] if c["name"] in app_docs.SCRIPT_KEYS or c["name"] in app_docs.TOOL_KEYS else ""
         c["docs"] = facts["named"].get(key) if key else None
         c["docs_broken"] = facts["broken"].get(key) if key and c["docs"] is None else None
-        c["prereqs"] = _prereqs(c, facts)
+        c["prereqs"] = _prereqs(c, facts) + app_steps.for_candidate(c, facts, read=read, listdir=listdir, pkgs=pkgs,
+                                                                    manager=manager, folder=root, names=have)
 
 
 def _prereqs(c: dict, facts: dict) -> list[dict]:
@@ -112,18 +118,21 @@ def _prereqs(c: dict, facts: dict) -> list[dict]:
             out.append({"kind": "node", "spec": facts["node"]["spec"], "source": facts["node"]["source"],
                         "why": f"the repo asks for Node {facts['node']['spec']}"})
         out.append({"kind": "deps", "why": "a Node app needs its packages installed"})
+    out += c.get("base_prereqs", [])  # a Python, Rails or Go app: its tool and its packages
     if named:
         out += [{"kind": "env", "name": v} for v in facts["variables"]]
     return out
 
 
-def _item(command: str, source: str, script: str, name: str = "") -> dict:
+def _item(command: str, source: str, script: str, name: str = "", *, server: bool | None = None, base=()) -> dict:
     words = set(re.split(r"[\s&|;=]+", script))
     found = concerns(script)
-    server = sorted(words & SERVERS)
-    note = (f"starts a local web server ({server[0]})" if server else "a start script in the repo") if not found else found[0]
-    return {"command": command, "source": source, "script": script, "concerns": found, "note": note, "server": bool(server),
-            "name": name, "docs": None, "docs_broken": None, "prereqs": [], "as_script": ""}
+    known = sorted(words & SERVERS)
+    is_server = bool(known) if server is None else server
+    label = known[0] if known else name or "server"
+    note = (f"starts a local web server ({label})" if is_server else "a start script in the repo") if not found else found[0]
+    return {"command": command, "source": source, "script": script, "concerns": found, "note": note, "server": is_server,
+            "name": name, "docs": None, "docs_broken": None, "prereqs": [], "as_script": "", "base_prereqs": list(base)}
 
 
 def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") -> list[dict]:

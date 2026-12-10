@@ -1,7 +1,8 @@
 """How long to wait for an app to answer. Pure.
 
 A plain dev server answers in a second or two. A command that binds cloud resources or starts containers (`sst bind`,
-`docker compose`, `make`) takes half a minute and more before it listens, and a wait that is too short calls a working app
+`docker compose`, `make`) takes half a minute and more before it listens, and so does one that compiles or boots a
+framework first (`go run`, `bin/dev`, `rails server`, `foreman`), and a wait that is too short calls a working app
 broken. So the wait comes from three things, most specific first: what the person saved for the app, how long the app's own
 earlier successful start took (recorded, with room to be slower), and what kind of command it is.
 """
@@ -14,7 +15,8 @@ PLAIN = 60  # a dev server: seconds
 SLOW = 180  # a command that binds cloud resources or starts a stack
 FIXED = 300  # an app at a fixed address (make go builds and starts several services)
 CEILING = 900  # never wait longer than this for one start
-_SLOW = re.compile(r"\bsst\s+(?:bind|dev)\b|\bcdk\b|docker[ -]compose\b|\bmake\b|\bterraform\b|\bpulumi\b|\bsls\b|\bserverless\b")
+_SLOW = re.compile(r"\bsst\s+(?:bind|dev)\b|\bcdk\b|docker[ -]compose\b|\bmake\b|\bterraform\b|\bpulumi\b|\bsls\b|\bserverless\b"
+                   r"|\bgo\s+run\b|\bbin/(?:dev|rails)\b|\brails\s+(?:s|server)\b|\bforeman\b|\bhoncho\b|\bair\b|\bcargo\s+run\b")
 
 
 def slow(command: str) -> bool:
