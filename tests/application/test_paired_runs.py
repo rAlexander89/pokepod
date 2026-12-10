@@ -310,7 +310,7 @@ def test_a_refused_agent_leaves_nothing_reserved():
 # --- sharing the global limit with other tickets ------------------------------------------------------------------------------
 
 def test_with_a_global_limit_of_one_the_arms_take_turns_even_when_asked_to_run_together(repo, tmp_path):
-    agents = Agents(delay=0.03)
+    agents = Agents(delay=0.15)  # long enough that the recorded wait, rounded to a tenth of a second, is never 0.0
     lab, _, inflight = lab_for(repo, tmp_path, agents, limits=Limits(total=1, tests_safe=True))
     pair = lab.run(make(lab, repo), parallel=True)
     assert agents.peak["total"] == 1 and agents.max_in_flight == 1 and pair["status"] == "done"
