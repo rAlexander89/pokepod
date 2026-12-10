@@ -188,8 +188,21 @@ def _python_deps(p: dict, probe) -> dict | None:
     if ok is None:
         return None
     return _row("deps", f"`{p['module']}` is installed for {interpreter}", MET if ok else MISSING,
-                "" if ok else f"Install the app's Python packages (`{interpreter} -m pip install -r requirements.txt`, "
-                              "or the project's own way), then try again.", p)
+                "" if ok else _python_install_hint(interpreter, p.get("manifest", ""), p.get("folder", "")), p)
+
+
+def _python_install_hint(interpreter: str, manifest: str, folder: str) -> str:
+    """The command that installs the app's packages, from the file the repo has. With the system python3 it makes a project
+    virtualenv first: a Homebrew or Debian python refuses to install into itself, and the app then runs from `.venv`."""
+    install = {"requirements.txt": "pip install -r requirements.txt", "pyproject.toml": "pip install -e ."}.get(manifest)
+    if install is None:
+        return (f"Install the app's Python packages (`{interpreter} -m pip install -r requirements.txt`, or the project's own "
+                "way), then try again.")
+    where = f"cd {folder} && " if folder and re.fullmatch(r"[\w./-]+", folder) else ""
+    if interpreter == "python3":
+        return (f"Make a virtualenv and install the packages: `{where}python3 -m venv .venv && .venv/bin/{install}`. "
+                "The app is then started with `.venv/bin/python`. Then try again.")
+    return f"Install the app's Python packages: `{where}{interpreter} -m {install}`. Then try again."
 
 
 def _aws(p: dict, probe, command: str, confirmed: str) -> dict:

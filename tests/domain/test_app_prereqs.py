@@ -67,3 +67,18 @@ def test_a_profile_in_the_command_wins_over_the_environment_and_no_profile_is_a_
     assert probe.asked == ["rcc-dev"]
     [row] = pr.evaluate(NEEDS[:1], Probe(profile=""), "pnpm run dev")
     assert row["state"] == pr.MISSING and "AWS_PROFILE" in row["fix"]
+
+
+def test_the_python_install_hint_names_the_file_the_repo_has_and_makes_a_virtualenv_for_the_system_python():
+    from pokepod.domain.workspace import app_prereqs as ap
+
+    def hint(manifest, interpreter="python3", folder=""):
+        probe = type("P", (), {"python_imports": staticmethod(lambda *a: False)})()
+        row = ap.evaluate([{"kind": "deps", "stack": "python", "module": "uvicorn", "interpreter": interpreter, "folder": folder,
+                            "manifest": manifest}], probe)[0]
+        return row["fix"] if "fix" in row else row.get("how", "")
+    assert "python3 -m venv .venv && .venv/bin/pip install -e ." in hint("pyproject.toml")
+    assert "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" in hint("requirements.txt")
+    assert "cd apps/api && python3 -m venv .venv" in hint("pyproject.toml", folder="apps/api")
+    assert ".venv/bin/python -m pip install -e ." in hint("pyproject.toml", interpreter=".venv/bin/python")
+    assert "requirements.txt" in hint("Pipfile")  # a manifest it has no command for keeps the general advice
