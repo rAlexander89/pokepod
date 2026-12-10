@@ -102,6 +102,58 @@ to another. Shared runs are listed at pokepod.ai/data. Case text, prompt text, s
 
 Built: the records (plan steps by category, Dev's work log, QA plan and results, the review after merge), the QA planner and work review agents, and the numbers on the Tokens page (`domain/delivery/worklog.py`).
 Not built: replaying the planners and QA, the judge, and calibrating the review agent against your own answers.
+## Paired runs: the harness against plain Claude Code
+
+Question: does Pokepod's set-up (its prompts, planner, tool grants and notes about your app) get better work, or save tokens,
+than Claude Code given the same task with none of that? A paired run works one task down two paths from the same commit, each
+in a throwaway checkout, and measures both the same way.
+
+```
+pokepod eval paired run --ticket PROJ-12        # or --title/--brief/--start for a task you type
+pokepod eval paired show 3 --patch              # blind: the two results as A and B
+pokepod eval paired verdict 3 A --score-a 4 --score-b 2
+pokepod eval paired list                        # totals: wins, token and time ratios, pass rates, by kind and app
+pokepod eval paired export                      # everything as JSON, for your own analysis
+pokepod eval paired adopt 3 harness PROJ-12     # carry on from one result; the other is kept
+```
+
+The same things are on **Evals > Paired runs** and, once paired runs are on, on each ticket page ("Run paired").
+
+**The two paths.** *Harness*: staff plans (read-only), then dev works, each with Pokepod's own prompt, tool grants limited to
+the read-only git tools and the test tool, and the scout's notes about the app. They run one after the other. *Plain*: Claude
+Code with the ticket's title and text and nothing else of ours: no prompt, no plan, no app notes, no fix memory, no tools from
+our gateway and no connectors. It can read and edit files, read git history and run the one project test command, as dev can. Both use
+the same model setting, the same timeout and token cap, and neither pushes, opens a pull request, comments on the tracker or
+touches your board or main checkout.
+
+**Measured by the same code.** Tokens by kind, dollars, time, turns, tool calls, files and lines changed, files outside the task's
+area, new tests, the project's test command, and an independent check: one judge agent, with the same prompt for both, that
+reads the task, the checks and the diff and is not told which path made it. You then judge the two as A and B, with the order of
+the labels drawn at random, before anything that would name them (tokens, time, each agent's closing words) is shown.
+
+**Agents at once.** At most 2 are live in a paired run, one from each path; a path's own agents never overlap. Each live agent
+also takes one place under the normal limit on agent runs, so a paired run never lets other tickets go over it. With one place
+free, the paths take turns. This is enforced in code (`PairedGate`) and tested.
+
+**Cost.** A paired run costs about twice a normal run of the same task, plus the judge. It is off until you turn it on, and a
+weekly cap (3 by default) limits how many can start.
+
+**Limits, plainly.**
+- One ticket is an anecdote. A model's answers vary from run to run. Run many, of different kinds, on the same model, before reading anything into the totals; the page says "too few judged runs" until you have enough.
+- The plain path is not a strawman, but it is not the whole of Claude Code either: it has no connectors and only one shell command. That keeps it from pushing or reaching outside the checkout; it also means it cannot try things the harness's dev cannot.
+- The harness path here is plan then dev. The board's later steps (QA, review, send-backs, fix memory) are not replayed, as in the single-agent evals above. A harness that does well on those steps is not credited for them.
+- The token cap is checked between agents and after a path, not mid-run: the timeout is the hard stop. A path that goes over is marked as capped.
+- The independent check is one model's opinion, the same for both paths, and can be wrong. The render check is not run in paired runs yet (it shows as not checked).
+- The blind verdict is yours, so it is only as good as your reading of two diffs. Scores from 1 to 5 are optional.
+- Tokens count new input, output and cache writes, not cache reads; dollars come from Claude Code's own report when it gives one.
+
+**Sharing.** Optional, previewed and one share at a time, like the evals above, from the Evals page. A paired run shares numbers and
+categories only: per path the tokens, dollars, time, turns, tool calls, files and lines changed, whether the tests, render and
+independent checks passed, whether it was capped or gave up and your optional score; and the kind of work, the model, the
+Pokepod version and your verdict. Never a ticket's text, title, key, diff, summary, your reasons, a file, repo or app name or a
+path. The server works out the ratios. If the server has no address for paired runs yet, they stay unshared and nothing else is
+affected. See pokepod.ai/privacy.
+
 ## Dev's note on the plan
 
 When Dev finishes it calls `record_work` once. The record is the one thing three places read:

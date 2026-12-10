@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Evals</h1>
 <p class="muted">Your own test tasks, and runs of the Dev agent on them. Everything here stays on this machine unless you share it below.
-<a href="/usage">Tokens</a></p></div></div>
+<a href="/usage">Tokens</a> <a href="/evals/paired">Paired runs</a></p></div></div>
 {% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
 
 {% if not cases %}
@@ -46,7 +46,7 @@ pokepod eval results</pre>
   {% if not unshared_runs %}
     <p class="muted" style="margin-bottom:0">Nothing to share: no runs yet, or all of them were shared already.</p>
   {% else %}
-    <p><b>{{ unshared_runs }} run{{ '' if unshared_runs == 1 else 's' }}</b> would be sent{% if endpoint %} to <code>{{ endpoint }}/evals</code>{% endif %}. This is all of it: the kind of work, the model, which agents had a changed prompt (not the words), pass or fail, and tokens. Not your tasks, prompts, setup names, code or file names.</p>
+    <p><b>{{ unshared_runs }} run{{ '' if unshared_runs == 1 else 's' }}</b> would be sent{% if endpoint %} to <code>{{ endpoint }}/evals</code>{% endif %}. This is all of it: the kind of work, the model, which agents had a changed prompt (not the words), pass or fail, and tokens. Not your tasks, prompts, setup names, code or file names.{% if unshared_paired %} {{ unshared_paired }} of them {{ 'is a paired run' if unshared_paired == 1 else 'are paired runs' }}: per path, the tokens, dollars, time, turns, tool calls, files and lines changed, which checks passed and an optional 1 to 5 score, and your blind verdict. Never the task, a title, a key, a diff, a summary, your reasons or any name.{% endif %}</p>
     <details class="more"><summary style="cursor:pointer;text-decoration:underline">Show exactly what would be sent</summary><pre tabindex="0">{{ preview }}</pre></details>
     {% if not can_send %}<p class="muted">No server address is set, so there is nowhere to send results.</p>{% else %}
     <form method="post" action="/evals/share" class="row" style="margin-top:12px">

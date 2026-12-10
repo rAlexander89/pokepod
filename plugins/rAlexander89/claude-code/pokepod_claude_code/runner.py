@@ -142,6 +142,40 @@ PROFILES["resolver"] = {
     "allowed_tools": ["Read", "Glob", "Grep"] + _tools("resolve_facts", "resolve_probe", "resolve_propose"),
 }
 
+# Paired runs (an evaluation of the harness against plain Claude Code). Neither profile has the gateway, and neither gets the
+# user's own connectors: the run is given an empty MCP config with --strict-mcp-config, so there is no tool that can push, comment
+# on a tracker or reach anything outside the checkout.
+#
+# "naked" is Claude Code on the task with its file tools, read-only git and the one test command the host names in
+# POKEPOD_ALLOW_BASH (a JSON list of exact command prefixes, set by the host and read only here). No shell otherwise.
+# "judge" reads a finished checkout and writes a verdict: file reading only.
+NAKED_BASH = ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(ls:*)"]
+PROFILES["naked"] = {
+    "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Bash"],
+    "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + NAKED_BASH,
+    "no_gateway": True,
+}
+PROFILES["judge"] = {
+    "builtin_tools": ["Read", "Glob", "Grep"],
+    "allowed_tools": ["Read", "Glob", "Grep"],
+    "no_gateway": True,
+}
+ALLOW_BASH_ENV = "POKEPOD_ALLOW_BASH"
+
+
+def _allowed_bash(env: dict) -> list[str]:
+    """The test command prefixes the host allowed for a naked run, as Bash(...) rules. Anything that is not a plain list of
+    plain strings is ignored, and a prefix that holds a shell operator is dropped: it could chain a second command."""
+    try:
+        names = json.loads(env.get(ALLOW_BASH_ENV) or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(names, list):
+        return []
+    return [f"Bash({n.strip()}:*)" for n in names
+            if isinstance(n, str) and n.strip() and not any(c in n for c in ";&|`$<>\n()")][:3]
+
+
 # (argv, cwd, timeout seconds) -> CompletedProcess. Injected so tests run offline.
 Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
 SHORT_STDERR = 8000  # the tail of stderr kept in the run folder
@@ -192,17 +226,20 @@ def build_argv(
     ]
 
 
-def write_mcp_config(run_dir: Path, gateway_command: list[str], env: dict[str, str] | None = None) -> Path:
+def write_mcp_config(run_dir: Path, gateway_command: list[str] | None, env: dict[str, str] | None = None) -> Path:
     """Write the MCP config that connects the run to the gateway only. Readable by the owner alone.
 
     `env` carries the run's scope into the gateway process. It arrives as the request's `env`, unread.
     """
-    if not gateway_command:
-        raise api.ContractError("gateway command is empty")
-    server: dict = {"command": gateway_command[0], "args": list(gateway_command[1:])}
-    if env:
-        server["env"] = dict(env)
-    config = {"mcpServers": {GATEWAY_SERVER: server}}
+    if gateway_command is None:  # a run with no gateway and no connectors: an empty server list, kept strict by the argv
+        config: dict = {"mcpServers": {}}
+    else:
+        if not gateway_command:
+            raise api.ContractError("gateway command is empty")
+        server: dict = {"command": gateway_command[0], "args": list(gateway_command[1:])}
+        if env:
+            server["env"] = dict(env)
+        config = {"mcpServers": {GATEWAY_SERVER: server}}
     path = run_dir / "gateway.json"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -306,7 +343,10 @@ class ClaudeCodeRunner:
             raise api.ContractError(f"unknown profile {profile!r}; choose one of {sorted(PROFILES)}")
         # The granted gateway tools come from the request; the built-in tools always come from the profile. With no
         # grants the profile's own list stands, as it did before grants existed.
-        if spec is CONNECTOR_ONLY or not request.tools:
+        no_gateway = bool(spec.get("no_gateway"))
+        if no_gateway:  # the profile's own list, plus the host's allowed test command; request.tools means nothing here
+            allowed = list(spec["allowed_tools"]) + (_allowed_bash(dict(request.env)) if profile == "naked" else [])
+        elif spec is CONNECTOR_ONLY or not request.tools:
             allowed = list(spec["allowed_tools"])
         else:
             allowed = list(spec["builtin_tools"]) + _tools(*request.tools)
@@ -326,7 +366,8 @@ class ClaudeCodeRunner:
                               "Use one when it fits the task.")
 
         run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        mcp_config = None if spec is CONNECTOR_ONLY else write_mcp_config(run_dir, self._gateway_command, dict(request.env))
+        mcp_config = None if spec is CONNECTOR_ONLY else write_mcp_config(
+            run_dir, None if no_gateway else self._gateway_command, {} if no_gateway else dict(request.env))
         argv = build_argv(
             claude_bin=self._claude_bin,
             prompt=request.prompt,

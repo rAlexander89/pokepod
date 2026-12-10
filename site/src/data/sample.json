@@ -308,5 +308,58 @@
         "steps_not_needed": 0
       }
     ]
+  },
+  "paired": {
+    "schema": 1,
+    "runs": [
+      {
+        "nature": "bug_fix",
+        "model": "claude-sonnet-5-5",
+        "version": "0.0.1",
+        "verdict": "harness",
+        "harness": {
+          "tokens": {
+            "new_input": 21000,
+            "output": 3800,
+            "cache_write": 46000,
+            "cache_read": 610000
+          },
+          "cost_usd": 1.42,
+          "seconds": 410.5,
+          "turns": 38,
+          "tool_calls": 61,
+          "files_changed": 3,
+          "lines_added": 42,
+          "lines_removed": 9,
+          "tests_passed": true,
+          "render_ok": null,
+          "qa_passed": true,
+          "capped": false,
+          "gave_up": false,
+          "quality": 4
+        },
+        "naked": {
+          "tokens": {
+            "new_input": 30500,
+            "output": 5200,
+            "cache_write": 52000,
+            "cache_read": 880000
+          },
+          "cost_usd": 2.05,
+          "seconds": 530.0,
+          "turns": 52,
+          "tool_calls": 88,
+          "files_changed": 4,
+          "lines_added": 61,
+          "lines_removed": 12,
+          "tests_passed": true,
+          "render_ok": null,
+          "qa_passed": true,
+          "capped": false,
+          "gave_up": false,
+          "quality": 3
+        }
+      }
+    ]
   }
 }

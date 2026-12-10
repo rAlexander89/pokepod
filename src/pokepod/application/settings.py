@@ -48,6 +48,8 @@ class Settings:
     pokerun_approval: bool = False  # a person approves each PokeRun plan before it runs
     plan_model_rotation: bool = True  # staff's planning model changes from ticket to ticket
     usage_prediction: bool = True  # a prediction agent runs after each plan
+    paired_runs: bool = False  # a task may be worked down two paths at once, at about double the cost
+    paired_per_week: int = 3
     telemetry_consent: str = ""  # "": not asked; "yes" or "no"
     telemetry_consented_at: int = 0
     telemetry_share: str = ""  # "public" or "private" once the newer question is answered

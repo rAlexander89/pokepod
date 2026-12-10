@@ -15,12 +15,13 @@ export const LATEST = 100;
 export const PER_PART = 500;
 export const MAX_PARTS = 40; // 20,000 records in one month's download; the file says when there were more
 
-interface List { name: "recent" | "this-month" | "last-month" | "evals"; ttl: number; download: boolean }
+interface List { name: "recent" | "this-month" | "last-month" | "evals" | "paired"; ttl: number; download: boolean }
 export const LISTS: List[] = [
   { name: "recent", ttl: 10, download: false },
   { name: "this-month", ttl: 3600, download: true },
   { name: "last-month", ttl: 86400, download: true },
   { name: "evals", ttl: 10, download: false }, // the latest eval runs people shared; no month files
+  { name: "paired", ttl: 10, download: false }, // the latest paired runs people shared, with the ratios worked out here
 ];
 const isMonth = (list: List) => list.name === "this-month" || list.name === "last-month";
 
@@ -42,6 +43,21 @@ const EVAL_ROW = "json_object('id', id, 'day', received_day, 'record', json_obje
   + "'tokens', json_object('new_input', new_input, 'output', output, 'cache_write', cache_write, 'cache_read', cache_read), "
   + "'plan_steps', plan_steps, 'steps_not_needed', steps_not_needed)) as row";
 
+// a paired run as JSON. The ratios are worked out here, from the stored numbers: harness over naked, so under 1 means the harness
+// used less. Tokens count what was new or written, not cache reads, as the app's predictions do. Null when the naked arm had none.
+const side = (p: string) => `json_object('tokens', json_object('new_input', ${p}_new_input, 'output', ${p}_output, `
+  + `'cache_write', ${p}_cache_write, 'cache_read', ${p}_cache_read), 'cost_usd', ${p}_cost, 'seconds', ${p}_seconds, `
+  + `'turns', ${p}_turns, 'tool_calls', ${p}_tool_calls, 'files_changed', ${p}_files, 'lines_added', ${p}_added, `
+  + `'lines_removed', ${p}_removed, 'tests_passed', case when ${p}_tests is null then null else ${p}_tests = 1 end, `
+  + `'render_ok', case when ${p}_render is null then null else ${p}_render = 1 end, `
+  + `'qa_passed', case when ${p}_qa is null then null else ${p}_qa = 1 end, 'capped', ${p}_capped = 1, `
+  + `'gave_up', ${p}_gave_up = 1, 'quality', ${p}_quality)`;
+const counted = (p: string) => `(${p}_new_input + ${p}_output + ${p}_cache_write)`;
+const PAIRED_ROW = "json_object('id', id, 'day', received_day, 'record', json_object('nature', nature, 'model', model, "
+  + `'version', version, 'verdict', verdict, 'harness', ${side("h")}, 'naked', ${side("n")}, `
+  + `'token_ratio', case when ${counted("n")} > 0 then round(1.0 * ${counted("h")} / ${counted("n")}, 4) end, `
+  + "'cost_ratio', case when n_cost > 0 and h_cost is not null then round(h_cost / n_cost, 4) end)) as row";
+
 async function pages(db: D1Database, list: List, now: Date): Promise<{ parts: string[]; more: boolean }> {
   const month = isMonth(list);
   const back = list.name === "last-month" ? 1 : 0;
@@ -51,6 +67,7 @@ async function pages(db: D1Database, list: List, now: Date): Promise<{ parts: st
   for (let part = 0; part < (month ? MAX_PARTS : 1); part++) {
     const query = db.prepare(
       list.name === "evals" ? `select id, ${EVAL_ROW} from eval_run where id < ? order by id desc limit ?`
+      : list.name === "paired" ? `select id, ${PAIRED_ROW} from paired_run where id < ? order by id desc limit ?`
       : `select id, ${ROW} from telemetry where public = 1 and id < ?`
       + (month ? " and received_day >= ? and received_day < ?" : "") + " order by id desc limit ?",
     );

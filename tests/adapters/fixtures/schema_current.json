@@ -1,102 +1,108 @@
 {
  "index agent_run_key": {
+  "table": "agent_run",
   "columns": [
    "key",
    "stage"
-  ],
-  "table": "agent_run"
+  ]
  },
  "index eval_result_variant": {
+  "table": "eval_result",
   "columns": [
    "variant",
    "case_id"
-  ],
-  "table": "eval_result"
+  ]
  },
  "index fix_memory_fingerprint": {
+  "table": "fix_memory",
   "columns": [
    "fingerprint",
    "fix_key"
-  ],
-  "table": "fix_memory"
+  ]
  },
  "index fix_memory_ticket": {
+  "table": "fix_memory",
   "columns": [
    "ticket",
    "verdict"
-  ],
-  "table": "fix_memory"
+  ]
  },
  "index lifecycle_issue": {
+  "table": "lifecycle",
   "columns": [
    "issue_key",
    "to_status"
-  ],
-  "table": "lifecycle"
+  ]
  },
  "index llm_calls_agent": {
+  "table": "llm_calls",
   "columns": [
    "agent"
-  ],
-  "table": "llm_calls"
+  ]
  },
  "index outbox_status": {
+  "table": "outbox",
   "columns": [
    "status"
-  ],
-  "table": "outbox"
+  ]
  },
  "index outbox_ticket": {
+  "table": "outbox",
   "columns": [
    "ticket_key",
    "status"
-  ],
-  "table": "outbox"
+  ]
+ },
+ "index paired_run_created": {
+  "table": "paired_run",
+  "columns": [
+   "created_at"
+  ]
  },
  "index sprint_state": {
+  "table": "sprint",
   "columns": [
    "state"
-  ],
-  "table": "sprint"
+  ]
  },
  "index ticket_comment_key": {
+  "table": "ticket_comment",
   "columns": [
    "ticket_key",
    "created_at"
-  ],
-  "table": "ticket_comment"
+  ]
  },
  "index ticket_event_key": {
+  "table": "ticket_event",
   "columns": [
    "ticket_key",
    "at"
-  ],
-  "table": "ticket_event"
+  ]
  },
  "index ticket_project": {
+  "table": "ticket",
   "columns": [
    "project_key"
-  ],
-  "table": "ticket"
+  ]
  },
  "index ticket_sprint_id": {
+  "table": "ticket",
   "columns": [
    "sprint_id"
-  ],
-  "table": "ticket"
+  ]
  },
  "index ticket_stage": {
+  "table": "ticket",
   "columns": [
    "stage"
-  ],
-  "table": "ticket"
+  ]
  },
  "index token_prediction_open": {
+  "table": "token_prediction",
   "columns": [
    "outcome",
    "ticket_key"
-  ],
-  "table": "token_prediction"
+  ]
  },
  "table agent_run": {
   "columns": [
@@ -295,6 +301,53 @@
    "(7, 'fixes', 'INTEGER', 1, '0', 0)",
    "(8, 'reason', 'TEXT', 1, \"''\", 0)",
    "(9, 'checked_at', 'INTEGER', 1, None, 0)"
+  ],
+  "foreign_keys": []
+ },
+ "table paired_arm": {
+  "columns": [
+   "(0, 'pair_id', 'INTEGER', 1, None, 1)",
+   "(1, 'arm', 'TEXT', 1, None, 2)",
+   "(2, 'status', 'TEXT', 1, \"'queued'\", 0)",
+   "(3, 'started_at', 'INTEGER', 0, None, 0)",
+   "(4, 'metrics', 'TEXT', 1, \"'{}'\", 0)",
+   "(5, 'summary', 'TEXT', 1, \"''\", 0)",
+   "(6, 'patch_path', 'TEXT', 1, \"''\", 0)",
+   "(7, 'run_dir', 'TEXT', 1, \"''\", 0)",
+   "(8, 'error', 'TEXT', 1, \"''\", 0)",
+   "(9, 'waited', 'REAL', 1, '0', 0)"
+  ],
+  "foreign_keys": [
+   "(0, 0, 'paired_run', 'pair_id', 'id', 'NO ACTION', 'NO ACTION', 'NONE')"
+  ]
+ },
+ "table paired_run": {
+  "columns": [
+   "(0, 'id', 'INTEGER', 0, None, 1)",
+   "(1, 'source', 'TEXT', 1, None, 0)",
+   "(10, 'labels', 'TEXT', 1, \"'{}'\", 0)",
+   "(11, 'status', 'TEXT', 1, \"'queued'\", 0)",
+   "(12, 'note', 'TEXT', 1, \"''\", 0)",
+   "(13, 'budget', 'TEXT', 1, \"'{}'\", 0)",
+   "(14, 'peak_live', 'TEXT', 1, \"'{}'\", 0)",
+   "(15, 'verdict', 'TEXT', 1, \"''\", 0)",
+   "(16, 'verdict_reason', 'TEXT', 1, \"''\", 0)",
+   "(17, 'verdict_at', 'INTEGER', 0, None, 0)",
+   "(18, 'quality', 'TEXT', 1, \"'{}'\", 0)",
+   "(19, 'model', 'TEXT', 1, \"''\", 0)",
+   "(2, 'ref', 'TEXT', 1, \"''\", 0)",
+   "(20, 'shared_at', 'INTEGER', 0, None, 0)",
+   "(21, 'adopted_arm', 'TEXT', 1, \"''\", 0)",
+   "(22, 'adopted_key', 'TEXT', 1, \"''\", 0)",
+   "(23, 'created_at', 'INTEGER', 1, None, 0)",
+   "(24, 'finished_at', 'INTEGER', 0, None, 0)",
+   "(3, 'title', 'TEXT', 1, None, 0)",
+   "(4, 'brief', 'TEXT', 1, None, 0)",
+   "(5, 'start', 'TEXT', 1, None, 0)",
+   "(6, 'nature', 'TEXT', 1, \"'other'\", 0)",
+   "(7, 'app', 'TEXT', 1, \"''\", 0)",
+   "(8, 'test_cmd', 'TEXT', 1, \"''\", 0)",
+   "(9, 'arm_order', 'TEXT', 1, \"'[]'\", 0)"
   ],
   "foreign_keys": []
  },

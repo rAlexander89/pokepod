@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import chip %}
+{% block title %}Paired runs{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Paired runs</h1>
+<p class="muted">One task, worked down two paths from the same commit: Pokepod's agents, and plain Claude Code with only the task text. Both are measured by the same code, then you judge the two results without being told which is which. <a href="/evals">Evals</a></p></div></div>
+{% if message %}<p class="panel" role="status">{{ message }}</p>{% endif %}
+
+<div class="panel" id="settings" style="max-width:760px">
+  <div class="row between"><b>Paired runs</b>{{ chip('on' if enabled else 'off', state='good' if enabled else '') }}</div>
+  <p class="muted" style="margin:8px 0 0">Off until you turn it on. <b>A paired run costs about double</b> a normal run of the same task, because the task is worked twice. A run never has more than <b>{{ max_total }} agents live: one from each path</b>. Each path's agents run one after another, never side by side. Those agents count against your normal limit on agent runs, so a paired run never lets other tickets go over it. If the limit leaves one place, the two paths take turns.</p>
+  <form method="post" action="/evals/paired/settings" class="row" style="margin-top:12px">
+    <label><input type="checkbox" name="enabled" value="yes" {% if enabled %}checked{% endif %}> Allow paired runs</label>
+    <label>At most <input type="number" name="per_week" value="{{ per_week }}" min="1" max="50" style="width:64px"> started per week</label>
+    <button type="submit">Save</button>
+    <span class="muted">{{ started_this_week }} started in the last 7 days</span>
+  </form>
+</div>
+
+{% if enabled %}
+<h2>Start one</h2>
+<form method="post" action="/evals/paired/new" class="panel" style="max-width:760px">
+  <p class="muted" style="margin-top:0">Neither path pushes, opens a pull request or comments on your tracker. Both work in throwaway copies of your repo and ask nothing of your board. You can also start one from a ticket page.</p>
+  <div class="row"><label>Ticket key <input name="key" placeholder="PROJ-12" size="14"></label><span class="muted">or type the task:</span></div>
+  <div class="row"><label>Title <input name="title" size="40"></label><label>Starting commit or branch <input name="start" size="18" placeholder="main"></label></div>
+  <p><label>Task text<br><textarea name="brief" rows="4" style="width:100%"></textarea></label></p>
+  <div class="row"><label>Test command <input name="test_cmd" size="40" placeholder="the project's own, if blank"></label>
+    <label>Kind <input name="nature" size="14" value="other"></label><button type="submit">Start (about double cost)</button></div>
+</form>
+{% endif %}
+
+<h2>Totals</h2>
+{% if not totals.pairs %}<p class="muted">No finished paired runs yet.</p>{% else %}
+<div class="table-scroll"><table><tr><th>Group</th><th class="num">Runs</th><th class="num">Harness won</th><th class="num">Plain won</th><th class="num">Equal</th><th class="num">Not judged</th><th class="num">Tokens, harness ÷ plain</th><th class="num">Time, harness ÷ plain</th><th>Tests passed (harness / plain)</th></tr>
+  {% macro row(name, t) %}<tr><td>{{ name }}</td><td class="num">{{ t.pairs }}</td><td class="num">{{ t.harness }}</td><td class="num">{{ t.naked }}</td><td class="num">{{ t.equal }}</td><td class="num">{{ t.undecided }}</td>
+    <td class="num">{{ '%.2f'|format(t.cost_ratio) if t.cost_ratio is not none else '-' }}</td><td class="num">{{ '%.2f'|format(t.time_ratio) if t.time_ratio is not none else '-' }}</td>
+    <td>{{ t.harness_checks.tests_passed }} of {{ t.harness_checks.tests_checked }} / {{ t.naked_checks.tests_passed }} of {{ t.naked_checks.tests_checked }}</td></tr>{% endmacro %}
+  {{ row('All', totals) }}
+  {% for k, t in totals.by_nature.items() %}{{ row('Kind: ' ~ k|replace('_', ' '), t) }}{% endfor %}
+  {% for k, t in totals.by_app.items() %}{{ row('App: ' ~ k, t) }}{% endfor %}
+</table></div>
+<p class="muted" style="margin:8px 0 0">Ratios are medians; under 1 means the harness used less. {% if not totals.enough %}<b>Too few judged runs to say much.</b> One ticket is an anecdote: run many, on the same model.{% endif %}</p>
+{% endif %}
+
+<h2>Runs</h2>
+{% if not pairs %}<p class="muted">None yet. <code>pokepod eval paired run --ticket KEY</code> starts one from the terminal.</p>{% else %}
+<div class="table-scroll"><table><tr><th class="num">#</th><th>Task</th><th>Kind</th><th>Status</th><th>Your verdict</th><th>Adopted</th></tr>
+  {% for p in pairs %}<tr><td class="num"><a href="/evals/paired/{{ p.id }}">{{ p.id }}</a></td><td><a href="/evals/paired/{{ p.id }}">{{ p.title }}</a></td><td>{{ p.nature|replace('_', ' ') }}</td>
+    <td>{{ chip(p.status, state='good' if p.status == 'done' else ('bad' if p.status == 'failed' else '')) }}{% if p.note %} <span class="muted">{{ p.note }}</span>{% endif %}</td>
+    <td>{% if p.verdict %}{{ p.verdict if p.verdict != 'naked' else 'plain Claude Code' }}{% elif p.status == 'done' %}<a href="/evals/paired/{{ p.id }}#verdict">give one</a>{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>{{ p.adopted or '-' }}</td></tr>{% endfor %}
+</table></div>
+<p><a href="/evals/paired.json" download>Download everything as JSON</a> <span class="muted">(for your own analysis: it holds your task titles and reasons, and is never sent anywhere)</span></p>
+{% endif %}
+
+<h2 id="share">Share the numbers</h2>
+<div class="panel" style="max-width:760px">
+  <p style="margin-top:0">Optional, and only when you press the button on <a href="/evals#share">the Evals page</a>, which shows exactly what would be sent first. Paired runs send numbers and categories only: tokens, dollars, time, turns, tool calls, files and lines changed, whether checks passed, the model, the Pokepod version, the kind of work, your blind verdict and optional 1 to 5 scores. Never the task, titles, keys, diffs, summaries, your reasons, file, repo or app names, or paths.</p>
+  <p class="muted" style="margin-bottom:0">{% if unshared %}{{ unshared }} finished run{{ '' if unshared == 1 else 's' }} not shared yet.{% else %}Nothing waiting to be shared.{% endif %}{% if not can_send %} No server address is set.{% endif %}</p>
+</div>
+{% endblock %}
