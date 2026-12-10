@@ -7,7 +7,7 @@ only reads the front matter of each file. It never runs a skill and never sends 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -16,6 +16,7 @@ class Skill:
     name: str
     description: str
     source: str  # "user" or "project"
+    path: str = field(default="", compare=False)  # the skill's folder
 
 
 def user_skills_dir(config_dir: str | os.PathLike | None = None) -> Path:
@@ -52,7 +53,7 @@ def _read(folder: Path, source: str) -> list[Skill]:
             meta = _front_matter((entry / "SKILL.md").read_text(errors="replace"))
         except OSError:
             continue  # a folder with no readable SKILL.md is not a skill
-        skills.append(Skill(meta.get("name") or entry.name, meta.get("description", ""), source))
+        skills.append(Skill(meta.get("name") or entry.name, meta.get("description", ""), source, str(entry)))
     return skills
 
 

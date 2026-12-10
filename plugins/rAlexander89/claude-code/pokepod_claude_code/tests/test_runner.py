@@ -237,7 +237,7 @@ def test_an_agent_with_a_skill_gets_the_skill_tool_and_its_prompt_names_the_skil
     argv = _argv_of(tmp_path, monkeypatch, agent="pr_review", skills=("pr-review",))
     assert _after(argv, "--tools")[-1] == "Skill" and _after(argv, "--allowedTools")[-1] == "Skill"
     prompt = argv[argv.index("--append-system-prompt") + 1]
-    assert prompt.startswith("dev rules") and "these skills with the Skill tool: pr-review." in prompt
+    assert prompt.startswith("dev rules") and "these skills with the Skill tool: pokepod:pr-review." in prompt
     assert "other" not in prompt
 
 
