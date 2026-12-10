@@ -120,7 +120,7 @@ def _python_item(rel: str, marker: str, command: str, name: str, runner: str, in
     tool = runner.split()[0] if runner else ("python3" if interpreter == "python3" else "")
     prereqs = ([_tool(tool, "this is a Python app")] if tool else []) + [
         {"kind": "deps", "stack": "python", "module": module, "interpreter": "" if runner else interpreter, "folder": rel,
-         "why": "a Python app needs its packages installed"}]
+         "manifest": marker.rpartition("/")[2], "why": "a Python app needs its packages installed"}]
     return {"command": _in(rel, command), "source": _at(rel, marker), "script": command, "name": name, "server": True,
             "prereqs": prereqs}
 
