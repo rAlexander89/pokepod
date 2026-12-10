@@ -18,7 +18,7 @@ from pathlib import Path
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
 from pokepod.adapters.env import app_probe, app_start, local_app
-from pokepod.domain.workspace import app_boot
+from pokepod.domain.workspace import app_boot, credential_files
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
@@ -248,12 +248,20 @@ def _pick_port(wanted: int) -> int:
     raise OSError("no free local port")
 
 
-def _install_failure(e: "deps.InstallFailed", app_cmd: str) -> AppStartFailure:
+def _install_failure(e: "deps.InstallFailed", app_cmd: str, login_files=None) -> AppStartFailure:
     """The install that comes before an app starts, failed: the same kind of failure as an app that will not start, so it
-    reaches the person as a flag with the cause and the fix."""
+    reaches the person as a flag with the cause and the fix. When the registry wants a login and the main checkout has a
+    registry login file this checkout does not, the ask is whether to carry it (`login_files` lists the undecided ones)."""
     why = e.why
     finding = {"kind": f"install_{why.kind}", "line": why.line, "name": ""} if why else None
     ask = why.fix if why and why.fix else "Install the repo's dependencies by hand once, then try again."
+    if why and why.kind == "registry_auth":
+        try:
+            files = list(login_files() or []) if login_files else []
+        except Exception:
+            files = []
+        if files:
+            ask = credential_files.fix_for_registry(files)
     return AppStartFailure(str(e), command=e.command or app_cmd, state="install", exit_code=None, tail=e.tail, ask=ask,
                            finding=finding)
 
@@ -289,6 +297,7 @@ class AppSettings:
     start_timeout: int = 0  # seconds the person saved for this app to answer; 0 is by the kind of command
     boot_seconds: int = 0  # how long its last successful start took; the wait follows it
     on_boot: object = None  # called with the seconds a successful start took, to be written down for the next wait
+    login_files: object = None  # called for the untracked registry login files nobody decided about yet (to ask on an install 401)
 
 
 class LocalAppSession:
@@ -368,7 +377,7 @@ class LocalAppSession:
         try:
             deps.ensure(s.worktree, s.install_cmd)
         except deps.InstallFailed as e:  # the person is told the install failed and why, not that the app "did not start"
-            raise _install_failure(e, s.app_cmd) from e
+            raise _install_failure(e, s.app_cmd, s.login_files) from e
         cmd = s.app_cmd.replace("{port}", str(port))
         # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
         fixed = bool(s.app_url) and "{port}" not in s.app_cmd

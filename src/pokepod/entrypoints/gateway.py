@@ -351,7 +351,8 @@ class Gateway:
             return self._container.app_session(
                 role=scope.role, worktree=scope.worktree, app_cmd=app_cmd, app_url=app_url, app_port=scope.app_port,
                 install_cmd=install_cmd, bot_email=scope.bot_email, bot_credentials=scope.bot_credentials,
-                bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host, **more)
+                bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host,
+                login_files=self._container.registry_files_to_decide, **more)
 
         packages = {}
 

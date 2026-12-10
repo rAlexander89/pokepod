@@ -32,6 +32,7 @@ it), **misleading** (the cause shown to the person or an agent is wrong), **mino
 | R16 | misleading | A command whose program is missing raised a bare `FileNotFoundError` and no flag | `launch` had no error handling | #115: a start failure naming the program, with a flag |
 | R17 | minor | Corepack could pause or edit `package.json` when an app started | start environment did not set its switches | #115 |
 | R18 | minor | A missing build output looked like a missing file | no hint | #115: "run the repo's build step first" on a `dist`/`build`/`.next` path |
+| R19 | blocks-run | Untracked files other than `.env*` (an `.npmrc` with a registry token, certificates) were not carried into worktrees, so an install against a private registry got a 401 and nothing said why (was D5) | `env_files` only knew `.env*` | One approval flow for every kind, per file, link by default: `.npmrc`, `.yarnrc(.yml)`, `.pnpmrc`, `*.pem`/`*.crt`/`*.cer`. Names only, never a value. A private key and anything that says production is never carried. Shown in a "Files ticket checkouts do not have" panel on the Apps page; an install 401 asks "Registry login needed: carry `.npmrc`?" in the flag and the scout's ask (`credential_files.py`, `env_files.py`) |
 
 Fixed by #111 and #113 (not repeated here): a `WARNING: ... is not set` line read as the fatal error, a slow boot cut off by
 a fixed wait, an app that ignores `--port` or listens on the IPv6 loopback only.
@@ -44,7 +45,6 @@ a fixed wait, an app that ignores `--port` or listens on the IPv6 loopback only.
 | D2 | blocks-run for non-Node repos | Python (ASGI/WSGI other than `manage.py`), Rails `bin/dev`, Go and `Procfile` apps are not found | Candidates are built only from fixed shapes; supporting these means deciding whether a repo file such as `Procfile` may supply a command |
 | D3 | misleading | A repo whose app needs its build run first is only given a hint after it fails | A build-before-start prerequisite needs a way to tell which script produces the output |
 | D4 | misleading | Seed and migration steps ("seed the database first") are read only by the scout agent | No code detection; docs wording varies |
-| D5 | blocks-run | Untracked files other than `.env*` (an `.npmrc` with a registry token, certificates) are not carried into worktrees | They are credentials by nature and need their own approval flow |
 | D6 | blocks-qa | JSON sign-in APIs, SSO/OAuth redirects and MFA | R11 reads forms only; these need a session supplied another way |
 | D7 | blocks-run | Pokepod cannot switch Node versions itself | `nvm` is a shell function; Pokepod reports the mismatch and asks for a restart from the right terminal |
 | D8 | unverified | Whether `PATH`, `AWS_PROFILE` and `HOME` reach the gateway process through Claude Code's MCP server environment | It cannot be shown from this repository |
