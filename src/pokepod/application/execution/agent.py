@@ -54,7 +54,7 @@ class AgentRunService:
             runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
             app_port: int = 0, auto: bool = False, browser: dict | None = None, apps: tuple = (),
             app_answers: tuple = (), app_notes: tuple = (), account_env: dict | None = None,
-            apps_unset: tuple = (), app_candidates: tuple = ()) -> AgentResult:
+            apps_unset: tuple = (), app_candidates: tuple = (), app_run: dict | None = None) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -143,7 +143,8 @@ class AgentRunService:
                 command_home=str(self._runs_dir / "home" / key), app_port=app_port,
                 run_dir=str(run_dir), browser=browser_scope,
                 apps=json.dumps({"apps": list(apps), "answers": dict(app_answers), "notes": notes,
-                                 "unset": list(apps_unset), "candidates": list(app_candidates)})
+                                 "unset": list(apps_unset), "candidates": list(app_candidates),
+                                 "run": dict(app_run or {})})
                 if apps or apps_unset or app_candidates else "",
                 extra_env=account_env)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,

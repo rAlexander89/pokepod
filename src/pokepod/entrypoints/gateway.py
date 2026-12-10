@@ -272,6 +272,7 @@ class Scope:
         self.apps_unset = app_registry.parse(state.get("unset")) if isinstance(state, dict) else []
         self.app_candidates = app_registry.parse(state.get("candidates")) if isinstance(state, dict) else []
         self.app_notes = dict(state.get("notes") or {}) if isinstance(state, dict) else {}
+        self.app_run = dict(state.get("run") or {}) if isinstance(state, dict) else {}  # how the repo says to run each app
         self.bot_email = env.get("POKEPOD_BOT_EMAIL", "")  # this run's app account
         self.bot_credentials = Path(env["POKEPOD_BOT_CREDENTIALS"]) if env.get("POKEPOD_BOT_CREDENTIALS") else None
         self.bot_app = env.get("POKEPOD_BOT_APP", "http://127.0.0.1:3002")  # the local app; bots sign in through its login form
@@ -329,8 +330,11 @@ class Gateway:
                 packages.update(self._container.workspace_packages(scope.worktree))
             return packages
 
+        def checks(root: str, command: str, profile_ok: str, prereqs: list) -> list:
+            return self._container.prereq_rows(str(scope.worktree or "."), root, command, profile_ok, prereqs)
+
         self._app_facts = AppFacts(candidates=tuple(scope.app_candidates), legacy_command=scope.app_cmd, workspace=workspace,
-                                   text=self._ticket_text)
+                                   text=self._ticket_text, run=scope.app_run, checks=checks)
         if scope.apps_unset:  # several apps, none set up: nothing is started from a guess
             self._app = UnsetApps(candidates=scope.apps_unset, changed=lambda: self._toolbox.changed_files(),
                                   text=self._ticket_text, packages=workspace)

@@ -1,0 +1,65 @@
+"""Checks of what an app takes, run on this machine. Nothing here reads a credential or prints one.
+
+`aws sts get-caller-identity --profile X` only says whether the login is live (its exit code is what is used; the account
+it prints is dropped). Docker is asked `docker info`, and which containers run `docker ps`. Variables are looked for by NAME
+in the environment and in the repo's `.env.local` / `.env` (only the names before `=` are read).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+_KEY = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", re.M)
+
+
+class Probe:
+    def __init__(self, repo: str = ".", root: str = "", *, run=subprocess.run, environ=None):
+        self._run, self._environ, self._repo, self._root = run, os.environ if environ is None else environ, repo, root
+        self._names: set[str] | None = None
+
+    def profile(self) -> str:
+        return str(self._environ.get("AWS_PROFILE", ""))
+
+    def _ok(self, args: list[str], timeout: float = 20.0):
+        try:
+            done = self._run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, check=False)
+            return done.returncode, (done.stdout or ""), (done.stderr or "")
+        except FileNotFoundError:
+            return None
+        except (OSError, subprocess.SubprocessError):
+            return 1, "", ""
+
+    def aws_session(self, profile: str) -> str:
+        """live, expired, none (no aws command) or not-signed-in. The identity it prints is never kept."""
+        if not re.fullmatch(r"[\w.@-]+", profile or ""):
+            return "not-signed-in"
+        got = self._ok(["aws", "sts", "get-caller-identity", "--profile", profile, "--query", "Account", "--output", "text"])
+        if got is None:
+            return "none"
+        code, _out, err = got
+        if code == 0:
+            return "live"
+        return "expired" if re.search(r"expired|sso session|refresh", err, re.I) else "not-signed-in"
+
+    def docker_running(self) -> bool:
+        got = self._ok(["docker", "info", "--format", "{{.ServerVersion}}"])
+        return bool(got and got[0] == 0)
+
+    def containers_up(self) -> set[str]:
+        got = self._ok(["docker", "ps", "--format", "{{.Names}} {{.Image}}"])
+        return {w.lower() for w in (got[1].split() if got and got[0] == 0 else [])}
+
+    def env_names(self) -> set[str]:
+        if self._names is None:
+            names = set(self._environ)
+            base = Path(os.path.expanduser(self._repo)) / self._root
+            for f in (".env.local", ".env"):
+                try:
+                    names |= set(_KEY.findall((base / f).read_text(errors="replace")[:50_000]))
+                except OSError:
+                    pass
+            self._names = names
+        return self._names

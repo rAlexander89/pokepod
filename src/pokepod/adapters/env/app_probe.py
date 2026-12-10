@@ -122,3 +122,53 @@ def prove(command: str, *, repo: str, url: str = "", timeout: float = 60.0, shoo
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 pass
+
+
+def _short(command: str) -> str:
+    """`pnpm --filter x run dev --port {port}` as `dev`: the script is what a person recognises."""
+    import re
+    m = re.search(r"\b(?:run\s+|make\s+)?(dev|start|serve|run)\b", command)
+    return m.group(1) if m else command
+
+
+def prove_candidates(found: list[dict], *, repo: str, checks, route: str = "", url: str = "", prove_one=None, **kw) -> dict:
+    """Try the candidates for one app in order, the demoted ones too, until one renders. A candidate with a prerequisite the
+    person has to fix (a cloud login, Docker) is not started: it is reported with the fix and the next one is tried.
+
+    {ok, worked, tried: [{command, short, state, said, fix}], summary, last, offer_untestable}. `offer_untestable` is true
+    only when every candidate and every prerequisite was looked at and none worked."""
+    from pokepod.domain.workspace import app_prereqs
+    prove_one = prove_one or prove
+    tried: list[dict] = []
+    last: dict | None = None
+    for cand in found:
+        rows = checks(cand)
+        todo = app_prereqs.unmet(rows)
+        if todo:
+            tried.append({"command": cand["command"], "short": _short(cand["command"]), "state": "prerequisite",
+                          "said": "; ".join(r["label"] for r in todo), "fix": app_prereqs.ask(rows)})
+            continue
+        result = prove_one(cand["command"], repo=repo, url=url, route=route, **kw)
+        last = result
+        if result["ok"]:
+            tried.append({"command": cand["command"], "short": _short(cand["command"]), "state": "worked", "said": "", "fix": ""})
+            return {"ok": True, "worked": cand["command"], "tried": tried, "last": result, "offer_untestable": False,
+                    "summary": _summary(tried)}
+        cause = result.get("cause") or ""
+        said = {"cloud": "needs cloud bindings", "login": "asks for a sign-in"}.get(cause) or (result.get("message", "").split("\n")[0][:120])
+        tried.append({"command": cand["command"], "short": _short(cand["command"]), "state": result.get("state", "failed"),
+                      "said": said, "fix": ""})
+    return {"ok": False, "worked": "", "tried": tried, "last": last, "offer_untestable": bool(tried),
+            "summary": _summary(tried)}
+
+
+def _summary(tried: list[dict]) -> str:
+    parts = []
+    for t in tried:
+        if t["state"] == "worked":
+            parts.append(f"`{t['short']}` renders")
+        elif t["state"] == "prerequisite":
+            parts.append(f"`{t['short']}` is not tried yet: {t['fix'] or t['said']}")
+        else:
+            parts.append(f"`{t['short']}` {('does not work: ' + t['said']) if t['said'] else 'did not start'}")
+    return "; ".join(parts) + ("." if parts else "")

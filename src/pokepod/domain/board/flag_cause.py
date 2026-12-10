@@ -11,13 +11,14 @@ from __future__ import annotations
 import re
 from urllib.parse import quote, urlencode
 
-APPS, LOGIN, COMMANDS = "apps_unset", "no_login", "commands_off"
-CAUSES = (APPS, LOGIN, COMMANDS)
+APPS, LOGIN, COMMANDS, PREREQS = "apps_unset", "no_login", "commands_off", "app_prereqs"
+CAUSES = (APPS, LOGIN, COMMANDS, PREREQS)
 
 _COMMANDS = re.compile(r"run_command|agent commands|no command is allowed|commands? (?:is|are) off", re.I)
 _COMMANDS_OFF = re.compile(r"off for|not allowed|no command is allowed|refused|is off|are off|gate", re.I)
 _LOGIN = re.compile(r"bot account|bot_login|no bot|sign-in account|test account|has no sign-in", re.I)
 _APP = re.compile(r"\b(?:apps?|browser|start_app|browser_check|render|localhost|dev server)\b", re.I)
+_PREREQ = re.compile(r"cloud (?:credentials|bindings)|bound resources|sst bind|aws sso|sso session|token is expired|docker is not|pages do not render", re.I)
 _TICKS = re.compile(r"`([^`]{2,160})`")
 
 # an agent's suggested answer that is really a setting: with a cause that has an action, it becomes the action
@@ -25,6 +26,7 @@ _SETTING_OPTION = {
     APPS: re.compile(r"\b(?:point|set|choose|use|save)\b.*\b(?:app command|apps?)\b", re.I),
     LOGIN: re.compile(r"\b(?:bot account|sign-in account|test account|credentials)\b", re.I),
     COMMANDS: re.compile(r"\b(?:allow|turn on|enable|add)\b.*\b(?:run_command|command patterns?|commands?)\b", re.I),
+    PREREQS: re.compile(r"\b(?:mark|cannot be tested locally)\b", re.I),
 }
 
 
@@ -52,6 +54,8 @@ def causes(card: dict, *, apps_unset: bool = False) -> list[str]:
         found.append(LOGIN)
     if _COMMANDS.search(text) and _COMMANDS_OFF.search(text):
         found.append(COMMANDS)
+    if _APP.search(text) and _PREREQ.search(text) and not found:  # the app needs a login or Docker, not a command or an account
+        found.append(PREREQS)
     return found
 
 
@@ -81,6 +85,10 @@ def actions(found: list[str], card: dict, candidates: list[dict]) -> list[dict]:
             q = ("?" + urlencode({"candidate": name})) if name else ""
             out.append({"cause": cause, "label": "Add a bot account", "href": f"/settings/apps{q}#sign-in",
                         "note": "Name the environment variables that hold the test account. The account itself is never stored."})
+        elif cause == PREREQS:
+            q = ("?" + urlencode({"candidate": name})) if name else ""
+            out.append({"cause": cause, "label": "See what the app needs", "href": f"/settings/apps{q}",
+                        "note": "Each thing the app takes (a cloud login, Docker, variables) with whether it is in place and the fix."})
         elif cause == COMMANDS:
             role, pattern = _role(card), _pattern(card)
             q = urlencode({"commands_role": role, **({"commands_add": pattern} if pattern else {})}, quote_via=quote)

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Start the app{% endblock %}
 {% block content %}
+{% from "_app_run.html" import run_facts %}
 <div class="page-head"><div><h1>Start the app</h1>
 <p class="muted">QA opens your app in a browser to check UI changes. Pick the command that starts it, then try it: Pokepod starts it the way agents will (no terminal, so nothing can wait for an answer), waits for it to answer and shows you the first screen. It is saved only after you say it is your app. <a href="/settings#project">Back to Settings</a></p></div></div>
 
@@ -30,7 +31,7 @@
 
 <div class="panel" style="margin:0 0 14px;max-width:900px">
   <b>Commands found in {{ repo }}</b>
-  <p class="muted" style="margin:6px 0 0">Likeliest first. A command marked "needs care" needs credentials or starts a whole stack, so it is not a plain local app.</p>
+  <p class="muted" style="margin:6px 0 0">Likeliest first. A command the repo's own instructions name comes first. One that needs a cloud login or Docker shows each thing it needs and whether it is in place.</p>
   <ul class="list" style="margin-top:8px">
     {% for c in candidates %}
     <li style="display:grid;gap:4px">
@@ -38,8 +39,9 @@
         <input type="hidden" name="command" value="{{ c.command }}">
         <code>{{ c.command }}</code>
         <button>Try it</button>
-        <span class="muted" style="font-size:12px">{% if c.concerns %}Needs care: {% endif %}from {{ c.source }}: {{ c.note }}</span>
+        <span class="muted" style="font-size:12px">{% if c.concerns and not c.docs %}Needs care: {% endif %}from {{ c.source }}: {{ c.note }}</span>
       </form>
+      {{ run_facts(c.docs, c.docs_broken, c.checks) }}
     </li>
     {% else %}
     <li class="muted">No start command found in the repo's scripts, Makefile or compose files. Type yours below.</li>

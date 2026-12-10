@@ -35,6 +35,7 @@ class Settings:
     app_answers: tuple = ()  # (package, app) pairs: which app the person chose for changes in a shared package
     app_notes: tuple = ()  # (app, notes) pairs saved from what people did to run it
     app_accounts: object = None  # reads the variables the apps name for their test accounts, when called; never shown
+    app_run: object = None  # reads how the repo says to run each app and what that takes, when called
     regression_url: str = ""
     model: str = ""
     claude_code_access: bool = False

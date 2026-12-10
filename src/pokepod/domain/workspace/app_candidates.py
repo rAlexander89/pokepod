@@ -1,8 +1,10 @@
 """The commands that might start a repo's app, ranked, each with why. Pure.
 
-A plain local web server comes first. A script that needs cloud credentials, asks for a stage name, or starts a whole stack
-of containers is a candidate too (the person may know better) but ranks below every plain one, and says why. Only commands
-built here from a fixed shape are returned: nothing written in the repo becomes the command except the package's own name.
+The repo's own instructions come first (`app_docs`): a script its README names as the way to run ranks first, one it says
+does not work on its own ranks last, with the sentence quoted. Without instructions a plain local web server comes first. A
+script that needs cloud credentials, asks for a stage name, or starts a whole stack of containers is a candidate with
+prerequisites (a live login, Docker); it ranks below plain ones only when no document names it. Only commands built here from
+a fixed shape are returned: nothing written in the repo becomes the command except the package's own name.
 """
 
 from __future__ import annotations
@@ -10,6 +12,8 @@ from __future__ import annotations
 import json
 import re
 from typing import Callable
+
+from pokepod.domain.workspace import app_docs
 
 SCRIPTS = ("dev", "start", "serve")
 SERVERS = {"vite", "astro", "next", "nuxt", "nuxi", "ng", "remix", "webpack-dev-server", "react-scripts", "parcel",
@@ -24,6 +28,7 @@ _CONCERNS = (
     (re.compile(r"docker[ -]compose\s+up\b"), "it starts a whole stack of containers, not one local web server"),
     (re.compile(r"\bAWS_PROFILE\b|\baws-vault\b|--profile\b|\bgcloud\b"), "it reads a cloud profile, so it needs credentials"),
 )
+_COMPOSE_UP = re.compile(r"docker[ -]compose\s+up\b")
 _WORKSPACE_DIRS = ("apps", "packages", "services")
 
 
@@ -50,15 +55,65 @@ def candidates(names, read: Callable[[str], str], listdir: Callable[[str], list[
         found.append(_item(f"{runner}python3 manage.py runserver 127.0.0.1:{{port}}", "manage.py", "manage.py runserver"))
     seen: set[str] = set()
     unique = [c for c in found if not (c["command"] in seen or seen.add(c["command"]))]
-    return sorted(unique, key=lambda c: (bool(c["concerns"]), not c["server"]))  # stable: the repo's own order is kept
+    _read_the_docs(unique, read, listdir)
+    # stable: the repo's own order is kept. A script the docs name leads; one they say does not work on its own is last.
+    return sorted(unique, key=lambda c: (bool(c["docs_broken"]), not c["docs"], bool(c["concerns"]) and not c["docs"],
+                                         not c["server"]))
 
 
-def _item(command: str, source: str, script: str) -> dict:
+def pick(found: list[dict]) -> dict | None:
+    """The candidate to start without asking: one the docs name, else the first plain one; never one the docs say fails."""
+    ok = [c for c in found if not c["docs_broken"]]
+    return next((c for c in ok if c["docs"]), None) or next((c for c in ok if not c["concerns"]), None)
+
+
+def root_of(c: dict) -> str:
+    """The folder of the app a candidate starts ("" for the repo root)."""
+    src = c["source"]
+    return src.removesuffix("/package.json") if src.endswith("/package.json") else ""
+
+
+def _read_the_docs(items: list[dict], read: Callable[[str], str], listdir: Callable[[str], list[str]]) -> None:
+    """Add what the documents say to each candidate: `docs` (named as the way to run: {source, sentence}), `docs_broken`
+    (said not to work on its own), and `prereqs` (what running it takes). Only a name that matches a script that exists
+    counts; the text is never a command."""
+    cache: dict[str, dict] = {}
+    for c in items:
+        root = root_of(c)
+        if root not in cache:
+            cache[root] = app_docs.scan(app_docs.gather(root, read, listdir))
+        facts = cache[root]
+        key = c["name"] if c["name"] in app_docs.SCRIPT_KEYS else ""
+        c["docs"] = facts["named"].get(key) if key else None
+        c["docs_broken"] = facts["broken"].get(key) if key and c["docs"] is None else None
+        c["prereqs"] = _prereqs(c, facts)
+
+
+def _prereqs(c: dict, facts: dict) -> list[dict]:
+    out: list[dict] = []
+    text = c["script"]
+    named = bool(c["docs"])
+    if any(p.search(text) for p, _ in _CONCERNS[:1] + _CONCERNS[4:]) or (named and facts["aws"]):
+        why = (facts["aws"] or {}).get("sentence", "") if named and facts["aws"] else ""
+        out.append({"kind": "aws", "why": why or "this script binds cloud resources, so it needs a live cloud login",
+                    "source": (facts["aws"] or {}).get("source", "") if why else ""})
+    if _COMPOSE_UP.search(text) or re.search(r"\bLOCAL_DB\b|\bdocker\b", text) or (named and facts["docker"]):
+        out.append({"kind": "docker", "containers": list(facts["containers"]) if named else [],
+                    "why": (facts["docker"] or {}).get("sentence", "") if named and facts["docker"]
+                    else "this script uses Docker or a local container",
+                    "source": (facts["docker"] or {}).get("source", "") if named and facts["docker"] else ""})
+    if named:
+        out += [{"kind": "env", "name": v} for v in facts["variables"]]
+    return out
+
+
+def _item(command: str, source: str, script: str, name: str = "") -> dict:
     words = set(re.split(r"[\s&|;=]+", script))
     found = concerns(script)
     server = sorted(words & SERVERS)
     note = (f"starts a local web server ({server[0]})" if server else "a start script in the repo") if not found else found[0]
-    return {"command": command, "source": source, "script": script, "concerns": found, "note": note, "server": bool(server)}
+    return {"command": command, "source": source, "script": script, "concerns": found, "note": note, "server": bool(server),
+            "name": name, "docs": None, "docs_broken": None, "prereqs": []}
 
 
 def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") -> list[dict]:
@@ -75,7 +130,7 @@ def _node(source: str, text: str, manager: str, *, root: bool, rel: str = "") ->
         body = scripts.get(script)
         if not isinstance(body, str) or not body.strip():
             continue
-        out.append(_item(_node_command(manager, script, body, "" if root else (name or f"./{rel}")), source, body))
+        out.append(_item(_node_command(manager, script, body, "" if root else (name or f"./{rel}")), source, body, script))
     return out
 
 
@@ -126,6 +181,6 @@ def _makefile(have: set, read: Callable[[str], str]) -> list[dict]:
         for target in ("dev", "run", "serve", "start"):
             match = re.search(rf"^{target}\s*:(?!=)[^\n]*\n((?:[\t ][^\n]*\n?)*)", text, re.M)
             if match:
-                out.append(_item(f"make {target}", name, f"make {target}\n{match.group(1)}"))
+                out.append(_item(f"make {target}", name, f"make {target}\n{match.group(1)}", target))
         return out
     return []

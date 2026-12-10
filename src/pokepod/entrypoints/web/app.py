@@ -220,6 +220,7 @@ def create_app(
     app.state.apps_unset = container.apps_unset  # and while they are not, on the Settings and Links checklists
     try:  # an install that already works has saved no apps: say so once in Needs you
         container.announce_apps_setup()
+        container.announce_app_review()
     except Exception:
         pass  # a notice that cannot be raised changes nothing
     mount_board(app, container)

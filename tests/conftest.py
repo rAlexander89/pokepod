@@ -15,6 +15,36 @@ def _never_touch_the_real_database(tmp_path, monkeypatch):
     monkeypatch.setenv("POKEPOD_JIRA_CREDENTIALS", str(tmp_path / "no-jira.env"))
 
 
+class _EverythingIsThere:
+    """The prerequisite checks of an app, answered with everything in place, so no test runs `aws` or `docker`."""
+    def __init__(self, repo="", root=""):
+        pass
+
+    def profile(self):
+        return "dev"
+
+    def aws_session(self, profile):
+        return "live"
+
+    def docker_running(self):
+        return True
+
+    def containers_up(self):
+        return {"postgres", "mysql", "redis", "mongo", "localstack", "dynamodb", "minio"}
+
+    def env_names(self):
+        class All(set):
+            def __contains__(self, name):
+                return True
+        return All()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_prerequisite_checks(monkeypatch):
+    from pokepod.adapters.env import prereqs
+    monkeypatch.setattr(prereqs, "Probe", _EverythingIsThere)
+
+
 @pytest.fixture
 def conn(tmp_path):
     """A connection to a fresh board database, for tests of the SQLite adapters."""

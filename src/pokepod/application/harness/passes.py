@@ -120,7 +120,8 @@ class PassService:
                 app_port=getattr(s, "app_base_port", 0) + slot if getattr(s, "app_base_port", 0) else 0,
                 apps=getattr(s, "apps", ()), apps_unset=getattr(s, "apps_unset", ()),
                 app_candidates=getattr(s, "app_candidates", ()), app_answers=getattr(s, "app_answers", ()), app_notes=getattr(s, "app_notes", ()),
-                account_env=s.app_accounts() if getattr(s, "app_accounts", None) else None)
+                account_env=s.app_accounts() if getattr(s, "app_accounts", None) else None,
+                app_run=s.app_run() if getattr(s, "app_run", None) else None)
         except Exception as e:
             self._error(key, role, f"the {role} run could not start: {e}")
             raise

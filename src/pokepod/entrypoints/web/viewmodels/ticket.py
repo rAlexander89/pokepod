@@ -21,7 +21,7 @@ from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import browser_report, run_output
 from pokepod.domain.shared import browser as browser_rules
-from pokepod.domain.workspace import app_registry
+from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.entrypoints.web.viewmodels.proposed_pr import dispatch_button
 from pokepod.entrypoints.web.viewmodels.rerun import rerun_control
 from pokepod.entrypoints.web.viewmodels.reply import reply_box
@@ -161,7 +161,11 @@ def _with_causes(container, card: dict | None) -> dict | None:
     found = flag_cause.causes(card, apps_unset=bool(unset))
     if not found:
         return {**card, "causes": [], "actions": []}
+    ask = ""
+    if flag_cause.PREREQS in found:  # what the app takes and is missing now, from this machine
+        ask = app_prereqs.ask(next((c["checks"] for c in container.app_choices()["candidates"] if c.get("checks")), []))
     return {**card, "causes": found, "fixer": flag_card.FIXERS[flag_cause.fixer(found, card["who_fixes"])], "report": "",
+            "prereq_ask": ask,
             "actions": flag_cause.actions(found, card, unset or container.app_candidates()),
             "options": flag_cause.options_left(found, card["options"])}
 
@@ -174,7 +178,8 @@ def _with_app_choices(container, key: str, card: dict | None) -> dict | None:
     failed = {a["command"]: a["message"] for a in container.app_attempts.get(key, [])}
     found = [{**c, "failed": failed.get(c["command"], "")} for c in container.app_choices()["candidates"]]
     typed = [{"command": c, "failed": m} for c, m in failed.items() if c not in {x["command"] for x in found}]
-    return {**card, "candidates": found + typed}
+    todo = app_prereqs.ask(next((c["checks"] for c in found if c.get("checks") and not c["docs_broken"]), []))
+    return {**card, "candidates": found + typed, "prereq_ask": todo}
 
 
 SAVED = " Saved. I will check whether it worked."
