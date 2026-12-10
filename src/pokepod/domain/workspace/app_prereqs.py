@@ -141,10 +141,10 @@ def _build(p: dict, probe) -> dict:
         return _row("build", f"Built: {p['outputs'][0] if p.get('outputs') else command}", MET, "", p, command=command)
     if p.get("auto") and p.get("outputs"):
         return _row("build", f"Not built yet: Pokepod runs `{command}` before the app starts", NOTE,
-                    "", p, command=command, chip="Pokepod builds it")
+                    "", p, command=command, badge="Pokepod builds it")
     return _row("build", f"The docs say to build first: `{command}`", NOTE,
                 f"If the app fails with a missing file or module, run `{command}` once in the repo.", p, command=command,
-                chip="to do")
+                badge="to do")
 
 
 def _database_step(p: dict) -> dict:
@@ -155,7 +155,7 @@ def _database_step(p: dict) -> dict:
     label = f"{word}: {p['why']}" if not command else f"{word} may need to run: `{command}`"
     fix = (f"If the app starts but its pages show database errors or no data, run `{command}` once; Pokepod does not run it for you."
            if command else "If the app starts but its pages show database errors or no data, do what this says; Pokepod does not run it.")
-    return _row(p["kind"], label, NOTE, fix, p, command=command, chip="check")
+    return _row(p["kind"], label, NOTE, fix, p, command=command, badge="check")
 
 
 def _deps(p: dict, probe) -> dict | None:

@@ -41,7 +41,7 @@ def test_a_build_that_is_not_there_yet_is_a_note_pokepod_acts_on_and_not_a_stop(
             "why": "@co/ui is imported from dist"}
     probe = Probe(outputs=False)
     row = rows([step], probe)[0]
-    assert row["state"] == ap.NOTE and row["chip"] == "Pokepod builds it" and "before the app starts" in row["label"]
+    assert row["state"] == ap.NOTE and row["badge"] == "Pokepod builds it" and "before the app starts" in row["label"]
     assert ap.unmet([row]) == [] and ap.ask([row]) == ""
     assert probe.asked == (["packages/ui/dist"], False)
     assert rows([step], Probe(outputs=True))[0]["state"] == ap.MET
@@ -49,7 +49,7 @@ def test_a_build_that_is_not_there_yet_is_a_note_pokepod_acts_on_and_not_a_stop(
 
 def test_a_build_pokepod_cannot_place_is_said_with_its_command_and_never_run():
     row = rows([{"kind": "build", "command": "pnpm run build", "outputs": [], "auto": False, "why": "Build first."}], Probe())[0]
-    assert row["state"] == ap.NOTE and "pnpm run build" in row["fix"] and row["chip"] == "to do"
+    assert row["state"] == ap.NOTE and "pnpm run build" in row["fix"] and row["badge"] == "to do"
 
 
 def test_a_seed_or_a_migration_is_a_note_with_its_command_and_does_not_stop_a_start():
@@ -57,7 +57,7 @@ def test_a_seed_or_a_migration_is_a_note_with_its_command_and_does_not_stop_a_st
                   {"kind": "seed", "command": "", "why": "Seed the database before you start the app."}], Probe())
     assert [r["state"] for r in found] == [ap.NOTE, ap.NOTE]
     assert "bin/rails db:migrate" in found[0]["label"] and "does not run it for you" in found[0]["fix"]
-    assert "Seed the database" in found[1]["label"] and found[1]["chip"] == "check"
+    assert "Seed the database" in found[1]["label"] and found[1]["badge"] == "check"
     assert ap.unmet(found) == []
 
 

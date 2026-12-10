@@ -155,3 +155,11 @@ def test_a_go_or_rails_command_in_the_docs_names_the_candidate_and_nothing_is_ru
     files = {**RAILS, "README.md": "Run bin/dev to start Rails and the asset watcher.\n"}
     assert ac.candidates(*repo(files))[0]["command"] == "PORT={port} bin/dev"
     assert ac.candidates(*repo(files))[0]["docs"]
+
+
+def test_a_command_that_compiles_or_boots_a_framework_first_gets_the_longer_wait():
+    from pokepod.domain.workspace import app_boot
+    for command in ("PORT={port} go run ./cmd/server", "PORT={port} bin/dev", "bin/rails server -b 127.0.0.1 -p {port}",
+                    "foreman start web -p {port}", "PORT={port} air"):
+        assert app_boot.budget(command) == app_boot.SLOW, command
+    assert app_boot.budget("python3 -m uvicorn main:app --port {port}") == app_boot.PLAIN

@@ -178,7 +178,8 @@ def test_a_build_the_app_needs_that_fails_is_a_stuck_flag_about_the_build_and_th
         "POKEPOD_APP_CMD": web, "POKEPOD_APPS": json.dumps(state)}))
     g._toolbox.changed_files = lambda: ["apps/web/src/index.ts"]
     error, text = call(g, "start_app")
-    assert error and "needs-human" in text
+    assert error and "needs-human" in text, text
+    assert ran, text
     assert ran and ran[0][:4] == ["pnpm", "--filter", "@co/ui", "run"]
     with container.session() as s2:
         [flag] = s2.tickets.open_questions("ABC-1")
