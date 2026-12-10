@@ -38,10 +38,15 @@ def test_save_and_load_roundtrip(tmp_path):
     c.save(cfg, path)
     loaded = c.load(path)
     assert {**loaded.to_dict(), "plugins": {}} == cfg.to_dict()  # the bundled plugins are added on load
-    assert all(p.enabled for p in loaded.plugins.values()) and len(loaded.plugins) == 4
+    assert all(p.enabled for p in loaded.plugins.values()) and len(loaded.plugins) == 5
 
 
-def test_load_missing_file_is_empty(tmp_path):
+# every step a person may switch: on, except research (theirs to start) and triage
+AUTOPILOT = {"research": "manual", "dev": "auto", "pr_review": "auto", "perf_review": "auto", "qa": "auto", "pp_dev": "auto",
+             "pr_agent": "auto", "replanning": "auto", "triage": "manual"}
+
+
+def test_load_missing_file_is_empty_and_on_autopilot(tmp_path):
     assert c.load(tmp_path / "nope.json").to_dict() == {
         "schema_version": 2,
         "plugins": {name: {"enabled": True, "settings": {}} for name in c.bundled_plugins()},
@@ -55,7 +60,10 @@ def test_load_missing_file_is_empty(tmp_path):
             "api_key_env": "ANTHROPIC_API_KEY",
             "claude_code_access": False,
         },
-        "agents": {"runs_dir": "~/pokepod-runs", "test_cmd": "make test", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": False, "automation": {}, "plan_approval": True, "plan_for_ready_tickets": True, "pokerun_approval": False, "pr_replies": "ask", "max_concurrent_runs": 1, "max_concurrent": {}, "parallel_safe_repos": [], "app_base_port": 0, "commands": {}, "command_timeout": 600, "frontend_globs": [], "browser_threshold": 0.01, "browser_large_change": 10.0},
+        "agents": {"runs_dir": "~/pokepod-runs", "test_cmd": "make test", "intake": True, "qa_planner": True, "work_review": True, "build_cmd": [], "github_check_minutes": 2, "polling": {}, "stale_after_hours": 4, "install_cmd": "", "model": "claude-sonnet-5-5", "app_cmd": "", "app_url": "", "regression_url": "", "auto_run": True, "automation": AUTOPILOT, "plan_approval": True, "plan_for_ready_tickets": True, "pokerun_approval": False, "pr_replies": "ask", "max_concurrent_runs": 1, "max_concurrent": {}, "parallel_safe_repos": [], "app_base_port": 0, "commands": {}, "command_timeout": 600, "frontend_globs": [], "browser_threshold": 0.01, "browser_large_change": 10.0, "usage_prediction": True, "plan_model_rotation": True, "scout_attempts": 6, "scout_model": "claude-haiku-5-5", "scout_agent": True, "worktree_files": {}, "apps_skipped": False, "app_answers": {}, "app_notes": {}, "apps": []},
+        "telemetry": {"consent": "", "consented_at": 0, "share": "", "shared_at": 0, "endpoint": "https://pokepod.ai/v1/telemetry"},
+        "memory": {"enabled": True, "embedder": "builtin", "remote_endpoint": "", "rescore_runs": 2, "stale_days": 90,
+                   "max_records": 5000, "redact": []},
         "bots": {"enabled": False, "domain": "", "roles": [], "credentials_file": ""},
     }
 

@@ -11,8 +11,8 @@ just stops showing here, in the corner and in the Activity count.</p></div>
 <table>
   <tr><th>When</th><th>Kind</th><th>From</th><th>Message</th><th></th></tr>
   {% for n in vm.notices %}
-  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}">{{ n.ticket }}</a>{% endif %}</td><td>{{ linked(n.message|role_words) }}</td>
-    <td><form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form></td></tr>
+  <tr class="{{ n.kind }}"><td>{{ n.when }}</td><td>{{ n.kind }}</td><td>{{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/sprints/ticket/{{ n.ticket }}{{ n.anchor }}">{{ n.ticket }}</a>{% endif %}</td><td>{% if n.href and n.open %}<a href="{{ n.open.href }}">{{ n.message|role_words }}</a>{% else %}{{ linked(n.message|role_words, n.anchor) }}{% endif %}</td>
+    <td style="white-space:nowrap">{% if n.open %}<a class="btn primary" href="{{ n.open.href }}">{{ n.open.text }}</a> {% else %}<span class="muted">Nothing to open</span> {% endif %}<form style="display:inline" method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit">Dismiss</button></form></td></tr>
   {% endfor %}
 </table>
 {% endif %}

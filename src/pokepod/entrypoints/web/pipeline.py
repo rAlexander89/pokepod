@@ -65,7 +65,8 @@ def stage_name(stage: str | None) -> str:
 # The one mapping from role ids (and the bot actors) to the names people read.
 ROLE_NAMES = {"product": "Product", "staff": "Staff", "dev": "Dev", "oncall": "On-call", "pr_review": "PR review",
               "perf_review": "Performance review", "qa": "QA", "performance": "Performance", "triage": "Triage",
-              "pr_agent": "PR agent", "merge_bot": "Merge bot"}
+              "pr_agent": "PR agent", "merge_bot": "Merge bot", "estimator": "Token prediction", "intake": "Intake",
+              "qa_planner": "QA planner", "retro": "Work review", "env_scout": "Environment scout"}
 _ID_IN_TEXT = re.compile(r"(?<![\w/.-])(pr_review|perf_review|pr_agent|merge_bot)(?![\w@/.-])")
 
 

@@ -6,7 +6,18 @@
   <label>System prompt <span class="muted">(how the agent works)</span></label><textarea name="system_prompt" required>{{ agent.system_prompt }}</textarea>
   <label>Personality <span class="muted">(tone, background, what it cares about)</span></label><textarea name="personality">{{ agent.personality }}</textarea>
   <label>Task template <span class="muted">(filled from the ticket: {{ '{{key}}' }}, {{ '{{summary}}' }}, {{ '{{description}}' }}, {{ '{{acceptance}}' }}, {{ '{{comments}}' }}, {{ '{{stage}}' }}, {{ '{{jira_status}}' }})</span></label><textarea name="task_template" required>{{ agent.task_template }}</textarea>
-  <label>Model <span class="muted">(empty for the default)</span></label><input name="model" value="{{ agent.model }}">
+  <fieldset class="skills">
+    <legend>Models <span class="muted">(which ones this agent may run on)</span></legend>
+    <p class="muted">Check none to allow any. For Dev, the checked models are the ones the token prediction agent chooses
+      from, and the ones Dev may change to when it is stuck.</p>
+    {% for m in model_rows %}
+    <label class="check"><input type="checkbox" name="allowed_models" value="{{ m.name }}"{% if m.checked %} checked{% endif %}> {{ m.name }}</label>
+    {% endfor %}
+    <label>Other models <span class="muted">(names, comma-separated)</span></label><input name="models_extra" value="">
+  </fieldset>
+  <label>Model it starts on <span class="muted">(empty for the workflow's default; one of the checked ones)</span></label>
+  <input name="model" value="{{ agent.model }}" list="known-models">
+  <datalist id="known-models">{% for m in model_rows %}<option value="{{ m.name }}">{% endfor %}</datalist>
   <label>Tool grants <span class="muted">(comma-separated operations, for example item.comment)</span></label><input name="tool_grants" value="{{ agent.tool_grants_text }}">
   <fieldset class="skills">
     <legend>Skills <span class="muted">(Claude Code skills this agent may use)</span></legend>

@@ -58,7 +58,7 @@ def test_an_old_database_converges_to_the_same_schema(tmp_path):
     c.close()
     report = upgrade(p)
     assert [(ns, v) for ns, v, _ in report.steps] == [("core", 2), ("core", 3), ("core", 4), ("core", 5),
-                                                      ("core", 6), ("core", 7), ("core", 8), ("core", 9), ("core", 10), ("core", 11), ("workflow-langgraph", 1)]
+                                                      ("core", 6), ("core", 7), ("core", 8), ("core", 9), ("core", 10), ("core", 11), ("core", 12), ("core", 13), ("core", 14), ("core", 15), ("core", 16), ("core", 17), ("core", 18), ("core", 19), ("workflow-langgraph", 1)]
     assert dump(p) == json.loads(FIXTURE.read_text())
 
 
@@ -136,7 +136,7 @@ def test_a_dry_run_reports_and_changes_nothing(tmp_path):
     before = dump(p)
     report = upgrade(p, dry_run=True)
     assert [(ns, v) for ns, v, _ in report.steps] == [("core", 2), ("core", 3), ("core", 4), ("core", 5),
-                                                      ("core", 6), ("core", 7), ("core", 8), ("core", 9), ("core", 10), ("core", 11), ("workflow-langgraph", 1)]
+                                                      ("core", 6), ("core", 7), ("core", 8), ("core", 9), ("core", 10), ("core", 11), ("core", 12), ("core", 13), ("core", 14), ("core", 15), ("core", 16), ("core", 17), ("core", 18), ("core", 19), ("workflow-langgraph", 1)]
     assert dump(p) == before and report.backup is None
 
 

@@ -20,7 +20,7 @@ Runner = Callable[[list[str], float], "subprocess.CompletedProcess[str]"]
 
 def default_runner(argv: list[str], timeout: float) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False,
-                          env=subscription_env())
+                          stdin=subprocess.DEVNULL, env=subscription_env())  # else claude waits for input first
 
 
 def _render_messages(messages: tuple[api.Message, ...]) -> str:
@@ -46,6 +46,8 @@ class ClaudeCodeModel:
             "--model", request.model,
             "--output-format", "json",
             "--tools", "",  # no built-in tools for a plain completion
+            # nor anything from this machine's own setup: the prompt may hold text a stranger wrote
+            "--safe-mode", "--strict-mcp-config",
             "--no-session-persistence",
         ]
         if request.system:

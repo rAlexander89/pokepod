@@ -1,0 +1,5 @@
+{# rerun: {key, role, why_not, build, reply}. Ask QA to run again, saying what to try: the same message box as a flag's. #}
+<details class="rerun" style="margin-top:10px">
+  <summary><b>Re-run QA</b></summary>
+  {% with r = rerun.reply %}{% include "_reply.html" %}{% endwith %}
+</details>

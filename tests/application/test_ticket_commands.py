@@ -66,13 +66,15 @@ def test_moves_are_refused_for_the_wrong_actor_unknown_stage_unknown_or_removed_
 
 def test_flags_are_set_once_and_only_the_user_clears_them(commands, state):
     commands.set_flag("K-1", "needs-human", "qa", "unclear")
-    commands.set_flag("K-1", "needs-human", "qa", "again")
+    assert not commands.set_flag("K-1", "needs-human", "qa", "unclear")  # the same words are one question
     assert state.tickets["K-1"].flags == ["needs-human"] and len(state.history["K-1"]) == 1
+    assert commands.set_flag("K-1", "needs-human", "qa", "and another thing")  # a different one is kept
+    assert state.tickets["K-1"].flags == ["needs-human"] and len(state.history["K-1"]) == 2
     with pytest.raises(BoardError, match="only the user"):
         commands.clear_flag("K-1", "needs-human", "qa")
     commands.clear_flag("K-1", "needs-human", "user")
     commands.clear_flag("K-1", "needs-human", "user")
-    assert state.tickets["K-1"].flags == [] and [k[0] for k in kinds(state, "K-1")] == ["flag", "unflag"]
+    assert state.tickets["K-1"].flags == [] and [k[0] for k in kinds(state, "K-1")] == ["flag", "flag", "unflag"]
     with pytest.raises(BoardError, match="flag must be one of"):
         commands.set_flag("K-1", "weird", "qa", "x")
 

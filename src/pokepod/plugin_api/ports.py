@@ -164,6 +164,15 @@ class AgentDefinitions(Protocol):
         need not provide it. Raises ContractError if there is no such agent."""
         ...
 
+    def models(self, agent_id: str) -> tuple[str, tuple[str, ...]]:
+        """(the model the agent starts on, the models it may use), from its current version. "" and () mean no choice was
+        made. Optional. Raises ContractError if there is no such agent."""
+        ...
+
+    def version(self, agent_id: str) -> int:
+        """The number of the agent's current version. Optional. Raises ContractError if there is no such agent."""
+        ...
+
 
 @runtime_checkable
 class ToolLifecycle(Protocol):

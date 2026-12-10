@@ -37,40 +37,41 @@ PROFILES: dict[str, dict[str, list[str]]] = {
     "dev": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
-            "squash_branch", "post_comment", "start_app", "fetch_local", "stop_app", "browser_check", "request_perf_check"),
+            "get_ticket", "move_ticket", "find_past_fixes", "flag_ticket", "run_tests", "run_command", "commit", "reword_commit",
+            "squash_branch", "post_comment", "describe_app", "start_app", "fetch_local", "stop_app", "browser_check",
+            "request_perf_check"),
     },
     "perf_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
+            "get_ticket", "get_diff", "find_past_fixes", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
     },
     "pr_review": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
+            "get_ticket", "get_diff", "find_past_fixes", "flag_ticket", "run_tests", "approve_ticket", "post_comment", "request_changes"),
     },
     "qa": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "move_ticket", "flag_ticket", "run_tests", "run_command", "approve_ticket",
-            "post_comment", "start_app", "fetch_local", "screenshot_page", "inspect_interaction", "measure_scroll", "stop_app",
-            "browser_check"),
+            "get_ticket", "get_diff", "move_ticket", "find_past_fixes", "flag_ticket", "run_tests", "run_command", "approve_ticket",
+            "post_comment", "describe_app", "start_app", "fetch_local", "screenshot_page", "inspect_interaction",
+            "measure_scroll", "stop_app", "browser_check"),
     },
     "product": {
         "builtin_tools": ["Read", "Glob", "Grep"],
-        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "move_ticket", "post_comment", "flag_ticket"),
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket"),
     },
     # Triage reads a stuck ticket, writes its diagnosis, and sends the ticket back to an earlier stage.
     "triage": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "post_comment", "flag_ticket", "clear_flag"),
+            "get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket", "clear_flag"),
     },
     "staff": {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
-            "get_ticket", "move_ticket", "post_comment", "flag_ticket", "link_blocking", "set_order"),
+            "get_ticket", "move_ticket", "post_comment", "find_past_fixes", "flag_ticket", "link_blocking", "set_order"),
     },
     # The PR agent is the point of contact with the source control. It reads the diff and the reviewers' words and answers
     # through gateway tools only: no shell, no edits, no commits. It never pushes or merges.
@@ -78,24 +79,61 @@ PROFILES: dict[str, dict[str, list[str]]] = {
         "builtin_tools": ["Read", "Glob", "Grep"],
         "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
             "get_ticket", "get_diff", "get_pr_feedback", "reply_to_review", "request_rework", "draft_pull_request",
-            "post_comment", "flag_ticket"),
+            "post_comment", "find_past_fixes", "flag_ticket"),
+    },
+    # The QA planner reads the change and records what to check. The work reviewer reads a merged ticket and records its
+    # judgement. Neither changes anything.
+    "qa_planner": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "get_diff", "describe_app", "record_qa_plan"),
+    },
+    "retro": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "get_diff", "record_review"),
+    },
+    # Intake reads a new ticket and records which planners and reviews it needs. It changes nothing else.
+    "intake": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools("get_ticket", "record_intake"),
+    },
+    # The token prediction agent reads and records numbers. It cannot move, comment on or change anything else.
+    "estimator": {
+        "builtin_tools": ["Read", "Glob", "Grep"],
+        "allowed_tools": ["Read", "Glob", "Grep"] + _tools(
+            "get_ticket", "get_prediction_history", "record_prediction", "explain_outcome"),
     },
     "performance": {
         "builtin_tools": ["Read", "Edit", "Write", "Glob", "Grep"],
         "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep"] + _tools(
-            "get_ticket", "get_diff", "run_tests", "run_command", "commit", "post_comment", "flag_ticket",
+            "get_ticket", "get_diff", "run_tests", "run_command", "commit", "post_comment", "find_past_fixes", "flag_ticket",
             "approve_ticket", "start_app", "fetch_local", "stop_app"),
     },
 }
 
+PROFILES["dev"]["allowed_tools"] += _tools("switch_model")
+for _role in ("qa", "dev", "perf_review"):
+    PROFILES[_role]["allowed_tools"] += _tools("run_build")
+PROFILES["staff"]["allowed_tools"] += _tools("set_performance_review")
+for _role in ("staff", "product", "intake"):
+    PROFILES[_role]["allowed_tools"] += _tools("record_plan")
+PROFILES["dev"]["allowed_tools"] += _tools("record_work")
+PROFILES["qa"]["allowed_tools"] += _tools("record_qa_results")
+
 # Read-only git history (log, blame, show, the branch's commits) for every role but product.
 for _role, _spec in PROFILES.items():
-    if _role != "product":
+    if _role not in ("product", "estimator", "intake"):  # the prediction agent reads the plan and the code, nothing more
         _spec["allowed_tools"] += _tools("git_log", "git_blame", "git_show", "git_branch_commits")
 
 # Every role may sign in to the local app as its own bot account and sign out again.
 for _spec in PROFILES.values():
     _spec["allowed_tools"] += _tools("bot_login", "bot_logout")
+
+# The environment scout reads the repo and its notes, starts candidate apps through scout_try (never a shell of its own: no
+# curl, ssh or sudo) and records what it found. It has no git history tools, no bot login, no ticket tools and cannot push.
+PROFILES["env_scout"] = {
+    "builtin_tools": ["Read", "Glob", "Grep"],
+    "allowed_tools": ["Read", "Glob", "Grep"] + _tools("scout_facts", "scout_try", "record_app_note"),
+}
 
 # (argv, cwd, timeout seconds) -> CompletedProcess. Injected so tests run offline.
 Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]

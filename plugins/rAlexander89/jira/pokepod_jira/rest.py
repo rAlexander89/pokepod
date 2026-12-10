@@ -20,7 +20,9 @@ SYNC_JQL = ("assignee = currentUser() AND (sprint in openSprints() "
 DEFAULT_SPRINT_FIELD = "customfield_10020"  # what most sites use; the id differs between Jira sites, so it is looked up
 SPRINT_SCHEMA = "com.pyxis.greenhopper.jira:gh-sprint"  # the type of Jira Software's Sprint field
 FIELDS = ("summary,description,status,issuetype,priority,assignee,labels,project,updated,"
-          "{sprint},customfield_10016,issuelinks,comment")
+          "{sprint},{points}issuelinks,comment")
+POINTS_NAMES = ("story points", "story point estimate")
+USUAL_POINTS_FIELD = "customfield_10016"  # asked for when none is named so
 KEY = re.compile(r"[A-Z][A-Z0-9]+-\d+")
 
 
@@ -61,9 +63,8 @@ class JiraRest(JiraSprints):
         """The id of this site's Sprint field. It is a custom field, so its id is not the same on every Jira site. It is
         found by its type, or else by its name, and the usual id is used when the site has none or cannot be asked."""
         if not getattr(self, "_sprint_field_id", None):
-            try:
-                fields = self._request("GET", "/rest/api/3/field")
-            except api.ContractError:
+            fields = self._field_list()
+            if fields is None:
                 return DEFAULT_SPRINT_FIELD  # not remembered, so the next sync asks again
             named = [f for f in fields if isinstance(f, dict) and f.get("name") == "Sprint" and f.get("id")]
             typed = [f for f in named if (f.get("schema") or {}).get("custom") == SPRINT_SCHEMA]
@@ -71,11 +72,38 @@ class JiraRest(JiraSprints):
             self._sprint_field_id = found or DEFAULT_SPRINT_FIELD
         return self._sprint_field_id
 
+    def _field_list(self) -> list | None:
+        """Jira's fields, asked for once; None when they cannot be read."""
+        if getattr(self, "_fields_read", None) is None:
+            try:
+                self._fields_read = self._request("GET", "/rest/api/3/field")
+            except api.ContractError:
+                return None
+        return self._fields_read
+
+    def _find_points_field(self) -> str:
+        """The set field, else the one Jira names for story points, remembered for next time; "" when there is none."""
+        found = self.points_field()
+        if found:
+            return found
+        fields = self._field_list()
+        if fields is None:
+            return ""
+        named = {str(f.get("name", "")).lower(): str(f.get("id", "")) for f in fields if isinstance(f, dict)}
+        found = next((named[n] for n in POINTS_NAMES if named.get(n)), "")
+        if found:
+            try:
+                self.save_points_field(found)
+            except (OSError, api.ContractError):
+                pass  # found again next time
+        return found
+
     def sync_payload(self, boards: Sequence[str] = ()) -> dict:
         """The user's tickets. With `boards`, only the sprints on those Jira boards are read, and a ticket whose open
         sprints are all on other boards is left out. With none, every open sprint the user is in is read."""
         wanted = {str(b) for b in boards}
         sprint_field = self._sprint_field()
+        self._points = self._find_points_field()
         issues = self._search(SYNC_JQL, sprint_field)
         projects: dict[str, dict] = {}
         sprints: dict[str, dict] = {}
@@ -104,7 +132,7 @@ class JiraRest(JiraSprints):
                 if chosen is None or (s.get("state") == "active" and chosen != "active"):
                     chosen, sprint_id = s.get("state"), str(s["id"])
             assignee = f.get("assignee") or {}
-            points = f.get("customfield_10016")
+            points = f.get(self._points or USUAL_POINTS_FIELD)
             tickets.append({
                 "key": issue["key"], "project_key": pkey, "jira_id": str(issue.get("id", "")),
                 "summary": f.get("summary") or "", "description": adf_text(f.get("description")).strip() or None,
@@ -128,7 +156,9 @@ class JiraRest(JiraSprints):
                 entry["statuses"].setdefault(name, {"name": name, "category": category, "source": "workflow"})
             entry["statuses"] = list(entry["statuses"].values())
         payload = {"kind": "active", "projects": list(projects.values()), "sprints": list(sprints.values()),
-                   "tickets": tickets, "comments": comments}
+                   "tickets": tickets, "comments": comments,
+                   # "" only when no field is named for points and the usual one held nothing: the pages then say so
+                   "points_field": self._points or (USUAL_POINTS_FIELD if any(t["points"] is not None for t in tickets) else "")}
         bad = problems(payload, SYNC_SCHEMA)
         if bad:
             raise api.ContractError("Jira's answer does not match the sync shape: " + "; ".join(bad[:5]), retryable=False)
@@ -138,7 +168,9 @@ class JiraRest(JiraSprints):
         found: list[dict] = []
         token = ""
         while True:
-            query = {"jql": jql, "fields": FIELDS.format(sprint=sprint_field), "maxResults": "100"}
+            wanted = getattr(self, "_points", "") or USUAL_POINTS_FIELD
+            query = {"jql": jql, "fields": FIELDS.format(sprint=sprint_field, points=f"{wanted},"),
+                     "maxResults": "100"}
             if token:
                 query["nextPageToken"] = token
             data = self._request("GET", "/rest/api/3/search/jql?" + urllib.parse.urlencode(query))

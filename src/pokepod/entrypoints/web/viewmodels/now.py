@@ -13,6 +13,10 @@ from pokepod.entrypoints.web.viewmodels.status import agent_runs_now, since_text
 PASS_LABELS = ("one pass", "auto pass")
 _FACE = {role: (initials, tone) for role, initials, _, tone in AGENTS}
 _FACE["pr_agent"] = ("PA", "blue")
+_FACE["estimator"] = ("TP", "blue")
+_FACE["intake"] = ("IN", "sage")
+_FACE["qa_planner"] = ("QP", "sage")
+_FACE["retro"] = ("WR", "sage")
 SHOWN_NEXT = 3
 
 

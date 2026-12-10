@@ -1,0 +1,80 @@
+---
+import sample from "../data/sample.json";
+import Base from "../layouts/Base.astro";
+const source = "https://github.com/rAlexander89/pokepod";
+---
+<Base title="Privacy: what Pocket Pod shares" description="Sharing is optional and off until you say yes. This is exactly what is sent and stored.">
+  <article class="wrap">
+    <h1>Privacy</h1>
+    <p>Pocket Pod runs on your machine and sends us <b>nothing unless you say yes</b> to sharing token predictions. You
+      can change your answer in Settings at any time.</p>
+    <p>You get your own copy of each record on your machine, whether or not you share it.</p>
+
+    <h2>What a record holds</h2>
+    <p>When a ticket ends, or is planned again: what kind of change it was and which part of a system it touched, both from a
+      fixed list; which model wrote the plan, how long the plan was and how many times it was redone; the models that built it;
+      and the tokens predicted and used. It also counts, by kind of work, the steps planned, done, skipped and added, the
+      verdict of the review after merging, how the QA checks went, and the runs and tokens of each agent. Each number is
+      named for the agent it came from.</p>
+    <h2>Public or private</h2>
+    <p>You choose. A <b>public</b> record is listed on <a href="/data">Data collected</a>, where anyone can see and download
+      it. A <b>private</b> one is only used by us. Records sent by someone who said yes before this choice existed are
+      private, and stay private.</p>
+    <p>Never your code, diffs or file names; ticket keys, titles, descriptions or comments; the text of a plan; or repository,
+      company, branch or user names.</p>
+
+    <p>To keep strangers from flooding the server, when you turn sharing on it gives your copy of Pocket Pod a random ID.
+      Your copy asks for a one-time token with that ID when it makes a prediction, and sends the record with both. The ID is
+      made by the server, holds nothing about you or your machine, and is never stored with a record. Turn sharing off and
+      that ID is deactivated; turn it on again and you get a new one.</p>
+
+    <h2>An example</h2>
+    <p>Say your ticket reads:</p>
+    <blockquote>{sample.ticket}</blockquote>
+    <p>and the plan for it reads:</p>
+    <blockquote>{sample.plan}</blockquote>
+    <p>This is the whole of what would be sent. None of those words are in it:</p>
+    <pre tabindex="0"><code>{JSON.stringify(sample.work, null, 2)}</code></pre>
+
+    <h2>Eval results</h2>
+    <p>Pocket Pod lets you build your own set of test tasks from your own tickets and issues, run its agents on them, and
+      compare setups, for example before and after changing an agent's prompt. That all stays on your machine. If you
+      choose, you can share the results, with no sign-in and no name. Sharing evals is a separate choice from the one above,
+      it is off until you turn it on, and a shared result is listed on <a href="/data">Data collected</a> like a public record.</p>
+    <p>A result is one run. It says what kind of work it was, which model ran, which agents had their prompt changed (only
+      that it was changed, never the words), whether the tests passed, and the tokens used. Never the task, the prompt, the
+      names you gave your setups, your code or any file name. The server refuses anything outside the fixed lists, as above.</p>
+    <p>This is a whole record, as it would be sent:</p>
+    <pre tabindex="0"><code>{JSON.stringify(sample.evals, null, 2)}</code></pre>
+
+    <h2>Fix memory</h2>
+    <p>When you resolve a flag, Pocket Pod keeps a note on your machine: what the flag was, what you did (your answer, the
+      option you chose, or a setting you changed), and later whether it worked. The next similar flag can then start from
+      it. These notes and the numbers used to find similar ones stay on your machine. They are never part of the records
+      above, never part of shared eval results, and never sent anywhere. Keys, tokens, passwords and email addresses are
+      taken out before a note is saved, a setting whose name looks like a secret is saved with no value, and you can search,
+      edit, hide, export or delete every note in Settings. The one exception is a choice you make yourself: you may point it
+      at a remote embedding service, and then the text of a flag is sent to the address you typed.</p>
+
+    <h2>What the server keeps</h2>
+    <p>The record, and the day it arrived, with no IP address, user agent, account or ID on it, so we cannot tell which
+      records came from the same person. Apart from the records, it keeps a fingerprint of each random ID, the days it was
+      created and last used, and how many tokens it asked for that day. The server refuses any record with an extra field or with words outside the
+      fixed lists. Request logging is off.</p>
+    <p>The site runs on Cloudflare, which sees where each request comes from, as any web host does. We use that address
+      only to limit how often one sender can post, and never save it.</p>
+    <p>Because records carry no ID, we cannot find yours to delete them later, and a public record that someone has
+      downloaded cannot be taken back. Turning sharing off stops new ones.</p>
+
+    <h2>Check it yourself</h2>
+    <p>The program and this server are both <a href={source}>open source</a>.</p>
+  </article>
+</Base>
+
+<style>
+  article { max-width: 780px; padding-top: 24px; }
+  h1 { font-size: clamp(2.2rem, 5vw, 3.2rem); margin-bottom: 20px; }
+  h2 { font-size: 1.5rem; margin-top: 52px; }
+  blockquote { margin: 0 0 18px; padding: 16px 20px; background: var(--accent-soft); border-radius: 14px; color: var(--lav-ink); }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; overflow-x: auto; font-size: .82rem; line-height: 1.6; }
+</style>

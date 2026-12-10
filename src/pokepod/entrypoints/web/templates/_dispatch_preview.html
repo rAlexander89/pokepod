@@ -1,0 +1,60 @@
+{% from "_macros.html" import chip %}
+{% from "_markdown.html" import markdown %}
+{# p: proposal_card; button: dispatch_button; rerun: rerun_control. Judge first, then decide. #}
+<style>
+  .dp section + section { border-top:1px solid var(--line); margin-top:12px; padding-top:12px; }
+  .dp .dp-body { font-size:14px; line-height:1.55; } .dp .dp-body pre { white-space:pre-wrap; } .dp .dp-body h4 { margin:10px 0 4px; }
+  .dp .why { font-size:12px; }
+</style>
+<div class="panel dp" id="dispatch-preview" style="margin:0 0 14px">
+  <section class="dp-header">
+    <div class="row between" style="gap:10px;align-items:center;flex-wrap:wrap">
+      <span><b>{{ 'Ready to update the pull request' if p.url else 'Ready to dispatch' }}</b>
+        <code>{{ p.branch }}</code> &rarr; <code>{{ p.base }}</code> <span class="muted">{{ p.repo }}</span>
+        {% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">Open the pull request</a>{% endif %}</span>
+      <span class="row" style="gap:8px">
+        <a class="btn" href="/sprints/ticket/{{ p.key }}/diff" target="_blank" rel="noopener">View the diff</a>
+        <a class="btn" href="/sprints/ticket/{{ p.key }}/proposed-pr" target="_blank" rel="noopener">View the proposed PR</a>
+        {% if button %}{% with d = button %}{% include "_dispatch_button.html" %}{% endwith %}{% endif %}
+      </span>
+    </div>
+  </section>
+  <section class="dp-checks">
+    <span class="muted">Checks at {{ p.head[:8] }}</span>
+    {% for name, state in p.checks %}{{ chip(name ~ ': ' ~ state, state='good' if state == 'passed' else 'bad' if state in ('failed', 'missing') else 'warn' if state == 'stale' else 'neutral') }} {% endfor %}
+  </section>
+  <section class="dp-unverified">
+    <b>Not verified</b>
+    {% if p.unverified %}<ul style="margin:6px 0 0 18px">
+      {% for g in p.unverified %}<li><b>{{ g.title }}:</b> {{ g.line }} <span class="muted why">said by {{ g.who|join(', ') }}</span>
+        {% if g.more %}<details><summary>{{ g.more|length }} more like this</summary><ul>{% for line in g.more %}<li>{{ line }}</li>{% endfor %}</ul></details>{% endif %}</li>{% endfor %}
+    </ul>{% else %}<span class="muted">Nothing the agents reported.</span>{% endif %}
+    {% for r in p.verified %}<div class="ok" style="margin-top:4px">Checked by your re-run: <code>{{ r.command }}</code> passed</div>{% endfor %}
+    {% if rerun %}{% include "_rerun.html" %}{% endif %}
+  </section>
+  <section class="dp-text">
+    {% if p.url %}<b>Commits to push</b><ul style="margin:4px 0 0 18px">{% for c in p.commits %}<li><code>{{ c }}</code></li>{% else %}<li class="muted">None.</li>{% endfor %}</ul>
+    {% else %}
+    <div style="font-weight:600;font-size:16px">{{ p.title }}</div>
+    <div class="dp-body">{{ markdown(p.body) }}</div>
+    <details style="margin-top:6px"><summary>Edit the title or description</summary>
+      <form method="post" action="/sprints/ticket/{{ p.key }}/proposed-pr/edit" style="display:block;margin-top:8px">
+        <input name="title" value="{{ p.title }}" maxlength="200" required style="width:100%;box-sizing:border-box">
+        <textarea name="words" rows="8" maxlength="6000" required style="width:100%;margin-top:6px">{{ p.words }}</textarea>
+        <button style="margin-top:6px">Save the text</button> <span class="muted">Nothing is sent until you dispatch.</span>
+      </form>
+    </details>
+    <details><summary>The exact text that will be posted</summary><pre style="white-space:pre-wrap;font-size:12px">{{ p.body }}</pre></details>
+    {% endif %}
+    <div style="margin-top:8px">{{ p.files|length }} file{{ '' if p.files|length == 1 else 's' }}, <span class="ok">+{{ p.adds }}</span> <span class="bad">&minus;{{ p.dels }}</span>
+      <details><summary>Files</summary><ul style="margin:4px 0 0 18px">{% for f in p.files %}<li><code>{{ f.name }}</code> <span class="ok">+{{ f.adds }}</span> <span class="bad">&minus;{{ f.dels }}</span></li>{% endfor %}</ul></details></div>
+  </section>
+  <section class="dp-decision">
+    {% if button %}
+    <div class="row between" style="gap:12px;align-items:center;flex-wrap:wrap">
+      <span class="muted">{{ button.confirm }}{% if button.why_not %} <b class="warn">{{ button.why_not }}</b>{% endif %}</span>
+      {% with d = button %}{% include "_dispatch_button.html" %}{% endwith %}
+    </div>
+    {% endif %}
+  </section>
+</div>

@@ -403,3 +403,31 @@ def test_settling_asks_the_forge_now_not_for_a_cached_answer(board_parts):
 
     svc, state, commands = with_pr(board_parts, "in_dev", Prs2())
     assert svc.settle() == [("K-1", "merged")]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_what_the_preview_shows_is_byte_for_byte_what_is_sent(board_parts, edited):
+    state, commands = board_parts
+    forge = Forge()
+    state.tickets["K-1"].stage = "ready_to_dispatch"
+    workspace = Workspace()
+    workspace.unpushed = lambda key: []
+    publish = publisher(state, commands, forge, workspace)
+    if edited:  # a browser sends CRLF; nothing is sent by saving
+        publish.edit_draft("K-1", "My own title", "First line\r\nSecond line")
+        assert forge.opened == []
+    shown = publish.proposal("K-1")
+    assert (shown["repo"], shown["branch"], shown["base"]) == ("o/r", "pp-K-1", "main")
+    publish.open_pull_request("K-1", confirm=True)
+    assert forge.opened == [("o/r", "pp-K-1", shown["title"])] and forge.bodies == [shown["body"]]
+    if edited:
+        assert shown["title"] == "My own title" and shown["body"].startswith("First line\nSecond line\n\n")
+
+
+def test_only_a_ticket_waiting_to_be_dispatched_has_a_proposal(board_parts):
+    state, commands = board_parts
+    state.tickets["K-1"].stage = "in_dev"
+    publish = publisher(state, commands, Forge())
+    assert publish.proposal("K-1") is None
+    with pytest.raises(PublishBlocked, match="not waiting to be dispatched"):
+        publish.edit_draft("K-1", "t", "b")

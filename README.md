@@ -145,7 +145,7 @@ The rules behind it:
 - **Long comments never get cut off.** Comments in History, Comments (and the backlog page) show a short preview that
   skips `agent: ...` style lines and ends in "..." with Show more / Show less, which opens the whole comment. Ticket keys
   in the Activity log, the running-job tile, toasts and Notifications are links to the ticket.
-- **A readable diff.** "View the diff" opens a page in the app's layout: added lines green and removed lines red with `+` and `-` in the gutter, old and new line numbers, a sticky summary (`5 files changed, +12 -39`) with a link and a small bar for each file, collapsible per-file sections, the changed words highlighted inside paired lines, and the function text git prints as a separator between hunks. Unified or side by side (`?view=split`; your choice is remembered in the browser). Past 5,000 changed lines a file waits behind "Show this file". The raw output is still at `/board/ticket/<KEY>/diff?format=text` and `/board/ticket/<KEY>/diff.patch`, which is what scripts read. The internal and the organization pull request panels both link to it. No syntax highlighting yet.
+- **A readable diff.** "View the diff" opens a page in the app's layout: added lines green and removed lines red with `+` and `-` in the gutter, old and new line numbers, a sticky summary (`5 files changed, +12 -39`) with a link and a small bar for each file, collapsible per-file sections, the changed words highlighted inside paired lines, and the function text git prints as a separator between hunks. Unified or side by side (`?view=split`; your choice is remembered in the browser). Past 5,000 changed lines a file waits behind "Show this file". The raw output is still at `/sprints/ticket/<KEY>/diff?format=text` and `/sprints/ticket/<KEY>/diff.patch`, which is what scripts read. The internal and the organization pull request panels both link to it. No syntax highlighting yet.
 - **Cmd+Enter sends.** In any text box with a send button (flag answer, send back, plan notes, new run, PR reply, command patterns, the agent form) Cmd+Enter (Ctrl+Enter off macOS) submits the form, with the same validation and confirm dialog as clicking the button. Plain Enter still types a newline. A hint sits beside the button.
 - **Flags** (needs-human, blocked) stop a ticket until you clear them.
 - **Skills.** On an agent's page under Agents you can pick Claude Code skills from `~/.claude/skills` (or name one that
@@ -169,6 +169,80 @@ The rules behind it:
 - **Tokens** are recorded per run, ticket, sprint, agent and stage, and shown on the Tokens page and each sprint's page.
 - **Agents run through Claude Code** under your own login. What an agent reads is sent to Claude.
 
+## Polling: what is checked in the background
+
+**Settings, Polling** lists each check with its minutes, an on/off switch, when it last ran and any error. None of them
+calls a model, and they carry on while work is paused.
+
+- **Dispatched pull requests** (every 2 minutes) and **other tickets' pull requests** (every 5): merged ones move their
+  ticket to done, closed ones are flagged, including pull requests you opened yourself. A ticket in review that Jira shows
+  as Released or Done is done too.
+- **Refresh from Jira** (every 30) and **Send queued moves to Jira** (off until you turn it on) need a Jira API token.
+  Without one, Jira is read through Claude when you press **Sync from Jira**.
+- **Pull requests to review**, from the review plugin. Plugins add their own with `Host.poller`.
+
+## Intake: step 0
+
+Before any planning, the **intake** agent reads each new ticket in the active sprint and decides which planners it needs:
+Product (what should happen), Staff (how to build it), both, or neither. A named error in a named file needs neither; a
+backend change needs no Product; a new form on an existing endpoint needs no Staff. No planner starts until it has decided.
+It also says whether the ticket needs a **performance review**, which Staff can change after planning.
+
+- With **neither** planner, intake writes a short plan and the ticket waits for your approval. No code is written before you
+  say yes.
+- The ticket shows what was decided. **Plan with Product and Staff** overrules intake, and so does asking for changes to a
+  plan. **Skip it** / **Require it** set the performance review.
+- It runs on your usual agent model, whether or not anything else is automatic. Turn it off under **Settings, Intake**.
+
+## Token predictions
+
+After Product and Staff agree on a plan, the **token prediction** agent predicts the tokens the ticket will take, per model
+and per kind (new input, output, cache write, cache read), and picks the model Dev starts on. You see it with the plan and
+can pick another model when you approve.
+
+- **Graded when the ticket ends.** Pocket Pod adds up what the runs really used and records the difference in tokens and
+  percent, then the agent writes why. The over/under counts new input, output and cache writes; cache reads are shown beside it.
+- **One row per plan** in the `token_prediction` table. Planning again keeps the old row, marked as planned again.
+- **Which model plans best.** With rotation on (the default), Staff plans on Opus, Sonnet and Haiku in turn, and the
+  Tokens page compares them by kind of ticket. With it off, Staff uses its own model, or Opus.
+- **Models per agent.** Each agent's page lists the models it may use. Dev can change to another allowed one when it is
+  stuck, up to three times per plan.
+- It costs tokens of its own: one run after each plan and one when the ticket ends. Turn it off under Settings.
+
+### Sharing (optional)
+
+Pocket Pod asks once whether to share these records, and shows an example ticket, its plan and the exact payload. Only
+numbers and words from fixed lists are sent: never code, file names, ticket keys or text, plans, or repository names. You
+can turn it off or on under Settings. The payload is built in one function, `telemetry_payload` in
+`src/pokepod/domain/execution/prediction.py`. Once you say yes, records go to `https://pokepod.ai/v1/telemetry`, whose
+code is in `site/`; `telemetry.endpoint` in `workflow.json` changes the address, and an empty one sends nothing.
+
+## Reviewing your team's pull requests
+
+The `pr-review` plugin drafts reviews of other people's pull requests in your linked GitHub repos, so you can review
+faster. It is on from the start; turn it off in **Settings, Pull request reviews**.
+
+While the app is running, it checks for open pull requests during the hours you set. It starts at every 7 minutes
+between 7:00 and 18:00 (this machine's time, every day); change the hours and the minutes in the same settings box. It
+looks for pull requests where:
+
+- your review was requested, directly or through a team;
+- your review was requested again after you reviewed; or
+- nobody has reviewed yet.
+
+Drafts of pull requests you opened, and draft pull requests, are skipped. Each draft waits on the **Reviews** tab, which shows
+how many are waiting, with its comments shown on the lines of the diff. Edit or drop any comment, choose **Approve**, **Request changes** or
+**Comment, without blocking**, and press **Post review**. Nothing is posted any other way. If new commits arrived in
+the meantime, nothing is posted and a fresh draft is written.
+
+What to know:
+
+- Each draft spends your tokens and sends the diff to Claude. At 10 drafts waiting it stops until you clear some.
+- The reviewer sees the diff, title and description only, not the rest of the code, and it does not run anything.
+- It has no tools, so text in a pull request cannot make it act on your machine. Still read each comment before posting.
+- Very large diffs are partly skipped, and the draft says which files.
+- **Pause work** stops it.
+
 ## Browser check
 
 When a change touches the browser, the **dev** and **QA** agents (no other role) can run `browser_check`. It starts your
@@ -189,8 +263,8 @@ What to know:
 - **The browser reaches your app only.** Everything else is refused, including scripts, styles and fonts from a CDN, so a
   page that loads them looks unstyled in both images and lists them as blocked requests. An app with a fixed address
   (`agents.app_url`) may use other ports on the same host.
-- **Your app command runs the branch's code**, as `start_app` does. The base is a fresh checkout, so a command that needs
-  installed dependencies must work from one (or the result says the base could not run).
+- **Your app command runs the branch's code**, as `start_app` does. The base is a fresh checkout; dependencies are installed in
+  it first, and the result says so if the base could not run.
 - **Screenshots stay on this machine** under the run's folder. Nothing is uploaded to Jira or GitHub. Tokens, cookies and
   `Authorization` values are removed from the report and logs; a screenshot shows whatever your page shows.
 - **Settings** (in `workflow.json`, under `agents`): `frontend_globs` adds front-end paths beyond the usual extensions;
@@ -217,7 +291,7 @@ git clone https://github.com/rAlexander89/pokepod
 cd pokepod
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"     # pokepod and its four plugins (Jira, GitHub, Claude Code, agents), all on
+pip install -e ".[dev]"     # pokepod and its five plugins (Jira, GitHub, Claude Code, agents, PR review), all on
 python -m playwright install chromium   # the browser check and QA's screenshots need this
 python -m pytest                        # optional: check your machine
 ```
@@ -241,10 +315,23 @@ Only the app's own pages can change anything; requests from other websites are r
 
 Open http://127.0.0.1:8000. In Settings, turn on **Claude Code access** (it is off until you choose: agents run Claude
 Code on this machine, some of them edit files inside their own worktrees, and what they read is sent to Claude; the
-same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), set your repo's test command under **Tests and app** (or `pokepod config set agents.test_cmd "npm test"`), then connect Jira. Then use **Sync from Jira** and **Run a pass** on the Board.
+same switch is `pokepod model set --enable-claude-code`, and `pokepod init` and `pokepod doctor` ask once), check the test command under **Tests and app**, then connect Jira. Pokepod finds it in your first linked repo (a `test` target in a Makefile, a `test` script in `package.json`, pytest, Go, Rust, Elixir, Gradle, Maven or RSpec); type your own there, or run `pokepod config set agents.test_cmd "npm test"`, if it should be something else. Then use **Sync from Jira** and **Run a pass** on the Board.
 
 The Board shows what needs you first. A ticket's page shows its stages, runs, comments and history. Sprints open to
 a summary with the tickets and what they cost. Agents, under Agents, are editable: each save is a new version.
+
+## What an agent's copy of your repo gets
+
+Each agent works in a fresh copy, which has nothing git does not track. Pokepod sets it up from the files in your repo:
+
+- **Dependencies** are installed before tests, the app or an allowed command, from your lock file (pnpm, yarn, bun, npm,
+  Poetry, Bundler, Mix). With npm, pnpm or yarn, `node_modules` must be in `.gitignore`.
+- **The app** is started with your `dev` or `start` script (or Django's `runserver`) on a free port, also passed as `PORT`.
+
+Type your own command under **Tests and app**, or `none` to turn one off. You can also set **build** commands there
+(`pokepod config set agents.build_cmd "pnpm build && dotnet build"`): QA builds when a change calls for it, and the
+PokeRun always does. Two things are not set up for you: untracked
+files such as `.env`, and services your app needs, such as a database. A plain `pip` project needs an install command typed.
 
 ## Update
 
@@ -261,6 +348,40 @@ can never leave it half-migrated. To undo an upgrade, stop the app and copy the 
 
 Your data (`pokepod.sqlite`, `workflow.json`) is not tracked by git, so a pull never touches it.
 
+## Reinstall, and trying the setup wizard again
+
+`pokepod reinstall` gives you a fresh install and a fresh setup. By default it only **shows** what it would remove and
+what it would keep, with sizes; nothing is removed until you type `reinstall` (or pass `--yes`, for scripts).
+
+```bash
+pokepod reinstall                      # the dry run, then asks you to type the word
+pokepod reinstall --yes                # back up, remove, start over
+pokepod reinstall --yes --no-backup    # the quick loop for a throwaway install
+pokepod reinstall --keep-settings --keep-sessions --keep-memory   # a partial reset
+pokepod reinstall --worktrees          # also remove ticket checkouts (refused if one has unsaved work; --force overrides)
+pokepod reinstall --restore ~/.../reinstall-backups/pokepod-<time>.tar.gz --yes
+```
+
+It removes only what Pokepod made: the database (with fix memory, app notes and outcomes), the config and its lock, saved
+browser sign-ins, the run folders, and the record of apps it started. It never touches your repositories, any file it
+did not make, the branches in your repositories, or the Claude Code connection `pokepod init` made. It refuses while an
+app, a run or a server of Pokepod's is running, and says how to stop it. A backup of the database and config comes first
+(a private `.tar.gz` in `reinstall-backups/` next to the database, which a reinstall never removes; sessions are not in
+it). Afterwards the app starts at step one of setup and the first page clears what Pokepod keeps in that browser (its
+own local keys and unsent reply drafts). The same thing is in **Settings > Reinstall**.
+
+To try the wizard **without touching your real install**, give it a throwaway data folder. `POKEPOD_HOME` makes the
+database, config, run folders and the started-app record live under one folder (`POKEPOD_DB`, `POKEPOD_CONFIG` and
+`POKEPOD_STARTED_DIR` still win when set):
+
+```bash
+pokepod reinstall --scratch /tmp/wizard                       # an empty private folder with a current database
+POKEPOD_HOME=/tmp/wizard pokepod init                         # the terminal wizard
+POKEPOD_HOME=/tmp/wizard python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8001   # /setup
+POKEPOD_HOME=/tmp/wizard pokepod reinstall --yes --no-backup  # start the wizard over, in a second
+rm -rf /tmp/wizard                                            # when you are done
+```
+
 ## Commands
 
 ```bash
@@ -273,6 +394,7 @@ pokepod doctor                           # check this machine
 pokepod plugins list                     # which plugins are loaded
 pokepod plugins enable <name>            # turn a plugin back on (they all start on)
 pokepod upgrade [--dry-run]              # back up, then apply pending database steps
+pokepod reinstall [--yes]                # a fresh install and setup: shows what goes, backs up, starts over
 pokepod board                            # the active sprint, grouped by stage
 pokepod backlog                          # tickets in no sprint
 pokepod sprints --state active           # list sprints
@@ -344,11 +466,12 @@ and which plugins are on. Credentials are never written to it.
 
 ## Automation: what runs by itself
 
-By default nothing does: you press **Run** or **Run a pass**. **Settings, Automation** chooses, per step, what the loop may
+A new install starts on **Autopilot between my decisions**. **Settings, Automation** chooses, per step, what the loop may
 start on its own. Every automatic run spends your tokens.
 
-- **Manual** (the default): nothing starts by itself.
-- **Autopilot between my decisions**: you start research, approve the plan and press Dispatch. Dev, the PR and performance
+- **Manual**: nothing starts by itself; you press **Run** or **Run a pass**. An install from before autopilot was the
+  default stays on what it had.
+- **Autopilot between my decisions** (the default): you start research, approve the plan and press Dispatch. Dev, the PR and performance
   reviews, QA, the PokeRun, the PR agent and re-planning after review feedback run in order, with no clicks. Once you
   start research, product and staff take their turns until the plan is ready. Triage stays manual, so a flag stays yours.
 - **Custom**: tick each step.

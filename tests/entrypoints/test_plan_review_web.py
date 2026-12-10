@@ -42,7 +42,7 @@ def test_the_board_has_a_plan_review_column_and_the_card_says_it_waits_for_you(t
     client, db, cfg = world(tmp_path)
     page = client.get("/agents").text
     assert "Plan review" in page and "Waiting for you: approve the plan" in page
-    assert 'href="/board/ticket/ABC-1#plan"' in page and "Review the plan" in page
+    assert 'href="/sprints/ticket/ABC-1#plan"' in page and "Review the plan" in page
     assert page.index("In refinement") < page.index("Plan review") < page.index("Ready for dev")
 
 
@@ -54,21 +54,21 @@ def test_a_plan_review_card_is_counted_as_needing_you_and_is_not_next_for_any_ag
 
 def test_the_ticket_page_shows_the_plan_what_could_not_be_checked_and_the_three_actions(tmp_path):
     client, db, cfg = world(tmp_path)
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     assert "Approve the plan" in page and "Product: search by title and key." in page and "touch search.py only" in page
     assert "The plan is incomplete." in page and "could not open the transcript attachment" in page
-    assert 'action="/board/ticket/ABC-1/plan/approve"' in page and 'action="/board/ticket/ABC-1/plan/changes"' in page
+    assert 'action="/sprints/ticket/ABC-1/plan/approve"' in page and 'action="/sprints/ticket/ABC-1/plan/changes"' in page
     assert 'data-confirm-label="Approve plan"' in page and 'name="note"' in page and "Request changes" in page
 
 
 def test_no_plan_panel_outside_plan_review(tmp_path):
     client, db, cfg = world(tmp_path, stage="in_dev")
-    assert "Approve the plan" not in client.get("/board/ticket/ABC-1").text
+    assert "Approve the plan" not in client.get("/sprints/ticket/ABC-1").text
 
 
 def test_approving_with_the_confirm_sends_it_to_dev_and_records_who(tmp_path):
     client, db, cfg = world(tmp_path)
-    r = client.post("/board/ticket/ABC-1/plan/approve", data={"note": "title only", "confirm": "yes"}, follow_redirects=False)
+    r = client.post("/sprints/ticket/ABC-1/plan/approve", data={"note": "title only", "confirm": "yes"}, follow_redirects=False)
     assert r.status_code == 303 and stage_of(db) == "ready_for_dev"
     page = client.get(r.headers["location"]).text
     assert "Plan approved. Dev starts on the next pass." in page and "approved by user" in page
@@ -79,15 +79,15 @@ def test_approving_with_the_confirm_sends_it_to_dev_and_records_who(tmp_path):
 
 def test_approving_without_the_confirm_changes_nothing(tmp_path):
     client, db, cfg = world(tmp_path)
-    r = client.post("/board/ticket/ABC-1/plan/approve", data={"note": ""}, follow_redirects=False)
+    r = client.post("/sprints/ticket/ABC-1/plan/approve", data={"note": ""}, follow_redirects=False)
     assert stage_of(db) == "plan_review" and "explicit%20confirm" in r.headers["location"]
 
 
 def test_requesting_changes_needs_text_and_returns_it_to_refinement_with_the_text_as_a_comment(tmp_path):
     client, db, cfg = world(tmp_path)
-    r = client.post("/board/ticket/ABC-1/plan/changes", data={"text": " "}, follow_redirects=False)
+    r = client.post("/sprints/ticket/ABC-1/plan/changes", data={"text": " "}, follow_redirects=False)
     assert stage_of(db) == "plan_review" and "say%20what%20should%20change" in r.headers["location"]
-    client.post("/board/ticket/ABC-1/plan/changes", data={"text": "cover the mobile layout too"}, follow_redirects=False)
+    client.post("/sprints/ticket/ABC-1/plan/changes", data={"text": "cover the mobile layout too"}, follow_redirects=False)
     assert stage_of(db) == "in_refinement"
     with Container(db, cfg).session() as s:
         comments = [c["body"] for c in s.queries.ticket_detail("ABC-1")["comments"]]
@@ -113,6 +113,9 @@ def gw(db, cfg, role="staff"):
 
 
 def call(g, name, args):
+    if name == "move_ticket":  # a planner records the plan before handing it on
+        g.handle({"jsonrpc": "2.0", "id": 0, "method": "tools/call", "params": {
+            "name": "record_plan", "arguments": {"steps": [{"category": "logic", "what": "add search"}]}}})
     return g.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})["result"]
 
 

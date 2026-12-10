@@ -69,7 +69,7 @@ MEASURE = """() => [...document.querySelectorAll('.chip')].filter(c => c.offsetP
   const text = c.querySelector('.chip-txt');
   return {title: c.title, height: c.getBoundingClientRect().height, lines: text.getClientRects().length,
           text: text.getBoundingClientRect().height, cut: text.scrollWidth > text.clientWidth}; })"""
-PAGES = {"sprint": "/board/sprints/101", "board": "/agents", "ticket": "/board/ticket/ABC-4", "backlog": "/board/backlog"}
+PAGES = {"sprint": "/board/sprints/101", "board": "/agents", "ticket": "/sprints/ticket/ABC-4", "backlog": "/board/backlog"}
 
 
 def test_no_chip_wraps_and_sprint_rows_stay_one_line(served):

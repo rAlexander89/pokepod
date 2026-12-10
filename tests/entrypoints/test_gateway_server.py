@@ -147,7 +147,7 @@ def test_pr_review_adds_the_missing_key_itself_to_a_local_branch_and_then_approv
     res = call(gw(db, role="pr_review", worktree=repo), "approve_ticket")
     assert res["isError"] is False
     from tests.builders import git
-    assert git(["log", "-1", "--format=%s"], repo) == "ABC-1: chore(deps): remove an unused package"
+    assert git(["log", "-1", "--format=%B"], repo).strip() == "chore: remove an unused package\n\nRefs: ABC-1"
 
 
 def test_pr_review_will_not_rename_another_tickets_commit_into_this_ones(db, tmp_path):
@@ -371,13 +371,13 @@ def test_the_gateway_refuses_a_rewrite_from_any_other_role(db, tmp_path):
     res = call(gw(db, role="dev", worktree=repo), "reword_commit", {"message": "a better message"})
     assert res["isError"] is False
     from tests.builders import git
-    assert git(["log", "-1", "--format=%s"], repo) == "ABC-1: a better message"
+    assert git(["log", "-1", "--format=%B"], repo).strip() == "chore: a better message\n\nRefs: ABC-1"
 
 
 # --- read-only git history ------------------------------------------------------------------------------------------------
 
 HISTORY_TOOLS = ("git_log", "git_blame", "git_show", "git_branch_commits")
-HISTORY_ROLES = {"staff", "dev", "performance", "qa", "pr_review", "perf_review", "pr_agent", "triage"}
+HISTORY_ROLES = {"staff", "dev", "performance", "qa", "pr_review", "perf_review", "pr_agent", "triage", "qa_planner", "retro"}
 
 
 def test_the_history_tools_are_granted_to_the_listed_roles_and_not_to_product():

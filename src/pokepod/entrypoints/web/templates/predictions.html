@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Your predictions{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Your predictions</h1>
+<p class="muted">Every prediction and its outcome is kept on this machine, whether or not you share it.</p></div></div>
+<div class="panel" style="max-width:760px">
+  {% if total %}
+  <p style="margin:0 0 12px"><b>{{ total }}</b> record{{ '' if total == 1 else 's' }}, {{ finished }} with an outcome.</p>
+  <a class="btn primary" href="/settings/predictions.json" download>Download JSON</a>
+  {% else %}<p class="muted" style="margin:0">No records yet. The first one appears when a ticket's plan is ready.</p>{% endif %}
+  <p class="muted" style="margin:12px 0 0">The file is your own full copy, so it names your tickets and holds the agent's written reasons. Each finished
+    record also shows, under <code>shared</code>, the only part that sharing sends. <a href="/telemetry">Sharing settings</a></p>
+</div>
+{% endblock %}

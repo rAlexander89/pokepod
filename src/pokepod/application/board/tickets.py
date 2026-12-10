@@ -11,6 +11,7 @@ from pokepod import plugin_api as api
 from pokepod.application.events import EventBus
 from pokepod.application.ports.board import BoardUnitOfWork
 from pokepod.application.tracker.handlers import queue_transition
+from pokepod.domain.board import flag_card
 from pokepod.domain.board import events
 from pokepod.domain.board.events import TicketEvent
 from pokepod.domain.board.errors import BoardError
@@ -19,11 +20,19 @@ from pokepod.domain.board.ticket import (
 )
 
 
+def is_new_question(uow, key: str, flag: str, reason: str) -> bool:
+    """A reason not already open under this flag."""
+    return bool(reason) and not any(f["flag"] == str(flag) and f["reason"] == reason
+                                        for f in flag_card.open_flags(uow.tickets.history(key)))
+
+
 class TicketCommands:
     def __init__(self, unit_of_work: Callable[[], BoardUnitOfWork], clock: Callable[[], float],
                  events: EventBus | None = None, *,
                  guards: Callable[[], Sequence[api.TransitionGuard]] = lambda: (),
-                 publish_after_commit: Callable[[api.Event], None] = lambda event: None):
+                 publish_after_commit: Callable[[api.Event], None] = lambda event: None,
+                 on_flag: Callable[[str, str, str, str], None] = lambda key, flag, actor, reason: None):
+        self._on_flag = on_flag  # told after the change is saved; reason is "" when a flag was cleared
         self._uow = unit_of_work
         self._clock = clock
         self._events = events or EventBus()
@@ -83,20 +92,35 @@ class TicketCommands:
             ticket = self._load(uow, key)
             return queue_transition(uow, key, ticket.project_key, stage, actor, self._now())
 
-    def set_flag(self, key: str, flag: str, actor: str, reason: str) -> None:
+    def set_flag(self, key: str, flag: str, actor: str, reason: str, announce: bool = True, card: dict | None = None) -> bool:
+        """False when this very question is already open."""
         check_flag(flag)
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            if ticket.flag(flag, actor, reason, self._now()):
+            reason = card["summary"] if card else reason
+            changed = ticket.flag(flag, actor, reason, self._now(), card, again=is_new_question(uow, key, flag, reason))
+            if changed:
                 self._save(uow, ticket)
+        if changed and announce:  # False where the caller raises its own alert for this
+            self._on_flag(key, str(flag), actor, flag_card.headline(card) if card else reason)
+        return changed
+
+    def open_questions(self, key: str) -> list[dict]:
+        """What the ticket is still asking, oldest first (see flag_card.open_flags)."""
+        ticket = self.get(key)
+        flags = set(ticket.flags) if ticket else set()
+        return [f for f in flag_card.open_flags(self.history(key)) if f["flag"] in flags]
 
     def clear_flag(self, key: str, flag: str, actor: str) -> None:
         if actor not in ("user", "triage"):
             raise BoardError("only the user or the triage agent can clear a flag")
         with self._uow() as uow:
             ticket = self._load(uow, key)
-            if ticket.clear_flag(flag, actor, self._now()):
+            changed = ticket.clear_flag(flag, actor, self._now())
+            if changed:
                 self._save(uow, ticket)
+        if changed and all(f["actor"] == "user" for f in self.open_questions(key)):  # nothing else is waiting
+            self._on_flag(key, str(flag), actor, "")
 
     def add_comment(self, key: str, author: str, body: str, origin: str = "agent") -> int:
         check_comment(body)

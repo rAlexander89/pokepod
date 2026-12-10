@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from pokepod.adapters.runner import shell
+from pokepod.domain.execution import run_env
 from pokepod.domain.execution import command_policy as cp
 from pokepod.entrypoints import gateway as gateway_server
 from tests.builders import board_over, git, migrated, payload, sync, ticket
@@ -147,8 +148,13 @@ def test_the_environment_is_scrubbed(db, repo, tmp_path, monkeypatch):
     assert not failed and out["exit_code"] == 0, out
     child = json.loads(out["output_tail"])
     print(sorted(child))
-    assert set(child) <= set(shell.scrubbed_env(home=home, path="x")) | {"__CF_USER_TEXT_ENCODING", "LC_CTYPE", "PWD", "SHLVL", "_"}
-    assert not [n for n in child if any(w in n for w in ("TOKEN", "SECRET", "KEY", "PASSWORD", "SSH_AUTH", "AWS", "POKEPOD"))]
+    # the host's own names, plus only those on the short list of the person's own that tools need (toolchain managers, locale,
+    # proxy and certificates, the cloud profile and region): never a name that is not on it
+    listed = set(run_env.for_command(dict(os.environ)))
+    assert set(child) <= set(shell.scrubbed_env(home=home, path="x")) | listed | {"__CF_USER_TEXT_ENCODING", "LC_CTYPE", "PWD", "SHLVL", "_"}
+    assert not [n for n in child if any(w in n for w in ("TOKEN", "SECRET", "KEY", "PASSWORD", "SSH_AUTH", "POKEPOD"))]
+    assert not [n for n in child if "AWS" in n and n not in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_SDK_LOAD_CONFIG", "AWS_PAGER")]
+    assert "GITHUB_TOKEN" not in child and "AWS_SECRET_ACCESS_KEY" not in child
     assert Path(child["HOME"]).resolve() == home.resolve() and child["HOME"] != os.path.expanduser("~")
     assert str(repo.resolve()) not in child["PATH"].split(os.pathsep) and "" not in child["PATH"].split(os.pathsep)
 

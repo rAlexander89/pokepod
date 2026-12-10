@@ -9,14 +9,17 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from pokepod.adapters.env import app_start, leftovers
+from pokepod.domain.workspace import app_boot
 
 
 def _state_file(state_dir: Path, name: str) -> Path:
@@ -59,7 +62,7 @@ def answers(url: str, timeout: float = 3.0) -> bool:
         return False
 
 
-def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float = 60.0,
+def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float | None = None,
        app_url: str = "") -> dict:
     """Use the app already running at app_url if it answers; otherwise start app_cmd."""
     if app_url and answers(app_url):
@@ -74,27 +77,42 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float =
     current = status(state_dir, name)
     if current and current["running"]:
         return current
+    leftovers.reap()  # an app a killed run left behind holds its port for no one
     port = _free_port()
-    proc = subprocess.Popen(shlex.split(app_cmd.replace("{port}", str(port))), cwd=repo,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    command = app_cmd.replace("{port}", str(port))
+    if timeout is None:  # a slow boot (`sst bind`, `docker compose`) is given the time it takes, a dev server a minute
+        timeout = app_boot.budget(command)
+    log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
+    try:
+        proc = app_start.spawn(command, cwd=repo, env=app_start.environment(port=port), log_fd=log_fd, track="detached")
+    finally:
+        os.close(log_fd)
     url = f"http://127.0.0.1:{port}"
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"the app exited during startup (code {proc.returncode})")
-        try:
-            urllib.request.urlopen(url + "/", timeout=2).close()
-            break
-        except Exception:
-            time.sleep(0.5)
-    else:
-        proc.kill()
-        raise RuntimeError(f"the app did not answer on {url} within {int(timeout)}s")
+    try:
+        app_start.wait_for(proc, url, command=command, log_path=log_path, timeout=timeout)
+    except app_start.StartFailure:
+        _end(proc)
+        raise
     state_dir.mkdir(parents=True, exist_ok=True)
     st = {"name": name, "pid": proc.pid, "port": port, "url": url, "repo": str(repo), "started_at": int(time.time())}
     _state_file(state_dir, name).write_text(json.dumps(st, indent=2) + "\n")
     st["running"] = True
     return st
+
+
+def _end(proc: subprocess.Popen) -> None:
+    """Stop the app and everything it started. It runs in its own session, so killing only its first process (`pnpm`) would
+    leave the server it launched running, holding the port."""
+    leftovers.forget(proc.pid)
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        if proc.poll() is None:
+            proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def down(name: str, *, state_dir: Path, timeout: float = 10.0) -> bool:
@@ -118,6 +136,8 @@ def down(name: str, *, state_dir: Path, timeout: float = 10.0) -> bool:
                 os.killpg(st["pid"], signal.SIGKILL)
             except OSError:
                 pass
+    if st.get("pid"):
+        leftovers.forget(st["pid"])
     _state_file(state_dir, name).unlink(missing_ok=True)
     return True
 

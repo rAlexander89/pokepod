@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Iterable
 
+from pokepod.domain.execution import run_env
 from pokepod.domain.execution.command_policy import DEFAULT_TIMEOUT, SECRET_DIRS, Step
 
 TAIL_CHARS = 8000        # what the agent gets back
@@ -46,8 +47,14 @@ def clean_path(inherited: str, worktree: Path) -> str:
     return os.pathsep.join(keep)
 
 
-def scrubbed_env(*, home: Path, path: str) -> dict[str, str]:
-    """Built from nothing, not filtered from the parent's: so a token the parent has cannot get through by an unlucky name."""
+def scrubbed_env(*, home: Path, path: str, passed: dict | None = None) -> dict[str, str]:
+    """Built from nothing, not filtered from the parent's: so a token the parent has cannot get through by an unlucky name.
+    `passed` is the short list of the person's own names that tools need to work (`run_env.for_command`); the host's own
+    values below always win over it."""
+    return {**(passed or {}), **_scrubbed(home, path)}
+
+
+def _scrubbed(home: Path, path: str) -> dict[str, str]:
     return {
         "PATH": path, "HOME": str(home), "TMPDIR": str(home / "tmp"), "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
         "TERM": "dumb", "CI": "1", "NO_COLOR": "1",
@@ -123,7 +130,7 @@ class ScopedShell:
             argv = self._argv(step, home)
         except FileNotFoundError as e:
             return {"output": f"{e}\n", "exit_code": 127, "timed_out": False, "capped": False}
-        return run_bounded(argv, cwd=self._wt, env=scrubbed_env(home=home, path=self._path), timeout=timeout,
+        return run_bounded(argv, cwd=self._wt, env=scrubbed_env(home=home, path=self._path, passed=run_env.for_command(dict(os.environ))), timeout=timeout,
                            tail=self._tail, max_bytes=self._max_bytes)
 
 

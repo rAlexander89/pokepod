@@ -160,9 +160,8 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
         return out("done", "Done: the org merged the pull request.")
     if pr_ended == "closed":
         return out("you", "Waiting for you: the pull request was closed without merging, so work stopped. Reopen it to carry on.")
-    if flags:
-        why = (flag_reason or ", ".join(flags)).strip()
-        return out("you", f"Waiting for you: {why}", why_not="the ticket is flagged. Answer the flag first.")
+    if flags:  # the Needs you panel says what happened and holds every action: no second copy, no disabled button here
+        return {**out("you", "Waiting for you: this ticket is flagged."), "answer": True}
     if stage == "plan_review":
         return out("you", "Waiting for you: approve the plan.")
     if (idle or {}).get("wait") == "approval":
@@ -209,6 +208,15 @@ def status_line(*, key: str, stage: str | None, flags: list, flag_reason: str = 
 
 
 def for_ticket(s, settings, key: str) -> dict:
+    """The status line, and for a ticket ready to dispatch, what dispatching would send."""
+    from pokepod.entrypoints.web.viewmodels.proposed_pr import confirm_words, proposal_card
+    line = _for_ticket(s, settings, key)
+    if proposal := proposal_card(s, settings, key):
+        line["proposal"], line["confirm"] = proposal, confirm_words(proposal)
+    return line
+
+
+def _for_ticket(s, settings, key: str) -> dict:
     """The status line of one ticket, from a board session: its stage, flags, what is running now, who works next."""
     from pokepod.entrypoints.web import activity
     from pokepod.entrypoints.web.viewmodels.pipeline import pokerun_review, review_text
@@ -259,7 +267,8 @@ def for_ticket(s, settings, key: str) -> dict:
 # Where an event or comment came from: this machine's pipeline, Jira, or the org's GitHub pull request.
 JIRA_ACTORS = ("sync", "outbox", "jira-agent")
 GITHUB_KINDS = ("pr", "pushed", "refreshed", "retargeted", "pr_ended", "review_ready", "pr_draft", "stack")
-BOOKKEEPING = ("review_items", "review_state", "review_handled", "review_replies")  # the PR agent's notes: not for people
+BOOKKEEPING = ("review_items", "review_state", "review_handled", "review_replies", "rerun_request", "rerun_run", "flag_card",
+               "plan_steps", "work_log", "qa_plan", "qa_results", "work_review", "dev_no_record")  # not for people
 
 
 def event_source(event: dict) -> str:

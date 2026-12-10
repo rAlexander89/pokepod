@@ -29,7 +29,8 @@ def test_every_textarea_form_has_a_hint_or_opts_out():
         for f in forms_with_textareas(path.read_text()):
             seen += 1
             assert "data-submit-hint" in f or "data-no-shortcut" in f, f"{path.name}: {f[:90]}"
-    assert seen >= 8 and any(p.name == "form.html" for p in TEMPLATES)
+    # the flag's answer, re-run and send-back boxes are now one reply box
+    assert seen >= 7 and any(p.name == "form.html" for p in TEMPLATES)
 
 
 @pytest.fixture
@@ -181,12 +182,12 @@ def test_the_hint_names_the_platform_key(page):
 def test_answering_a_flag_by_keyboard_posts_once_and_clears_it(page, combo):
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
-    page.goto(page.url.replace("/runs", "/board/ticket/ABC-1"))
+    page.goto(page.url.replace("/runs", "/sprints/ticket/ABC-1"))
     page.fill('textarea[name="answer"]', "the v2 one")
     with page.expect_navigation():
         page.press('textarea[name="answer"]', combo)
     page.wait_for_load_state()
-    assert len([u for u in posts if u.endswith("/board/ticket/ABC-1/answer")]) == 1
+    assert len([u for u in posts if u.endswith("/sprints/ticket/ABC-1/answer")]) == 1
     assert page.locator('textarea[name="answer"]').count() == 0
 
 

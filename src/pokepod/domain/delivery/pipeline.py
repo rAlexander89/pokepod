@@ -43,6 +43,7 @@ class AdvanceFacts:
     flagged: bool = False  # a person has to clear a flag before the harness moves the ticket
     head: str | None = None  # the branch's current commit, None if the branch does not exist
     approved_at_head: frozenset[str] = frozenset()
+    perf_review: bool = True
 
 
 # --- whose work a ticket is ---------------------------------------------------------------------
@@ -82,6 +83,8 @@ def advance_move(f: AdvanceFacts) -> Move | None:
     if f.flagged or f.head is None:
         return None
     if f.stage in ("pr_open", "pr_in_review") and "pr_review" in f.approved_at_head:
+        if not f.perf_review:
+            return Move("ready_for_qa", f"PR review approved at {f.head[:8]}; no performance review for this ticket")
         return Move("ready_for_perf_review", f"PR review approved at {f.head[:8]}")
     return None
 
@@ -111,6 +114,7 @@ class TicketFacts:
     owned: bool = True  # the loop may work on it: see `owned`
     replanning: bool = False  # in refinement because of review feedback on its open pull request
     research_started: bool = False  # a person started this round of planning
+    first_role: str | None = None  # runs before the stage's own role: the QA planner
 
 
 @dataclass
@@ -140,6 +144,7 @@ class TriageFacts:
     idle_after_run: bool = False  # the stage's last run finished, nothing changed since, and no flag explains why
 
 
+RUNS_FAILED = "run limit reached for this stage; needs a human"
 IDLE_SECONDS = 300  # a finished run with no follow-up for this long means the ticket is stuck
 
 
@@ -197,7 +202,7 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
             continue
         f = facts[t.key]
         role = (f.refinement_role if t.stage in REFINEMENT_STAGES
-                else PR_AGENT_ROLE if t.stage in PR_AGENT_STAGES else STAGE_ROLE.get(t.stage))
+                else PR_AGENT_ROLE if t.stage in PR_AGENT_STAGES else f.first_role or STAGE_ROLE.get(t.stage))
         if t.stage in PR_AGENT_STAGES and not f.pr_work:
             continue  # nothing for the PR agent to do: no reviewer is waiting and no draft is missing
         if t.stage not in REFINEMENT_STAGES and f.finished_and_unchanged:
@@ -214,11 +219,11 @@ def plan_pass(tickets: list[PassTicket], facts: dict[str, TicketFacts], limits: 
                 actions.append(action)
                 continue
             if automation is not None and run_limit_reached(f.failed_in_a_row):  # the loop does not retry for ever
-                action.skipped = "run limit reached for this stage; needs a human"
+                action.skipped, action.flag_needs_human = RUNS_FAILED, True
                 actions.append(action)
                 continue
         elif run_limit_reached(f.failed_in_a_row):
-            action.skipped = "run limit reached for this stage; needs a human"
+            action.skipped, action.flag_needs_human = RUNS_FAILED, True
             actions.append(action)
             continue
         if t.stage == "ready_for_dev":

@@ -37,6 +37,8 @@ class Agents:
                     s.tickets.move_stage(key, "ready_for_qa", role, "fast enough")
                 if role == "qa":
                     s.tickets.move_stage(key, "qa_approved", role, "works")
+            elif role == "qa_planner":
+                s.tickets.record_note(key, role, "qa_plan", '{"checks": [{"category": "ui", "what": "it shows", "how": "open /"}]}')
             elif role in ("product", "staff"):
                 s.tickets.add_comment(key, role, f"{role} plan")
                 if role == "staff":
@@ -118,8 +120,8 @@ def test_autopilot_runs_an_approved_plan_to_ready_to_dispatch_with_no_click_and_
     w.approved_plan()
     w.cycle(12)
     assert w.stage() == "ready_to_dispatch"
-    assert w.roles()[:4] == ["dev", "pr_review", "perf_review", "qa"] and "PokeRun for ABC-1" in w.tasks.started
-    assert set(w.roles()[4:]) <= {"pr_agent"}  # it drafts the pull request, and nothing else
+    assert w.roles()[:5] == ["dev", "pr_review", "perf_review", "qa_planner", "qa"] and "PokeRun for ABC-1" in w.tasks.started
+    assert set(w.roles()[5:]) <= {"pr_agent"}  # it drafts the pull request, and nothing else
     assert w.forge.calls == [] and w.notes("pr") == [] and w.notes("pushed") == []
     marked = w.notes("auto_start")
     assert "pp-dev" in marked
@@ -135,7 +137,7 @@ def test_autopilot_waits_for_you_to_start_research_then_takes_it_to_your_approva
     w.do(lambda s: s.run_ticket(w.container.settings()).execute(s.run_ticket(w.container.settings()).prepare("ABC-1")))
     assert w.notes("auto_start") == []  # you started this one
     w.cycle(4)
-    assert w.roles() == ["product", "staff"] and w.stage() == "plan_review"
+    assert w.roles() == ["product", "staff", "estimator"] and w.stage() == "plan_review"
 
 
 def test_manual_is_the_default_and_the_loop_does_nothing(tmp_path):
@@ -156,7 +158,7 @@ def test_the_old_auto_run_switch_still_starts_everything_including_research(tmp_
     w = World(tmp_path, auto_run=True)
     w.at("in_refinement")
     w.cycle(2)
-    assert w.roles() == ["product", "staff"] and w.container.settings().automation.legacy
+    assert w.roles() == ["product", "staff", "estimator"] and w.container.settings().automation.legacy
 
 
 @pytest.mark.parametrize("config", [{"automation": AUTOPILOT}, {"auto_run": True}], ids=["autopilot", "old auto_run"])
@@ -249,4 +251,4 @@ def test_a_planner_that_crashed_goes_again_before_the_other_takes_its_turn(tmp_p
     w.cycle()
     w.agents.fail = False
     w.cycle(2)
-    assert w.roles() == ["product", "product", "staff"]
+    assert w.roles() == ["product", "product", "staff", "estimator"]

@@ -1,0 +1,16 @@
+{# work: see work_numbers in viewmodels/usage.py. overall_names: worklog.OVERALL. Dev's records against the plan, counted. #}
+{% from "_macros.html" import chip %}
+{% set tone = {'followed': 'good', 'better_way': 'neutral', 'found_bug': 'warn', 'disagreed': 'bad'} %}
+{% if work %}{% set reported = work.overall.values()|sum %}
+<h3 id="dev-reports" style="margin:16px 0 4px">Dev against the plan</h3>
+{% if not reported %}<p class="muted">Dev has not recorded a note yet. Each one says whether it followed the plan, found a better way, found a bug, or disagreed.</p>{% else %}
+<p style="margin:0">{% for id, name in overall_names.items() if work.overall[id] %}{{ chip(name ~ ': ' ~ work.overall[id], state=tone[id]) }} {% endfor %}</p>
+<dl class="figs" style="margin-top:8px">
+  <div><dt>Notes recorded</dt><dd>{{ reported }} <small>of {{ work.logged_tickets }} ticket{{ '' if work.logged_tickets == 1 else 's' }} with a work record</small></dd></div>
+  <div><dt>Steps not needed</dt><dd>{{ work.steps.not_needed }}{% if work.steps.planned %} <small>{{ "{:.0%}".format(work.steps.not_needed / work.steps.planned) }} of the plan</small>{% endif %}</dd></div>
+  <div><dt>Steps disagreed with</dt><dd>{{ work.steps.disagreed + work.steps.disagreed_done }} <small>{{ work.steps.disagreed }} not done</small></dd></div>
+  <div><dt>Work not in the plan</dt><dd>{{ work.steps.added }}</dd></div>
+  <div><dt>Review agrees with Dev</dt><dd>{% if work.agreement.compared %}{{ work.agreement.agreed }} <small>of {{ work.agreement.compared }} steps both judged</small>{% else %}<span class="muted">not enough yet</span>{% endif %}</dd></div>
+</dl>
+{% if work.agreement.dev_missed %}<p class="muted" style="margin:6px 0 0">{{ work.agreement.dev_missed }} step{{ '' if work.agreement.dev_missed == 1 else 's' }} the work review called not needed or wrong, that Dev said it did as planned.</p>{% endif %}
+{% endif %}{% endif %}

@@ -9,18 +9,23 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from pokepod.domain.board import flag_card
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.execution import AgentRunner, PromptLibrary
 from pokepod.application.delivery import workflow
 from pokepod.application.ports.persistence import AgentRunRepository, UsageLog
+from pokepod.domain.delivery import rerun
+from pokepod.domain.execution import command_policy
+from pokepod.domain.delivery import intake, worklog
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import stack_parent
 from pokepod.domain.execution import agent_run
 from pokepod.domain.execution.agent_run import AgentResult, AgentRunRequest
 from pokepod.domain.execution.run_history import AgentRunRecord
 from pokepod.domain.execution.usage import UsageRecord
+from pokepod.domain.workspace import app_registry
 
 
 _WORKTREES = threading.Lock()
@@ -29,7 +34,8 @@ _WORKTREES = threading.Lock()
 class AgentRunService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, runs: AgentRunRepository,
                  workspace: Workspace, runner: AgentRunner, prompts: PromptLibrary, runs_dir: Path,
-                 clock: Callable[[], float], usage: UsageLog | None = None):
+                 clock: Callable[[], float], usage: UsageLog | None = None, predictions=None):
+        self._predictions = predictions
         self._commands = commands
         self._queries = queries
         self._runs = runs
@@ -46,7 +52,9 @@ class AgentRunService:
     def run(self, role: str, key: str, *, access: bool, model: str, test_cmd: str = "", app_cmd: str = "",
             app_url: str = "", bot_domain: str = "", bot_credentials: str = "",
             runner_secret: str = "", timeout: float = 3600.0, commands: tuple = (), command_timeout: float = 600,
-            app_port: int = 0, auto: bool = False, browser: dict | None = None) -> AgentResult:
+            app_port: int = 0, auto: bool = False, browser: dict | None = None, apps: tuple = (),
+            app_answers: tuple = (), app_notes: tuple = (), account_env: dict | None = None,
+            apps_unset: tuple = (), app_candidates: tuple = (), app_run: dict | None = None) -> AgentResult:
         bot_email = f"{role}@{bot_domain}" if bot_domain else ""
         cred_path = bot_credentials if bot_domain else ""
         detail = self._queries.ticket_detail(key)
@@ -64,9 +72,21 @@ class AgentRunService:
             if parent:
                 self._commands.record_note(key, "harness", "stack", parent)
         except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
-            self._commands.set_flag(key, "blocked", "harness", str(e))
+            self._commands.set_flag(key, "blocked", "harness", str(e), card=flag_card.of(
+                "stuck", f"The run could not start: {e}", "Fix what the detail names, then clear this flag to try again.",
+                who_fixes="repo"))
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
+        task += intake.brief(str(role), intake.route(self._commands.history(key)))
+        task += worklog.brief(str(role), self._commands.history(key),
+                              [(str(r.role), r.failed) for r in self._runs.runs_for(key)])
+        if self._predictions is not None:  # which model this agent runs on, and what the prediction agent is to do
+            try:
+                chosen, extra = self._predictions.starting(role, key), self._predictions.brief(role, key)
+            except Exception:
+                pass  # the run goes ahead on the model it was given
+            else:
+                model, task = chosen, task + extra
         if str(role) == "triage":
             roles = ["product", "staff", "dev", "pr_review", "perf_review", "qa", "performance"]
             grants = {}
@@ -90,10 +110,21 @@ class AgentRunService:
         tools = tuple(self._prompts.tool_grants(role) or ())
         if commands and tools and "run_command" not in tools:
             tools += ("run_command",)  # a person allowed commands for this role in settings: that is the grant
-        if app_cmd and str(role) in ("dev", "qa") and (not tools or "browser_check" in tools):
+        notes = {k: list(v) for k, v in app_notes}
+        if str(role) in ("dev", "qa", "qa_planner"):  # which apps there are, and what people saved about running them
+            task += app_registry.brief(list(apps), notes) or app_registry.unset_brief(list(apps_unset))
+        if (app_cmd or any(a["command"] or a["url"] for a in apps)) and str(role) in ("dev", "qa") and (
+                not tools or "browser_check" in tools):
             task += ("\n\nbrowser_check shows what this branch changes in the browser, before and after, with new errors. "
                      + ("Run it before approving a change that touches the front end: approve_ticket is refused without it."
                         if str(role) == "qa" else "Run it on a front-end change before you hand off."))
+        asked = rerun.pending(self._commands.history(key), str(role))
+        if asked:  # the person's instruction, and the commands they approved, for this one run
+            task = rerun.brief(asked) + task
+            commands = tuple(commands) + tuple(command_policy.Rule(c, True) for c in asked["commands"])
+            if asked["commands"] and tools and "run_command" not in tools:
+                tools += ("run_command",)
+            self._commands.record_note(key, "harness", rerun.TAKEN, f"{role}-{now}")
         skills = tuple(self._prompts.skills(role))
         if auto:  # the history says which runs the loop started; the run's folder name ties it to the run
             self._commands.record_note(key, "harness", "auto_start", f"{role}-{now}")
@@ -110,7 +141,12 @@ class AgentRunService:
                 regression_url="", on_dev=False, runner_secret=runner_secret, tools=tools,
                 commands=tuple(commands), command_timeout=command_timeout,
                 command_home=str(self._runs_dir / "home" / key), app_port=app_port,
-                run_dir=str(run_dir), browser=browser_scope)))
+                run_dir=str(run_dir), browser=browser_scope,
+                apps=json.dumps({"apps": list(apps), "answers": dict(app_answers), "notes": notes,
+                                 "unset": list(apps_unset), "candidates": list(app_candidates),
+                                 "run": dict(app_run or {})})
+                if apps or apps_unset or app_candidates else "",
+                extra_env=account_env)))
         self._runs.record(AgentRunRecord(key, stage, role, int(self._clock()), result.exit_code, result.timed_out,
                                          str(result.output_path)))
         u = result.usage
@@ -118,4 +154,22 @@ class AgentRunService:
             # run_id is the run's log path, the same value agent_run holds: that is how the two are joined
             self._usage.record(UsageRecord(role, u.model or model, u.new_input, u.output, u.cache_read, u.cache_write,
                                            run_id=str(result.output_path), ticket=key))
+        if str(role) == "dev" and result.exit_code == 0 and not result.timed_out:  # a failed run is already handled as one
+            self._note_unrecorded_work(key)
         return AgentResult(key, stage, role, result)
+
+    def _note_unrecorded_work(self, key: str) -> None:
+        """A Dev run that ends well, with the ticket still in dev and its work not recorded, is noted; the next run is told. The
+        second such run flags the ticket, so a Dev that never records does not pass silently or loop for ever."""
+        detail = self._queries.ticket_detail(key)
+        if detail is None or detail["ticket"]["stage"] != "in_dev":
+            return
+        round_ = worklog.since_stage(self._commands.history(key), "in_dev")
+        if any(e.kind == worklog.WORK for e in round_):
+            return
+        self._commands.record_note(key, "harness", worklog.NO_RECORD, f"dev-{int(self._clock())}")
+        if sum(e.kind == worklog.NO_RECORD for e in round_) + 1 >= 2:
+            self._commands.set_flag(key, "needs-human", "harness", "Dev ended twice without recording its work", card=flag_card.make(
+                "stuck", "Dev ended two runs without recording its work against the plan.",
+                "Send it back to Dev, or move the ticket on yourself.", (), "Dev must call record_work before it moves the "
+                "ticket to review. Its notes say it did not.", "agent"))

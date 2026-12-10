@@ -14,9 +14,10 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import Workspace
 from pokepod.application.ports.persistence import AgentRunRepository, PauseState
 from pokepod.domain.board.errors import BoardError
-from pokepod.domain.delivery import pipeline as rules
+from pokepod.domain.delivery import pipeline as rules, intake, worklog
 from pokepod.domain.shared.automation import Automation
 from pokepod.domain.shared.concurrency import Limits
+from pokepod.domain.board.events import perf_review_needed
 from pokepod.domain.delivery import plan_gate, review
 from pokepod.domain.execution import run_history
 from pokepod.domain.delivery.roles import (
@@ -28,9 +29,12 @@ HARNESS = "harness"
 
 class PipelineService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, pause: PauseState,
-                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True,
+                 runs: AgentRunRepository, workspace: Workspace, plan_for_ready_tickets: bool = True, intake: bool = False, qa_planner: bool = False,
+                 work_review: bool = False,
                  plan_approval: bool = True, automation: Automation | None = None):
         self._automation = automation  # only to explain why a ticket waits; a pass is planned with what it is given
+        self._intake = intake
+        self._qa_planner, self._work_review = qa_planner, work_review
         self._plan_first = plan_for_ready_tickets  # a ticket Jira marks Ready for Dev is planned here before dev
         self._plan_approval = plan_approval
         self._commands = commands
@@ -109,7 +113,8 @@ class PipelineService:
         head = self._workspace.branch_head(key)
         if head is None:
             return rules.AdvanceFacts(stage)
-        return rules.AdvanceFacts(stage, head=head, approved_at_head=frozenset(self._commands.approvals_at(key, head)))
+        return rules.AdvanceFacts(stage, head=head, approved_at_head=frozenset(self._commands.approvals_at(key, head)),
+                                  perf_review=perf_review_needed(self._commands.history(key)))
 
     # --- one pass ---------------------------------------------------------------------------
 
@@ -181,6 +186,14 @@ class PipelineService:
     def _work_runs(self, key: str):
         return run_history.without_triage(self._runs.runs_for(key))
 
+    def _tries(self, key: str):
+        """The runs that count toward the retry limits: those since the person last cleared a flag or moved the ticket.
+        Their answer gives the agents fresh tries."""
+        since = max((e.at for e in self._commands.history(key)
+                     if str(e.actor) == "user" and e.kind in ("unflag", "stage")), default=None)
+        runs = self._work_runs(key)
+        return runs if since is None else [r for r in runs if r.started_at > since]
+
     def plan_triage(self, now: int | None = None, automation: Automation | None = None) -> list[rules.PlannedAction]:
         """The tickets triage should look at: flagged by an agent, or idle after a run that ended without a verdict.
         Empty while paused."""
@@ -243,20 +256,83 @@ class PipelineService:
             refinement_role=self.refinement_role(key) if in_refinement else None,
             finished_and_unchanged=False if in_refinement or stage in PR_AGENT_STAGES
             else self._finished_and_unchanged(key, stage),
-            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            product_rounds=run_history.product_rounds(self._tries(key)) if in_refinement else 0,
+            failed_in_a_row=run_history.failed_in_a_row(self._tries(key), stage),
             owned=self.owned(key, stage), replanning=self._replanning(key, stage),
             research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), stage_of))
             if stage == "ready_for_dev" else (),
             awaiting_planning=stage == "ready_for_dev" and self._planning_route(key) is not None,
+            first_role="qa_planner" if self.awaiting_qa_plan(key, stage) else None,
         )
+
+    # --- intake: step 0 -----------------------------------------------------------------------
+
+    def awaiting_intake(self, key: str, stage: str | None = None) -> bool:
+        """A ticket nobody has worked on yet, which intake has not decided about: no planner starts before it has. After
+        three runs without a decision it steps aside."""
+        if not self._intake:
+            return False
+        if stage is None:
+            row = self._queries.pipeline_row(key)
+            stage = row["stage"] if row else None
+        if stage not in intake.STAGES or self._ended(key):
+            return False
+        history = self._commands.history(key)
+        if any(e.kind in (intake.NOTE, "plan_approved", "pr") for e in history):
+            return False
+        runs = self._runs.runs_for(key)
+        if any(str(r.role) != "intake" for r in runs) or len(runs) >= 3:
+            return False
+        detail = self._queries.ticket_detail(key) or {"comments": []}
+        return not any(c.get("author") in ("product", "staff") for c in detail["comments"])
+
+    def next_intake(self) -> str | None:
+        """The ticket intake should look at now: new, in the active sprint and not flagged. One at a time."""
+        if not self._intake or self._pause.is_paused():
+            return None
+        return next((r["key"] for r in self._queries.pipeline_rows()
+                     if r["sprint_state"] == "active" and not r["flags"] and self.awaiting_intake(r["key"], r["stage"])), None)
+
+    # --- the QA planner, before QA; the work review, after the merge ---------------------------
+
+    def awaiting_qa_plan(self, key: str, stage: str) -> bool:
+        """The ticket has just arrived for QA and nobody has said what to check. After two runs without a plan it steps
+        aside, and QA decides for itself."""
+        if not self._qa_planner or stage != "ready_for_qa":
+            return False
+        round_ = worklog.since_stage(self._commands.history(key), "ready_for_qa")
+        if any(e.kind == worklog.QA_PLAN for e in round_):
+            return False
+        arrived = next((e.at for e in round_ if e.kind == "stage"), 0)
+        return sum(str(r.role) == "qa_planner" and r.started_at >= arrived for r in self._runs.runs_for(key)) < 2
+
+    def next_review(self) -> str | None:
+        """A merged ticket with something to judge and no judgement yet. One at a time, and never more than two tries."""
+        if not self._work_review or self._pause.is_paused():
+            return None
+        for row in self._queries.pipeline_rows():
+            key = row["key"]
+            if self._commands.last_note(key, review.ENDED) != "merged":
+                continue
+            found = worklog.latest(self._commands.history(key))
+            if (found.get(worklog.REVIEW) or not (found.get(worklog.PLAN) or found.get(worklog.WORK))
+                    or sum(str(r.role) == "retro" for r in self._runs.runs_for(key)) >= 2):
+                continue
+            return key
+        return None
+
+    def planners(self, key: str) -> dict | None:
+        """What intake decided for this ticket, or None."""
+        return intake.route(self._commands.history(key))
 
     def refinement_role(self, key: str) -> str:
         """Whose turn it is in refinement: product goes first, then staff, and so on. A run that failed said nothing, so it
         is still that role's turn (the limit on failures in a row stops a run that keeps failing)."""
+        if self.awaiting_intake(key):
+            return "intake"
         done = [r for r in self._work_runs(key) if not r.failed]
-        return next_refinement_role(run_history.last_role_at(done, "in_refinement"))
+        return intake.turn(self.planners(key), str(next_refinement_role(run_history.last_role_at(done, "in_refinement"))))
 
     def _finished_and_unchanged(self, key: str, stage: str) -> bool:
         """True when the last run in this stage succeeded and nothing has happened to the ticket since.
@@ -276,10 +352,14 @@ class PipelineService:
         if row is None or row["stage"] is None:
             return None
         stage = row["stage"]
+        if self.awaiting_intake(key, stage):
+            return "intake"
         if stage in REFINEMENT_STAGES:
             return self.refinement_role(key)
         if stage in PR_AGENT_STAGES:
             return str(PR_AGENT_ROLE) if self._pr_work(key, stage) else None
+        if self.awaiting_qa_plan(key, stage):
+            return "qa_planner"
         role = STAGE_ROLE.get(stage)
         return str(role) if role else None
 
@@ -293,12 +373,13 @@ class PipelineService:
         stage = row["stage"]
         in_refinement = stage in REFINEMENT_STAGES
         role = (self.refinement_role(key) if in_refinement
-                else PR_AGENT_ROLE if stage in PR_AGENT_STAGES else STAGE_ROLE.get(stage))
+                else PR_AGENT_ROLE if stage in PR_AGENT_STAGES
+                else "qa_planner" if self.awaiting_qa_plan(key, stage) else STAGE_ROLE.get(stage))
         return rules.idle_reason(rules.IdleFacts(
             stage=stage, flags=tuple(row["flags"]), sprint_state=row["sprint_state"],
             paused=self._pause.is_paused(), role=role,
-            product_rounds=run_history.product_rounds(self._work_runs(key)) if in_refinement else 0,
-            failed_in_a_row=run_history.failed_in_a_row(self._work_runs(key), stage),
+            product_rounds=run_history.product_rounds(self._tries(key)) if in_refinement else 0,
+            failed_in_a_row=run_history.failed_in_a_row(self._tries(key), stage),
             automation=self._automation, owned=self.owned(key, stage), replanning=self._replanning(key, stage),
             research_started=in_refinement and self.research_started(key),
             unmet_blockers=tuple(unmet_blockers(self._commands.blockers(key), self._queries.stage_by_key()))

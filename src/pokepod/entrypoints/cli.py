@@ -10,6 +10,7 @@ import dataclasses
 import json
 import os
 import shlex
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -18,15 +19,18 @@ from pokepod.application.board.status import board_status
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.bootstrap import (
     CONFIG_FORMAT_VERSION, PLUGIN_API_VERSION, Container, NewerDatabase, NotCurrent, core_version, installed_names,
-    load_for_config, plugin_namespaces,
+    install_home, load_for_config, plugin_namespaces, reinstall_disk, started_apps,
     upgrade, upgrade_config, workspace_config, write_lock,
 )
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.delivery.roles import REFINEMENT_STAGES  # noqa: F401
 from pokepod.domain.delivery.routing import route
 from pokepod.domain.execution.agent_run import AgentRunRequest
+from pokepod.domain.execution import evals
+from pokepod.domain.execution.evals import EvalError
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS, Message, ModelRequest, ProviderNotAllowed
-from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, ConfigError
+from pokepod.domain.workspace import setup_steps
+from pokepod.domain.workspace.config import BOARD_PROVIDERS, BotsConfig, Config, ConfigError
 from pokepod.application.delivery.publish import PublishBlocked
 
 
@@ -36,7 +40,8 @@ def _cfg_path(args) -> Path:
 
 
 def _db_path(args) -> Path:
-    return Path(getattr(args, "db", None) or os.environ.get("POKEPOD_DB", "pokepod.sqlite"))
+    given = getattr(args, "db", None)
+    return Path(given) if given else install_home.db_path()
 
 
 def _container(args) -> Container:
@@ -49,6 +54,8 @@ def cmd_link_repo(args) -> int:
     if c.add_repo(args.name, args.repo_path):
         container.save_config(c)
         print(f"linked repo {args.name} at {args.repo_path}")
+        _offer_apps(container, sys.stdin.isatty())
+        _scout_on_attach(container, sys.stdin.isatty())  # the same step the Links page and `pokepod init` take
     else:
         print(f"repo {args.name} already linked")
     return 0
@@ -105,7 +112,7 @@ def cmd_check(args) -> int:
         failures += not res.ok
         print(f"{'ok  ' if res.ok else 'FAIL'} repo  {r.name}: {res.detail}")
     for b in c.boards:
-        res = jira.check_board(b)
+        res = container.check_board(b, jira)
         failures += not res.ok
         print(f"{'ok  ' if res.ok else 'FAIL'} board {b.provider} {b.ref}: {res.detail}")
     if not c.repos and not c.boards:
@@ -148,6 +155,157 @@ def cmd_usage(args) -> int:
         recorded, missing = container.backfill_usage()
         print(f"backfilled {recorded} run(s) from their logs; {missing} have no token count")
     print(format_audit(ledger.audit(), ledger.largest_calls()))
+    return 0
+
+
+def _eval_cmd(fn):
+    """An eval command gets the container, an open session and the settings for the linked repo."""
+    def wrapper(args) -> int:
+        container = _container(args)
+        s = _settings_for(args, container)
+        with container.session() as sess:
+            return fn(args, container, sess, s)
+    return wrapper
+
+
+@_eval_cmd
+def cmd_eval_add(args, container, sess, s) -> int:
+    try:
+        if args.from_issue_file:
+            raw = _load_json(args.from_issue_file)
+            files = raw.get("tests") or []
+            test_cmd = args.test_cmd or f"{shlex.quote(args.python)} -W ignore -m pytest -q -p no:cacheprovider " + " ".join(
+                shlex.quote(f) for f in files)
+            fields = dict(title=raw["title"], brief=raw.get("body") or raw["title"], start=raw["start"],
+                          check="tests" if files else "judge", test_cmd=test_cmd if files else "", nature=args.nature,
+                          hidden={"commit": raw["fix"], "files": files} if files else None)
+            source = f"issue {raw['issue']}"
+        else:
+            if not (args.title and args.start):
+                print("error: give --title and --start, or --from-issue-file", file=sys.stderr)
+                return 2
+            brief = Path(args.brief_file).read_text() if args.brief_file else (args.brief or "")
+            fields = dict(title=args.title, brief=brief, start=args.start, check="tests" if args.test_cmd else "judge",
+                          test_cmd=args.test_cmd or "", nature=args.nature)
+            source = "typed"
+        case_id = sess.eval_lab(s).add_case(source, **fields)
+    except (EvalError, KeyError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"case {case_id} added")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_list(args, container, sess, s) -> int:
+    cases = sess.eval_store.cases()
+    results = sess.eval_store.results()
+    for c in cases:
+        n = sum(1 for r in results if r["case_id"] == c["id"])
+        print(f"{c['id']:>3}  {c['check']:<5}  {n:>3} run(s)  {c['nature']:<12} {c['title'][:60]}")
+    print(f"\n{len(cases)} case(s), {len(results)} run(s)")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_run(args, container, sess, s) -> int:
+    lab = sess.eval_lab(s, access=container.config().model.claude_code_access)
+    ids = args.case or [c["id"] for c in sess.eval_store.cases()]
+    if not ids:
+        print("error: no cases; add some with `pokepod eval add`", file=sys.stderr)
+        return 2
+    dev_prompt = Path(args.dev_prompt_file).read_text() if args.dev_prompt_file else None
+    plan = lab.plan(ids, args.repeat, args.variant)
+    cost = ("no earlier run of this variant to estimate from" if plan["per_run"] is None
+            else f"about {plan['per_run']:,} tokens per run, {plan['total']:,} in all, from earlier runs")
+    print(f"{plan['runs']} run(s) of dev as {args.variant!r}: {cost}.")
+    print("Each run uses your model tokens. Nothing on your board or branches is touched.")
+    if not args.yes:
+        try:
+            go = _ask("Go ahead? [y/N]", "n").lower() in ("y", "yes")
+        except EOFError:
+            go = False  # nobody to ask: spend nothing
+        if not go:
+            print("not run")
+            return 0
+    for _ in range(args.repeat):
+        for case_id in ids:
+            try:
+                out = lab.run(case_id, variant=args.variant, model=args.model or s.model,
+                              dev_prompt=dev_prompt, timeout=float(args.timeout))
+            except (EvalError, RuntimeError, ProviderNotAllowed) as e:
+                print(f"case {case_id}: {e}", file=sys.stderr)
+                continue
+            verdict = {True: "passed", False: "failed", None: "not checked"}[out["passed"]]
+            print(f"case {case_id}: {verdict}, {evals.spent(out['tokens']):,} tokens, {out['seconds']:.0f}s")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_results(args, container, sess, s) -> int:
+    results = sess.eval_store.results()
+    if not results:
+        print("no runs yet")
+        return 0
+    for row in evals.compare(results):
+        rate = "-" if row["pass_rate"] is None else f"{row['pass_rate']:.0%}"
+        note = "" if row["enough"] else "  (too few checked runs to say much)"
+        words = ", ".join(f"{n} {k.replace('_', ' ')}" for k, n in row["reports"].items() if n)
+        print(f"{row['variant']:<20} pass {rate:>4} of {row['checked']} checked  {row['mean_tokens']:>9,} tokens/run"
+              f"  {row['runs']} run(s){note}" + (f"  Dev said: {words}" if words else ""))
+    if args.against:
+        a, b = args.against
+        print(f"\nCases both ran: {', '.join(map(str, evals.same_cases(results, a, b))) or 'none'}")
+    return 0
+
+
+@_eval_cmd
+def cmd_outcomes(args, container, sess, s) -> int:
+    """Look at what git shows of the lines Dev wrote in merged tickets (read-only, local), then print the numbers."""
+    tracker = sess.outcomes(s)
+    if args.outcomes_cmd == "check":
+        print(f"{tracker.check()} check(s) made")
+    summary = sess.outcomes_summary()
+    if summary is None:
+        print("no merged change with a Dev record is followed yet")
+        return 0
+    print(f"{summary['followed']} change(s) followed, {summary['checked']} checked, {summary['untraced']} not in this repo; "
+          f"{summary['unattributable']} of {summary['written']} lines could not be traced")
+    for title, rows, key in (("by Dev's note", summary["by_outcome"], "overall"), ("by model", summary["by_model"], "model")):
+        for r in rows:
+            rate = lambda v: "-" if v is None else f"{v:.0%}"
+            print(f"  {title:14} {r[key]:<14} after {r['days']:>2} days: {r['tickets']} change(s), {r['traced']} lines, "
+                  f"still there {rate(r['survival'])}, rewritten {rate(r['churn'])}, {r['fixes']} fix commit(s)")
+    return 0
+
+
+@_eval_cmd
+def cmd_eval_share(args, container, sess, s) -> int:
+    posts = sess.eval_preview()
+    if not posts:
+        print("nothing to share: no runs, or all of them were shared already")
+        return 0
+    runs = sum(len(p["runs"]) for p in posts)
+    print("This is exactly what would be sent, and all of it. No name, no sign-in, no task or prompt text:\n")
+    print(json.dumps(posts[0] if len(posts) == 1 else posts, indent=2))
+    if not s.telemetry_endpoint:
+        print("\nNo server address is set, so there is nowhere to send it.", file=sys.stderr)
+        return 2
+    print(f"\n{runs} run(s) to {s.telemetry_endpoint.rstrip('/')}/evals. They will be listed publicly on pokepod.ai/data.")
+    if not args.yes:
+        try:
+            go = _ask("Share them? [y/N]", "n").lower() in ("y", "yes")
+        except EOFError:
+            go = False
+        if not go:
+            print("not shared")
+            return 0
+    try:
+        sent = sess.share_evals(s)
+    except EvalError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"shared {sent} run(s)")
     return 0
 
 
@@ -224,9 +382,7 @@ LOCAL_ONLY = "local"  # plain git with no hosted remote: the one choice that nee
 def source_control_options(container) -> list[str]:
     """Every source control the user can choose: the installed ones, then the core's built-in ones still in use,
     then local git. Nothing is preselected."""
-    installed = sorted(container.plugins.registry.providers.get("SourceControl", {}))
-    built_in = [name for name in ("gitlab",) if name not in installed]  # the core's own forges, until their plugins exist
-    return installed + built_in + [LOCAL_ONLY]
+    return container.source_control_options()
 
 
 def _source_control(c, interactive: bool, options: list[str], forge: str | None, host: str | None
@@ -259,30 +415,66 @@ def _source_control(c, interactive: bool, options: list[str], forge: str | None,
     return forge, host, remote
 
 
-def cmd_init(args) -> int:
-    container = _container(args)
-    path = _cfg_path(args)
-    interactive = sys.stdin.isatty()
+class _Init:
+    """What the steps of `pokepod init` share: the container, the arguments, and whether a person is at the terminal."""
 
-    # 1. The Atlassian MCP lives in the Claude session, so the user connects it there.
-    print("Step 1: connect the Atlassian MCP.")
+    def __init__(self, args):
+        self.args = args
+        self.container = _container(args)
+        self.path = _cfg_path(args)
+        self.interactive = sys.stdin.isatty()
+        self.service = self.container.setup_service()
+
+    def open(self, step_id: str) -> bool:
+        """False, with a line saying so, when the step is already done: running init again changes nothing it need not."""
+        state = next(x for x in self.service.statuses() if x.step.id == step_id)
+        if state.state == setup_steps.DONE:
+            print("  Already done.")
+            return False
+        if state.reason:
+            print(f"  Needs attention: {state.reason}")
+        return True
+
+
+def _init_machine(ctx: _Init) -> int | None:
+    if not ctx.open("machine"):
+        return None
+    if not ctx.interactive:
+        print("  Run `pokepod doctor` to check this machine.")
+        return None
+    result = ctx.service.check("machine")
+    for status, name, detail in (result.lines if result else ()):
+        print(f"  {status:<5} {name}: {detail}")
+    return None
+
+
+def _init_jira(ctx: _Init) -> int | None:
+    # The Atlassian MCP lives in the Claude session, so the user connects it there.
+    if ctx.container.config().boards and not ctx.args.mcp_connected and ctx.open("jira"):
+        return None
     print("  In Claude Code, connect the Atlassian (Jira) MCP and sign in with your Atlassian account.")
     print("  Then ask Claude to confirm the connection.")
-    if not args.mcp_connected:
-        if not interactive:
+    if not ctx.args.mcp_connected:
+        if not ctx.interactive:
             print("Re-run with --mcp-connected once the MCP is connected.", file=sys.stderr)
             return 2
         if _ask("Is the Atlassian MCP connected? (y/n)", "n").lower() not in ("y", "yes"):
             print("Connect the MCP, then run `pokepod init` again.")
             return 0
+    return None
 
-    # 2. Find the repos the user works on.
+
+def _init_repos(ctx: _Init) -> int | None:
+    args, container, interactive = ctx.args, ctx.container, ctx.interactive
+    if args.pick is None and not args.root and container.config().repos and not ctx.service.statuses()[2].reason:
+        print("  Already done.")
+        return None
     roots = args.root
     if not roots:
         if not interactive:
             print("Pass --root FOLDER to say where your code lives.", file=sys.stderr)
             return 2
-        roots = [_ask("Step 2: folder where you keep your code", "~/code")]
+        roots = [_ask("Folder where you keep your code", "~/code")]
     candidates = container.repo_finder.suggest([Path(r) for r in roots])
     if not candidates:
         print("No git repositories found under " + ", ".join(roots) + ".")
@@ -293,13 +485,12 @@ def cmd_init(args) -> int:
         remote = c.remote or "(no origin)"
         print(f"  {i:>2}. {c.name:<20} {remote:<32} your commits: {c.my_commits}  {c.path}")
 
-    # 3. The user picks the repos to link.
     picks = args.pick
     if picks is None:
         if not interactive:
             print("Re-run with --pick 1,2,... to choose repos to link.")
             return 0
-        picks = _ask("Step 3: which repos do you work on? (numbers, comma-separated)", "")
+        picks = _ask("Which repos do you work on? (numbers, comma-separated)", "")
     chosen: list[int] = []
     for token in picks.replace(" ", "").split(","):
         if not token:
@@ -312,7 +503,7 @@ def cmd_init(args) -> int:
         print("Nothing picked. Run `pokepod init` again when you're ready.")
         return 0
 
-    # 4. Link them, with where each one's code is hosted.
+    # Link them, with where each one's code is hosted.
     cfg = container.config()
     for n in chosen:
         c = candidates[n - 1]
@@ -329,18 +520,65 @@ def cmd_init(args) -> int:
     try:
         container.save_config(cfg)
     except OSError as e:
-        print(f"error: could not save {path}: {e}", file=sys.stderr)
+        print(f"error: could not save {ctx.path}: {e}", file=sys.stderr)
         return 2
+    return None
 
-    if getattr(args, "enable_claude_code", False):  # an explicit yes given on the command line
+
+def _init_commands(ctx: _Init) -> int | None:
+    if not ctx.open("commands"):
+        return None
+    have = ctx.container.project_commands()
+    print(f"  Test command found in your repo: {have['found'] or 'none'}.")
+    if not ctx.interactive:
+        print("  Set it with `pokepod config set agents.test_cmd ...`, or on the Commands step in the web app.")
+        return None
+    typed = _ask("Test command (enter keeps what was found)", have["found"] or "")
+    if typed:
+        ctx.container.set_project_commands(test_cmd=typed)
+    ctx.service.confirm("commands")
+    return None
+
+
+def _init_apps(ctx: _Init) -> int | None:
+    if not ctx.open("apps"):
+        return None
+    _offer_apps(ctx.container, ctx.interactive)  # a repo with several apps is never left unconfigured silently
+    _scout_on_attach(ctx.container, ctx.interactive)
+    if not ctx.interactive:
+        print("  Run `pokepod app find` in a terminal, or open Apps in Settings (/settings/apps).")
+    return None
+
+
+def _scout_on_attach(container, interactive: bool) -> None:
+    """The Apps step: the environment scout looks at each app, and the step says what it found and what only the person can
+    supply. Nothing is saved or changed by it."""
+    try:
+        apps = container.scout_apps()
+        if apps and not interactive:  # a script cannot wait on the scout, and a background thread would die with this process
+            print("  Run `pokepod scout run` to let the environment scout look at how your apps are run.")
+        if not apps or not interactive:
+            return
+        print("\n  The environment scout is looking at how your apps are run (it starts each in a scratch checkout) ...")
+        for app in apps:
+            result = container._scout().run(app, "attach")
+            print(f"  {result['summary']}")
+            for ask in result.get("asks", []):
+                print(f"    needs you: {ask}")
+    except Exception as e:  # the scout is an extra: init goes on without it
+        print(f"  (the scout could not run: {e})")
+
+
+def _init_agent_commands(ctx: _Init) -> int | None:
+    container, interactive = ctx.container, ctx.interactive
+    if getattr(ctx.args, "enable_claude_code", False):  # an explicit yes given on the command line
         c_ = container.config()
         c_.set_claude_code_access(True)
         container.save_config(c_)
         print("Claude Code access is on.")
     else:
         _offer_claude_code_access(container, interactive=interactive)
-    print("\nNext: `pokepod upgrade`, start the app (see the README), then in Settings set your test command and connect Jira.")
-    print("Then press Sync from Jira on the Board. `pokepod doctor` checks this machine.")
+    print("  Which commands each role may run is off until you allow it: Settings > Agent commands.")
     if interactive:
         c_ = container.config()
         if not c_.bots.enabled:
@@ -348,7 +586,291 @@ def cmd_init(args) -> int:
             if result:
                 c_.bots = BotsConfig(**result)
                 container.save_config(c_)
+    return None
+
+
+def _init_automation(ctx: _Init) -> int | None:
+    if not ctx.open("automation"):
+        return None
+    print("  manual: nothing starts by itself.  autopilot: you start research, approve the plan and dispatch; the rest runs.")
+    if not ctx.interactive:
+        print("  Choose in the web app (Setup, step 7) or Settings. Until then nothing changes.")
+        return None
+    answer = _ask("How automatic? (manual / autopilot)", "manual").lower()
+    if answer in ("manual", "autopilot"):
+        ctx.container.set_automation(answer)
+        ctx.service.confirm("automation")
+    return None
+
+
+def _init_integrations(ctx: _Init) -> int | None:
+    if not ctx.open("integrations"):
+        return None
+    c = ctx.container.config()
+    print(f"  Enabled: {', '.join(c.enabled_plugins()) or 'none'}. Turn one on with `pokepod plugins enable NAME`, then `pokepod upgrade`.")
+    if ctx.interactive:
+        ctx.service.confirm("integrations")
+    return None
+
+
+def _init_sharing(ctx: _Init) -> int | None:
+    if not ctx.open("sharing"):
+        return None
+    print("  Optional: share counts of tokens and finished work (no code, no ticket text) with pokepod.ai. Off until you say yes.")
+    if not ctx.interactive:
+        print("  Choose in the web app (Setup, step 9) or at /telemetry.")
+        return None
+    answer = _ask("Share? (yes / private / no / enter = decide later)", "").lower()
+    if answer in ("yes", "private", "no"):
+        ctx.container.set_telemetry_consent(answer != "no", public=answer == "yes")
+    return None
+
+
+def _init_summary(ctx: _Init) -> int | None:
+    snap = ctx.service.snapshot()
+    for x in snap["statuses"][:-1]:
+        costs = f"  ({x.step.skip_costs})" if x.state in (setup_steps.NOT_STARTED, setup_steps.ATTENTION) and x.step.skip_costs else ""
+        print(f"  {x.state:<16} {x.step.title}{costs}")
+    print(f"\nSetup: {snap['done']} of {snap['total']} done. Run `pokepod init` again, or Run setup again in Settings, to finish.")
+    print("Next: `pokepod upgrade`, start the app (see the README), then press Sync from Jira on the Board.")
+    print("`pokepod doctor` checks this machine.")
+    return None
+
+
+# One handler per step of the shared definition: the web stepper reads the same list, so the two cannot drift.
+INIT_STEPS = {"machine": _init_machine, "jira": _init_jira, "repos": _init_repos, "commands": _init_commands,
+              "apps": _init_apps, "agent_commands": _init_agent_commands, "automation": _init_automation,
+              "integrations": _init_integrations, "sharing": _init_sharing, "summary": _init_summary}
+
+
+def cmd_init(args) -> int:
+    ctx = _Init(args)
+    for n, step in enumerate(setup_steps.STEPS, 1):
+        print(f"\nStep {n} of {len(setup_steps.STEPS)}: {step.title}\n  {step.why}")
+        code = INIT_STEPS[step.id](ctx)
+        if code is not None:
+            return code
     return 0
+
+
+def _show_candidates(found: list[dict]) -> None:
+    for i, c in enumerate(found, 1):
+        mark = "  " if not c["concerns"] or c.get("docs") else "! "
+        print(f"  {mark}{i}. {c['command']}")
+        print(f"       from {c['source']}: {c['note']}")
+        if c.get("docs"):
+            print(f"       {c['docs']['source']} says: {c['docs']['sentence']}")
+        if c.get("docs_broken"):
+            print(f"       does not work on its own ({c['docs_broken']['source']}): {c['docs_broken']['sentence']}")
+        for r in c.get("checks", []):
+            print(f"       [{'ok' if r['state'] == 'met' else 'needs a fix'}] {r['label']}" + (f": {r['fix']}" if r["fix"] else ""))
+
+
+def _offer_apps(container, interactive: bool) -> int:
+    """After a repo is linked: a repo with several apps is never left unconfigured silently. A single-app repo gets the one
+    command flow, as before."""
+    if container.apps_unset():
+        return _set_up_apps(container, interactive)
+    if interactive and not container.config().agents.app_cmd.strip():
+        return _set_up_app(container, True)
+    return 0
+
+
+def _set_up_apps(container, interactive: bool) -> int:
+    """The repo holds several apps and none is set up. Show them, and do not finish until the person has saved at least one
+    (started, shown, confirmed), said there is no app Pokepod can test (saved), or skipped it for now (which leaves "Apps: not
+    set up" on the Settings checklist). Each app's sign-in and where its feature lives are asked while it is on screen."""
+    found = container.apps_unset()
+    print(f"\nThis repo holds {len(found)} apps, and QA does not open any of them until at least one is set up: a guess "
+          "could be the wrong app, and a check on it would look like a pass.")
+    for i, a in enumerate(found, 1):
+        print(f"  {i}. {a['name']}  ({a['root'] or 'repo root'})  {a['command']}")
+    if not interactive:
+        print(f"Apps: not set up ({len(found)} found). Run `pokepod app find` in a terminal, or open /settings/apps#set-up.")
+        return 0
+    try:
+        return _choose_apps(container, found)
+    except EOFError:  # the terminal went away: that is "skip for now", said out loud, not a silent finish
+        container.skip_apps_setup()
+        print("\nNo answer: skipped for now. Apps stay \"not set up\" on the Settings checklist.")
+        return 0
+
+
+def _choose_apps(container, found: list[dict]) -> int:
+    saved, empty = [], 0
+    while True:
+        answer = _ask("Which app to set up? (a number; n = this repo has no app Pokepod can test; s = skip for now"
+                      + ("; d = done" if saved else "") + ")", "").strip().lower()
+        if answer in ("d", "done") and saved:
+            print(f"Saved {len(saved)} app{'s' if len(saved) != 1 else ''}: {', '.join(saved)}.")
+            return 0
+        if answer in ("n", "no"):
+            container.skip_browser_checks()
+            print("Saved: this repo has no app Pokepod can test. QA will not flag UI tickets over it.")
+            return 0
+        if answer in ("s", "skip") or (not answer and empty >= 1):
+            container.skip_apps_setup()
+            print("Skipped for now. Apps stay \"not set up\" on the Settings checklist, and QA opens no app until you set one up.")
+            return 0
+        if not answer:
+            empty += 1
+            print("This is not finished: pick an app, n, or s.")
+            continue
+        if not answer.isdigit() or not 1 <= int(answer) <= len(found):
+            print("That is not one of the numbers above.")
+            continue
+        app = found[int(answer) - 1]
+        if app["name"] in saved:
+            print("That one is saved already.")
+            continue
+        route = _ask(f"Where in {app['name']} do you see a change? A route such as /calculators (enter to skip)", "").strip()
+        print(f"Starting `{app['command']}` (up to a minute) ...")
+        result = container.prove_app(app["command"], route=route)
+        if not result["ok"]:
+            print(result["message"], file=sys.stderr)
+            print("Pick another app, or n / s.")
+            continue
+        print(f"{app['name']} answered at {result['url']} and its pages rendered.")
+        print(f"First screenshot: {result['screenshot']}" if result["screenshot"] else "No screenshot: no browser could be started.")
+        if _ask("Is this your app? (y/n)", "n").lower() not in ("y", "yes"):
+            print("Not saved.")
+            continue
+        email = _ask("How do you sign in locally? Name of the environment variable that holds the test email (enter for none)", "").strip()
+        password = _ask("Name of the variable that holds the test password (enter for none)", "").strip() if email else ""
+        needs = [n.strip() for n in _ask("Does it need cloud credentials, a login, or a database? (cloud, login, database; enter for none)", "").replace(",", " ").split()]
+        try:
+            container.upsert_app({**app, "route": route, "email_env": email, "password_env": password, "needs": needs})
+        except ValueError as e:
+            print(f"Not saved: {e}", file=sys.stderr)
+            continue
+        saved.append(app["name"])
+        print(f"Saved {app['name']}. More? Pick another number, or d when done.")
+
+
+def _set_up_app(container, interactive: bool) -> int:
+    """Find the commands that might start the repo's app, let the person pick one, start it to prove it answers, show the
+    first screenshot and ask. Nothing is saved until the app answered and the person said yes."""
+    choices = container.app_choices()
+    if not choices["repo"]:
+        print("Link a repo first, then run `pokepod app find`.")
+        return 1
+    found = choices["candidates"]
+    print(f"\nStarting the app of {choices['repo']}, so agents can look at it in a browser.")
+    if found:
+        print("Commands found, the likeliest first ('!' marks one that needs credentials or starts a whole stack, unless the repo's own instructions name it):")
+        _show_candidates(found)
+    else:
+        print("No start command found in the repo's scripts, Makefile or compose files.")
+    if not interactive:
+        print("Run `pokepod app find` in a terminal to choose and try one, or `pokepod config set agents.app_cmd ...`.")
+        return 0
+    tried: set[str] = set()
+    while True:
+        answer = _ask("Which one starts your app? (a number, your own command, s = no app to start, enter = decide later)", "")
+        if not answer:
+            print("Left as it is. `pokepod app find` picks this up again.")
+            return 0
+        if answer.lower() == "s":
+            container.skip_browser_checks()
+            print("Saved: browser checks are off for this repo, and QA will not flag UI tickets over a missing app.")
+            return 0
+        command = found[int(answer) - 1]["command"] if answer.isdigit() and 1 <= int(answer) <= len(found) else answer
+        if command in tried:
+            print("That one was tried already.")
+            continue
+        tried.add(command)
+        print(f"Starting `{command}` (up to a minute) ...")
+        result = container.prove_app(command)
+        if not result["ok"]:
+            print(result["message"], file=sys.stderr)
+            print("Pick another, or type s to skip browser checks for this repo.")
+            continue
+        print(f"The app answered at {result['url']}.")
+        print(f"First screenshot: {result['screenshot']}" if result["screenshot"] else "No screenshot: no browser could be started.")
+        if _ask("Is this your app? (y/n)", "n").lower() in ("y", "yes"):
+            container.save_app(command)
+            print(f"Saved: agents start the app with `{command}`.")
+            return 0
+        print("Not saved. Pick another, or type s to skip browser checks for this repo.")
+
+
+def cmd_app(args) -> int:
+    container = _container(args)
+    if args.app_cmd == "find":
+        if container.apps_unset():
+            return _set_up_apps(container, sys.stdin.isatty())
+        return _set_up_app(container, sys.stdin.isatty())
+    if args.app_cmd == "skip":
+        container.skip_browser_checks()
+        print("browser checks are off for this repo")
+        return 0
+    if args.app_cmd == "leftovers":
+        left = container.runtime_view()["leftovers"]
+        if not left:
+            print("no app that Pokepod started is left running")
+            return 0
+        for r in left:
+            print(f"left running: pid {r['pid']} {r['command']}" + (f" (for {r['key']})" if r["key"] else ""))
+        print(f"stopped {container.stop_leftovers()} of {len(left)}")
+        return 0
+    if args.app_cmd == "signin":
+        return _sign_in_app(container, args)
+    result = container.check_saved_app()
+    if result is None:
+        print("no app command is saved (browser checks are off, or `pokepod app find` has not been run)")
+        return 0
+    print(("ok: " if result["ok"] else "FAILED: ") + result["message"], file=sys.stdout if result["ok"] else sys.stderr)
+    return 0 if result["ok"] else 1
+
+
+def _sign_in_app(container, args) -> int:
+    """`pokepod app signin NAME`: you sign in once in a real browser (single sign-on and a second factor work there), and QA
+    reuses the session. Pokepod never types your password or a code and never prints the session."""
+    if not args.name:
+        print("which app? `pokepod app signin NAME` (the names are on the Apps page)", file=sys.stderr)
+        return 2
+    if args.forget:
+        print("session forgotten" if container.forget_session(args.name) else "no saved session for that app")
+        return 0
+    if not sys.stdin.isatty():
+        print("run this in a terminal: it opens a browser window for you to sign in", file=sys.stderr)
+        return 2
+    try:
+        done = container.signin_app(args.name, args.url or "")
+    except (ValueError, RuntimeError, OSError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(f"Saved your session for {args.name} ({done['saved']} cookies from {done['address']}). QA reuses it until it expires; "
+          f"run this again then, or `pokepod app signin {args.name} --forget` to remove it.")
+    return 0
+
+
+def cmd_scout(args) -> int:
+    """`pokepod scout run [app]`: the environment scout looks at each app (or one), prints what it finds, and writes the note
+    agents start from. It never changes a saved command."""
+    container = _container(args)
+    if not container.config().repos:
+        print("no repo is linked: run `pokepod link repo` first", file=sys.stderr)
+        return 2
+    scout = container.scout_desk()
+    apps = [a for a in container.scout_apps() if args.app in (None, a["name"])]
+    if not apps:
+        print("nothing to look at: no app was found in the linked repo" if not args.app else f"no app named {args.app}")
+        return 2 if args.app else 0
+    if args.scout_cmd == "list":
+        for row in scout.view():
+            print(f"{row['name']}: {row['summary'] or 'not looked at yet'}" + (" (stale)" if row["stale"] else ""))
+        return 0
+    code = 0
+    for app in apps:
+        print(f"scout: looking at {app['name']} ...")
+        result = container._scout().run(app, args.trigger)
+        print(f"  {result['summary']}")
+        for ask in result.get("asks", []):
+            print(f"  needs you: {ask}")
+        if result.get("outcome") not in ("runs", None):
+            code = 1
+    return code
 
 
 def _load_json(path: str):
@@ -383,7 +905,8 @@ def cmd_outbox(args) -> int:
 
 
 def cmd_status(args) -> int:
-    with _container(args).session() as session:
+    container = _container(args)
+    with container.session() as session:
         status = board_status(session.queries, time.time())
     run, age, counts = status["last_sync"], status["age_seconds"], status
     if run is None:
@@ -400,6 +923,12 @@ def cmd_status(args) -> int:
         print(f"flagged: {f['key']} {f['flags']}")
     for u in counts["unmapped_stages"]:
         print(f"blocked: {u['project_key']} stage {u['stage']!r}: {u['reason']}")
+    unset = container.apps_unset()
+    if unset:
+        waiting = container.apps_waiting()
+        print(f"apps: not set up ({len(unset)} found: {', '.join(a['name'] for a in unset)}); QA opens none of them"
+              + (f"; {waiting} ticket{'s' if waiting != 1 else ''} waiting" if waiting else "")
+              + ". Set them up at /settings/apps#set-up")
     return 0
 
 
@@ -513,7 +1042,7 @@ def cmd_model_set(args) -> int:
 
 
 CONFIG_KEYS = ("agents.max_concurrent_runs", "agents.max_concurrent.<role>", "agents.app_base_port",
-               "agents.parallel_safe_repos", "agents.test_cmd", "agents.app_cmd", "agents.app_url")
+               "agents.parallel_safe_repos", "agents.test_cmd", "agents.install_cmd", "agents.build_cmd", "agents.app_cmd", "agents.app_url", "repos.<name>.commits")
 
 
 def cmd_config_set(args) -> int:
@@ -522,8 +1051,16 @@ def cmd_config_set(args) -> int:
     container = _container(args)
     c = container.config()
     key, value = args.key, args.value
-    if key in ("agents.test_cmd", "agents.app_cmd", "agents.app_url"):
+    if key in ("agents.test_cmd", "agents.install_cmd", "agents.build_cmd", "agents.app_cmd", "agents.app_url"):
         container.set_project_commands(**{key.removeprefix("agents."): value})
+        print(f"{key} = {value}")
+        return 0
+    if key.startswith("repos.") and key.endswith(".commits"):
+        try:
+            container.set_commit_style(key.removeprefix("repos.").removesuffix(".commits"), value)
+        except ConfigError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
         print(f"{key} = {value}")
         return 0
     total, per_role = c.agents.max_concurrent_runs, dict(c.agents.max_concurrent)
@@ -708,11 +1245,53 @@ def cmd_doctor(args) -> int:
     checks = container.machine_checks.run_checks(claude_code_access=container.config().model.claude_code_access)
     print(container.machine_checks.format_checks(checks))
     failed = [ch for ch in checks if ch.failed]
+    unset = container.apps_unset()
+    if unset:  # a failing check, not a note: until an app is saved QA opens none of them
+        print(f"FAILED apps: this repo holds {len(unset)} apps ({', '.join(a['name'] for a in unset)}) and none is set up, "
+              "so QA does not open any of them.")
+        print("       Open Settings > Apps (/settings/apps#set-up) and save at least one, or run `pokepod app find`.")
+    app = container.check_saved_app()
+    if app is not None:  # the saved app command still has to start, or QA cannot open the app
+        print(("ok     app start: " if app["ok"] else "FAILED app start: ") + app["message"])
+        if not app["ok"]:
+            print("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
+    lacking = 0
+    left = container.runtime_view()["leftovers"]
+    if left:  # an app a killed run left holds its port; it is stopped before the next start, or now with `pokepod app leftovers`
+        lacking += 1
+        print(f"FAILED apps left running: {len(left)} app(s) Pokepod started are still running with no run behind them "
+              f"(pid {', '.join(str(r['pid']) for r in left)}).")
+        print("       Run `pokepod app leftovers` to stop them. They are stopped before the next start anyway.")
+    dropped = [r["name"] for r in container.env_diagnostic() if r["state"] == "dropped"]
+    if dropped:  # a tool an agent runs would not find these, and fails without saying why
+        lacking += 1
+        print(f"FAILED agent environment: {', '.join(dropped)} do not reach the gateway the way an agent run starts it.")
+    else:
+        print("ok     agent environment: PATH, HOME and the rest of the list reach the gateway (names only checked)")
+    for entry in container.app_prereq_report():  # what each saved app takes, and whether it is there
+        for r in entry["rows"]:
+            if r["state"] == "met":
+                print(f"ok     app {entry['app']}: {r['label']}")
+            elif r["state"] == "note":  # a build Pokepod runs, or a seed or migration to know about: not a failure
+                print(f"note   app {entry['app']}: {r['label']}")
+                if r["fix"]:
+                    print(f"       {r['fix']}")
+            else:
+                lacking += 1
+                print(f"FAILED app {entry['app']}: {r['label']}")
+                if r["fix"]:
+                    print(f"       {r['fix']}")
+    for row in container.scout_view():  # what the scout wrote about each app, and whether it is out of date
+        if row["note"] and row["note"]["written_at"]:
+            tag = "ok    " if row["note"]["outcome"] == "runs" else "FAILED"
+            lacking += tag == "FAILED"
+            print(f"{tag} scout {row['name']}: {row['summary']}" + (" (stale: the repo's run instructions changed; `pokepod scout run`)" if row["stale"] else ""))
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
-    if failed:
-        print(f"\n{len(failed)} check(s) failed.", file=sys.stderr)
+    count = len(failed) + (1 if app is not None and not app["ok"] else 0) + (1 if unset else 0) + lacking
+    if count:
+        print(f"\n{count} check(s) failed.", file=sys.stderr)
         return 1
     print("\nall required checks passed.")
     return 0
@@ -757,6 +1336,69 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     us.add_argument("--backfill", action="store_true", help="first record tokens for past runs, from their logs")
     us.set_defaults(func=cmd_usage)
 
+    ap = sub.add_parser("app", help="find and prove the command that starts your app, so QA can open it in a browser")
+    ap.add_argument("app_cmd", choices=["find", "check", "skip", "signin", "leftovers"],
+                    help="find: pick a command and try it. check: start the saved one again. skip: no browser checks. "
+                         "signin: sign in once in a browser, for apps QA cannot sign in to (single sign-on, a second factor). "
+                         "leftovers: stop apps an earlier run started and left running")
+    ap.add_argument("name", nargs="?", default=None, help="signin: the app")
+    ap.add_argument("--url", default="", help="signin: the address of the running app (default: start it)")
+    ap.add_argument("--forget", action="store_true", help="signin: remove the saved session")
+    ap.set_defaults(func=cmd_app)
+
+    sc = sub.add_parser("scout", help="the environment scout: work out how each app is run, and write the note agents start from")
+    sc.add_argument("scout_cmd", choices=["run", "list"], help="run: look at the apps now. list: what it found")
+    sc.add_argument("app", nargs="?", default=None, help="one app (default: each)")
+    sc.add_argument("--trigger", default="manual", choices=["manual", "attach", "failed", "upgrade", "stale"])
+    sc.set_defaults(func=cmd_scout)
+
+    ev = sub.add_parser("eval", help="your own eval cases and runs of the agents on them")
+    esub = ev.add_subparsers(dest="what", required=True)
+
+    def common(sp):
+        sp.add_argument("--repo", default=None, help="which linked repo (needed when several are linked)")
+        sp.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
+
+    ea = esub.add_parser("add", help="add a case: a task, the commit to start from, and how to check it")
+    common(ea)
+    ea.add_argument("--title")
+    ea.add_argument("--brief", help="the task text")
+    ea.add_argument("--brief-file", help="the task text, from a file")
+    ea.add_argument("--start", help="the commit the agent starts from")
+    ea.add_argument("--test-cmd", dest="test_cmd", default=None, help="passes when the work is right; without it a judge decides")
+    ea.add_argument("--nature", default="other", help="kind of work, for your own sorting and for sharing")
+    ea.add_argument("--from-issue-file", help="a case file written by evals/harvest_issues.py verify")
+    ea.add_argument("--python", default=sys.executable, help="the Python that runs an issue case's tests")
+    ea.set_defaults(func=cmd_eval_add)
+    el = esub.add_parser("list", help="the cases and how many runs each has")
+    common(el)
+    el.set_defaults(func=cmd_eval_list)
+    er = esub.add_parser("run", help="run dev on cases, as a named variant; asks first, shows the expected cost")
+    common(er)
+    er.add_argument("--variant", required=True, help="a name for this setup, e.g. base or terse-prompt")
+    er.add_argument("--case", type=int, action="append", help="a case id (repeat for several; default all)")
+    er.add_argument("--repeat", type=int, default=3, help="runs per case: one run says little (default 3)")
+    er.add_argument("--model", default=None)
+    er.add_argument("--dev-prompt-file", help="try this text as dev's prompt instead of the current one")
+    er.add_argument("--timeout", type=float, default=1800)
+    er.add_argument("--yes", action="store_true", help="do not ask first")
+    er.set_defaults(func=cmd_eval_run)
+    es = esub.add_parser("results", help="variants side by side: pass rate and tokens per run")
+    common(es)
+    es.add_argument("--against", nargs=2, metavar=("A", "B"), help="also list the cases two variants both ran")
+    es.set_defaults(func=cmd_eval_results)
+
+    esh = esub.add_parser("share", help="show exactly what would be sent, and share the results if you say yes")
+    common(esh)
+    esh.add_argument("--yes", action="store_true", help="do not ask first")
+    esh.set_defaults(func=cmd_eval_share)
+
+    oc = sub.add_parser("outcomes", help="what became of the lines Dev wrote: still there, rewritten, fixed (reads git; local)")
+    oc.add_argument("outcomes_cmd", choices=["check", "show"], help="check: look at git for the windows that are due. show: the numbers")
+    oc.add_argument("--repo", default=None, help="which linked repo (needed when several are linked)")
+    oc.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
+    oc.set_defaults(func=cmd_outcomes)
+
     rt = sub.add_parser("route", help="show which agent owns a ticket status")
     rt.add_argument("status")
     rt.add_argument("--hotfix", action="store_true", help="treat the ticket as carrying the hotfix label")
@@ -780,6 +1422,21 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     up.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB or ./pokepod.sqlite)")
     up.add_argument("--dry-run", action="store_true", help="list the steps that would run; change nothing")
     up.set_defaults(func=cmd_upgrade)
+    ri = sub.add_parser("reinstall", help="a fresh install and a fresh setup: shows what it would remove, backs up, removes it, starts over")
+    ri.add_argument("--db", default=None, help="SQLite file (default: $POKEPOD_DB, or $POKEPOD_HOME/pokepod.sqlite, or ./pokepod.sqlite)")
+    ri.add_argument("--yes", action="store_true", help="do it without being asked to type the word (for scripts)")
+    ri.add_argument("--dry-run", action="store_true", help="only show what would be removed and kept")
+    ri.add_argument("--no-backup", dest="no_backup", action="store_true", help="skip the backup (fast, for a throwaway install)")
+    ri.add_argument("--keep-settings", dest="keep_settings", action="store_true", help="keep the config file")
+    ri.add_argument("--keep-sessions", dest="keep_sessions", action="store_true", help="keep saved browser sign-ins")
+    ri.add_argument("--keep-memory", dest="keep_memory", action="store_true", help="keep fix memory, app notes and outcomes")
+    ri.add_argument("--worktrees", action="store_true", help="also remove the ticket checkouts Pokepod made (refused when one has unsaved work)")
+    ri.add_argument("--force", action="store_true", help="with --worktrees: remove checkouts that have unsaved work")
+    ri.add_argument("--restore", metavar="BACKUP", default=None, help="put a backup made by this command back")
+    ri.add_argument("--scratch", metavar="DIR", default=None,
+                    help="make an empty throwaway install in DIR to run the setup wizard on, without touching this one "
+                         "(use it with POKEPOD_HOME=DIR). Reinstall it again with POKEPOD_HOME=DIR pokepod reinstall --yes --no-backup")
+    ri.set_defaults(func=cmd_reinstall)
     ini = sub.add_parser("init", help="set up this machine: connect the MCP, then pick the repos you work on")
     ini.add_argument("--mcp-connected", action="store_true", help="say the Atlassian MCP is already connected")
     ini.add_argument("--enable-claude-code", action="store_true",
@@ -958,6 +1615,109 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     return p
 
 
+def _reinstall_world(args):
+    """(db, config, runs folder, started folder, repo paths, a note when the config could not be read). Reads the config
+    on its own: a reinstall has to work on an install whose database or config is broken."""
+    db, cfg_path = _db_path(args), _cfg_path(args)
+    note = ""
+    try:
+        cfg = workspace_config.load(cfg_path)
+        runs, repos = Path(os.path.expanduser(cfg.agents.runs_dir)), tuple(r.path for r in cfg.repos)
+    except ConfigError as e:
+        runs, repos, note = Path(os.path.expanduser(Config().agents.runs_dir)), (), f"the config could not be read ({e})"
+    return db, cfg_path, runs, started_apps.folder(), repos, note
+
+
+def _migrator(cfg_path: Path):
+    def migrate(db: Path) -> None:
+        upgrade(db, extra=plugin_namespaces(load_for_config(workspace_config.load(cfg_path))))
+    return migrate
+
+
+def cmd_reinstall(args) -> int:
+    """`pokepod reinstall`: the dry run, the backup, the removal, a fresh database; or `--restore`, or `--scratch`."""
+    disk = reinstall_disk
+    from pokepod.domain.workspace import reinstall as rules
+    db, cfg_path, runs, started, repos, note = _reinstall_world(args)
+    migrate = _migrator(cfg_path)
+    if args.scratch:
+        try:
+            folder = disk.scratch(Path(args.scratch), lambda d: upgrade(d, extra=plugin_namespaces(load_for_config(
+                workspace_config.load(d.with_name("workflow.json"))))))
+        except FileExistsError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        print(f"A throwaway install is ready at {folder}. Your real install is not touched.")
+        print(f"  POKEPOD_HOME={folder} pokepod init")
+        print(f"  POKEPOD_HOME={folder} python -m uvicorn --factory pokepod.entrypoints.web.app:create_app --port 8001")
+        print(f"Start the wizard over: POKEPOD_HOME={folder} pokepod reinstall --yes --no-backup")
+        print(f"Remove it: rm -rf {folder}")
+        return 0
+    found = disk.find(db=db, config=cfg_path, runs_dir=runs, started_dir=started, repos=repos)
+    if args.restore:
+        if found.running:
+            print("error: " + "; ".join(found.running), file=sys.stderr)
+            return 2
+        if not (args.yes or _confirmed(f"Put the backup {args.restore} back over this install", rules.CONFIRM_WORD)):
+            print("Nothing changed. Add --yes to restore.")
+            return 0 if not args.yes and not sys.stdin.isatty() else 1
+        if not args.no_backup and (db.exists() or cfg_path.exists()):
+            print(f"backup of what is here now: {disk.backup(db=db, config=cfg_path)}")
+        try:
+            done = disk.restore(Path(args.restore), db=db, config=cfg_path)
+        except disk.RestoreError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        migrate(db)
+        print("restored: " + ", ".join(done))
+        return 0
+    keep = frozenset(k for k in ("settings", "sessions", "memory") if getattr(args, f"keep_{k}"))
+    plan = rules.build(found, keep=keep, worktrees=args.worktrees, force=args.force)
+    if note:
+        print(f"Note: {note}. Only files Pokepod names itself are removed.")
+        if args.worktrees:
+            print("error: --worktrees needs a readable config, so your repositories can be left alone", file=sys.stderr)
+            return 2
+    for line in rules.lines(plan, backup=not args.no_backup):
+        print(line)
+    if not plan.ok:
+        return 2
+    if args.dry_run:
+        print("Dry run: nothing was changed.")
+        return 0
+    if not (plan.remove or plan.keep_memory):
+        return 0
+    if not args.yes and not _confirmed("This removes what is listed above", rules.CONFIRM_WORD):
+        print("Nothing was changed. Add --yes to go ahead without being asked." if not sys.stdin.isatty() else "Nothing was changed.")
+        return 0 if not sys.stdin.isatty() else 1
+    roots = (db.parent, cfg_path.parent, runs, started)
+    try:
+        report = disk.execute(plan, found, db=db, config=cfg_path, roots=roots, migrate=migrate, started_dir=started,
+                              make_backup=not args.no_backup)
+    except (OSError, RuntimeError, sqlite3.Error) as e:
+        print(f"error: nothing further was removed: {e}", file=sys.stderr)
+        return 2
+    if report.backup:
+        print(f"backup: {report.backup}  (put it back with `pokepod reinstall --restore {report.backup}`)")
+    if report.orphans_stopped:
+        print(f"stopped {report.orphans_stopped} app(s) a killed run had left")
+    print(f"removed {len(report.removed)} item(s). The database is new and current." + (f" {report.memory_rows} memory row(s) kept." if plan.keep_memory else ""))
+    for e in report.errors:
+        print(f"could not remove: {e}", file=sys.stderr)
+    print("Next: run `pokepod init`, or open the app: it starts at step one of setup.")
+    return 1 if report.errors else 0
+
+
+def _confirmed(question: str, word: str) -> bool:
+    """Ask on a terminal: the word has to be typed. Off a terminal the answer is no, so a script must say --yes."""
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(f"{question}. Type `{word}` to go ahead: ").strip().lower() == word
+    except EOFError:
+        return False
+
+
 def cmd_upgrade(args) -> int:
     path = _db_path(args)
     extra = plugin_namespaces(load_for_config(workspace_config.load(_cfg_path(args))))
@@ -973,6 +1733,8 @@ def cmd_upgrade(args) -> int:
             print(f"config {cfg_path}: format {cu.from_version} -> {cu.to_version}; backup: {cu.backup}")
     if not report.steps:
         print(f"{path}: up to date")
+        if not args.dry_run:
+            _announce_apps(args)
         return 0
     for namespace, version, name in report.steps:
         print(f"  {namespace} {version}: {name}")
@@ -982,7 +1744,22 @@ def cmd_upgrade(args) -> int:
         if report.backup:
             print(f"backup: {report.backup}")
         print(f"{len(report.steps)} step(s) applied to {path}")
+        _announce_apps(args)
     return 0
+
+
+def _announce_apps(args) -> None:
+    """After an upgrade: an install with several apps and none set up is told once, in Needs you and here."""
+    try:
+        container = _container(args)
+        if container.announce_apps_setup():
+            print("Apps: this repo holds several apps and none is set up. See Needs you, or open /settings/apps#set-up.")
+        elif container.apps_unset():
+            print("Apps: not set up. QA does not open an app until you set up at least one (/settings/apps#set-up).")
+        if container.announce_app_review():
+            print("Apps: the repo's own instructions name a different command than a saved one. See Needs you, or open /settings/apps#review.")
+    except Exception:
+        pass  # an upgrade never fails over a notice
 
 
 def cmd_lock(args) -> int:

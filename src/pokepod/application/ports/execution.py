@@ -18,6 +18,14 @@ class PromptLibrary(Protocol):
         """The gateway tools the role is granted. None when no grants are known: the runner then uses its own profile."""
         ...
 
+    def models(self, role: str) -> tuple[str, tuple[str, ...]]:
+        """(the model the agent starts on, the models it may use); ("", ()) when nobody chose."""
+        ...
+
+    def version(self, role: str) -> int | None:
+        """The agent's current version, when it has versions."""
+        ...
+
     def skills(self, role: str) -> tuple[str, ...]:
         """The names of the Claude Code skills the role may use. Empty when it has none."""
         ...
@@ -83,6 +91,10 @@ class Toolbox(Protocol):
         """The commit checked out in the run's worktree. Raises ValueError if the run has no worktree."""
         ...
 
+    def branch_ids(self) -> list[str]:
+        """The ids of the commits the run's branch adds to the default branch, oldest first (empty if it cannot say)."""
+        ...
+
     def stray_commits(self) -> tuple[bool, list[str]]:
         """(ok, stray): ok when every commit the branch adds to the remote main carries the ticket key."""
         ...
@@ -112,6 +124,14 @@ class Toolbox(Protocol):
 
     def reword_commit(self, message: str) -> tuple[str, str]:
         """Rewrite the tip commit's message on the ticket's own unpushed branch. Returns (old id, new id)."""
+        ...
+
+    def commit_rules(self) -> str:
+        """What a commit message has to satisfy in this repo, in words for the agent."""
+        ...
+
+    def commit_record(self) -> str:
+        """The message last committed and the rules applied, or ""."""
         ...
 
     def squash_branch(self, message: str) -> tuple[str, str]:

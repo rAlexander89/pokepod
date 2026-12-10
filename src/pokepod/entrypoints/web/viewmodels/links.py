@@ -25,7 +25,17 @@ class LinksPanelViewModel(ViewModel):
 
     @classmethod
     def add_repo(cls, container, name: str, path: str) -> "LinksPanelViewModel":
-        return cls._change(container, lambda c: c.add_repo(name, path))
+        panel = cls._change(container, lambda c: c.add_repo(name, path))
+        if not panel.error:  # a repo was attached: the environment scout looks at its apps, in the background
+            try:
+                container.scout_desk().on_attach()
+            except Exception:
+                pass
+        return panel
+
+    @classmethod
+    def set_commit_style(cls, container, name: str, style: str) -> "LinksPanelViewModel":
+        return cls._change(container, lambda c: c.set_commit_style(name, style))
 
     @classmethod
     def remove_repo(cls, container, name: str) -> "LinksPanelViewModel":
@@ -78,7 +88,7 @@ class CheckViewModel(ViewModel):
         """Check every linked repo and board, and report each."""
         c = container.config()
         rows = [CheckRow("repo", r.name, *_ok_detail(container.check_repo(r))) for r in c.repos]
-        rows += [CheckRow(f"board ({b.provider})", b.ref, *_ok_detail(issue_reader.check_board(b))) for b in c.boards]
+        rows += [CheckRow(f"board ({b.provider})", b.ref, *_ok_detail(container.check_board(b, issue_reader))) for b in c.boards]
         return cls(rows=rows)
 
 

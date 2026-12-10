@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 
 from pokepod.application.plugins.registry import RegistrationError
 from pokepod.application.ports.tracker import IssueReader, TrackerError
-from pokepod.bootstrap import Container
+from pokepod.bootstrap import Container, install_home as home, reinstall_disk
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
 from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web import activity
@@ -22,6 +22,28 @@ from pokepod.entrypoints.web.rendering import go, redirect, render
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
 from pokepod.entrypoints.web.viewmodels.runs import RunsViewModel, RunStatusViewModel, RunViewModel, start_run
 from pokepod.entrypoints.web.viewmodels.usage import SprintUsageViewModel, TicketUsageViewModel, UsageViewModel
+
+
+def _mtime(path) -> int:
+    import os
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def _cached(read, key, seconds: float = 30.0):
+    """`read`, remembered until `key()` changes (the config file was saved) or a while passes: every page asks, and the
+    answer changes when a person saves something."""
+    import time
+    held: list = [0.0, None, None]
+
+    def get():
+        now, k = time.monotonic(), key()
+        if held[1] is None or k != held[2] or now - held[0] > seconds:
+            held[0], held[1], held[2] = now, read(), k
+        return held[1]
+    return get
 
 
 def create_app(
@@ -33,8 +55,9 @@ def create_app(
     api_token: str | None = None,
 ) -> FastAPI:
     config_path = Path(config_path or Container.default_config_path())
-    db_path = Path(db_path or os.environ.get("POKEPOD_DB", "pokepod.sqlite"))
+    db_path = Path(db_path or home.db_path())
     container = Container(db_path, config_path, log=activity.Activity(), plugins=plugins)
+    reinstall_disk.mark_serving(db_path)  # so `pokepod reinstall` knows a server is running here
     jr = jira or container.issue_reader()
     pipeline = container.trigger_pipeline(
         fetch_changelog=lambda key: jr.get_issue_changelog(key),
@@ -47,7 +70,8 @@ def create_app(
 
     @app.get("/")
     def root():
-        return redirect("/runs")
+        # an install with nothing in it starts with setup, not an empty board
+        return redirect("/setup" if container.setup_service().snapshot()["new"] else "/runs")
 
     # --- links ---------------------------------------------------------------
 
@@ -58,6 +82,10 @@ def create_app(
     @app.post("/links/repo", response_class=HTMLResponse)
     def add_repo(request: Request, name: str = Form(...), repo_path: str = Form(...)):
         return render(request, LinksPanelViewModel.add_repo(container, name, repo_path))
+
+    @app.post("/links/repo/commits", response_class=HTMLResponse)
+    def repo_commits(request: Request, name: str = Form(...), style: str = Form(...)):
+        return render(request, LinksPanelViewModel.set_commit_style(container, name, style))
 
     @app.post("/links/repo/remove", response_class=HTMLResponse)
     def remove_repo(request: Request, name: str = Form(...)):
@@ -111,6 +139,19 @@ def create_app(
                 notices.raise_notice("success", notice["source"], f"{notice['source']}: try again succeeded",
                                      action=notice["action"])
         return redirect(request.headers.get("referer") or "/runs")
+
+    @app.get("/notices/{notice_id}/open")
+    def open_notice(notice_id: int):
+        from pokepod.entrypoints.web.notice_links import READ_ON_OPEN, destination
+        notices = container.notices()
+        notice = next((n for n in notices.open_notices() if n["id"] == notice_id), None)
+        if notice is None:
+            return redirect("/notifications")
+        if notice["kind"] in READ_ON_OPEN:
+            notices.acknowledge(notice_id)
+        else:
+            notices.mark_seen(notice_id)
+        return redirect(destination(notice)[0] or "/notifications")
 
     @app.post("/notices/{notice_id}/dismiss")
     def dismiss_notice(notice_id: int, request: Request):
@@ -173,9 +214,35 @@ def create_app(
     from pokepod.entrypoints.web.board_views import mount_board
 
     app.state.notices = container.notices()  # every page shows the open count from this port
+    app.state.freshness = container.freshness
+    app.state.telemetry_unanswered = container.telemetry_unanswered  # every page asks until it is answered
+    app.state.apps_to_set_up = container.apps_to_set_up  # and says so, once, when a repo's apps are not set up
+    app.state.setup_summary = _cached(lambda: container.setup_service().snapshot(), lambda: _mtime(container.config_path))  # "Setup: N of 10", and the one notice
+    app.state.apps_unset = container.apps_unset  # and while they are not, on the Settings and Links checklists
+    try:  # an install that already works has saved no apps: say so once in Needs you
+        container.announce_apps_setup()
+        container.announce_app_review()
+    except Exception:
+        pass  # a notice that cannot be raised changes nothing
+    try:  # the scout looks once at each saved app that has no note, and says when the repo's run instructions changed
+        container.scout_notice_pass()
+    except Exception:
+        pass
     mount_board(app, container)
     from pokepod.entrypoints.web.settings_views import mount_settings
     mount_settings(app, container)
+    from pokepod.entrypoints.web.evals_views import mount_evals
+    mount_evals(app, container)
+    from pokepod.entrypoints.web.report_views import mount_report
+    mount_report(app, container)
+    from pokepod.entrypoints.web.setup_views import mount_setup
+    mount_setup(app, container)
+    from pokepod.entrypoints.web.apps_views import mount_apps
+    mount_apps(app, container)
+    from pokepod.entrypoints.web.memory_views import mount_memory
+    mount_memory(app, container)
+    from pokepod.entrypoints.web.reinstall_views import mount_reinstall
+    mount_reinstall(app, container)
     from pokepod.entrypoints.web.agents_views import mount_agents
 
     mount_agents(app, container)
@@ -230,6 +297,7 @@ def mount_plugin_screens(app: FastAPI, screens) -> None:
         served.add(screen.path)
         tabs.append((screen.tab, screen.path))
     templates.env.globals["plugin_tabs"] = tabs
+    app.state.tab_badges = {s.path: s.badge for s in screens if s.badge}
 
 
 def mount_plugin_routes(app: FastAPI, routes) -> None:

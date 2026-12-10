@@ -233,24 +233,24 @@ def _client(tmp_path):
 
 def test_the_diff_route_is_a_page_and_the_text_and_patch_stay_raw(tmp_path):
     client = _client(tmp_path)
-    page = client.get("/board/ticket/ABC-1/diff")
+    page = client.get("/sprints/ticket/ABC-1/diff")
     assert page.status_code == 200 and "text/html" in page.headers["content-type"]
     assert "2 files changed" in page.text and "&lt;b&gt;bold&lt;/b&gt;" in page.text and "<b>bold</b>" not in page.text
-    raw = client.get("/board/ticket/ABC-1/diff?format=text")
+    raw = client.get("/sprints/ticket/ABC-1/diff?format=text")
     assert raw.headers["content-type"].startswith("text/plain") and raw.text.startswith("diff --git a/app.txt b/app.txt")
-    assert client.get("/board/ticket/ABC-1/diff.patch").text == raw.text
-    assert client.get("/board/ticket/ABC-1/diff?view=split").status_code == 200 and "diffv split" in client.get("/board/ticket/ABC-1/diff?view=split").text
+    assert client.get("/sprints/ticket/ABC-1/diff.patch").text == raw.text
+    assert client.get("/sprints/ticket/ABC-1/diff?view=split").status_code == 200 and "diffv split" in client.get("/sprints/ticket/ABC-1/diff?view=split").text
 
 
 def test_both_pull_request_panels_link_to_the_diff_with_the_commit(tmp_path):
     client = _client(tmp_path)
-    card = client.get("/board/ticket/ABC-1/pr-card").text
-    assert 'href="/board/ticket/ABC-1/diff"' in card and "pp-ABC-1 at commit" in card
+    card = client.get("/sprints/ticket/ABC-1/pr-card").text
+    assert 'href="/sprints/ticket/ABC-1/diff"' in card and "pp-ABC-1 at commit" in card
     from pokepod.entrypoints.web.rendering import templates
     html = templates.get_template("_org_pr_card.html").render(
         key="ABC-1", url="https://h/p/1", number="1", state="open", checks="none", review="", ready=None, blockers=[], policy="",
         waiting=0, drafts=0, branch="pp-ABC-1", head="a" * 40)
-    assert 'href="/board/ticket/ABC-1/diff"' in html and "pp-ABC-1 at commit aaaaaaaaaa" in html
+    assert 'href="/sprints/ticket/ABC-1/diff"' in html and "pp-ABC-1 at commit aaaaaaaaaa" in html
 
 
 # --- contrast: the colors this page defines pass WCAG AA ---------------------------------------------------------

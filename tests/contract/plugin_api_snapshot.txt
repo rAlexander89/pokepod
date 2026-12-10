@@ -1,9 +1,11 @@
 API_VERSION 0.1
 const API_VERSION = '0.1'
 protocol AgentDefinitions
+  def models(self, agent_id: 'str') -> 'tuple[str, tuple[str, ...]]'
   def skills(self, agent_id: 'str') -> 'tuple[str, ...]'
   def system_prompt(self, agent_id: 'str') -> 'str'
   def tool_grants(self, agent_id: 'str') -> 'tuple[str, ...]'
+  def version(self, agent_id: 'str') -> 'int'
 class AgentRunRequest
   field agent: str
   field prompt: str
@@ -53,15 +55,20 @@ class Health
   field status: str
   field message: str = ''
 protocol Host
+  def can_complete(self) -> 'bool'
   def command(self, name: 'str', add_parser: 'Callable[[Any], None]', run: 'Callable[[Any], int]') -> 'None'
+  def complete(self, agent: 'str', request: "'ModelRequest'") -> "'ModelResponse'"
   def cycle_step(self, step: 'Callable[[], None]', priority: 'int' = 0) -> 'None'
   def migrations(self, namespace: 'str', steps: 'Sequence[tuple[int, str, Callable[[Any], None]]]') -> 'None'
   def model_interceptor(self, interceptor: "'ModelInterceptor'") -> 'None'
-  def notify(self, kind: 'str', message: 'str', action: 'str' = '') -> 'None'
+  def notify(self, kind: 'str', message: 'str', action: 'str' = '', href: 'str' = '', link_text: 'str' = '') -> 'None'
+  def paused(self) -> 'bool'
+  def poller(self, id: 'str', label: 'str', run: "Callable[[], 'str | None']", *, minutes: 'Callable[[], int]', set_minutes: 'Callable[[int], None]', enabled: 'Callable[[], bool]', set_enabled: 'Callable[[bool], None]') -> 'None'
   def provide(self, port: 'str', name: 'str', factory: 'Callable[[], Any]') -> 'None'
+  def repos(self) -> 'Sequence[Mapping[str, str]]'
   def route(self, path: 'str', handler: 'Callable[..., Any]', methods: 'Sequence[str]' = ('GET',)) -> 'None'
   def run_command_grants(self) -> 'Mapping[str, Sequence[Mapping[str, Any]]]'
-  def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str') -> 'None'
+  def screen(self, path: 'str', handler: 'Callable[..., Any]', tab: 'str', badge: 'Callable[[], int] | None' = None) -> 'None'
   def settings_box(self, id: 'str', title: 'str', fields: "Sequence['SettingField']", save: 'Callable[[Mapping[str, str]], str | None]', *, values: 'Callable[[], Mapping[str, str]] | None' = None, status: 'Callable[[], str] | None' = None, help: 'str' = '') -> 'None'
   def store(self) -> 'Any'
   def subscribe(self, event_name: 'str', handler: 'Callable[[Any], None]', priority: 'int' = 0) -> 'None'
@@ -81,6 +88,7 @@ protocol ItemSource
   def link(self, blocker: 'ItemRef', dependent: 'ItemRef') -> 'None'
   def list_items(self, workflow_id: 'str', query: 'Mapping[str, object]') -> 'list[Item]'
   def set_state(self, ref: 'ItemRef', state: 'str') -> 'None'
+const MODELS = ('claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')
 class Manifest
   field name: str
   field source: str

@@ -4,8 +4,12 @@
 {% from "_macros.html" import chip %}
 {% from "_icons.html" import icon %}
 {% macro code(l) %}{% if l.words %}{% for t, ch in l.words %}{% if ch %}<span class="w">{{ t }}</span>{% else %}{{ t }}{% endif %}{% endfor %}{% else %}{{ l.text }}{% endif %}{% if l.no_newline %}<span class="nonl"> (no newline at end of file)</span>{% endif %}{% endmacro %}
+{% block above %}{% endblock %}
+{% block dispatch_here %}{% if button %}<div class="panel row between" style="margin-bottom:14px;gap:12px;align-items:center;flex-wrap:wrap">
+  <span><b>Ready to dispatch.</b> <span class="muted">{{ button.why_not or button.confirm }}</span></span>
+  {% with d = button %}{% include "_dispatch_button.html" %}{% endwith %}</div>{% endif %}{% endblock %}
 <section class="dhero">
-  <div class="crumb muted"><a href="/board/ticket/{{ key }}">{{ key }}</a> <span aria-hidden="true">/</span> Diff</div>
+  <div class="crumb muted"><a href="/sprints/ticket/{{ key }}">{{ key }}</a> <span aria-hidden="true">/</span> Diff</div>
   <div class="dhead">
     <div><h1>Changes for {{ key }}</h1>{% if label %}<p class="muted">{{ label }}</p>{% endif %}</div>
     <div class="row">

@@ -1,0 +1,41 @@
+/* The app's own tokens (entrypoints/web/templates/base.html), at reading size. Light only, like the app. */
+:root {
+  --bg: #f2f3f7; --panel: #fff; --fg: #1c2033; --muted: #4f5468; --line: #e5e6ee;
+  --accent: #7c68ad; --accent-soft: #e7e2f2; --accent-line: #cfc6e6; --link: #5b479a; --ink: #1b2032;
+  --lav: #e2ddf0; --lav-ink: #4a3a7c; --sage: #dcebe3; --sage-ink: #2a5b44; --sand: #f2e5cf; --sand-ink: #6d4e15;
+  --shadow: 0 1px 2px rgba(35, 30, 60, .05), 0 10px 28px -14px rgba(35, 30, 60, .24);
+  --wrap: 1120px;
+}
+* { box-sizing: border-box; }
+html { color-scheme: light; accent-color: var(--accent); scroll-behavior: smooth; }
+body {
+  margin: 0; color: var(--fg);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; background: var(--bg);
+}
+::selection { background: var(--accent-line); color: var(--fg); }
+a { color: var(--link); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+img { max-width: 100%; height: auto; display: block; }
+h1, h2, h3 { letter-spacing: -.025em; line-height: 1.12; text-wrap: balance; margin: 0; }
+h2 { font-size: clamp(1.7rem, 3.6vw, 2.5rem); margin-bottom: 14px; }
+h3 { font-size: 1.12rem; letter-spacing: -.01em; }
+p { margin: 0 0 1em; max-width: 66ch; text-wrap: pretty; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.wrap { width: min(var(--wrap), 100% - 40px); margin-inline: auto; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 0; }
+.brand { color: var(--fg); text-decoration: none; font-weight: 700; font-size: 1.35rem; letter-spacing: -.02em; }
+.brand span { font-weight: 500; font-size: .8rem; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.top nav { display: flex; gap: 22px; font-size: .95rem; }
+.top nav a { color: var(--fg); text-decoration: none; }
+.top nav a:hover { text-decoration: underline; }
+.button {
+  display: inline-block; padding: 13px 22px; border-radius: 13px; font-weight: 650; text-decoration: none;
+  background: var(--ink); color: #fff; border: 1px solid var(--ink); transition: transform .18s cubic-bezier(.16, 1, .3, 1);
+}
+.button:hover { transform: translateY(-1px); }
+.button.quiet { background: var(--panel); color: var(--fg); border-color: var(--line); }
+footer { padding: 36px 0 48px; color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); margin-top: 88px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 28px; }
+@media (max-width: 620px) { .brand span, .top nav .wide { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }

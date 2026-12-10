@@ -1,0 +1,10 @@
+> @loanpal/link@0.1.0 dev /repo/apps/link
+> cross-env TEST_MODE=true LOCAL_DB=true sst bind --stage dev "astro dev --port 4412 --host 127.0.0.1"
+
+[WARN] Unsupported file type: public/img/hero-01.heic
+[WARN] Unsupported file type: public/img/hero-02.heic
+WARNING: DD_API_KEY_SECRET_ARN is not set for LoanOfficerEcsStack — deploying without the Datadog sidecar.
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.
+ astro  v4.16.0 ready in 1894 ms
+
+  ┃ Local    http://127.0.0.1:4412/

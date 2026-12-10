@@ -89,3 +89,13 @@ checks: {acceptance_criteria: <n>, passing: <n>, regression_tests_added: <n>}
 out_of_scope_flags: [<path>]
 artifacts: [<PR reference>]
 ```
+
+**Does it need a build?** Look at what the diff touched: project files, lock files, dependency versions, anything compiled or bundled. If the tests alone do not prove the change works, call `run_build` and report its result. If you do not build, say why in one line of your report. If a build is needed and `run_build` says no build command is set, say so and flag the ticket `needs-human`; do not write that it is not verified and move on.
+
+**Flags.** `flag_ticket` takes fields, not one long reason: `flag`, `kind`, `summary`, `ask`, `options`, `detail`.
+- `kind`: `question` (a decision only the person can make), `stuck` (you cannot continue because of Pokepod, the environment or the repo; say `who_fixes`: agent, pokepod or repo), `unsafe` (you will not do it without approval), `external` (something outside Pokepod changed).
+- `summary`: one plain sentence saying what is wrong. Good: "The ticket says to delete old records but not how old." Bad: "Reviewed with no blocking findings, but the gateway can't match the commit."
+- `ask`: one sentence saying what the person should do or decide; required for a question. Good: "Delete records older than one year, or two?" Bad: "Please advise."
+- `options`: 2 to 4 short choices when the answer is one of them. Everything else goes in `detail`.
+
+**The QA plan.** When the brief lists the QA planner's checks, run those and not more than the change needs, then call `record_qa_results` with a result for each before you approve or send back.

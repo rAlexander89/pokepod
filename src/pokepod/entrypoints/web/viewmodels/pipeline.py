@@ -82,6 +82,8 @@ class CardViewModel(ViewModel):
     key: str = ""
     stage: str = ""
     summary: str = ""
+    priority: str | None = None
+    points: float | None = None
     flag_list: list = field(default_factory=list)
     idle: dict | None = None
     flag_reason: str = ""
@@ -238,7 +240,7 @@ class PipelineBoardViewModel(ViewModel):
                 by_stage.setdefault(r["stage"], []).append(CardViewModel(
                     running=stage_view.role_name(working) if working else "",
                     running_initials=_AGENT[working][1] if working in _AGENT else "",
-                    key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags,
+                    key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags, priority=r.get("priority"), points=r.get("points"),
                     idle=None if working else pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags
@@ -283,7 +285,7 @@ class PipelineViewModel(PipelineBoardViewModel):
             sprints = s.queries.sprint_rows()
         sprint = next((x for x in sprints if x["state"] == "active"), sprints[0] if sprints else None)
         if sprint is not None:
-            done = sum(1 for t in sprint["tickets"] if t["stage"] == "deployed")
+            done = sum(1 for t in sprint["tickets"] if t["stage"] == "done")
             total = len(sprint["tickets"])
             when = sprint["complete_date"] or sprint["end_date"]
             page.sprint = {"id": sprint["id"], "name": sprint["name"], "state": sprint["state"], "done": done,
@@ -429,7 +431,7 @@ class PipelineCommands:
 
     @staticmethod
     def ticket_url(key: str, notice: str) -> str:
-        return f"/board/ticket/{key}?notice={quote(notice)}"
+        return f"/sprints/ticket/{key}?notice={quote(notice)}"
 
     def retarget(self, key: str, confirm: str) -> None:
         if confirm != "yes":
@@ -496,6 +498,20 @@ class PipelineCommands:
 
         if not activity.start(f"publish {key}", work):
             self.log("another action is already running")
+
+    def predict(self, key: str) -> str:
+        """Start the token prediction agent on a planned ticket."""
+        settings = self.c.settings()
+        if not settings.claude_code_access:
+            return "Not started: Claude Code access is off. Turn it on in Settings."
+
+        def work():
+            with self.c.session() as s:
+                s.passes(settings).run_agent("estimator", key)
+
+        if not activity.start(f"token prediction for {key}", work):
+            return "Not started: another action is already running."
+        return "Started the token prediction. It shows here when it is done."
 
     def jira_sync(self) -> None:
         if not activity.start("jira sync", self.c.background_work(self.c.settings()).jira_sync):

@@ -32,7 +32,7 @@ def web(tmp_path, **kw):
 
 
 def card(client):
-    page = client.get("/board/ticket/ABC-1").text
+    page = client.get("/sprints/ticket/ABC-1").text
     return page, page[page.find('id="pokerun"'):].split("</section>")[0]
 
 
@@ -54,10 +54,10 @@ def test_with_approval_off_the_plan_is_shown_with_no_buttons(tmp_path):
 
 def test_edit_then_approve_runs_the_edited_plan_and_shows_each_result_beside_it(tmp_path, started):
     client, w = web(tmp_path)
-    r = client.post("/board/ticket/ABC-1/pokerun/edit", data={"commands": "true\ntest -f ABC-1.txt", "timeout": "60"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/edit", data={"commands": "true\ntest -f ABC-1.txt", "timeout": "60"})
     assert "PokeRun plan saved" in r.text and "edited by you" in r.text and started == []
     seen = re.search(r'name="seen" value="(\w+)"', r.text)[1]
-    r = client.post("/board/ticket/ABC-1/pokerun/approve", data={"seen": seen, "confirm": "yes"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/approve", data={"seen": seen, "confirm": "yes"})
     assert started == ["PokeRun for ABC-1"] and w.stage() == "ready_to_dispatch"
     _, shown = card(client)
     assert "last run passed" in shown and shown.count('"chip-txt">passed ·') == 2 and "test -f ABC-1.txt" in shown
@@ -65,7 +65,7 @@ def test_edit_then_approve_runs_the_edited_plan_and_shows_each_result_beside_it(
 
 def test_approving_without_the_confirm_runs_nothing(tmp_path, started):
     client, w = web(tmp_path)
-    r = client.post("/board/ticket/ABC-1/pokerun/approve", data={"seen": "x"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/approve", data={"seen": "x"})
     assert "explicit confirm" in r.text and started == [] and w.stage() == "qa_approved"
     r = client.post("/agents/pokerun/ABC-1")
     assert "approve the PokeRun plan first" in r.text and started == []
@@ -83,7 +83,7 @@ def test_a_stale_approval_says_what_changed(tmp_path):
 
 def test_send_back_from_the_card(tmp_path):
     client, w = web(tmp_path)
-    r = client.post("/board/ticket/ABC-1/pokerun/send-back", data={"reason": "try the empty list"})
+    r = client.post("/sprints/ticket/ABC-1/pokerun/send-back", data={"reason": "try the empty list"})
     assert "Sent back to QA" in r.text and w.stage() == "ready_for_qa" and 'id="pokerun"' not in r.text
 
 
@@ -98,7 +98,7 @@ def test_a_failure_names_the_command(tmp_path, started):
 def test_the_board_says_the_plan_waits_for_you(tmp_path):
     client, w = web(tmp_path)
     page = client.get("/agents").text
-    assert "Waiting for you: approve the PokeRun" in page and "/board/ticket/ABC-1#pokerun" in page
+    assert "Waiting for you: approve the PokeRun" in page and "/sprints/ticket/ABC-1#pokerun" in page
 
 
 def test_settings_has_the_switch_and_shows_the_locked_step_only_when_on(tmp_path):

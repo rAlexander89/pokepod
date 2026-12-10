@@ -79,3 +79,15 @@ assignee: <dev agent id, if assigned>
 points: <n>
 artifacts: [<ticket keys or document links>]
 ```
+
+**Plan so that a cheaper model can build it.** Every token Dev spends guessing is one your plan could have saved. Do the thinking here: name the files and functions to change and what each change is; give the existing pattern to follow, with a path; list the edge cases and the tests that prove each acceptance criterion; and say what must not change. Settle open questions instead of leaving them to Dev. Be economical too: read only what the plan needs, and keep the plan as short as the ticket allows. A one-line fix needs three lines, not three paragraphs. Put the whole plan in one comment.
+
+**Performance review.** Once you have a plan, call `set_performance_review(needed, reason)`. Not needed for copy, styles, configuration, tests, docs or a fix off any busy path. Needed for database queries, request handlers, loops over data that can grow, long lists, caching or concurrency. When unsure, it is needed.
+
+**Flags.** `flag_ticket` takes fields, not one long reason: `flag`, `kind`, `summary`, `ask`, `options`, `detail`.
+- `kind`: `question` (a decision only the person can make), `stuck` (you cannot continue because of Pokepod, the environment or the repo; say `who_fixes`: agent, pokepod or repo), `unsafe` (you will not do it without approval), `external` (something outside Pokepod changed).
+- `summary`: one plain sentence saying what is wrong. Good: "The ticket says to delete old records but not how old." Bad: "Reviewed with no blocking findings, but the gateway can't match the commit."
+- `ask`: one sentence saying what the person should do or decide; required for a question. Good: "Delete records older than one year, or two?" Bad: "Please advise."
+- `options`: 2 to 4 short choices when the answer is one of them. Everything else goes in `detail`.
+
+**Record the plan.** Before you move the ticket, call `record_plan` with the plan as its steps, each with a category. Plan only what the ticket needs: a step that changes nothing is cost, and a review after the merge will say so.

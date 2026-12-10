@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Runs{% endblock %}
 {% block content %}
+{% if polling %}<p class="muted" style="font-size:12px;margin:0 0 10px">Polling:
+  {% for r in polling if r.on and not r.why_not %}<span{% if r.error %} class="warn" title="{{ r.error }}"{% endif %}>{{ r.label }} {{ r.last }}{{ ' (failing)' if r.error else '' }}</span>{{ ' · ' if not loop.last else '' }}{% else %}nothing running{% endfor %}
+  · <a href="/settings#polling">Settings</a></p>{% endif %}
 <div class="page-head"><div><h1>Runs</h1>
 <p class="muted">Start an agent run from a plain description, or review the ones that have finished.</p></div></div>
 

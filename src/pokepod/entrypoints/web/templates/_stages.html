@@ -4,7 +4,7 @@
   {% for t in tickets %}
   <li>
     <span>
-      <a href="/board/ticket/{{ t.key }}"><strong>{{ t.key }}</strong></a>
+      <a href="/sprints/ticket/{{ t.key }}"><strong>{{ t.key }}</strong></a>
       {{ t.summary }}
       <span class="muted">· {{ t.jira_status }}{% if t.sprint_name %} · {{ t.sprint_name }}{% endif %}</span>
     </span>

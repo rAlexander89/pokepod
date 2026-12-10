@@ -34,6 +34,7 @@
     .nav a:hover { background:rgba(255,255,255,.55); }
     .nav a.on { background:#fff; color:var(--fg); font-weight:650; box-shadow:var(--shadow); }
     .nav .count { margin-left:auto; background:var(--lav); color:var(--lav-ink); }
+    .nav .count[hidden] { display:none; }
     .side .foot { margin-top:auto; }
     .ico { width:17px; height:17px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
     .work { min-width:0; overflow-y:auto; }
@@ -113,6 +114,7 @@
             height:var(--chip-h); max-width:100%; min-width:0; padding:0 8px; border-radius:var(--chip-radius); border:1px solid color-mix(in srgb, var(--c-line) 30%, transparent);
             background:var(--c-bg); color:var(--c-fg); font-size:var(--chip-font); font-weight:550; line-height:1; white-space:nowrap; vertical-align:middle; text-decoration:none; }
     .chip[data-owner="pokepod"] { --c-line:var(--chip-pokepod-line); } .chip[data-owner="jira"], .chip[data-owner="github"] { --c-line:var(--chip-jira-line); }
+    .now-who .chip { flex:none; }  /* the Now strip's label stays whole beside a long sentence */
     .chip-dot { flex:none; width:7px; height:7px; border-radius:50%; background:currentColor; }
     .chip[data-state="neutral"] .chip-dot { background:transparent; box-shadow:inset 0 0 0 1.5px currentColor; }
     .chip-own { flex:none; font-size:10px; font-weight:750; letter-spacing:.05em; text-transform:uppercase; padding-right:6px; border-right:1px solid color-mix(in srgb, var(--c-fg) 35%, transparent); }
@@ -158,6 +160,25 @@
     details.more[open] > summary { margin-bottom:4px; }
     details.more .full { background:var(--chip); padding:8px 10px; border-radius:8px; font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
     pre { background:var(--chip); padding:10px; border-radius:8px; overflow:auto; max-height:260px; white-space:pre-wrap; }
+    /* plan against work: the same words and colours on the Tokens pages and on a ticket */
+    td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .figs { display:flex; flex-wrap:wrap; gap:8px 32px; margin:0; padding:14px 16px; background:var(--panel); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
+    .figs div { display:flex; flex-direction:column; } .figs dt { font-size:12px; color:var(--muted); }
+    .figs dd { margin:0; font-size:20px; font-weight:650; font-variant-numeric:tabular-nums; } .figs dd small { font-size:12px; font-weight:500; color:var(--muted); }
+    .meter { display:flex; width:100%; min-width:90px; height:8px; border-radius:4px; overflow:hidden; background:var(--chip); }
+    .meter i { display:block; height:100%; } .meter .ok { background:var(--sage-dot); } .meter .info { background:var(--blue-dot); }
+    .meter .warn { background:var(--sand-dot); } .meter .plain { background:var(--lav-dot); }
+    .key { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; color:var(--muted); margin:8px 0 0; }
+    .key span::before { content:""; display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; background:var(--lav-dot); }
+    .key .ok::before { background:var(--sage-dot); } .key .info::before { background:var(--blue-dot); } .key .warn::before { background:var(--sand-dot); }
+    .split { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:0 24px; align-items:start; }
+    .split > div { min-width:0; }
+    @media (max-width:760px) { .table-scroll table { display:table; } }
+    .jump { display:flex; flex-wrap:wrap; gap:4px 18px; font-size:13px; margin:0 0 4px; }
+    .steps { list-style:none; margin:0; padding:0; }
+    .steps li { display:grid; grid-template-columns:20px minmax(0,1fr) auto; gap:2px 10px; padding:12px 0; border-top:1px solid var(--line); }
+    .steps li > span:first-child { color:var(--muted); font-variant-numeric:tabular-nums; }
+    .steps p { margin:2px 0 0; } .steps .muted { font-size:12px; }
     .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:13px; margin:22px 0; }
     .tile { display:flex; gap:14px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; text-decoration:none; color:var(--muted); font-size:12px; box-shadow:var(--shadow); }
     .tile:hover { border-color:var(--accent-line); }
@@ -180,9 +201,21 @@
   </style>
 </head>
 <body>
+<script>
+// After a reinstall the first page is /setup?fresh=1: Pokepod forgets what it keeps in this browser (its own local keys and
+// the unsent reply drafts), so the wizard starts with nothing remembered. Other browsers and tabs keep theirs.
+(function () {
+  try {
+    if (new URLSearchParams(location.search).get('fresh') !== '1') return;
+    Object.keys(localStorage).filter(function (k) { return k.indexOf('pokepod.') === 0; }).forEach(function (k) { localStorage.removeItem(k); });
+    sessionStorage.clear();
+    history.replaceState(null, '', location.pathname);
+  } catch (e) {}
+})();
+</script>
   {% set path = request.url.path if request is defined else '' %}
   {% if path.startswith('/board/backlog') %}{% set sec = 'backlog' %}
-  {% elif path.startswith('/board/sprints') %}{% set sec = 'sprints' %}
+  {% elif path.startswith('/board/sprints') or path.startswith('/sprints/') %}{% set sec = 'sprints' %}
   {% elif path.startswith('/board/outbox') or path.startswith('/runs') or path.startswith('/notifications') or path.startswith('/usage') %}{% set sec = 'activity' %}
   {% elif path.startswith('/settings') or path.startswith('/links') %}{% set sec = 'settings' %}
   {% else %}{% set sec = 'board' %}{% endif %}
@@ -192,16 +225,16 @@
     <aside class="side">
       <a class="brand" href="/agents"><b>pokepod</b><span>Pocket Pod</span></a>
       <nav class="nav" aria-label="Main">
-        <a href="/agents" class="{% if sec == 'board' and path.startswith('/agents') and not path.startswith('/agents-admin') or path.startswith('/board/ticket') %}on{% endif %}">{{ icon('board') }}Board</a>
+        <a href="/agents" class="{% if sec == 'board' and path.startswith('/agents') and not path.startswith('/agents-admin') %}on{% endif %}">{{ icon('board') }}Board</a>
         <a href="/board/backlog" class="{% if sec == 'backlog' %}on{% endif %}">{{ icon('backlog') }}Backlog</a>
         <a href="/board/sprints" class="{% if sec == 'sprints' %}on{% endif %}">{{ icon('sprints') }}Sprints</a>
         <a href="/usage" class="{% if path.startswith('/usage') %}on{% endif %}">{{ icon('tokens') }}Tokens</a>
-        {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}" class="{% if path.startswith(href) %}on{% endif %}">{{ icon('agents') if label == 'Agents' else icon('link') }}{{ label }}</a>
+        {% for label, href in (plugin_tabs or []) %}<a href="{{ href }}" class="{% if path.startswith(href) %}on{% endif %}">{{ icon('agents') if label == 'Agents' else icon('link') }}{{ label }}{% if href in (tab_badges or {}) %}<b class="count" data-badge="{{ href }}"{% if not tab_badges[href] %} hidden{% endif %}>{{ tab_badges[href] }}</b>{% endif %}</a>
         {% endfor %}
         <a href="/runs" class="{% if sec == 'activity' and not path.startswith('/usage') %}on{% endif %}">{{ icon('activity') }}Activity{% if open_notice_count %}<b class="count">{{ open_notice_count }}</b>{% endif %}</a>
       </nav>
       <div class="sidecard">{% block sidecard %}{% endblock %}</div>
-      <nav class="nav foot" aria-label="Settings"><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
+      <nav class="nav foot" aria-label="Settings and help">{% if setup_progress %}<a href="/setup" class="{% if path.startswith('/setup') %}on{% endif %}">{{ icon('settings') }}{{ setup_progress }}</a>{% endif %}<a href="/report" class="{% if path.startswith('/report') %}on{% endif %}">{{ icon('flag') }}Report a problem</a><a href="/settings" class="{% if sec == 'settings' %}on{% endif %}">{{ icon('settings') }}Settings</a></nav>
     </aside>
     <div class="work"><main>
       {% if sec == 'activity' and not path.startswith('/usage') %}
@@ -212,9 +245,28 @@
       </nav>
       {% elif sec == 'settings' %}
       <nav class="subnav" aria-label="Settings">
-        <a href="/settings" class="{% if path.startswith('/settings') %}on{% endif %}">Connections</a>
+        <a href="/settings" class="{% if path.startswith('/settings') and not path.startswith('/settings/predictions') %}on{% endif %}">Connections</a>
         <a href="/links" class="{% if path.startswith('/links') %}on{% endif %}">Repos and boards</a>
+        <a href="/settings/predictions" class="{% if path.startswith('/settings/predictions') %}on{% endif %}">Predictions</a>
       </nav>
+      {% endif %}
+      {% if setup_notice and not path.startswith('/setup') %}
+      <div class="callout" role="region" aria-label="Setup" style="margin:0 0 14px">
+        <b>{{ setup_notice }}.</b> <a href="/setup">Continue</a>
+        <form method="post" action="/setup/dismiss" style="display:inline;margin:0 0 0 8px"><button type="submit">Not now</button></form>
+      </div>
+      {% endif %}
+      {% if ask_apps and not path.startswith('/settings/apps') and not path.startswith('/setup') %}
+      <div class="callout" role="region" aria-label="Apps" style="margin:0 0 14px">
+        <b>Set up your apps.</b> <span class="muted">This repo holds several apps, so QA cannot tell which one to open.</span>
+        <a href="/settings/apps#set-up">Choose them</a>
+      </div>
+      {% endif %}
+      {% if ask_telemetry and not path.startswith('/telemetry') and not path.startswith('/setup') %}
+      <div class="callout" role="region" aria-label="Telemetry" style="margin:0 0 14px">
+        <b>Share token predictions?</b> <span class="muted">Optional, and never your code or ticket text. Nothing is shared unless you say yes.</span>
+        <a href="/telemetry">See what would be sent and answer</a>
+      </div>
       {% endif %}
       {% block content %}{% endblock %}
     </main></div>
@@ -284,7 +336,7 @@
       pill.textContent = '';
       if (s.dataset.ticket) {  // the tile is a link to the ticket the job is for, in this tab
         var a = document.createElement('a');
-        a.href = '/board/ticket/' + encodeURIComponent(s.dataset.ticket);
+        a.href = '/sprints/ticket/' + encodeURIComponent(s.dataset.ticket);
         a.textContent = text;
         pill.appendChild(a);
       } else pill.textContent = text;
@@ -299,6 +351,51 @@
       });
     }
   };
+  // A soft, round "pop-ping" when something needs the person. Made in the browser (no file, nothing sent); the choice
+  // is kept on this device. A browser only lets a page make sound after the person has touched it, so it arms on that.
+  var Ping = (function () {
+    var KEY = 'pokepod.sound', ctx = null, last = 0;
+    function prefs() {
+      try { var p = JSON.parse(localStorage.getItem(KEY) || '{}'); return {on: p.on !== false, volume: p.volume === 'normal' ? 'normal' : 'soft'}; }
+      catch (e) { return {on: true, volume: 'soft'}; }
+    }
+    function arm() {
+      try {
+        ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') ctx.resume();
+      } catch (e) { ctx = null; }
+    }
+    ['pointerdown', 'keydown'].forEach(function (n) { window.addEventListener(n, arm, {passive: true}); });
+    function note(freq, drop, start, length, peak, out) {
+      var o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + start;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      o.frequency.exponentialRampToValueAtTime(freq * drop, t + length * 0.6);  // the quick fall is what makes it a pop
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + length + 0.05);
+    }
+    function play(force) {
+      var p = prefs();
+      if (!force && !p.on) return false;
+      if (!ctx || ctx.state !== 'running') { arm(); if (!ctx || ctx.state !== 'running') return false; }
+      var now = Date.now();
+      if (!force && now - last < 2000) return false;  // several things at once is one sound
+      last = now;
+      var level = p.volume === 'normal' ? 0.32 : 0.14;
+      var lp = ctx.createBiquadFilter(), master = ctx.createGain();
+      lp.type = 'lowpass'; lp.frequency.value = 2200; master.gain.value = level;
+      lp.connect(master); master.connect(ctx.destination);
+      note(560, 0.62, 0, 0.17, 1, lp);       // the pop
+      note(840, 0.97, 0.1, 0.42, 0.55, lp);  // a gentle ping after it
+      return true;
+    }
+    return {play: play, prefs: prefs, set: function (next) {
+      try { localStorage.setItem(KEY, JSON.stringify(Object.assign(prefs(), next))); } catch (e) {}
+    }};
+  })();
+  window.PokepodSound = Ping;
   var handlers = {
     'column.update': function (m) { Board.columnUpdate(m); },
     'card.add': function (m) { Board.cardAdd(m); },
@@ -310,6 +407,43 @@
     'output': function () { document.dispatchEvent(new Event('pokepod:output')); },
     'now': function (m) { Panels.now(m); },
     'flow': function (m) { var el = document.getElementById('ticket-flow'); if (el) el.innerHTML = m.html; },
+    'alerts': function (m) {  // a new alert or a new question shows up on the open page, without a reload
+      var stack = document.getElementById('toast-stack'), wrap = document.getElementById('needs-wrap');
+      var toasts = stack && stack.dataset.sig !== m.sig;
+      var known = stack ? stack.dataset.sig.split(',') : [];
+      var raised = m.sig.split(',').some(function (id) { return id && known.indexOf(id) < 0; });  // dismissing one is not new
+      var needs = wrap && m.needs !== null && wrap.dataset.sig !== m.needs;
+      if (!toasts && !needs) return;
+      fetch(location.href, {headers: {'Accept': 'text/html'}}).then(function (r) { return r.text(); }).then(function (html) {
+        var page = new DOMParser().parseFromString(html, 'text/html');
+        var fresh = page.getElementById('toast-stack');
+        if (toasts && fresh) {
+          stack.querySelectorAll('.toast:not(#job)').forEach(function (el) { el.remove(); });
+          fresh.querySelectorAll('.toast:not(#job)').forEach(function (el) { stack.appendChild(el); });
+          stack.dataset.sig = fresh.dataset.sig;
+        }
+        if (toasts && raised) Ping.play();
+        var next = page.getElementById('needs-wrap');
+        if (!needs || !next) return;
+        var typed = Array.prototype.some.call(wrap.querySelectorAll('textarea:not([data-reply] textarea)'), function (t) { return t.value.trim(); });  // the reply box keeps its own draft
+        if (typed) {  // never wipe what the person is writing
+          if (!wrap.querySelector('.needs-changed')) wrap.insertAdjacentHTML('afterbegin',
+            '<div class="callout needs-changed">This question changed while you were writing. Copy your text, then reload.</div>');
+          return;
+        }
+        if (window.ReplyBox) ReplyBox.save();
+        wrap.innerHTML = next.innerHTML; wrap.dataset.sig = next.dataset.sig;
+        if (window.ReplyBox) ReplyBox.init();
+        if (next.querySelector('#needs-you')) Ping.play();  // it now asks something (clearing it is silent)
+        document.dispatchEvent(new Event('htmx:afterSwap'));
+      }).catch(function () {});
+    },
+    'badges': function (m) {  // the counts on plugin tabs
+      document.querySelectorAll('[data-badge]').forEach(function (el) {
+        var n = m.counts[el.dataset.badge] || 0;
+        el.textContent = n; el.hidden = !n;
+      });
+    },
   };
   var ticketEl = document.getElementById('ticket-live');
   // A browser allows about six connections to one address, and a stream holds one for as long as it is open. So only
@@ -360,6 +494,81 @@
 })();
 </script>
 <script>
+// The reply box on a ticket: one message box, and a choice of what happens to it. Each choice keeps its own route and field
+// (data-route, data-field on the radio); this sets the form to match. The draft (text, choice, stage, commands) is kept in
+// sessionStorage per ticket, so a card that re-renders while someone types, or a reload, does not lose it.
+window.ReplyBox = (function () {
+  function forms() { return Array.prototype.slice.call(document.querySelectorAll('form[data-reply]')); }
+  function radios(f) { return Array.prototype.slice.call(f.querySelectorAll('input[type=radio][name=how]')); }
+  function box(f) { return f.querySelector('textarea'); }
+  function storeKey(f) { return 'reply:' + f.dataset.reply + ':' + (f.closest('details.rerun') ? 'stage' : 'card'); }
+  function chosen(f) { var r = radios(f).filter(function (x) { return x.checked; })[0]; return r ? r.value : f.dataset.default; }
+  function apply(f) {
+    var id = chosen(f), r = radios(f).filter(function (x) { return x.value === id; })[0]; if (!r) return;
+    f.action = '/sprints/ticket/' + f.dataset.reply + '/' + r.dataset.route;
+    var t = box(f);
+    if (r.dataset.field) t.name = r.dataset.field; else t.removeAttribute('name');
+    t.required = !!r.dataset.required;
+    ['confirmTitle', 'confirm', 'confirmLabel'].forEach(function (k) { if (r.dataset[k]) f.dataset[k] = r.dataset[k]; else delete f.dataset[k]; });
+    f.querySelectorAll('[data-for]').forEach(function (el) {
+      var on = el.dataset['for'] === id; el.hidden = !on;
+      el.querySelectorAll('input,select').forEach(function (i) { if (i.hasAttribute('data-commands')) return; i.disabled = !on; });
+    });
+    var ask = f.querySelector('[data-clear-ask]'); if (ask) ask.hidden = true;
+  }
+  function save() {
+    forms().forEach(function (f) {
+      try {
+        var to = f.querySelector('select[name=to]'), cmds = f.querySelector('[data-commands]');
+        sessionStorage.setItem(storeKey(f), JSON.stringify({text: box(f).value, how: chosen(f), to: to ? to.value : '', cmds: cmds ? cmds.value : ''}));
+      } catch (e) {}
+    });
+  }
+  function init() {
+    forms().forEach(function (f) {
+      var d = null; try { d = JSON.parse(sessionStorage.getItem(storeKey(f)) || 'null'); } catch (e) {}
+      if (d) {
+        box(f).value = d.text || '';
+        radios(f).forEach(function (r) { if (r.value === d.how && !r.disabled) r.checked = true; });
+        var to = f.querySelector('select[name=to]'); if (to && d.to) to.value = d.to;
+        var cmds = f.querySelector('[data-commands]'); if (cmds && d.cmds) cmds.value = d.cmds;
+      }
+      apply(f);
+    });
+  }
+  function choose(f, id) { radios(f).forEach(function (r) { r.checked = r.value === id; }); apply(f); save(); }
+  document.addEventListener('input', function (e) { if (e.target.closest && e.target.closest('form[data-reply]')) save(); });
+  document.addEventListener('change', function (e) {
+    var f = e.target.closest && e.target.closest('form[data-reply]'); if (!f) return;
+    if (e.target.name === 'how') apply(f);
+    save();
+  });
+  document.addEventListener('click', function (e) {
+    var o = e.target.closest && e.target.closest('[data-fill]');
+    if (o) {  // a suggested answer fills the box and picks Answer; it never sends by itself
+      var f = document.getElementById('reply-' + o.dataset.fillFor); if (!f) return;
+      box(f).value = o.dataset.fill; choose(f, 'answer'); box(f).focus(); return;
+    }
+    var f2 = e.target.closest && e.target.closest('form[data-reply]'); if (!f2) return;
+    if (e.target.closest('[data-clear-as-answer]')) { choose(f2, 'answer'); f2.requestSubmit(); }
+    if (e.target.closest('[data-clear-drop]')) { f2.dataset.dropOk = '1'; f2.requestSubmit(); }
+  });
+  document.addEventListener('submit', function (e) {  // capture: runs before the confirm dialog and the shortcut handler
+    var f = e.target; if (!f.matches || !f.matches('form[data-reply]')) return;
+    var id = chosen(f), t = box(f);
+    if (id === 'clear' && t.value.trim() && !f.dataset.dropOk) {  // a typed message is never dropped silently
+      e.preventDefault(); e.stopImmediatePropagation(); f.querySelector('[data-clear-ask]').hidden = false; return;
+    }
+    var cmds = f.querySelector('[data-commands]'), hidden = f.querySelector('input[type=hidden][name=commands]');
+    if (cmds && hidden) hidden.value = id === 'rerun' ? cmds.value.split(';').map(function (c) { return c.trim(); }).filter(Boolean).join('\n') : '';
+    if (hidden) hidden.disabled = id !== 'rerun';
+    try { sessionStorage.removeItem(storeKey(f)); } catch (err) {}
+  }, true);
+  document.addEventListener('DOMContentLoaded', init); document.addEventListener('htmx:afterSwap', init);
+  return {init: init, save: save};
+})();
+</script>
+<script>
 // Cmd+Enter (macOS) or Ctrl+Enter submits the form around the focused text box. One delegated listener; plain Enter still types a newline.
 // requestSubmit runs validation and fires the submit event, so data-confirm dialogs open as they do for a click. Forms with data-no-shortcut opt out.
 (function () {
@@ -392,13 +601,14 @@
 })();
 </script>
 <style>.submit-hint { font-size:12px; color:var(--muted, #777); margin-left:8px; }</style>
-<div id="toast-stack" aria-live="polite">
+<div id="toast-stack" aria-live="polite" data-sig="{{ alerts_sig }}">
   <div id="job" class="toast job" role="status" hidden></div>
-  {% for n in toast_notices or [] %}
+  {% for n in toast_notices or [] if not (n.ticket and n.kind != 'info' and path == '/sprints/ticket/' ~ n.ticket) %}
   <div class="toast {{ n.kind }}">
-    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/board/ticket/{{ n.ticket }}">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
-    <div class="t-msg">{{ linked(n.message|role_words) }}</div>
+    <div class="t-head">{{ n.kind }} &middot; {{ n.source|role_words }}{% if n.ticket %} &middot; <a href="/sprints/ticket/{{ n.ticket }}{{ n.anchor }}">{{ n.ticket }}</a>{% if n.stage %} @ {{ n.stage|stage_name }}{% endif %}{% endif %}</div>
+    <div class="t-msg">{% if n.href and n.open %}<a href="{{ n.open.href }}">{{ n.message|role_words }}</a>{% else %}{{ linked(n.message|role_words, n.anchor) }}{% endif %}</div>
     <div class="t-actions">
+      {% if n.open %}<a class="btn primary" href="{{ n.open.href }}">{{ n.open.text }}</a>{% endif %}
       {% if n.action %}<form method="post" action="/notices/{{ n.id }}/retry"><button type="submit">Try again</button></form>{% endif %}
       <button type="button" data-message="{{ n.message }}" onclick="navigator.clipboard && navigator.clipboard.writeText(this.dataset.message)">Copy</button>
       <form method="post" action="/notices/{{ n.id }}/dismiss"><button type="submit" aria-label="Dismiss this {{ n.kind }}">Dismiss</button></form>

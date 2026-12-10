@@ -63,12 +63,12 @@ def browser_card(files, key: str, events: list[dict]) -> dict | None:
             "summary": note["summary"], "id": note["id"], "new_words": [], "message": "", "targets": [], "tables": [],
             "visual": False, "before": "", "after": "", "bundle": "", "run_url": "", "has_report": report is not None,
             "verdict": ({"unavailable": ("not run", "warn"), "failed": ("could not run", "bad"),
-                         "no_base": ("not compared", "warn")}.get(note["status"])
+                         "no_base": ("not compared", "warn"), "wrong_app": ("wrong app", "bad")}.get(note["status"])
                         or (("new errors", "bad") if bad else ("large change", "warn") if note["large"] else
                             ("changed", "neutral") if note["changed"] else ("no visual change", "good")))}
     if report is None:
         return card
-    base_url = f"/board/ticket/{key}/browser/{note['run']}"
+    base_url = f"/sprints/ticket/{key}/browser/{note['run']}"
     targets, visual = _targets(report, base_url)
     if note["status"] in ("unavailable", "failed"):
         targets, visual = [], False
@@ -76,7 +76,7 @@ def browser_card(files, key: str, events: list[dict]) -> dict | None:
                 new_words=browser_report.new_error_words(report["errors"]),
                 before=_side(report["base"], "Before"), after=_side(report["after"], "After"),
                 bundle=f"{base_url}/bundle.zip",
-                run_url="" if event["actor"] == "harness" else f"/board/ticket/{key}?run={note['run']}#live-output")
+                run_url="" if event["actor"] == "harness" else f"/sprints/ticket/{key}?run={note['run']}#live-output")
     for category, title in TABLES:
         rows = [{"state": e["state"], "tone": TONE[e["state"]], "what": _what(e), "where": _where(e),
                  "source": f"{e['source']}:{e['line']}" if e.get("source") and e.get("line") is not None else e.get("source", ""),

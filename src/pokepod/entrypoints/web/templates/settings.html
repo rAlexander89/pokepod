@@ -6,6 +6,16 @@
 <p class="muted">Each box belongs to a plugin and holds the values it uses. Secrets are saved but never shown again; leave a
   secret blank to keep the one that is saved.</p>
 {% if message %}<p class="{{ 'error' if failed else 'ok' }}">{{ message }}</p>{% endif %}
+{% if setup %}
+<div class="panel" id="setup" style="margin:0 0 14px;max-width:760px">
+  <div class="row between" style="gap:10px;flex-wrap:wrap"><b>Setup: {{ setup.done }} of {{ setup.total }} done</b>
+    <form method="post" action="/setup/run-again" style="margin:0"><button class="primary">Run setup again</button></form></div>
+  <p class="muted" style="margin:8px 0">Opens the steps with your current values filled in, and checks again that what is saved still works.</p>
+  <ul style="margin:0;padding:0;list-style:none;display:grid;gap:4px">
+    {% for r in setup.rows %}<li class="row between" style="gap:10px"><span>{{ chip(r.state, state={'done': 'good', 'needs attention': 'bad'}.get(r.state, 'neutral'), compact=true, title=r.reason or r.state) }} {{ r.title }}{% if r.reason %} <span class="muted">{{ r.reason }}</span>{% endif %}</span><a href="/setup/{{ r.id }}">Redo</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
 <div class="panel" id="claude-code-access" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Claude Code access</b><span class="muted" style="font-size:12px">core</span></div>
   <div style="margin-top:2px" class="{{ 'ok' if claude_access else 'bad' }}">{{ 'On: agents can run.' if claude_access else 'Off: agents will not run until you turn this on.' }}</div>
@@ -65,15 +75,131 @@
 {% if project is defined and project %}
 <div class="panel" id="project" style="margin:0 0 14px;max-width:760px">
   <div class="row between"><b>Tests and app</b><span class="muted" style="font-size:12px">core</span></div>
-  <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Set these before the first run: they run on this machine, in a shell, as you.</p>
+  <p class="muted" style="margin:8px 0 0">How agents test and start your repo. Pokepod finds these in your repo; type only to change one. They run on this machine as you.</p>
+  {% if apps_unset_list %}<div class="callout" id="apps-checklist" role="status" style="margin:10px 0 0"><b>Apps: not set up ({{ apps_unset_list|length }} found)</b>
+    <span class="muted">{{ apps_unset_list|map(attribute='name')|join(', ') }}. QA does not open any of them until you set up at least one: a guess can be the wrong app.</span>
+    <a href="/settings/apps#set-up">Set up your apps</a></div>{% endif %}
+  <p style="margin:8px 0 0"><a href="/settings/apps">Apps</a> <span class="muted">for a repo with several apps: QA opens the one a ticket changes.</span></p>
   <form method="post" action="/settings/project" style="margin-top:12px">
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="test_cmd">Test command</label>
-    <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="npm test, pytest, make test">
-    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app (optional, for browser checks; {port} is replaced)</label>
-    <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="npm run dev -- --port {port}">
+    <input style="display:block;width:100%;box-sizing:border-box" id="test_cmd" name="test_cmd" value="{{ project.test_cmd }}" placeholder="{{ project.runs or 'npm test, pytest, make test' }}">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.test_cmd %}Agents run your command. Clear it to have Pokepod find one in your repo.{% elif project.found %}Agents run <code>{{ project.found }}</code>, found in your repo. Type here only to use something else.{% else %}No test command found in your repo yet.{% if project.runs %} Agents will try <code>{{ project.runs }}</code>.{% endif %} Type the one you use.{% endif %}</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="install_cmd">Install dependencies</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="install_cmd" name="install_cmd" value="{{ project.install_cmd }}" placeholder="{{ project.install_found or 'nothing to install' }}">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.install_cmd == 'none' %}Nothing is installed.{% elif project.install_cmd %}Your command runs before tests and the app, in each fresh copy.{% elif project.install_found %}<code>{{ project.install_found }}</code> runs before tests and the app, in each fresh copy. Type <code>none</code> to stop it.{% else %}Nothing found to install. Type a command if your tests need one.{% endif %}</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="build_cmd">Build (optional, one command a line)</label>
+    <textarea style="display:block;width:100%;box-sizing:border-box;min-height:0;font-family:monospace;font-size:13px" rows="2" id="build_cmd" name="build_cmd" placeholder="pnpm build">{{ project.build_cmd }}</textarea>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.build_cmd %}QA builds when a change calls for it, and the PokeRun always builds.{% else %}None set. Add one if your tests alone do not prove the project still builds.{% endif %}</p>
+    <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_cmd">Start the app ({port} is replaced)</label>
+    <input style="display:block;width:100%;box-sizing:border-box" id="app_cmd" name="app_cmd" value="{{ project.app_cmd }}" placeholder="{{ project.app_found or 'npm run dev -- --port {port}' }}">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">{% if project.app_cmd == 'none' %}Agents do not start the app.{% elif project.app_cmd %}Agents start the app with your command. <a href="/settings/app">Try it</a>.{% elif project.app_url %}Agents use the app you keep running.{% elif project.app_found %}Agents start it with <code>{{ project.app_found }}</code>, found in your repo. Type <code>none</code> to stop them.{% else %}No start command found. Type one if agents should open your app in a browser.{% endif %}</p>
     <label style="display:block;font-size:13px;font-weight:600;margin:10px 0 4px" for="app_url">Or the address of an app you keep running (optional)</label>
     <input style="display:block;width:100%;box-sizing:border-box" id="app_url" name="app_url" value="{{ project.app_url }}" placeholder="http://127.0.0.1:3000">
-    <button class="primary" style="margin-top:12px">Save</button> <span class="submit-hint" data-submit-hint></span>
+    <button class="primary" style="margin-top:12px">Save</button>
+    <button type="submit" formaction="/settings/app/try" style="margin-top:12px" title="Start the app once, as agents will, and show the first screen">Try the app command</button>
+    <span class="submit-hint" data-submit-hint></span>
+    <p class="muted" style="font-size:12px;margin:8px 0 0"><a href="/settings/app">Pick from the commands found in your repo</a>, with why each ranks where it does.</p>
+  </form>
+</div>
+{% endif %}
+{% if polling is defined %}
+<div class="panel" id="memory" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Fix memory</h2>
+  <p class="muted" style="margin:0 0 8px">Pocket Pod keeps what you did to unblock a flag and shows it the next time a similar flag comes up, with whether it worked. It stays on this machine.</p>
+  <a class="btn" href="/settings/memory">Open fix memory</a>
+</div>
+<div class="panel" id="reinstall" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Reinstall</h2>
+  <p class="muted" style="margin:0 0 8px">Start over with a fresh install and a fresh setup. It shows what would be removed first, makes a backup, and never touches your repositories.</p>
+  <a class="btn" href="/settings/reinstall">Open reinstall</a>
+</div>
+<div class="panel" id="sound" style="margin:0 0 14px;max-width:760px">
+  <h2 style="margin-top:0">Sound</h2>
+  <p class="muted">A soft pop when something needs you: a new flag, question, approval or error. It plays on this device only, nothing is sent, and your browser makes it so it starts after you first click or type on a page.</p>
+  <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <label><input type="checkbox" id="sound-on"> Play a sound when I am needed</label>
+    <label>Volume <select id="sound-volume"><option value="soft">Soft</option><option value="normal">Normal</option></select></label>
+    <button type="button" id="sound-test">Play a sample</button>
+    <span class="muted" id="sound-note" role="status"></span>
+  </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {  // the player is defined by the page's own script, after this
+  var on = document.getElementById('sound-on'), vol = document.getElementById('sound-volume'), note = document.getElementById('sound-note');
+  var p = window.PokepodSound.prefs(); on.checked = p.on; vol.value = p.volume;
+  on.addEventListener('change', function () { window.PokepodSound.set({on: on.checked}); });
+  vol.addEventListener('change', function () { window.PokepodSound.set({volume: vol.value}); });
+  document.getElementById('sound-test').addEventListener('click', function () {
+    note.textContent = window.PokepodSound.play(true) ? '' : 'Your browser is holding the sound back. Click anywhere on the page and try again.';
+  });
+});
+</script>
+
+<div class="panel" id="polling" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Polling</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">What Pokepod checks in the background. None of it calls a model, and it carries on while work is paused.</p>
+  {% for r in polling %}
+  <form method="post" action="/settings/polling" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+    <input type="hidden" name="name" value="{{ r.name }}">
+    <div class="row" style="gap:12px;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600;font-size:13px;min-width:260px"><input type="checkbox" name="on" value="yes" {% if r.on %}checked{% endif %}>{{ r.label }}</label>
+      <label style="font-size:13px">every <input type="number" name="minutes" min="1" value="{{ r.minutes }}" style="width:70px"> min</label>
+      <button>Save</button> <button name="run" value="yes">Check now</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:4px">{% if r.why_not %}Cannot run: {{ r.why_not }}{% else %}Last: {{ r.last }}{% if r.result %} ({{ r.result }}){% endif %} · Next: {{ r.next }}{% endif %}</div>
+    {% if r.error %}<div class="warn" style="font-size:12px">{{ r.error }}</div>{% endif %}
+  </form>
+  {% endfor %}
+  <form method="post" action="/settings/stale-after" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
+    <label style="font-size:13px">Mark Jira data as out of date after <input type="number" name="hours" min="1" max="168" value="{{ stale_after }}" style="width:70px"> hours</label> <button>Save</button>
+  </form>
+</div>
+{% endif %}
+{% if intake_on is defined %}
+<div class="panel" id="intake" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Intake</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">Before any planning, an agent reads each new ticket and decides whether it needs Product,
+    Staff, both or neither, and whether it needs a performance review. With neither planner, it writes a short plan for you to approve.
+    Each ticket costs one short run.</p>
+  <form method="post" action="/settings/intake" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="enabled" value="yes" {% if intake_on %}checked{% endif %}>Sort each new ticket before planning</label>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
+{% if qa_planner_on is defined %}
+<div class="panel" id="work-checks" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Right-sizing the work</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">Planners, Dev and QA always record what they planned and did. These two agents each add
+    one run per ticket. The numbers are on the <a href="/usage#work">Tokens</a> page.</p>
+  <form method="post" action="/settings/work-checks" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 8px">
+      <input type="checkbox" name="qa_planner" value="yes" {% if qa_planner_on %}checked{% endif %}>Before QA, decide what to check</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="work_review" value="yes" {% if work_review_on %}checked{% endif %}>After a merge, review whether the plan and the work were the right size</label>
+    <button class="primary">Save</button>
+  </form>
+</div>
+{% endif %}
+{% if prediction_on is defined %}
+<div class="panel" id="prediction" style="margin:0 0 14px;max-width:760px">
+  <div class="row between"><b>Token prediction</b><span class="muted" style="font-size:12px">core</span></div>
+  <p class="muted" style="margin:8px 0 0">After each plan, an agent predicts the tokens and picks the model dev starts on. When the ticket
+    ends, what was used is compared with it. The agent's own runs use tokens too.</p>
+  <form method="post" action="/settings/prediction" style="margin-top:12px">
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 10px">
+      <input type="checkbox" name="enabled" value="yes" {% if prediction_on %}checked{% endif %}>Predict each planned ticket</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;margin:0 0 4px">
+      <input type="checkbox" name="rotate" value="yes" {% if rotation_on %}checked{% endif %}>Rotate the planning model</label>
+    <p class="muted" style="font-size:12px;margin:0 0 10px 24px">On: Staff plans on Opus, Sonnet and Haiku in turn (only the ones checked for Staff), so the
+      Tokens page can show which plans best for each kind of ticket. Off: Staff uses its own model, or Opus. Needs predictions on.</p>
+    <button class="primary">Save</button>
+  </form>
+  <form method="post" action="/telemetry" class="row" style="margin-top:14px;gap:10px;align-items:center">
+    <span><b>Sharing is {{ 'on' if telemetry_consent == 'yes' else 'off' }}{{ ', listed publicly' if telemetry_share == 'public' else '' }}</b>{% if not telemetry_consent %} <span class="muted">(you have not answered yet)</span>{% endif %}</span>
+    {% if telemetry_consent == 'yes' %}<button name="answer" value="no">Turn sharing off</button>{% endif %}
+    <a href="/telemetry">{{ 'Change what is shared' if telemetry_consent == 'yes' else 'See what would be sent and choose' }}</a>
   </form>
 </div>
 {% endif %}
@@ -133,8 +259,14 @@
     <input type="hidden" name="role" value="{{ r.role }}">
     <label style="display:block;font-size:13px;font-weight:600;margin:0 0 4px">{{ r.role|role_name }}
       <span class="{{ 'ok' if r.on else 'muted' }}" style="font-weight:400">{{ 'on: ' ~ r.entries|length ~ ' allowed' if r.on else 'off' }}</span></label>
-    <textarea name="patterns" rows="{{ [r.entries|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
+    <textarea name="patterns" rows="{{ [r.text.splitlines()|length + 1, 3]|max }}" style="width:100%;font-family:monospace;font-size:13px"
       placeholder="pnpm lint">{{ r.text }}</textarea>
+    {% if allow_add and allow_add.role == r.role %}
+    <input type="hidden" name="added" value="{{ allow_add.pattern }}">
+    <label class="callout" style="display:block;margin:8px 0 0"><input type="checkbox" name="confirm" value="yes" required>
+      <b>Allow {{ r.role|role_name }} to run <code>{{ allow_add.pattern }}</code>.</b>
+      <span class="muted">An agent asked for it. It runs in the ticket's worktree with no tokens or cloud credentials, and nothing is saved until you tick this and save.</span></label>
+    {% endif %}
     <button class="primary" style="margin-top:6px">Save {{ r.role|role_name }}</button> <span class="submit-hint" data-submit-hint></span>
   </form>
   {% if command_presets %}
@@ -149,7 +281,7 @@
   {% endfor %}
 </div>
 {% for box in boxes %}
-<div class="panel" style="margin:0 0 14px;max-width:760px">
+<div class="panel" id="{{ box.title|lower|replace(' ', '-') }}" style="margin:0 0 14px;max-width:760px;scroll-margin-top:12px">
   <div class="row between"><b>{{ box.title }}</b><span class="muted" style="font-size:12px">{{ box.plugin }}</span></div>
   {% if box.status %}<div class="muted" style="margin-top:2px">{{ box.status }}</div>{% endif %}
   {% if box.help %}<p class="muted" style="margin:8px 0 0">{{ box.help }}</p>{% endif %}
@@ -178,6 +310,20 @@
 {% else %}
 <p class="muted">No plugin has added any settings.</p>
 {% endfor %}
+<script>
+  // a ticked box does nothing until it is saved: say so next to Save while the form differs from what is stored
+  document.querySelectorAll('form[action^="/settings"], form[action="/telemetry"]').forEach(function (form) {
+    var save = [].slice.call(form.querySelectorAll('button')).find(function (b) { return /^Save/.test(b.textContent.trim()); });
+    if (!save) return;
+    var read = function () { return new URLSearchParams(new FormData(form)).toString(); };
+    var stored = read();
+    var hint = document.createElement('span');
+    hint.className = 'warn unsaved'; hint.style.cssText = 'margin-left:10px;font-size:12px'; hint.hidden = true;
+    hint.textContent = 'Unsaved: press Save to apply.';
+    save.insertAdjacentElement('afterend', hint);
+    ['input', 'change'].forEach(function (kind) { form.addEventListener(kind, function () { hint.hidden = read() === stored; }); });
+  });
+</script>
 <style>
   .panel input:not([type=checkbox]):not([type=radio]):not([type=hidden]) { font:inherit; font-size:13px; padding:7px 10px; border-radius:7px;
         border:1px solid var(--line); background:var(--bg); color:var(--fg); }

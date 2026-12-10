@@ -1,10 +1,11 @@
-{% from "_macros.html" import chip %}
-<article class="card clickable{% if t.running %} running{% endif %}" data-key="{{ t.key }}" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/board/ticket/{{ t.key }}'">
+{% from "_macros.html" import chip, priority %}
+<article class="card clickable{% if t.running %} running{% endif %}" data-key="{{ t.key }}" id="card-{{ t.key }}" data-stage="{{ t.stage }}" data-find="{{ t.key }} {{ t.summary }}" onclick="if(!event.target.closest('form,button,label,input,a')) location.href='/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}'">
   {{ chip(t.chip_text, t.chip_owner, t.chip_state, title=t.stage_chip) }}
-  <a href="/board/ticket/{{ t.key }}" class="sum">{{ t.summary }}</a>
-  <a href="/board/ticket/{{ t.key }}" class="key">{{ t.key }}</a>
+  <a href="/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="sum">{{ t.summary }}</a>
+  <a href="/sprints/ticket/{{ t.key }}{% if t.flag_list %}#needs-you{% endif %}" class="key">{{ t.key }}</a>
+  {% if t.priority or t.points is not none %}<div class="row chips">{% if t.priority %}{{ priority(t.priority) }}{% endif %}{% if t.points is not none %}{{ chip(('%g'|format(t.points)) ~ ' pts') }}{% endif %}</div>{% endif %}
   {% if not t.done %}<div class="track" role="img" aria-label="{{ t.stage_label }}"><i style="width:{{ t.progress }}%"></i></div>{% endif %}
-  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words }}</div>{% endif %}
+  {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words|headline }}</div>{% endif %}
   {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
   <div class="row chips">
     {% if not t.in_sprint and not t.done %}{{ chip('not in sprint', state='warn') }}{% endif %}
@@ -25,7 +26,7 @@
   </div>
   <div class="row c-actions">
     {% if t.flag_list %}
-    <form method="post" action="/board/ticket/{{ t.key }}/flag/clear">
+    <form method="post" action="/sprints/ticket/{{ t.key }}/flag/clear">
       <input type="hidden" name="flag" value="{{ t.flag_list[0] }}"><button>Clear flag</button>
     </form>
     {% endif %}
@@ -35,10 +36,10 @@
     </form>
     {% endif %}
     {% if t.awaiting_plan %}
-    <a class="btn primary" href="/board/ticket/{{ t.key }}#plan">Review the plan</a>
+    <a class="btn primary" href="/sprints/ticket/{{ t.key }}#plan">Review the plan</a>
     {% endif %}
     {% if t.awaiting_pokerun %}
-    <a class="btn primary" href="/board/ticket/{{ t.key }}#pokerun">Review the PokeRun plan</a>
+    <a class="btn primary" href="/sprints/ticket/{{ t.key }}#pokerun">Review the PokeRun plan</a>
     {% endif %}
     {% if t.can_refresh %}
     <form method="post" action="/agents/refresh/{{ t.key }}" class="row" data-confirm-title="Update {{ t.key }}'s branch?" data-confirm="Main moved on. This merges the latest main into pp-{{ t.key }} and pushes it to the open pull request." data-confirm-label="Update branch">
@@ -46,9 +47,9 @@
     </form>
     {% endif %}
     {% if t.can_publish %}
-    <form method="post" action="/agents/publish/{{ t.key }}" class="row" data-confirm-title="{% if t.pr_url %}Update{% else %}Dispatch{% endif %} {{ t.key }}?" data-confirm="{% if t.pr_url %}This pushes the new commits on pp-{{ t.key }} to the pull request that is already open, and asks its reviewers to look again.{% else %}This pushes pp-{{ t.key }} and opens a pull request under your name: {{ t.summary }}.{% endif %} Pocket Pod does not merge it." data-confirm-label="{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}">
-      <button class="primary" {% if state.running %}disabled{% endif %}>{% if t.pr_url %}Update PR{% else %}Dispatch PR{% endif %}</button>
-    </form>
+    {% with d = {'key': t.key, 'label': 'Update PR' if t.pr_url else 'Dispatch PR',
+                 'confirm': ('This pushes the new commits on pp-' ~ t.key ~ ' to the pull request that is already open, and asks its reviewers to look again.' if t.pr_url else 'This pushes pp-' ~ t.key ~ ' and opens a pull request under your name: ' ~ t.summary ~ '.') ~ ' Pocket Pod does not merge it.',
+                 'why_not': 'Another action is running.' if state.running else ''} %}{% include "_dispatch_button.html" %}{% endwith %}
     {% endif %}
   </div>
 </article>

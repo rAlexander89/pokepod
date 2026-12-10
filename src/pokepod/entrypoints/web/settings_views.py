@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
+import json
+import time
 from urllib.parse import quote
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from pokepod.bootstrap import Container
 from pokepod.domain.shared.concurrency import ROLES
 from pokepod.domain.workspace.config import ConfigError
 from pokepod.entrypoints.web.rendering import render
+from pokepod.entrypoints.web.viewmodels import polling
+from pokepod.entrypoints.web.viewmodels.app_setup import AppSetupViewModel
+from pokepod.entrypoints.web.viewmodels.prediction import PredictionsViewModel, TelemetryViewModel, export_records
 from pokepod.entrypoints.web.viewmodels.settings import SettingsViewModel
 
 
 def mount_settings(app: FastAPI, container: Container) -> None:
     @app.get("/settings", response_class=HTMLResponse)
-    def settings_page(request: Request, msg: str = "", failed: int = 0):
-        return render(request, SettingsViewModel.load(container, msg[:300], bool(failed)))
+    def settings_page(request: Request, msg: str = "", failed: int = 0, commands_role: str = "", commands_add: str = ""):
+        return render(request, SettingsViewModel.load(container, msg[:300], bool(failed), commands_role[:40],
+                                                      commands_add))
 
     @app.post("/settings/claude-code")
     async def save_claude_code_access(request: Request):
@@ -27,11 +33,104 @@ def mount_settings(app: FastAPI, container: Container) -> None:
         msg = "Claude Code access is on. Agents can run." if on else "Claude Code access is off. Agents will not run."
         return RedirectResponse(f"/settings?msg={quote(msg)}", status_code=303)
 
+    @app.post("/settings/polling")
+    async def save_polling(request: Request):
+        form = await request.form()
+        msg = polling.change(container, str(form.get("name", "")), minutes=str(form.get("minutes", "")),
+                             on=form.get("on") == "yes", run=form.get("run") == "yes")
+        return RedirectResponse(f"/settings?msg={quote(msg)}#polling", status_code=303)
+
+    @app.post("/settings/stale-after")
+    async def save_stale_after(request: Request):
+        hours = str((await request.form()).get("hours", ""))
+        if hours.isdigit():
+            container.set_stale_after(int(hours))
+        return RedirectResponse(f"/settings?msg={quote('Saved.')}#polling", status_code=303)
+
+    @app.post("/settings/intake")
+    async def save_intake(request: Request):
+        on = (await request.form()).get("enabled") == "yes"
+        container.set_intake(on)
+        msg = "Saved. New tickets are sorted before planning." if on else "Saved. Product and Staff plan every ticket."
+        return RedirectResponse(f"/settings?msg={quote(msg)}#intake", status_code=303)
+
+    @app.post("/settings/work-checks")
+    async def save_work_checks(request: Request):
+        form = await request.form()
+        container.set_work_checks(form.get("qa_planner") == "yes", form.get("work_review") == "yes")
+        return RedirectResponse(f"/settings?msg={quote('Saved.')}#work-checks", status_code=303)
+
+    @app.post("/settings/prediction")
+    async def save_prediction(request: Request):
+        form = await request.form()
+        on = form.get("enabled") == "yes"
+        container.set_token_prediction(on, form.get("rotate") == "yes")
+        msg = "Saved. Each finished plan gets a token prediction." if on else "Saved. No token predictions are made."
+        return RedirectResponse(f"/settings?msg={quote(msg)}#prediction", status_code=303)
+
+    @app.get("/settings/predictions", response_class=HTMLResponse)
+    def predictions_page(request: Request):
+        return render(request, PredictionsViewModel.load(container))
+
+    @app.get("/settings/predictions.json")
+    def download_predictions():
+        body = json.dumps({"exported_at": int(time.time()), "records": export_records(container)}, indent=2)
+        return Response(body, media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="pokepod-predictions.json"'})
+
+    @app.get("/telemetry", response_class=HTMLResponse)
+    def telemetry_page(request: Request, msg: str = ""):
+        return render(request, TelemetryViewModel.load(container, msg[:200]))
+
+    @app.post("/telemetry")
+    async def answer_telemetry(request: Request):
+        answer = str((await request.form()).get("answer", ""))
+        if answer not in ("yes", "private", "no"):
+            return RedirectResponse("/telemetry", status_code=303)
+        container.set_telemetry_consent(answer != "no", public=answer == "yes")
+        # in the background and silent: get this copy's id, or end it, without making the person wait
+        container.send_telemetry_in_background(container.settings())
+        msg = {"yes": "Thank you. Records of tickets that finish from now on are shared and may be listed on pokepod.ai/data.",
+               "private": "Thank you. Records of tickets that finish from now on are shared, and not listed publicly.",
+               "no": "Nothing will be shared."}[answer]
+        return RedirectResponse(f"/telemetry?msg={quote(msg)}", status_code=303)
+
     @app.post("/settings/project")
     async def save_project_commands(request: Request):
         form = await request.form()
-        container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")))
+        install, build = form.get("install_cmd"), form.get("build_cmd")  # a form without a field leaves it as it is
+        container.set_project_commands(str(form.get("test_cmd", "")), str(form.get("app_cmd", "")), str(form.get("app_url", "")),
+                                       None if install is None else str(install), None if build is None else str(build))
         return RedirectResponse(f"/settings?msg={quote('Saved. The next run uses these commands.')}#project", status_code=303)
+
+    @app.get("/settings/app", response_class=HTMLResponse)
+    def app_setup_page(request: Request):
+        return render(request, AppSetupViewModel.load(container))
+
+    @app.post("/settings/app/try", response_class=HTMLResponse)
+    def try_app_command(request: Request, command: str = Form(""), app_cmd: str = Form(""), url: str = Form(""),
+                        app_url: str = Form("")):
+        """Start the command once, as agents will, and show what happened. Nothing is saved here."""
+        command, url = (command or app_cmd).strip(), (url or app_url).strip()
+        if not command:  # Settings' Try it with an empty box: try what Pokepod would guess
+            found = container.app_choices()["candidates"]
+            command = found[0]["command"] if found else ""
+        if not command:
+            return render(request, AppSetupViewModel.load(container, message="There is no command to try. Type one."))
+        return render(request, AppSetupViewModel.load(container, command, url, container.prove_app(command, url)))
+
+    @app.post("/settings/app/save")
+    def save_app_command(request: Request, command: str = Form(""), url: str = Form("")):
+        try:
+            container.save_app(command, url)
+        except ValueError as e:
+            return render(request, AppSetupViewModel.load(container, command, url, message=str(e)))
+        return RedirectResponse(f"/settings?msg={quote('Saved. Agents start the app with that command.')}#project", status_code=303)
+
+    @app.post("/settings/app/skip")
+    def skip_browser_checks():
+        container.skip_browser_checks()
+        return RedirectResponse(f"/settings?msg={quote('Saved. Browser checks are off for this repo.')}#project", status_code=303)
 
     @app.post("/settings/pokerun")
     async def save_pokerun_approval(request: Request):
@@ -76,6 +175,8 @@ def mount_settings(app: FastAPI, container: Container) -> None:
     async def save_agent_commands(request: Request):
         form = await request.form()
         role = str(form.get("role", ""))
+        if form.get("added") and form.get("confirm") != "yes":  # a command a flag asked for is saved only once it is ticked
+            return _back(f"Not saved: tick the box to allow {role} to run {form.get('added')}.", True)
         try:
             container.set_agent_commands(role, str(form.get("patterns", "")))
         except ConfigError as e:  # a role that may never have a shell, or a pattern that could never run: nothing is saved

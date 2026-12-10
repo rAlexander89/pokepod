@@ -75,7 +75,7 @@ def _now(role="dev"):
 
 
 def test_a_ticket_with_no_runs_says_so(world):
-    page = world.client.get("/board/ticket/ABC-1").text
+    page = world.client.get("/sprints/ticket/ABC-1").text
     assert 'id="live-output"' in page and "No agent has run on this ticket yet" in page
 
 
@@ -88,7 +88,7 @@ def test_a_finished_run_shows_its_timeline_and_how_it_ended(world):
                   "Final result", "input 1,200", "rate_limit_event", "this is not json at all", "Open raw"):
         assert words in html, words
     assert "&lt;total&gt;" in html and "<total>" not in html
-    assert "I will read the billing code" in world.client.get("/board/ticket/ABC-1").text
+    assert "I will read the billing code" in world.client.get("/sprints/ticket/ABC-1").text
 
 
 def test_earlier_runs_of_the_ticket_can_be_picked_and_other_tickets_are_not_listed(world):
@@ -101,7 +101,7 @@ def test_earlier_runs_of_the_ticket_can_be_picked_and_other_tickets_are_not_list
     assert "API error" in vm.stderr and "boom &lt;b&gt;" in render_to_string(vm)
     earlier = RunOutputViewModel.load(world.container, "ABC-1", "dev-1000")
     assert earlier.run.role == "dev" and earlier.pinned and earlier.stderr == ""
-    page = world.client.get("/board/ticket/ABC-1?run=dev-1000").text
+    page = world.client.get("/sprints/ticket/ABC-1?run=dev-1000").text
     assert "I will read the billing code" in page and 'value="dev-1000" selected' in page
     assert RunOutputViewModel.load(world.container, "ABC-1", "qa-3000").run.run_id == "pr_review-2000"
 
@@ -113,7 +113,7 @@ def test_a_run_in_progress_is_followed_line_by_line(world, running):
     vm = RunOutputViewModel.load(world.container, "ABC-1")
     assert vm.live and not vm.expecting and [e["kind"] for e in vm.items] == ["start", "text"]
     assert "Live output" in render_to_string(vm) and 'data-live="1"' in render_to_string(vm)
-    url = f"/board/ticket/ABC-1/output/{folder.name}"
+    url = f"/sprints/ticket/ABC-1/output/{folder.name}"
     first = world.client.get(f"{url}?after={vm.end}").json()
     assert first == {"expecting": False, "html": "", "start": vm.end, "end": vm.end, "more": False, "live": True, "latest": folder.name}
     with (folder / "output.jsonl").open("a") as f:
@@ -125,7 +125,7 @@ def test_a_run_in_progress_is_followed_line_by_line(world, running):
 def test_when_the_run_ends_the_last_chunk_brings_the_new_heading_and_stderr(world):
     folder = world.run("dev-1000", '{"type":"assistant","message":{"content":[{"type":"text","text":"cut off"}]}}',
                        timed_out=True, stderr="killed")
-    done = world.client.get(f"/board/ticket/ABC-1/output/{folder.name}?after=0").json()
+    done = world.client.get(f"/sprints/ticket/ABC-1/output/{folder.name}?after=0").json()
     assert not done["live"] and "cut off" in done["html"] and "timed out" in done["head"] and "killed" in done["foot"]
 
 
@@ -169,8 +169,8 @@ def test_secrets_are_hidden_in_the_panel_the_raw_files_and_stderr(world, monkeyp
     leak = "jira-top-secret-value ghp_abcdefghijklmnopqrstuvwxyz0123456789"
     line = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": leak}]}}) + "\n"
     world.run("dev-1000", line, exit_code=1, stderr=leak)
-    base = "/board/ticket/ABC-1/output/dev-1000"
-    seen = [world.client.get("/board/ticket/ABC-1").text, world.client.get(f"{base}?after=0").text]
+    base = "/sprints/ticket/ABC-1/output/dev-1000"
+    seen = [world.client.get("/sprints/ticket/ABC-1").text, world.client.get(f"{base}?after=0").text]
     for name in ("output.jsonl", "stderr.log"):
         for query in ("", "?tail=1"):
             raw = world.client.get(f"{base}/raw/{name}{query}")
@@ -181,10 +181,10 @@ def test_secrets_are_hidden_in_the_panel_the_raw_files_and_stderr(world, monkeyp
 
 
 @pytest.mark.parametrize("path", [
-    "/board/ticket/ABC-1/output/..%2F..%2F..%2Fsecret", "/board/ticket/ABC-1/output/%2E%2E",
-    "/board/ticket/ABC-1/output/%2E%2E/raw/output.jsonl", "/board/ticket/%2E%2E/output/dev-1000",
-    "/board/ticket/ABC-1/output/dev-1000/raw/gateway.json", "/board/ticket/ABC-1/output/dev-1000/raw/..%2Fgateway.json",
-    "/board/ticket/ABC-1/output/dev-1000/raw/%2E%2E", "/board/ticket/ABC-2/output/dev-1000/raw/output.jsonl"])
+    "/sprints/ticket/ABC-1/output/..%2F..%2F..%2Fsecret", "/sprints/ticket/ABC-1/output/%2E%2E",
+    "/sprints/ticket/ABC-1/output/%2E%2E/raw/output.jsonl", "/sprints/ticket/%2E%2E/output/dev-1000",
+    "/sprints/ticket/ABC-1/output/dev-1000/raw/gateway.json", "/sprints/ticket/ABC-1/output/dev-1000/raw/..%2Fgateway.json",
+    "/sprints/ticket/ABC-1/output/dev-1000/raw/%2E%2E", "/sprints/ticket/ABC-2/output/dev-1000/raw/output.jsonl"])
 def test_a_path_parameter_cannot_leave_the_runs_directory(world, path):
     folder = world.run("dev-1000", exit_code=0)
     (folder / "gateway.json").write_text("the-gateway-secret")
@@ -196,7 +196,7 @@ def test_a_path_parameter_cannot_leave_the_runs_directory(world, path):
 
 def test_the_panel_picker_ignores_a_run_id_that_is_a_path(world):
     world.run("dev-1000", exit_code=0)
-    got = world.client.get("/board/ticket/ABC-1/output?run=../../secret")
+    got = world.client.get("/sprints/ticket/ABC-1/output?run=../../secret")
     assert got.status_code == 200 and 'data-run="dev-1000"' in got.text
 
 

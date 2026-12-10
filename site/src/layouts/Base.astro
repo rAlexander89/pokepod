@@ -1,0 +1,41 @@
+---
+import "../styles/global.css";
+interface Props { title: string; description: string }
+const { title, description } = Astro.props;
+const repo = "https://github.com/rAlexander89/pokepod";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="brand" href="/">pokepod<span>Pocket Pod</span></a>
+      <nav aria-label="Site">
+        <a class="wide" href="/#fit">Fits your team</a>
+        <a class="wide" href="/#path">How it works</a>
+        <a href="/data">Data collected</a>
+        <a href="/privacy">Privacy</a>
+        <a href={repo}>GitHub</a>
+      </nav>
+    </header>
+    <main><slot /></main>
+    <footer>
+      <div class="wrap">
+        <span>Open source under the MIT license.</span>
+        <a href={repo}>Source</a>
+        <a href={`${repo}/issues`}>Report a problem</a>
+        <a href="/privacy">Privacy</a>
+      </div>
+    </footer>
+  </body>
+</html>

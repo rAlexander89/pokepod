@@ -127,3 +127,14 @@ def test_a_ticket_says_what_it_waits_for_only_while_the_loop_is_on():
     assert idle("pr_open", "pr_review", owned=False)["why"] == f"{OUTSIDE}."
     assert idle("pr_open", "pr_review", Automation(), owned=False) is None
     assert "failed" in idle("in_refinement", "product", failed_in_a_row=3)["why"]
+
+
+def test_a_new_install_starts_on_autopilot_and_an_existing_one_keeps_what_it_had(tmp_path):
+    from pokepod.adapters.config import workspace as cfgmod
+    path = tmp_path / "workflow.json"
+    new = cfgmod.load(path)
+    assert new.agents.auto_run and from_config(new.agents.auto_run, new.agents.automation).preset == "autopilot"
+    for saved in ('{}', '{"agents": {}}', '{"agents": {"auto_run": false}}'):
+        path.write_text(saved)
+        old = cfgmod.load(path)
+        assert from_config(old.agents.auto_run, old.agents.automation).preset == "manual", saved

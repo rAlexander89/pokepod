@@ -1,0 +1,312 @@
+{
+  "ticket": "Remove the hard-coded admin email from the access check in the request middleware: anyone who sends it as a header gets past sign-in. Verify the signed token's role claim instead.",
+  "plan": "In middleware/access.py, drop the ADMIN_EMAIL comparison in require_admin(). Read the role claim from the verified token with tokens.verify(). Add tests: a forged header is refused, an admin token passes.",
+  "payload": {
+    "schema": 1,
+    "plan": {
+      "model": "claude-opus-5-5",
+      "tokens": [
+        {
+          "model": "claude-opus-5-5",
+          "new_input": 21000,
+          "output": 4000,
+          "cache_write": 18000,
+          "cache_read": 160000
+        }
+      ],
+      "version": 1,
+      "length_characters": 600
+    },
+    "nature": "security_fix",
+    "area": "middleware",
+    "outcome": "merged",
+    "predicted": {
+      "dev_model": "claude-sonnet-5-5",
+      "tokens": [
+        {
+          "model": "claude-sonnet-5-5",
+          "new_input": 40000,
+          "output": 18000,
+          "cache_write": 60000,
+          "cache_read": 900000
+        }
+      ]
+    },
+    "actual": {
+      "dev_model": "claude-opus-5-5",
+      "tokens": [
+        {
+          "model": "claude-opus-5-5",
+          "new_input": 22000,
+          "output": 14000,
+          "cache_write": 30000,
+          "cache_read": 400000
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "new_input": 38000,
+          "output": 15000,
+          "cache_write": 55000,
+          "cache_read": 800000
+        }
+      ],
+      "model_switches": 1,
+      "sent_back": 1,
+      "unmeasured_runs": 0
+    },
+    "difference_tokens": 56000,
+    "difference_percent": 47.5
+  },
+  "replaced": {
+    "schema": 1,
+    "plan": {
+      "model": "other",
+      "tokens": [
+        {
+          "model": "claude-opus-5-5",
+          "new_input": 21000,
+          "output": 4000,
+          "cache_write": 18000,
+          "cache_read": 160000
+        }
+      ],
+      "version": 1,
+      "length_characters": 600
+    },
+    "nature": "security_fix",
+    "area": "middleware",
+    "outcome": "replaced",
+    "predicted": {
+      "dev_model": "claude-sonnet-5-5",
+      "tokens": [
+        {
+          "model": "claude-sonnet-5-5",
+          "new_input": 40000,
+          "output": 18000,
+          "cache_write": 60000,
+          "cache_read": 900000
+        }
+      ]
+    },
+    "actual": {
+      "dev_model": "other",
+      "tokens": [],
+      "model_switches": 0,
+      "sent_back": 0,
+      "unmeasured_runs": 0
+    },
+    "difference_tokens": null,
+    "difference_percent": null
+  },
+  "example": {
+    "issue": 24,
+    "title": "Planning agents should read the ticket's comments first for paths and hints",
+    "quote": "The planning agents (product and staff) do not treat the ticket's comments as the place to start.",
+    "commit": "7ac4626",
+    "message": "Planners read the ticket's comments first, and get the whole thread",
+    "files": [
+      "README.md",
+      "plugins/rAlexander89/agents/pokepod_agents/schema.py",
+      "plugins/rAlexander89/agents/pokepod_agents/seeds/product.md",
+      "plugins/rAlexander89/agents/pokepod_agents/seeds/staff.md",
+      "plugins/rAlexander89/agents/pokepod_agents/tests/test_agents.py",
+      "prompts/product.md",
+      "prompts/staff.md",
+      "src/pokepod/domain/execution/agent_run.py",
+      "tests/application/test_agent_run.py",
+      "tests/domain/test_brief_comments.py"
+    ],
+    "added": 254,
+    "removed": 7,
+    "payload": {
+      "schema": 1,
+      "plan": {
+        "model": "claude-opus-5-5",
+        "tokens": [
+          {
+            "model": "claude-opus-5-5",
+            "new_input": 24000,
+            "output": 5200,
+            "cache_write": 21000,
+            "cache_read": 190000
+          }
+        ],
+        "version": 1,
+        "length_characters": 1800
+      },
+      "nature": "feature",
+      "area": "business_logic",
+      "outcome": "merged",
+      "predicted": {
+        "dev_model": "claude-haiku-5-5",
+        "tokens": [
+          {
+            "model": "claude-haiku-5-5",
+            "new_input": 52000,
+            "output": 21000,
+            "cache_write": 64000,
+            "cache_read": 880000
+          }
+        ]
+      },
+      "actual": {
+        "dev_model": "claude-haiku-5-5",
+        "tokens": [
+          {
+            "model": "claude-haiku-5-5",
+            "new_input": 58000,
+            "output": 24000,
+            "cache_write": 70000,
+            "cache_read": 990000
+          }
+        ],
+        "model_switches": 0,
+        "sent_back": 1,
+        "unmeasured_runs": 0
+      },
+      "difference_tokens": 15000,
+      "difference_percent": 10.9
+    }
+  },
+  "work": {
+    "work": {
+      "plan_by": "staff",
+      "kinds": [
+        {
+          "kind": "logic",
+          "planner_planned": 2,
+          "dev_done": 1,
+          "dev_changed": 1,
+          "dev_not_needed": 0,
+          "dev_added": 0,
+          "review_not_needed": 0
+        },
+        {
+          "kind": "investigation",
+          "planner_planned": 1,
+          "dev_done": 0,
+          "dev_changed": 0,
+          "dev_not_needed": 1,
+          "dev_added": 0,
+          "review_not_needed": 1
+        }
+      ],
+      "review_verdict": "too_big",
+      "qa": {
+        "planner_checks": 2,
+        "qa_passed": 2,
+        "qa_failed": 0,
+        "qa_not_run": 0,
+        "review_verdict": "useful"
+      },
+      "agents": [
+        {
+          "agent": "product",
+          "runs": 1,
+          "tokens": 14000
+        },
+        {
+          "agent": "staff",
+          "runs": 1,
+          "tokens": 29000
+        },
+        {
+          "agent": "dev",
+          "runs": 2,
+          "tokens": 174000
+        },
+        {
+          "agent": "qa_planner",
+          "runs": 1,
+          "tokens": 9000
+        },
+        {
+          "agent": "qa",
+          "runs": 1,
+          "tokens": 41000
+        },
+        {
+          "agent": "work_review",
+          "runs": 1,
+          "tokens": 12000
+        }
+      ]
+    },
+    "public": true,
+    "schema": 2,
+    "plan": {
+      "model": "claude-opus-5-5",
+      "tokens": [
+        {
+          "model": "claude-opus-5-5",
+          "new_input": 21000,
+          "output": 4000,
+          "cache_write": 18000,
+          "cache_read": 160000
+        }
+      ],
+      "version": 1,
+      "length_characters": 600
+    },
+    "nature": "security_fix",
+    "area": "middleware",
+    "outcome": "merged",
+    "predicted": {
+      "dev_model": "claude-sonnet-5-5",
+      "tokens": [
+        {
+          "model": "claude-sonnet-5-5",
+          "new_input": 40000,
+          "output": 18000,
+          "cache_write": 60000,
+          "cache_read": 900000
+        }
+      ]
+    },
+    "actual": {
+      "dev_model": "claude-opus-5-5",
+      "tokens": [
+        {
+          "model": "claude-opus-5-5",
+          "new_input": 22000,
+          "output": 14000,
+          "cache_write": 30000,
+          "cache_read": 400000
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "new_input": 38000,
+          "output": 15000,
+          "cache_write": 55000,
+          "cache_read": 800000
+        }
+      ],
+      "model_switches": 1,
+      "sent_back": 1,
+      "unmeasured_runs": 0
+    },
+    "difference_tokens": 56000,
+    "difference_percent": 47.5
+  },
+  "evals": {
+    "schema": 3,
+    "runs": [
+      {
+        "nature": "bug_fix",
+        "model": "claude-sonnet-5-5",
+        "changed_roles": [
+          "dev"
+        ],
+        "passed": true,
+        "tokens": {
+          "new_input": 18200,
+          "output": 3100,
+          "cache_write": 41000,
+          "cache_read": 520000
+        },
+        "plan_steps": 0,
+        "steps_not_needed": 0
+      }
+    ]
+  }
+}

@@ -13,7 +13,9 @@
   <div class="tile"><i class="sage">{{ icon('tokens') }}</i><span><b>Tokens out</b>{{ n(overall.output) }}</span></div>
   <div class="tile"><i class="sand">{{ icon('queue') }}</i><span><b>Read from cache</b>{{ n(overall.cache_read) }}</span></div>
 </div>
-<h2>Total</h2>
+<nav class="jump" aria-label="On this page"><a href="#work">Plan against work</a><a href="/evals">Your evals</a><a href="#spend">Token totals</a>{% if planning_models %}<a href="#planning">Planning models</a>{% endif %}{% if predictions %}<a href="#predictions">Predictions</a>{% endif %}</nav>
+{% include "_work_numbers.html" %}
+<h2 id="spend">Total</h2>
 {{ totals("", [overall]) }}
 <h2>By sprint</h2>
 {{ sprints(by_sprint) }}
@@ -23,5 +25,29 @@
 {{ totals("Stage · agent", by_step) }}
 <h2>By ticket</h2>
 {{ tickets(by_ticket) }}
+{% endif %}
+{% if not overall.runs %}{% include "_work_numbers.html" %}{% endif %}
+{% if planning_models %}
+<h2 id="planning">Which model plans best, by kind of ticket</h2>
+<p class="muted">Averages count new input, output and cache writes. A few tickets say little: wait for more before deciding.</p>
+<table>
+  <tr><th>Kind</th><th>Planned on</th><th>Plans</th><th>Merged</th><th>Planned again</th><th>Planning tokens</th><th>Build tokens</th><th>Sent back</th><th>Dev ended on</th></tr>
+  {% for g in planning_models %}
+  <tr><td>{{ g.nature }}</td><td>{{ g.model }}</td><td>{{ g.plans }}</td><td>{{ g.merged }}</td><td>{{ g.again }}</td><td>{{ g.planning }}</td><td>{{ g.building }}</td><td>{{ g.sent_back }}</td><td>{{ g.dev_models }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if predictions %}
+<h2 id="predictions">Predicted against used</h2>
+<table>
+  <tr><th>Ticket</th><th>Kind</th><th>Planned on</th><th>Dev model</th><th>Predicted</th><th>Used</th><th>Difference</th><th>Sent back</th><th>Outcome</th></tr>
+  {% for p in predictions %}
+  <tr><td><a href="/sprints/ticket/{{ p.key }}#prediction">{{ p.key }}</a>{% if p.version > 1 %} v{{ p.version }}{% endif %}</td>
+    <td>{{ p.nature }} · {{ p.area }}</td><td>{{ p.planned_by }}</td><td>{{ p.ended_model or p.model }}</td><td>{{ p.predicted_total }}</td>
+    <td>{{ p.actual_total if p.done else '' }}</td><td>{{ p.difference }}{% if p.percent %} ({{ p.percent }}){% endif %}</td>
+    <td>{{ p.sent_back if p.done else '' }}</td><td>{{ p.outcome }}</td></tr>
+  {% if p.why %}<tr class="muted"><td></td><td colspan="8">{{ p.why }}</td></tr>{% endif %}
+  {% endfor %}
+</table>
 {% endif %}
 {% endblock %}
