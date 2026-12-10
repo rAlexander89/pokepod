@@ -136,7 +136,8 @@ class ScopedShell:
 
 def run_bounded(argv: list[str], *, cwd: Path, env: dict | None, timeout: float, tail: int, max_bytes: int) -> dict:
     """Run one program in its own process group, with a time limit and an output cap that kill the whole group.
-    `env` None keeps the caller's environment. Returns {output, exit_code, timed_out, capped}."""
+    `env` None keeps the caller's environment, less Pokepod's own variables. Returns {output, exit_code, timed_out, capped}."""
+    env = run_env.without_pokepod(os.environ) if env is None else env
     proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, start_new_session=True)
     buf, total, capped = bytearray(), [0], threading.Event()

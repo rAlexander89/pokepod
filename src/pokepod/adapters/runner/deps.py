@@ -9,11 +9,12 @@ import subprocess
 from pathlib import Path
 
 from pokepod.adapters.env.app_start import argv
-from pokepod.domain.execution import find_tests, install_error
+from pokepod.domain.execution import find_tests, install_error, run_env
 
 TIMEOUT = 900
 _MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock",
-              "bun.lockb", ".yarnrc.yml", "pnpm-workspace.yaml", "pyproject.toml", "poetry.lock", "Gemfile", "Gemfile.lock", "mix.exs", "mix.lock")
+              "bun.lockb", ".yarnrc.yml", "pnpm-workspace.yaml", "pyproject.toml", "poetry.lock", "pdm.lock", "requirements.txt",
+              "requirements-dev.txt", "setup.py", "Gemfile", "Gemfile.lock", "mix.exs", "mix.lock")
 
 
 class InstallFailed(RuntimeError):
@@ -28,7 +29,7 @@ class InstallFailed(RuntimeError):
 def environment(base: dict | None = None) -> dict:
     """What an install runs in: not a terminal, and told not to ask. Corepack would otherwise stop to ask before it downloads
     the package manager a repo names, and add a `packageManager` line to package.json that the agent then commits."""
-    env = dict(os.environ if base is None else base)
+    env = run_env.without_pokepod(os.environ if base is None else base)
     env.update({"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_AUTO_PIN": "0", "NO_COLOR": "1",
                 "ADBLOCK": "1", "DISABLE_OPENCOLLECTIVE": "1"})
     return env
@@ -45,17 +46,22 @@ def ensure(worktree: Path, configured: str = "") -> None:
         names = os.listdir(worktree)
     except OSError:
         return
-    command = command or find_tests.install(names)
+    command = command or find_tests.install(names, lambda name: _text(worktree / name))
     if not command:
         return
+    venv = ".venv" in command
     node = "package.json" in names
     if node and _would_be_committed(worktree, "node_modules"):
         raise InstallFailed("not installing: node_modules is not ignored by git, so an agent's commit would take it in. "
                             "Add node_modules to .gitignore.")
     wanted = _fingerprint(worktree, command, names)
     stamp = _stamp(worktree)
-    if stamp is not None and stamp.exists() and stamp.read_text() == wanted and (not node or "node_modules" in names):
+    if (stamp is not None and stamp.exists() and stamp.read_text() == wanted and (not node or "node_modules" in names)
+            and (not venv or ".venv" in names)):
         return
+    if venv and _would_be_committed(worktree, ".venv"):  # a virtualenv that ignores itself: an agent's commit never takes it in
+        (worktree / ".venv").mkdir(exist_ok=True)
+        (worktree / ".venv" / ".gitignore").write_text("*\n")
     try:
         done = subprocess.run(argv(command), cwd=worktree, capture_output=True, text=True, timeout=TIMEOUT,
                               check=False, stdin=subprocess.DEVNULL, env=environment())
@@ -74,6 +80,13 @@ def ensure(worktree: Path, configured: str = "") -> None:
                             command=command, tail=tail, why=why)
     if stamp is not None:
         stamp.write_text(wanted)
+
+
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(errors="replace")[:200_000]
+    except OSError:
+        return ""
 
 
 def _would_be_committed(worktree: Path, folder: str) -> bool:

@@ -681,6 +681,9 @@ def _scout_on_attach(container, interactive: bool) -> None:
     supply. Nothing is saved or changed by it."""
     try:
         apps = container.scout_apps()
+        if apps and not container.config().agents.scout_on_attach:
+            print("  The environment scout is set not to run by itself. `pokepod scout run` runs it.")
+            return
         if apps and not interactive:  # a script cannot wait on the scout, and a background thread would die with this process
             print("  Run `pokepod scout run` to let the environment scout look at how your apps are run.")
         if not apps or not interactive:

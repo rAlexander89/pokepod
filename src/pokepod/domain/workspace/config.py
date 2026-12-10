@@ -100,6 +100,8 @@ class AgentsConfig:
     scout_attempts: int = 6
     scout_model: str = "claude-haiku-5-5"
     scout_agent: bool = True
+    scout_on_attach: bool = True  # look at the apps by itself when a repo or app is attached
+    scout_max_usd: float = 0.25  # the most one run of the scout's agent may spend; 0 sets no cap
     resolver_agent: bool = True  # an investigator that reads more than the rules can, when they have no fix left or the person suggests another way
     worktree_files: dict = field(default_factory=dict)
     auto_run: bool = False  # the loop's master switch: off, nothing starts by itself

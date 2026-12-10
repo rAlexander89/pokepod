@@ -41,14 +41,15 @@ class ScoutAgent:
     def __init__(self, *, runner, role_prompt: Callable[[str], str], trees, runs_dir: Path, db_path: str, clock: Callable[[], float],
                  usage=None, model: Callable[[], str], access: Callable[[], bool], attempts: Callable[[], int],
                  brief: Callable[[str], str], tools: Callable[[], tuple[str, ...]] = lambda: (), carried: Callable[[], dict] = dict,
-                 on: Callable[[], bool] = lambda: True):
+                 on: Callable[[], bool] = lambda: True, max_cost: Callable[[], float] = lambda: 0.0):
         self._runner, self._role_prompt, self._trees = runner, role_prompt, trees
         self._runs_dir, self._db_path, self._clock, self._usage = Path(runs_dir), db_path, clock, usage
         self._model, self._access, self._attempts, self._brief = model, access, attempts, brief
-        self._tools, self._carried, self._on = tools, carried, on
+        self._tools, self._carried, self._on, self._max_cost = tools, carried, on, max_cost
 
-    def __call__(self, state: dict) -> None:
-        """Run the agent for one app the rules left unresolved. Does nothing while agents are off or the setting is off."""
+    def __call__(self, state: dict) -> dict | None:
+        """Run the agent for one app the rules left unresolved. Does nothing while agents are off or the setting is off.
+        Returns the tokens it used, for the page, or None."""
         if not self._on() or not self._access():
             return
         app, key = state["app"], f"scout:{state['app']['name']}"
@@ -60,7 +61,7 @@ class ScoutAgent:
                 worktree=Path(tree), prompt=BRIEF.format(app=app["name"], trigger=state.get("trigger", ""), note=self._brief(
                     app["name"]) or "(nothing yet)", budget=self._attempts()),
                 system_prompt=agent_run.compose_system_prompt(self._role_prompt(ROLE), "", ""), model=self._model(), run_dir=run_dir,
-                role=ROLE, access=True, timeout=900.0, tools=tools,
+                role=ROLE, access=True, timeout=900.0, tools=tools, max_cost_usd=self._max_cost(),
                 gateway_env=agent_run.gateway_env(
                     role=ROLE, key=key, db_path=self._db_path, worktree=Path(tree), test_cmd="", app_cmd="", app_url="",
                     bot_email="", credentials_path="", regression_url="", on_dev=False, tools=tools, run_dir=str(run_dir),
@@ -70,3 +71,7 @@ class ScoutAgent:
         if u is not None and self._usage is not None:
             self._usage.record(UsageRecord(ROLE, getattr(u, "model", "") or self._model(), u.new_input, u.output, u.cache_read,
                                            u.cache_write, run_id=str(getattr(result, "output_path", "")), ticket=""))  # no ticket: it is listed under its role
+        if u is None:
+            return None
+        return {"model": getattr(u, "model", "") or self._model(), "input": u.new_input + u.cache_read + u.cache_write,
+                "cached": u.cache_read, "output": u.output}

@@ -53,6 +53,7 @@ class AgentRunRequest:
     gateway_env: dict[str, str] = field(default_factory=dict)
     access: bool = False
     timeout: float = 3600.0
+    max_cost_usd: float = 0.0  # the runner stops the run when it has spent this much; 0 sets no cap
 
 
 def brief(detail: dict, role: str | None = None) -> str:

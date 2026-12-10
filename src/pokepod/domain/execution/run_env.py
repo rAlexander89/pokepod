@@ -42,6 +42,13 @@ def allowed(name: str, value: str = "") -> bool:
     return True
 
 
+def without_pokepod(environ) -> dict[str, str]:
+    """An environment with this install's own variables taken out. The app, the tests and the install of a checkout must not
+    be told where Pokepod keeps its data: an app under test (Pokepod itself, above all) would write into the install that is
+    testing it."""
+    return {k: v for k, v in environ.items() if not k.startswith("POKEPOD_")}
+
+
 def pick(environ: dict) -> dict[str, str]:
     """The allowlisted part of an environment."""
     return {k: v for k, v in environ.items() if isinstance(v, str) and v and allowed(k, v)}

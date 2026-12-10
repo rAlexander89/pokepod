@@ -88,7 +88,8 @@ def mount_apps(app: FastAPI, container: Container) -> None:
     @app.post("/settings/apps/scout/settings")
     async def scout_settings(request: Request):
         form = await request.form()
-        container.set_scout_settings(form.get("attempts", ""), str(form.get("model", "")).strip(), form.get("agent") == "yes")
+        container.set_scout_settings(form.get("attempts", ""), str(form.get("model", "")).strip(), form.get("agent") == "yes",
+                                     form.get("on_attach") == "yes", form.get("max_usd"))
         return RedirectResponse("/settings/apps?msg=Saved.#scout", status_code=303)
 
     @app.post("/settings/apps/switch")

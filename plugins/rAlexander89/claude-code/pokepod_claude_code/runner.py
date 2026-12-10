@@ -213,6 +213,7 @@ def build_argv(
     builtin_tools: list[str],
     allowed_tools: list[str],
     add_dir: Path,
+    max_cost_usd: float = 0.0,
     flags: frozenset[str] = frozenset(),
     restrict: bool = False,
     plugin_dir: Path | None = None,
@@ -236,6 +237,7 @@ def build_argv(
         "--disallowedTools", *api.claude_lock.DENY,
         "--permission-mode", "default",
         "--no-session-persistence",
+        *(["--max-budget-usd", f"{max_cost_usd:.2f}"] if max_cost_usd > 0 else []),
     ]
 
 
@@ -410,6 +412,7 @@ class ClaudeCodeRunner:
             prompt=request.prompt,
             system_prompt=system_prompt,
             model=request.model,
+            max_cost_usd=request.max_cost_usd,
             mcp_config=mcp_config,
             builtin_tools=builtin,
             allowed_tools=allowed + list(request.external_tools),

@@ -8,6 +8,12 @@ The numbers are pull requests on [github.com/rAlexander89/pokepod](https://githu
 
 ## [Unreleased]
 - `pokepod update` prints release notes as written, without expanding the commands they mention.
+- A Python repository gets its install and test commands with nothing typed: a `.venv` in each checkout, then pytest (#143).
+- A new install starts nothing by itself until you choose otherwise. Installs already in use keep their setting (#143).
+- The setup wizard no longer calls apps saved or ready when they are not, and saving the Jira board shows its test before moving on (#143).
+- The environment scout asks a model less often, shows that it did and the tokens, caps the cost, and can be turned off for newly linked repos. Duplicate app notes are merged (#143).
+- `POKEPOD_*` variables no longer reach your app, install, test or build commands (#143).
+- The backlog says that agents only work tickets in an active sprint (#143).
 
 ## [0.1.0a1] - 2026-12-10
 
