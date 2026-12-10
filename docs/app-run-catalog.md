@@ -1,5 +1,7 @@
 # What stops Pokepod from detecting, running and QA-ing an app
 
+Tracking issue: #117.
+
 An audit of the path from "a repo is attached" to "QA has looked at the app in a browser", read for a pnpm monorepo with an
 `sst bind astro dev` app, an AWS SSO login, Docker, an untracked `.env.local` and several apps. Every item below was
 confirmed in the code (file and line at the time of the audit) or reproduced with a fake runner; none is a guess. Items
@@ -16,7 +18,7 @@ it), **misleading** (the cause shown to the person or an agent is wrong), **mino
 | R2 | blocks-run | An install could stop to ask a question or edit `package.json` | `deps.py` ran the install with the server's stdin; Corepack asks before it downloads a package manager and adds `packageManager` to the file an agent then commits | #112: stdin closed, Corepack told not to ask or pin |
 | R3 | blocks-run | A Yarn 2+ repo never installed | `find_tests.py` `_LOCKED` used `--frozen-lockfile`, which Yarn 2 and later do not have | #112: `yarn install --immutable` when `.yarnrc.yml` is there (written from Yarn's documented flags, not run against Yarn) |
 | R4 | blocks-run | Wrong Node version looked like a script or package error | Nothing read `.nvmrc`, `.node-version`, `.tool-versions`, `volta.node` or `engines.node` | #112: a Node prerequisite with the exact fix (Apps page, flag ask, doctor); an unreadable spec such as `lts/*` says nothing |
-| R5 | blocks-run | "command not found" for a repo whose packages were never installed, with no earlier warning | No prerequisite for installed packages | #112 and this PR: a packages prerequisite; Yarn Plug'n'Play and a package with no dependencies are not called uninstalled |
+| R5 | blocks-run | "command not found" for a repo whose packages were never installed, with no earlier warning | No prerequisite for installed packages | #112 and #116: a packages prerequisite; Yarn Plug'n'Play and a package with no dependencies are not called uninstalled |
 | R6 | blocks-run | A failed start left the dev server running and holding the port | `local_app.py` `up` killed only the first process of the group (`proc.kill()`), and the app runs in its own session | #112: the whole group is stopped |
 | R7 | misleading | `Address already in use` for a run's slot port when something left behind held it | `toolbox.py` `start_app` bound the slot port with no fallback | #112: a free port is taken instead |
 | R8 | misleading | A second `start_app` on a fixed-address app answered `http://127.0.0.1:None` | `toolbox.py` returned `self._port`, which is `None` for a fixed address | #112 |
