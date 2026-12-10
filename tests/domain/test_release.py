@@ -108,3 +108,8 @@ def test_the_version_in_pyproject_is_read_and_set_in_the_project_table_only():
         rel.bump_pyproject(PYPROJECT, "soon")
     with pytest.raises(ValueError):
         rel.bump_pyproject("[project]\nname = 'x'\n", "1.0.0")
+
+
+def test_the_summary_drops_backticks_so_notes_are_not_rewritten_as_commands():
+    section = rel.Section(V("1.0.0"), "1.0.0", "", "- `pokepod serve` starts it")
+    assert rel.summary([section]) == "pokepod serve starts it"
