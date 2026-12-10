@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import signal
 import socket
 import subprocess
@@ -83,8 +82,10 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float |
     if timeout is None:  # a slow boot (`sst bind`, `docker compose`) is given the time it takes, a dev server a minute
         timeout = app_boot.budget(command)
     log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
-    proc = app_start.launch(shlex.split(command), cwd=repo, env=app_start.environment(port=port), log_fd=log_fd)
-    os.close(log_fd)
+    try:
+        proc = app_start.spawn(command, cwd=repo, env=app_start.environment(port=port), log_fd=log_fd)
+    finally:
+        os.close(log_fd)
     url = f"http://127.0.0.1:{port}"
     try:
         app_start.wait_for(proc, url, command=command, log_path=log_path, timeout=timeout)

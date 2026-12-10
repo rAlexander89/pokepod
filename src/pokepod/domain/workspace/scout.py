@@ -117,7 +117,15 @@ def carry_decisions(notes: list[dict], settings: dict) -> dict:
 
 def failed_before(note: dict | None, command: str) -> bool:
     """The command was tried before and failed for a reason no person was needed for (it is the wrong script)."""
-    return any(t.get("command") == command and t.get("outcome") == "wrong_script" for t in (note or {}).get("tried", []))
+    return any(t.get("command") == command and t.get("outcome") == "wrong_script" and _really_wrong(t.get("line", ""))
+               for t in (note or {}).get("tried", []))
+
+
+def _really_wrong(line: str) -> bool:
+    """Notes written before a missing tool, a missing package and the wrong Node were told apart from a wrong script say
+    "wrong script" for all four. Read the line again: only a line that still reads as a wrong script keeps the command last."""
+    found = start_error.find(line or "")
+    return found is None or found.kind == start_error.WRONG_SCRIPT
 
 
 def brief(note: dict | None, is_stale: bool = False) -> str:

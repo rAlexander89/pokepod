@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
 import time
 import urllib.error
@@ -36,10 +37,36 @@ def environment(base: dict | None = None, port: int | None = None) -> dict:
     """The environment a start command runs in: not a terminal, so tools that ask questions fail instead of waiting."""
     env = dict(os.environ if base is None else base)
     env.update({"CI": "1", "TERM": "dumb", "NO_COLOR": "1", "FORCE_COLOR": "0", "NONINTERACTIVE": "1",
-                "DEBIAN_FRONTEND": "noninteractive", "ASTRO_TELEMETRY_DISABLED": "1", "NEXT_TELEMETRY_DISABLED": "1"})
+                "DEBIAN_FRONTEND": "noninteractive", "ASTRO_TELEMETRY_DISABLED": "1", "NEXT_TELEMETRY_DISABLED": "1",
+                "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_AUTO_PIN": "0"})
     if port is not None:
         env["PORT"] = str(port)
     return env
+
+
+_SHELLISH = re.compile(r"&&|\|\||[;|<>`]|\$\(|^\s*[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def argv(command: str) -> list[str]:
+    """The program and arguments for a command a person typed or Pokepod built. A plain command is split as before. One with
+    a leading `NAME=value`, `cd dir &&`, a pipe or a `;` needs a shell to mean what it says, so it runs as `sh -c`. Without
+    this `PORT=3000 npm run dev` was looked for as a program named `PORT=3000`."""
+    if _SHELLISH.search(command):
+        return ["/bin/sh", "-c", command]
+    return shlex.split(command)
+
+
+def spawn(command: str, *, cwd: Path, env: dict, log_fd: int) -> subprocess.Popen:
+    """`launch` for a command string. A program that cannot be started, or a command whose quotes do not close, is a start
+    failure with the command in it, not a bare OSError the caller never expected."""
+    try:
+        return launch(argv(command), cwd=cwd, env=env, log_fd=log_fd)
+    except (OSError, ValueError) as e:
+        reason = (f"`{str(e).split(chr(39))[1]}` is not installed or not on PATH" if isinstance(e, FileNotFoundError)
+                  and len(str(e).split(chr(39))) > 1 else str(e))
+        raise StartFailure(f"the app did not start: `{command}` could not be started: {reason}", command=command,
+                           state="exited", exit_code=None, tail="", ask="Check the app command in Settings > Apps.",
+                           finding=None) from None
 
 
 def launch(argv: list[str], *, cwd: Path, env: dict, log_fd: int) -> subprocess.Popen:
@@ -76,8 +103,7 @@ def explain(command: str, *, exit_code: int | None, log_path: str, waited: float
     is wrong, before the last lines it printed."""
     shown = start_error.clean(tail(log_path), secrets)
     found = start_error.find(_whole(log_path), secrets)
-    if exit_code is None and found and found.kind in (start_error.MISSING_VAR, start_error.EXPIRED_LOGIN,
-                                                      start_error.PORT_IN_USE, start_error.WRONG_SCRIPT):
+    if exit_code is None and found and found.kind in start_error.FATAL_KINDS:
         state, what = "reported", "is still running but has already printed the error that stops the app"
     elif exit_code is not None:
         state = "asking" if _asking(shown) else "exited"

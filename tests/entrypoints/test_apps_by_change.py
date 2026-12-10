@@ -126,10 +126,11 @@ def test_the_missing_app_setting_flag_names_the_person_and_links_to_the_apps_wit
     g = gateway(container, repo, apps=[reg.app("link", root="apps/link", command="x", email_env="NO_SUCH_EMAIL_VAR",
                                                  password_env="NO_SUCH_PASSWORD_VAR")], changed=["apps/link/a.ts"])
     g._app._sessions.clear()
-    error, text = call(g, "start_app")  # starting would fail anyway: the login is what is asked about
+    error, text = call(g, "start_app")  # the command `x` is not a program: that is its own flag, about the app command
+    assert error and "could not be started" in text
     error, text = call(g, "bot_login")
     assert error and "NO_SUCH_EMAIL_VAR" in text and "NO_SUCH_PASSWORD_VAR" in text
-    [asked] = flags(container)
+    [asked] = [f for f in flags(container) if f["card"]["action"] == "set_app_login"]
     assert asked["card"]["who_fixes"] == "person" and asked["card"]["action"] == "set_app_login"
     page = client.get("/sprints/ticket/ABC-1").text
     assert "You can fix this" in page and 'href="/settings/apps"' in page
