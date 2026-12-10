@@ -799,12 +799,36 @@ def cmd_app(args) -> int:
         container.skip_browser_checks()
         print("browser checks are off for this repo")
         return 0
+    if args.app_cmd == "signin":
+        return _sign_in_app(container, args)
     result = container.check_saved_app()
     if result is None:
         print("no app command is saved (browser checks are off, or `pokepod app find` has not been run)")
         return 0
     print(("ok: " if result["ok"] else "FAILED: ") + result["message"], file=sys.stdout if result["ok"] else sys.stderr)
     return 0 if result["ok"] else 1
+
+
+def _sign_in_app(container, args) -> int:
+    """`pokepod app signin NAME`: you sign in once in a real browser (single sign-on and a second factor work there), and QA
+    reuses the session. Pokepod never types your password or a code and never prints the session."""
+    if not args.name:
+        print("which app? `pokepod app signin NAME` (the names are on the Apps page)", file=sys.stderr)
+        return 2
+    if args.forget:
+        print("session forgotten" if container.forget_session(args.name) else "no saved session for that app")
+        return 0
+    if not sys.stdin.isatty():
+        print("run this in a terminal: it opens a browser window for you to sign in", file=sys.stderr)
+        return 2
+    try:
+        done = container.signin_app(args.name, args.url or "")
+    except (ValueError, RuntimeError, OSError) as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print(f"Saved your session for {args.name} ({done['saved']} cookies from {done['address']}). QA reuses it until it expires; "
+          f"run this again then, or `pokepod app signin {args.name} --forget` to remove it.")
+    return 0
 
 
 def cmd_scout(args) -> int:
@@ -1283,8 +1307,12 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     us.set_defaults(func=cmd_usage)
 
     ap = sub.add_parser("app", help="find and prove the command that starts your app, so QA can open it in a browser")
-    ap.add_argument("app_cmd", choices=["find", "check", "skip"],
-                    help="find: pick a command and try it. check: start the saved one again. skip: no browser checks")
+    ap.add_argument("app_cmd", choices=["find", "check", "skip", "signin"],
+                    help="find: pick a command and try it. check: start the saved one again. skip: no browser checks. "
+                         "signin: sign in once in a browser, for apps QA cannot sign in to (single sign-on, a second factor)")
+    ap.add_argument("name", nargs="?", default=None, help="signin: the app")
+    ap.add_argument("--url", default="", help="signin: the address of the running app (default: start it)")
+    ap.add_argument("--forget", action="store_true", help="signin: remove the saved session")
     ap.set_defaults(func=cmd_app)
 
     sc = sub.add_parser("scout", help="the environment scout: work out how each app is run, and write the note agents start from")

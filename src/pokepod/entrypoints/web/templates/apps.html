@@ -23,6 +23,20 @@
     <label style="flex:1;min-width:200px"><b>Sign-in password: variable name</b><br><input name="password_env" value="{{ a.password_env }}" placeholder="LINK_TEST_PASSWORD" style="width:100%;box-sizing:border-box"></label>
   </div>
   <p class="muted" style="margin:0;font-size:12px">These are the names of environment variables on this machine. The account itself is never stored or shown here.</p>
+  {% set how = (a.login or {}).how or '' %}
+  <div class="row" style="gap:10px;flex-wrap:wrap;align-items:end">
+    <label style="flex:1;min-width:220px"><b>How QA signs in</b><br><select name="login_how" style="width:100%;box-sizing:border-box">
+      <option value="" {% if not how %}selected{% endif %}>The app's own sign-in form (Pokepod reads it)</option>
+      <option value="json" {% if how == 'json' %}selected{% endif %}>A JSON sign-in endpoint</option>
+      <option value="session" {% if how == 'session' %}selected{% endif %}>A session I save once (single sign-on, a second factor)</option></select></label>
+    <label style="flex:1;min-width:160px"><span class="muted">JSON endpoint path</span><br><input name="login_path" value="{{ (a.login or {}).path or '' }}" placeholder="/api/auth/login" style="width:100%;box-sizing:border-box"></label>
+    <label style="width:9em"><span class="muted">User field</span><br><input name="login_user" value="{{ (a.login or {}).user_field or '' }}" placeholder="email" style="width:100%;box-sizing:border-box"></label>
+    <label style="width:9em"><span class="muted">Password field</span><br><input name="login_password" value="{{ (a.login or {}).password_field or '' }}" placeholder="password" style="width:100%;box-sizing:border-box"></label>
+  </div>
+  {% if how == 'session' and a.name %}
+  <p style="margin:0;font-size:13px">{% set sess = a.session or {} %}{{ chip({'saved': 'session saved', 'expired': 'session expired'}.get(sess.state, 'no session yet'), state={'saved': 'good', 'expired': 'warn'}.get(sess.state, 'warn')) }}
+    Run <code>pokepod app signin {{ a.name }}</code> in a terminal, sign in in the window that opens, then press Enter. Pokepod never types your password or a code; it keeps the browser's cookies in a file only you can read, and QA reuses them until they expire.</p>
+  {% elif how == 'json' %}<p class="muted" style="margin:0;font-size:12px">QA posts the account named above as JSON to this path on the app itself. If you leave it empty Pokepod reads the call the app's own sign-in page makes. A second factor or another site's sign-in cannot be done this way: choose a saved session.</p>{% endif %}
   <label><b>Notes for agents</b> <span class="muted">(how to run it, where the feature is, what fails)</span><br><textarea name="notes" rows="2" style="width:100%;box-sizing:border-box">{{ a.notes }}</textarea></label>
   <fieldset style="border:0;padding:0;margin:0"><b>It takes</b>
     {% for n in needs %}<label style="margin-left:10px"><input type="checkbox" name="needs" value="{{ n }}" {% if n in a.needs %}checked{% endif %}> {{ {'cloud': 'cloud credentials', 'login': 'a login', 'database': 'a database'}[n] }}</label>{% endfor %}

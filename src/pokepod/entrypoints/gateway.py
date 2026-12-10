@@ -376,7 +376,8 @@ class Gateway:
                 text=self._ticket_text, packages=workspace,
                 make=lambda a: session(a["command"], a["url"], app_name=a["name"], email_env=a["email_env"],
                                        password_env=a["password_env"], start_timeout=a.get("timeout", 0),
-                                       boot_seconds=a.get("boot_seconds", 0),
+                                       boot_seconds=a.get("boot_seconds", 0), login=a.get("login") or {},
+                                       session_file=self._container.session_file(a["name"]), route=a.get("route", ""),
                                        on_boot=lambda took, name=a["name"]: self._container.record_boot(name, took)))
         else:  # the one command a repo always had
             self._app = session(scope.app_cmd, scope.app_url)

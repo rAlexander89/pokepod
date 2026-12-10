@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import http.cookiejar
+import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -17,15 +19,16 @@ from pathlib import Path
 
 from pokepod.adapters.workspace.git import default_branch
 from pokepod.adapters.browser import check as browser_check_run
+from pokepod.adapters.browser import session_store
 from pokepod.adapters.env import app_probe, app_start, local_app
-from pokepod.domain.workspace import app_boot, credential_files
+from pokepod.domain.workspace import app_boot, app_login, credential_files
 from pokepod.adapters.runner import shell
 from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rules
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
-from pokepod.domain.execution import login_form
-from pokepod.domain.execution.app_failure import AppLoginMissing, AppStartFailure
+from pokepod.domain.execution import login_form, sign_in
+from pokepod.domain.execution.app_failure import AppLoginMissing, AppSessionNeeded, AppStartFailure
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
 
@@ -298,6 +301,9 @@ class AppSettings:
     boot_seconds: int = 0  # how long its last successful start took; the wait follows it
     on_boot: object = None  # called with the seconds a successful start took, to be written down for the next wait
     login_files: object = None  # called for the untracked registry login files nobody decided about yet (to ask on an install 401)
+    login: object = None  # how QA signs in, as the person saved it: {how: form | json | session, path, user_field, password_field}
+    session_file: str = ""  # where the browser session the person saved for this app lives ("" when none can be)
+    route: str = ""  # a page that needs a sign-in, to tell whether a saved session still works
 
 
 class LocalAppSession:
@@ -309,6 +315,7 @@ class LocalAppSession:
         self._port: int | None = None
         self._external: str | None = None
         self._bot_jar = None
+        self._sso_host = ""  # the other site a signed-out visit was sent to, when the sign-in is not this app's own
         self._log_path = ""
 
     @property
@@ -323,6 +330,8 @@ class LocalAppSession:
     def cookies(self, url: str) -> list[dict]:
         """The bot's session for the app at `url`, for the browser. A bot that signs in at this very address signs in
         again first, because the app was just started."""
+        if self._bot_jar is None and (self._s.login or {}).get("how") == app_login.SESSION:
+            self._login_with_session(url)  # the person's saved session; says exactly what to do when it is missing or expired
         if self._bot_jar is not None and self._s.bot_email and self._s.bot_app.rstrip("/") == url.rstrip("/"):
             try:
                 self.bot_login()
@@ -681,6 +690,7 @@ class LocalAppSession:
         none (then the plain `/login` with `email` and `password` is tried, as before)."""
         base = base.rstrip("/")
         seen: set[str] = set()
+        self._sso_host = ""
         for start in ("/", *login_form.COMMON_PATHS):
             url = base + start
             for _ in range(5):  # follow redirects by hand, so each hop stays on the app's own host
@@ -694,30 +704,125 @@ class LocalAppSession:
                 if 300 <= status < 400 and location:
                     url = urllib.parse.urljoin(url, location)
                     if not _same_host(url, base):
+                        self._sso_host = urllib.parse.urlsplit(url).hostname or ""  # another site's sign-in: the person's
                         break
                     continue
                 break
         return None
 
     def _sign_in(self, base: str, user: str, password: str) -> bool | None:
-        """Sign in through the app's own form with the user and password given. True when it worked, False when it refused,
-        None when the app has no form to read (the caller then tries the plain `/login`). Nothing here is logged."""
-        form = self._find_login_form(base)
+        """Sign in through the app's own form, or its JSON endpoint, with the user and password given. True when it worked,
+        False when it refused, None when the app shows nothing to sign in through (the caller then tries the plain `/login`).
+        Raises AppSessionNeeded when the answer is another site's sign-in, a second factor or a token QA cannot carry: those
+        are the person's. Nothing here is logged."""
+        name = self._s.app_name or "default"
+        form = None if (self._s.login or {}).get("how") == app_login.JSON else self._find_login_form(base)
         if form is None:
-            return None
+            if self._sso_host:
+                raise AppSessionNeeded(name, sign_in.SSO, self._sso_host)
+            return self._sign_in_json(base, user, password)
         if not _same_host(form.action, base):
             raise PermissionError(f"the sign-in form posts to another site ({urllib.parse.urlsplit(form.action).hostname}): "
                                   "QA signs in only to the app's own address")
         before = {(c.name, c.value) for c in (self._bot_jar or [])}
         data = urllib.parse.urlencode(form.data(user, password)).encode()
         req = urllib.request.Request(form.action, data=data, method="POST", headers=self._headers(form.action))
+        status, location, body = self._send(req)
+        after = {(c.name, c.value) for c in (self._bot_jar or [])}
+        if login_form.succeeded(status, location, body, after != before):
+            return True
+        verdict = sign_in.judge(status, location, body, after != before, urllib.parse.urlsplit(base).hostname or "")
+        if verdict in (sign_in.MFA, sign_in.SSO):
+            raise AppSessionNeeded(name, verdict, urllib.parse.urlsplit(urllib.parse.urljoin(form.action, location)).hostname or "")
+        return False
+
+    def _send(self, req) -> tuple[int, str, str]:
         try:
             with self._opener().open(req, timeout=20) as resp:
-                status, location, body = resp.status, resp.headers.get("Location", ""), resp.read(200_000).decode("utf-8", "replace")
+                return resp.status, resp.headers.get("Location", ""), resp.read(200_000).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
-            status, location, body = e.code, e.headers.get("Location", ""), e.read(200_000).decode("utf-8", "replace")
+            return e.code, e.headers.get("Location", ""), e.read(200_000).decode("utf-8", "replace")
+
+    def _json_spec(self, base: str) -> "sign_in.JsonLogin | None":
+        """Where a JSON sign-in goes: what the person recorded, else the call the app's own page and scripts make."""
+        login = self._s.login or {}
+        if login.get("how") == app_login.JSON and login.get("path"):
+            return sign_in.JsonLogin(base.rstrip("/") + login["path"], login.get("user_field") or "email",
+                                     login.get("password_field") or "password")
+        return sign_in.find_json(self._login_texts(base), base.rstrip("/") + "/")
+
+    def _login_texts(self, base: str) -> list[str]:
+        """The sign-in pages of the app and the scripts they load from the app itself (never another host), as text."""
+        base = base.rstrip("/")
+        texts: list[str] = []
+        seen: set[str] = set()
+        for start in ("/", *login_form.COMMON_PATHS)[:4]:
+            url = base + start
+            for _ in range(4):
+                if url in seen:
+                    break
+                seen.add(url)
+                status, location, body = self._get_page(url)
+                if status == 200:
+                    texts.append(body)
+                    for src in re.findall(r"""<script[^>]+src=["']([^"']+)["']""", body)[:4]:
+                        script = urllib.parse.urljoin(url, src)
+                        if _same_host(script, base) and script not in seen:
+                            seen.add(script)
+                            texts.append(self._get_page(script)[2])
+                    break
+                if 300 <= status < 400 and location:
+                    url = urllib.parse.urljoin(url, location)
+                    if not _same_host(url, base):
+                        break
+                    continue
+                break
+        return texts
+
+    def _sign_in_json(self, base: str, user: str, password: str) -> bool | None:
+        spec = self._json_spec(base)
+        if spec is None:
+            return None
+        if not _same_host(spec.url, base):
+            raise PermissionError(f"the JSON sign-in posts to another site ({urllib.parse.urlsplit(spec.url).hostname}): "
+                                  "QA signs in only to the app's own address")
+        before = {(c.name, c.value) for c in (self._bot_jar or [])}
+        req = urllib.request.Request(spec.url, data=json.dumps(spec.body(user, password)).encode(), method="POST",
+                                     headers={**self._headers(spec.url), "Content-Type": "application/json",
+                                              "Accept": "application/json"})
+        status, location, body = self._send(req)
         after = {(c.name, c.value) for c in (self._bot_jar or [])}
-        return login_form.succeeded(status, location, body, after != before)
+        verdict = sign_in.judge(status, location, body, after != before, urllib.parse.urlsplit(base).hostname or "")
+        if verdict == sign_in.SIGNED_IN:
+            return True
+        if verdict in (sign_in.MFA, sign_in.SSO, sign_in.TOKEN_ONLY):
+            raise AppSessionNeeded(self._s.app_name or "default", verdict,
+                                   urllib.parse.urlsplit(urllib.parse.urljoin(spec.url, location)).hostname or "")
+        return False
+
+    def _saved_session(self) -> dict | None:
+        return session_store.load(Path(self._s.session_file)) if self._s.session_file else None
+
+    def _login_with_session(self, base: str) -> dict:
+        """Sign in by the browser session the person saved: load its cookies for this app's address and check that the app
+        accepts them. Says exactly what to do when there is none, it ran out, or the app no longer accepts it."""
+        name = self._s.app_name or "default"
+        state = self._saved_session()
+        if state is None:
+            raise AppSessionNeeded(name, "missing")
+        mine = session_store.cookies_for(state, base)
+        if not mine:
+            raise AppSessionNeeded(name, "expired")
+        self._bot_jar = http.cookiejar.CookieJar()
+        session_store.into_jar(self._bot_jar, mine, base)
+        host = urllib.parse.urlsplit(base).hostname or ""
+        status, location, _ = self._get_page(base.rstrip("/") + (self._s.route or "/"))
+        if status in (401, 403) or (300 <= status < 400 and (
+                sign_in.is_sso_redirect(urllib.parse.urljoin(base, location), host)
+                or login_form.looks_like_login(urllib.parse.urlsplit(location).path))):
+            self._bot_jar = None  # it is not accepted: nothing half signed in is kept
+            raise AppSessionNeeded(name, "expired")
+        return {"logged_in": True, "session": "the browser session you saved"}
 
     def _account(self) -> tuple[str, str] | None:
         """(email, password) of the account this app's settings name by environment variable, or None when they name none.
@@ -740,10 +845,19 @@ class LocalAppSession:
 
     def bot_login(self) -> dict:
         s = self._s
+        if (s.login or {}).get("how") == app_login.SESSION:  # SSO, a second factor: the person signed in once, QA reuses it
+            return self._login_with_session(self._base_url())
         account = self._account()
         if account:
-            return self._login_with(account)
+            try:
+                return self._login_with(account)
+            except AppSessionNeeded:
+                if self._saved_session() is not None:  # the account cannot get past it, but a session the person saved can
+                    return self._login_with_session(self._base_url())
+                raise
         if not s.bot_email:
+            if self._saved_session() is not None:
+                return self._login_with_session(self._base_url())
             raise ValueError("this run has no bot account")
         worked = self._sign_in(s.bot_app, s.bot_email, self._password())
         if worked is True:
