@@ -9,15 +9,29 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from pokepod.domain.execution import find_tests
+from pokepod.domain.execution import find_tests, install_error
 
 TIMEOUT = 900
 _MANIFESTS = ("package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock",
-              "bun.lockb", "pyproject.toml", "poetry.lock", "Gemfile", "Gemfile.lock", "mix.exs", "mix.lock")
+              "bun.lockb", ".yarnrc.yml", "pnpm-workspace.yaml", "pyproject.toml", "poetry.lock", "Gemfile", "Gemfile.lock", "mix.exs", "mix.lock")
 
 
 class InstallFailed(RuntimeError):
-    pass
+    """The install did not finish. `why` names the cause when the output shows one (a registry login, a Node version, a
+    lockfile); `command` and `tail` say what ran and what it printed."""
+
+    def __init__(self, message: str, *, command: str = "", tail: str = "", why: install_error.Why | None = None):
+        super().__init__(message)
+        self.command, self.tail, self.why = command, tail, why
+
+
+def environment(base: dict | None = None) -> dict:
+    """What an install runs in: not a terminal, and told not to ask. Corepack would otherwise stop to ask before it downloads
+    the package manager a repo names, and add a `packageManager` line to package.json that the agent then commits."""
+    env = dict(os.environ if base is None else base)
+    env.update({"COREPACK_ENABLE_DOWNLOAD_PROMPT": "0", "COREPACK_ENABLE_AUTO_PIN": "0", "NO_COLOR": "1",
+                "ADBLOCK": "1", "DISABLE_OPENCOLLECTIVE": "1"})
+    return env
 
 
 def ensure(worktree: Path, configured: str = "") -> None:
@@ -44,14 +58,20 @@ def ensure(worktree: Path, configured: str = "") -> None:
         return
     try:
         done = subprocess.run(shlex.split(command), cwd=worktree, capture_output=True, text=True, timeout=TIMEOUT,
-                              check=False)
+                              check=False, stdin=subprocess.DEVNULL, env=environment())
     except (OSError, ValueError) as e:
-        raise InstallFailed(f"installing dependencies failed: `{command}` could not start: {e}") from None
+        why = install_error.Why(install_error.NO_TOOL, f"`{shlex.split(command)[0] if command.strip() else command}` could not start",
+                                install_error.FIXES[install_error.NO_TOOL]) if isinstance(e, OSError) else None
+        raise InstallFailed(f"installing dependencies failed: `{command}` could not start: {e}", command=command,
+                            tail=str(e), why=why) from None
     except subprocess.TimeoutExpired:
-        raise InstallFailed(f"installing dependencies failed: `{command}` ran past {TIMEOUT} seconds") from None
+        raise InstallFailed(f"installing dependencies failed: `{command}` ran past {TIMEOUT} seconds", command=command) from None
     if done.returncode != 0:
-        raise InstallFailed(f"installing dependencies failed: `{command}` exited {done.returncode}\n"
-                            f"{(done.stdout + done.stderr)[-3000:]}")
+        tail = (done.stdout + done.stderr)[-3000:]
+        why = install_error.explain(done.stdout + "\n" + done.stderr)
+        said = f"\nWhy: {why.line}\n{why.fix}".rstrip() if why and why.kind != install_error.OTHER else ""
+        raise InstallFailed(f"installing dependencies failed: `{command}` exited {done.returncode}{said}\n{tail}",
+                            command=command, tail=tail, why=why)
     if stamp is not None:
         stamp.write_text(wanted)
 

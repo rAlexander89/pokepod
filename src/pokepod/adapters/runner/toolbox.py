@@ -25,7 +25,7 @@ from pokepod.adapters.runner.commits import BranchRewriter, formatted, repo_rule
 from pokepod.adapters.runner.history import GitHistory
 from pokepod.adapters.runner import deps
 from pokepod.adapters.workspace.git import GitWorkspace
-from pokepod.domain.execution.app_failure import AppLoginMissing
+from pokepod.domain.execution.app_failure import AppLoginMissing, AppStartFailure
 from pokepod.domain.execution.gateway_rules import MAX_FETCH_BYTES, bot_password, runner_headers
 from pokepod.domain.shared.browser import VIEWPORTS  # screenshots are saved outside the worktree, so no commit picks them up
 
@@ -235,6 +235,29 @@ def _allowed(request, base: str) -> bool:
     return _same_host(request.url, base) or request.method == "GET"
 
 
+def _pick_port(wanted: int) -> int:
+    """This run's slot port when it is free; any free port when something else holds it (an app a run left behind), so a busy
+    slot never stops the app from starting."""
+    for ask in ((wanted,) if wanted else ()) + (0,):
+        try:
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", ask))
+                return sock.getsockname()[1]
+        except OSError:
+            continue
+    raise OSError("no free local port")
+
+
+def _install_failure(e: "deps.InstallFailed", app_cmd: str) -> AppStartFailure:
+    """The install that comes before an app starts, failed: the same kind of failure as an app that will not start, so it
+    reaches the person as a flag with the cause and the fix."""
+    why = e.why
+    finding = {"kind": f"install_{why.kind}", "line": why.line, "name": ""} if why else None
+    ask = why.fix if why and why.fix else "Install the repo's dependencies by hand once, then try again."
+    return AppStartFailure(str(e), command=e.command or app_cmd, state="install", exit_code=None, tail=e.tail, ask=ask,
+                           finding=finding)
+
+
 def _port_taken(url: str) -> bool:
     """True when something is listening on this local address (any HTTP answer, or a refused-free socket)."""
     import socket as _socket
@@ -339,12 +362,13 @@ class LocalAppSession:
             return {"url": self._external, "running": "already running"}
         if not s.app_cmd or s.worktree is None:
             raise ValueError("no app command is configured for this project")
-        if self._app is not None and self._app.poll() is None:
-            return {"url": f"http://127.0.0.1:{self._port}"}
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", s.app_port))
-            port = sock.getsockname()[1]
-        deps.ensure(s.worktree, s.install_cmd)
+        if self._app is not None and self._app.poll() is None:  # already up: say where, whichever way it was started
+            return {"url": self._external or f"http://127.0.0.1:{self._port}", "log": self._log_path}
+        port = _pick_port(s.app_port)
+        try:
+            deps.ensure(s.worktree, s.install_cmd)
+        except deps.InstallFailed as e:  # the person is told the install failed and why, not that the app "did not start"
+            raise _install_failure(e, s.app_cmd) from e
         cmd = s.app_cmd.replace("{port}", str(port))
         # A command with a fixed address (make go serves on 3002): wait for app_url instead of a new port.
         fixed = bool(s.app_url) and "{port}" not in s.app_cmd

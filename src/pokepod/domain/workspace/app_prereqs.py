@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from pokepod.domain.workspace import node_version
+
 MET, MISSING, CONFIRM = "met", "missing", "confirm"
 _PRODUCTION = re.compile(r"(?:^|[-_./:])(?:prd|prod|production)(?:$|[-_./:])", re.I)
 _PROFILE = re.compile(r"--profile[ =]([\w.@-]+)")
@@ -46,11 +48,51 @@ def evaluate(prereqs: list[dict], probe, command: str = "", confirmed: str = "")
                     ok = any(name in u for u in up)
                     rows.append(_row("container", f"A {name} container is running", MET if ok else MISSING,
                                      "" if ok else f"Start the {name} container the README names (for example `docker compose up -d`).", p))
+        elif kind == "node":
+            row = _node(p, probe)
+            if row:
+                rows.append(row)
+        elif kind == "deps":
+            row = _deps(p, probe)
+            if row:
+                rows.append(row)
         elif kind == "env":
             ok = p["name"] in probe.env_names()
             rows.append(_row("env", f"{p['name']} is set", MET if ok else MISSING,
                              "" if ok else f"Set `{p['name']}` in your environment or `.env.local`.", p))
     return rows
+
+
+def _node(p: dict, probe) -> dict | None:
+    """The Node version the repo asks for against the one this machine would run the app with. Nothing when the probe cannot
+    say or the spec cannot be read exactly: an unknown is never reported as a mismatch."""
+    ask = getattr(probe, "node_version", None)
+    if ask is None:
+        return None
+    have = ask()
+    spec = p.get("spec", "")
+    if not have:
+        return _row("node", "Node is not installed", MISSING,
+                    f"Install Node {spec} (this repo asks for it in {p.get('source', 'its files')}).", p)
+    actual = node_version.parse_actual(have)
+    verdict = node_version.satisfies(actual, spec) if actual else None
+    if verdict is None:
+        return None
+    if verdict:
+        return _row("node", f"Node {have.lstrip('v')} matches {spec}", MET, "", p)
+    return _row("node", f"The repo asks for Node {spec}, this machine has {have.lstrip('v')}", MISSING,
+                f"Switch to Node {spec} (`nvm use`, `fnm use` or `volta pin`; it is asked for in {p.get('source', 'the repo')}), "
+                "then start Pokepod from that terminal so the app runs with it.", p)
+
+
+def _deps(p: dict, probe) -> dict | None:
+    ask = getattr(probe, "deps_installed", None)
+    if ask is None:
+        return None
+    ok = ask()
+    return _row("deps", "Dependencies are installed", MET if ok else MISSING,
+                "" if ok else "Install the repo's dependencies (`pnpm install`, `yarn install` or `npm install`) in the repo, "
+                              "then try again.", p)
 
 
 def _aws(p: dict, probe, command: str, confirmed: str) -> dict:
