@@ -23,9 +23,10 @@ class Probe:
     def profile(self) -> str:
         return str(self._environ.get("AWS_PROFILE", ""))
 
-    def _ok(self, args: list[str], timeout: float = 20.0):
+    def _ok(self, args: list[str], timeout: float = 20.0, cwd: str | None = None):
         try:
-            done = self._run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, check=False)
+            done = self._run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, check=False,
+                             **({"cwd": cwd} if cwd else {}))
             return done.returncode, (done.stdout or ""), (done.stderr or "")
         except FileNotFoundError:
             return None
@@ -43,6 +44,18 @@ class Probe:
         if code == 0:
             return "live"
         return "expired" if re.search(r"expired|sso session|refresh", err, re.I) else "not-signed-in"
+
+    def node_version(self) -> str:
+        """The Node version an app started from the app's folder gets (`node --version` run there, so a version manager's
+        per-folder choice counts), or "" when there is no `node`."""
+        base = Path(os.path.expanduser(self._repo)) / self._root
+        got = self._ok(["node", "--version"], timeout=10.0, cwd=str(base) if base.is_dir() else None)
+        return got[1].strip() if got and got[0] == 0 else ""
+
+    def deps_installed(self) -> bool:
+        """Is there a `node_modules` where the app runs, or at the repo root a workspace installs into?"""
+        repo = Path(os.path.expanduser(self._repo))
+        return any((folder / "node_modules").is_dir() for folder in (repo / self._root, repo))
 
     def docker_running(self) -> bool:
         got = self._ok(["docker", "info", "--format", "{{.ServerVersion}}"])

@@ -73,6 +73,8 @@ def install(names: Iterable[str]) -> str:
     (Go, Rust, Gradle, Maven, uv) or it cannot be told (plain pip)."""
     have = set(names)
     if "package.json" in have:
+        if "yarn.lock" in have and ".yarnrc.yml" in have:  # Yarn 2 and later: the lockfile flag is --immutable there
+            return "yarn install --immutable"
         return next((command for lock, command in _LOCKED if lock in have), "npm install --no-package-lock")
     for marker, command in (("poetry.lock", "poetry install"), ("Gemfile.lock", "bundle install"), ("mix.exs", "mix deps.get")):
         if marker in have:

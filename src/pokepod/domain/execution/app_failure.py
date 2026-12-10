@@ -4,7 +4,8 @@ from __future__ import annotations
 
 
 class AppStartFailure(RuntimeError):
-    """`state` is "exited", "asking" (it wanted an answer), "silent" (running, no output) or "slow"."""
+    """`state` is "exited", "asking" (it wanted an answer), "silent" (running, no output), "slow", or "install" (the install before
+    the start failed)."""
 
     def __init__(self, message: str, *, command: str, state: str, exit_code: int | None, tail: str, ask: str = "",
                  finding: dict | None = None):
@@ -18,7 +19,8 @@ SUMMARIES = {"asking": "The app's start command is asking a question, so it coul
              "silent": "The app's start command ran but printed nothing and never listened.",
              "slow": "The app's start command ran but never answered in time.",
              "reported": "The app's start command printed the error that stops it.",
-             "broken": "The app starts, but its pages do not render."}
+             "broken": "The app starts, but its pages do not render.",
+             "install": "Installing the repo's dependencies failed, so the app could not start."}
 ASK = "Set the app command and URL for this repo"
 
 
