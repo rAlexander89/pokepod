@@ -520,9 +520,27 @@ def _init_apps(ctx: _Init) -> int | None:
     if not ctx.open("apps"):
         return None
     _offer_apps(ctx.container, ctx.interactive)  # a repo with several apps is never left unconfigured silently
+    _scout_on_attach(ctx.container, ctx.interactive)
     if not ctx.interactive:
         print("  Run `pokepod app find` in a terminal, or open Apps in Settings (/settings/apps).")
     return None
+
+
+def _scout_on_attach(container, interactive: bool) -> None:
+    """The Apps step: the environment scout looks at each app, and the step says what it found and what only the person can
+    supply. Nothing is saved or changed by it."""
+    try:
+        apps = container.scout_apps()
+        if not apps or not interactive:
+            return
+        print("\n  The environment scout is looking at how your apps are run (it starts each in a scratch checkout) ...")
+        for app in apps:
+            result = container._scout().run(app, "attach")
+            print(f"  {result['summary']}")
+            for ask in result.get("asks", []):
+                print(f"    needs you: {ask}")
+    except Exception as e:  # the scout is an extra: init goes on without it
+        print(f"  (the scout could not run: {e})")
 
 
 def _init_agent_commands(ctx: _Init) -> int | None:
@@ -766,6 +784,34 @@ def cmd_app(args) -> int:
         return 0
     print(("ok: " if result["ok"] else "FAILED: ") + result["message"], file=sys.stdout if result["ok"] else sys.stderr)
     return 0 if result["ok"] else 1
+
+
+def cmd_scout(args) -> int:
+    """`pokepod scout run [app]`: the environment scout looks at each app (or one), prints what it finds, and writes the note
+    agents start from. It never changes a saved command."""
+    container = _container(args)
+    if not container.config().repos:
+        print("no repo is linked: run `pokepod link repo` first", file=sys.stderr)
+        return 2
+    scout = container.scout_desk()
+    apps = [a for a in container.scout_apps() if args.app in (None, a["name"])]
+    if not apps:
+        print("nothing to look at: no app was found in the linked repo" if not args.app else f"no app named {args.app}")
+        return 2 if args.app else 0
+    if args.scout_cmd == "list":
+        for row in scout.view():
+            print(f"{row['name']}: {row['summary'] or 'not looked at yet'}" + (" (stale)" if row["stale"] else ""))
+        return 0
+    code = 0
+    for app in apps:
+        print(f"scout: looking at {app['name']} ...")
+        result = container._scout().run(app, args.trigger)
+        print(f"  {result['summary']}")
+        for ask in result.get("asks", []):
+            print(f"  needs you: {ask}")
+        if result.get("outcome") not in ("runs", None):
+            code = 1
+    return code
 
 
 def _load_json(path: str):
@@ -1160,6 +1206,11 @@ def cmd_doctor(args) -> int:
                 print(f"FAILED app {entry['app']}: {r['label']}")
                 if r["fix"]:
                     print(f"       {r['fix']}")
+    for row in container.scout_view():  # what the scout wrote about each app, and whether it is out of date
+        if row["note"] and row["note"]["written_at"]:
+            tag = "ok    " if row["note"]["outcome"] == "runs" else "FAILED"
+            lacking += tag == "FAILED"
+            print(f"{tag} scout {row['name']}: {row['summary']}" + (" (stale: the repo's run instructions changed; `pokepod scout run`)" if row["stale"] else ""))
     if any(ch.name == "claude code access" for ch in failed):
         _offer_claude_code_access(container, interactive=sys.stdin.isatty())
         failed = [ch for ch in failed if ch.name != "claude code access" or not container.config().model.claude_code_access]
@@ -1214,6 +1265,12 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     ap.add_argument("app_cmd", choices=["find", "check", "skip"],
                     help="find: pick a command and try it. check: start the saved one again. skip: no browser checks")
     ap.set_defaults(func=cmd_app)
+
+    sc = sub.add_parser("scout", help="the environment scout: work out how each app is run, and write the note agents start from")
+    sc.add_argument("scout_cmd", choices=["run", "list"], help="run: look at the apps now. list: what it found")
+    sc.add_argument("app", nargs="?", default=None, help="one app (default: each)")
+    sc.add_argument("--trigger", default="manual", choices=["manual", "attach", "failed", "upgrade", "stale"])
+    sc.set_defaults(func=cmd_scout)
 
     ev = sub.add_parser("eval", help="your own eval cases and runs of the agents on them")
     esub = ev.add_subparsers(dest="what", required=True)

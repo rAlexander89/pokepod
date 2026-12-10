@@ -90,6 +90,12 @@ class AgentsConfig:
     app_answers: dict = field(default_factory=dict)  # shared package -> the app the person chose for changes in it
     app_notes: dict = field(default_factory=dict)  # app name -> notes saved from what people did to run it
     apps_skipped: bool = False  # the person was offered "Set up your apps" and chose not to
+    # the environment scout (issue 107): how many starts one run may make, the model it runs on, whether an agent helps when the
+    # rules did not get the app running, and the untracked files a person approved for ticket checkouts: path -> link, copy or no
+    scout_attempts: int = 6
+    scout_model: str = "claude-haiku-5-5"
+    scout_agent: bool = True
+    worktree_files: dict = field(default_factory=dict)
     auto_run: bool = False  # the loop's master switch: off, nothing starts by itself
     # step -> "auto" or "manual" (see domain/shared/automation.py). Empty with auto_run on means every step, as before.
     automation: dict = field(default_factory=dict)

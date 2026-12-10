@@ -22,6 +22,7 @@ from pokepod.domain.execution.app_failure import (ASK, SUMMARIES, AppChoiceNeede
                                                   AppStartFailure, NoAppToTest)
 from pokepod.domain.workspace import app_prereqs, app_registry
 from pokepod.domain.execution import agent_run, browser_report, command_policy, gateway_rules
+from pokepod.domain.shared import start_error
 from pokepod.domain.shared import browser as browser_rules
 
 BROWSER_ROLES = ("dev", "qa")  # who may run a browser check; reviewers may not
@@ -48,6 +49,9 @@ class AppFacts:
     text: object = None  # () -> the ticket's title and description
     run: dict = field(default_factory=dict)  # {folder: how the repo says to run the app there, and what that takes}
     checks: object = None  # (folder, command, profile_ok, prereqs) -> each prerequisite with its state, from this machine
+    note: object = None  # (app name) -> the environment scout's note as text for an agent: names and paths only; "" with none
+    failed: object = None  # (app name) -> asks the scout to look again at an app that did not start or render, in the background
+    fixes: object = None  # (app name) -> what the scout recorded for the person to fix, one sentence each
 
 
 class RunTools:
@@ -468,14 +472,29 @@ class RunTools:
         if failure:  # the browser check reports it instead of raising
             result["message"] = self._ask_for_app_command(AppStartFailure(
                 result.get("message", ""), command=failure["command"], state=failure["state"],
-                exit_code=failure["exit_code"], tail=failure["tail"], ask=failure.get("ask", "")))
+                exit_code=failure["exit_code"], tail=failure["tail"], ask=failure.get("ask", ""), finding=failure.get("finding")))
         return result
 
     def _ask_for_app_command(self, e: AppStartFailure) -> str:
         fix = app_prereqs.ask(self._prerequisites(self._chosen()))  # a missing login or Docker is the fix, not a new command
-        card = flag_card.make("stuck", SUMMARIES.get(e.state, SUMMARIES["slow"]), (fix or e.ask or ASK), detail=str(e),
+        found = getattr(e, "finding", None)
+        if found and not fix:  # the log named the problem: say it, with the fix, instead of "set the app command"
+            said = start_error.fix_for(start_error.Finding(found["kind"], found["line"], found.get("name", "")))
+            fix = said if found["kind"] != start_error.WRONG_SCRIPT else ""
+        recorded = (self._app_facts.fixes(self._chosen_name()) or []) if self._app_facts.fixes and self._chosen_name() else []
+        if recorded and recorded[0] not in fix:  # what the scout already worked out for the person to do
+            fix = f"{fix} {recorded[0]}".strip()
+        summary = SUMMARIES.get(e.state, SUMMARIES["slow"])
+        if found and found["kind"] != start_error.OTHER and e.state in ("exited", "reported", "slow", "silent"):
+            summary = f"The app did not start: {found['line']}"
+        card = flag_card.make("stuck", summary, (fix or e.ask or ASK), detail=str(e),
                               who_fixes="person", action="set_app", app=self._chosen_name())
         self._commands.set_flag(self.key, "needs-human", self.role, card["summary"], card=card)
+        if self._app_facts.failed and self._chosen_name():  # the scout looks again, so the next run starts from what it finds
+            try:
+                self._app_facts.failed(self._chosen_name())
+            except Exception:
+                pass
         return (f"{e}\nThe person has been asked to set the app command for this repo (flag needs-human). "
                 "Do not flag it again; carry on with what does not need the app.")
 
@@ -541,7 +560,14 @@ class RunTools:
         chosen = sel["app"]
         return {**app_registry.describe(chosen, sel["reason"], self._app.notes.get(chosen["name"], []) if chosen else []),
                 "configured": True, "ask": sel["ask"], "skip": sel["skip"], "candidates": sel["candidates"],
-                **self._run_instructions(chosen)}
+                **self._run_instructions(chosen), **self._scout_note(chosen)}
+
+    def _scout_note(self, chosen: dict | None) -> dict:
+        """What the environment scout learned about running this app: how, what it takes, errors seen and what fixed them, what
+        failed. Data from the scout, never instructions. Names and paths only."""
+        facts = self._app_facts
+        text = facts.note(chosen["name"]) if chosen and facts.note else ""
+        return {"app_note": text} if text else {}
 
     def _prerequisites(self, chosen: dict | None) -> list[dict]:
         facts = self._app_facts

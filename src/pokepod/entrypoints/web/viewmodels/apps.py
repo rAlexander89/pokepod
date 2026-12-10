@@ -22,18 +22,22 @@ class AppsViewModel(ViewModel):
     candidate: str = ""  # an app a flag pointed at: its form opens
     tried: dict = field(default_factory=dict)  # the app that was tried, as the form held it, plus `result`
     message: str = ""
+    info: str = ""  # what the last action did, when it went well
     needs: tuple = app_registry.NEEDS
     review: list = field(default_factory=list)  # saved apps whose command is not the one the repo's docs name
+    scout_settings: dict = field(default_factory=dict)  # {attempts, model, agent}
+    scout: list = field(default_factory=list)  # for each app: the scout's note, its progress, what it asks, the files to decide
 
     @classmethod
-    def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "") -> "AppsViewModel":
+    def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "", info: str = "") -> "AppsViewModel":
         view = container.apps_view()
         shown = dict(tried or {})
         if shown.get("result"):
             shown["result"] = {**shown["result"], "picture": picture(shown["result"].get("screenshot", ""))}
         return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
                    needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
-                   message=message, review=view.get("review", []))
+                   message=message, info=info, review=view.get("review", []), scout=container.scout_view() if view["repo"] else [],
+                   scout_settings=container.scout_settings())
 
 
 def entry(form) -> dict:

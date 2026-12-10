@@ -192,6 +192,27 @@ TOOLS: list[dict[str, Any]] = [
      "branch as it is now. The person reads it and presses Dispatch.",
      "inputSchema": {"type": "object", "required": ["title", "body"],
                      "properties": {"title": {"type": "string"}, "body": {"type": "string"}}}},
+    {"name": "scout_facts", "description": "Environment scout only: the app you are looking at, the candidate commands "
+     "(each built from a script that exists) with what the repo's own documents say about each and what each takes, the "
+     "untracked env files with the variable NAMES they hold (never values), and the note so far.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "scout_try", "description": "Environment scout only: start one candidate (by its index in scout_facts) in a scratch "
+     "checkout and read the first error it prints, as a kind, a line and a name. A candidate whose cloud login or Docker is not "
+     "in place is not started: the person fixes that. You have a limited number of tries.",
+     "inputSchema": {"type": "object", "required": ["index"], "properties": {"index": {"type": "integer"}}}},
+    {"name": "record_app_note", "description": "Environment scout only: record what you found about running this app. Names "
+     "and paths only: never a value. `candidate` is an index from scout_facts; `needs_files` are untracked env files the app "
+     "needs in a ticket checkout (the person decides whether they are carried); `asks` are what only the person can supply.",
+     "inputSchema": {"type": "object", "properties": {
+         "candidate": {"type": "integer"}, "outcome": {"type": "string", "enum": ["runs", "needs_person", "unresolved"]},
+         "prerequisites": {"type": "array", "items": {"type": "object", "properties": {
+             "kind": {"type": "string"}, "label": {"type": "string"}, "how": {"type": "string"}, "state": {"type": "string"}}}},
+         "variables": {"type": "array", "items": {"type": "object", "required": ["name"], "properties": {
+             "name": {"type": "string"}, "file": {"type": "string"}}}},
+         "known_errors": {"type": "array", "items": {"type": "object", "properties": {
+             "kind": {"type": "string"}, "name": {"type": "string"}, "line": {"type": "string"}, "fix": {"type": "string"}}}},
+         "needs_files": {"type": "array", "items": {"type": "string"}},
+         "where_feature": {"type": "string"}, "sign_in": {"type": "string"}, "asks": {"type": "array", "items": {"type": "string"}}}}},
     {"name": "record_intake", "description": "Intake agent only: record which planners and reviews this new ticket needs. "
      "With product and staff both false, note is the plan the person approves.",
      "inputSchema": {"type": "object", "required": ["product", "staff", "performance_review", "note"], "properties": {
@@ -273,6 +294,12 @@ class Scope:
         self.app_candidates = app_registry.parse(state.get("candidates")) if isinstance(state, dict) else []
         self.app_notes = dict(state.get("notes") or {}) if isinstance(state, dict) else {}
         self.app_run = dict(state.get("run") or {}) if isinstance(state, dict) else {}  # how the repo says to run each app
+        try:  # the environment scout's app and how many tries it has: set by the host for that role only
+            scout = json.loads(env.get("POKEPOD_SCOUT_APP") or "{}")
+        except ValueError:
+            scout = {}
+        self.scout_app = scout if isinstance(scout, dict) else {}
+        self.scout_tries = int(env.get("POKEPOD_SCOUT_TRIES") or 6)
         self.bot_email = env.get("POKEPOD_BOT_EMAIL", "")  # this run's app account
         self.bot_credentials = Path(env["POKEPOD_BOT_CREDENTIALS"]) if env.get("POKEPOD_BOT_CREDENTIALS") else None
         self.bot_app = env.get("POKEPOD_BOT_APP", "http://127.0.0.1:3002")  # the local app; bots sign in through its login form
@@ -334,7 +361,8 @@ class Gateway:
             return self._container.prereq_rows(str(scope.worktree or "."), root, command, profile_ok, prereqs)
 
         self._app_facts = AppFacts(candidates=tuple(scope.app_candidates), legacy_command=scope.app_cmd, workspace=workspace,
-                                   text=self._ticket_text, run=scope.app_run, checks=checks)
+                                   text=self._ticket_text, run=scope.app_run, checks=checks,
+                                   note=self._container.app_note, fixes=self._container.app_fixes, failed=self._container.scout_for_failure)
         if scope.apps_unset:  # several apps, none set up: nothing is started from a guess
             self._app = UnsetApps(candidates=scope.apps_unset, changed=lambda: self._toolbox.changed_files(),
                                   text=self._ticket_text, packages=workspace)
@@ -525,6 +553,35 @@ class Gateway:
 
     def bot_logout(self, _args: dict) -> dict:
         return self._run(lambda t: t.bot_logout())
+
+    # --- the environment scout (issue 107): no ticket, no board, only the app note ----------------------------
+
+    def _scout_app(self) -> dict:
+        if self.scope.role != "env_scout":
+            raise PermissionError("only the environment scout may do that")
+        app = self.scope.scout_app
+        if not app.get("name"):
+            raise ValueError("this run has no app to look at")
+        return {"name": str(app["name"]), "root": str(app.get("root", ""))}
+
+    def scout_facts(self, _args: dict) -> dict:
+        return self._container.scout_facts(self._scout_app())
+
+    def scout_try(self, args: dict) -> dict:
+        app = self._scout_app()
+        left = self.scope.scout_tries - getattr(self, "_scout_used", 0)
+        if left <= 0:
+            raise PermissionError("you have used every try this run allows: record what you found")
+        self._scout_used = getattr(self, "_scout_used", 0) + 1
+        try:
+            out = self._container.scout_try(app, args.get("index"))
+        except ValueError:
+            self._scout_used -= 1  # a call that named no candidate started nothing: it costs no try
+            raise
+        return {**out, "tries_left": left - 1}
+
+    def record_app_note(self, args: dict) -> dict:
+        return self._container.scout_record(self._scout_app(), args)
 
     def open_pr(self, _args: dict) -> dict:
         raise PermissionError("agents may not open pull requests; the GitHub agent does this "

@@ -128,6 +128,13 @@ for _role, _spec in PROFILES.items():
 for _spec in PROFILES.values():
     _spec["allowed_tools"] += _tools("bot_login", "bot_logout")
 
+# The environment scout reads the repo and its notes, starts candidate apps through scout_try (never a shell of its own: no
+# curl, ssh or sudo) and records what it found. It has no git history tools, no bot login, no ticket tools and cannot push.
+PROFILES["env_scout"] = {
+    "builtin_tools": ["Read", "Glob", "Grep"],
+    "allowed_tools": ["Read", "Glob", "Grep"] + _tools("scout_facts", "scout_try", "record_app_note"),
+}
+
 # (argv, cwd, timeout seconds) -> CompletedProcess. Injected so tests run offline.
 Runner = Callable[[list[str], Path, float], "subprocess.CompletedProcess[str]"]
 SHORT_STDERR = 8000  # the tail of stderr kept in the run folder

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -29,6 +30,13 @@ from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.workspace import app_candidates, app_prereqs, app_registry, app_review
 from pokepod.adapters.env import prereqs as env_prereqs
+from pokepod.adapters.env import env_files
+from pokepod.adapters.env.scout_env import MachineEnvironment
+from pokepod.application.workspace.scout import Scout
+from pokepod.application.workspace.scout_agent import ScoutAgent, ROLE as SCOUT_ROLE, TOOLS as SCOUT_TOOLS
+from pokepod.application.workspace.scout_desk import ScoutDesk
+from pokepod.domain.workspace import scout as scout_rules
+from pokepod.domain.shared import start_error
 from pokepod.adapters.env.app_probe import prove as prove_app_command, prove_candidates as prove_app_candidates
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
@@ -343,6 +351,7 @@ class Session:
             return _NoRepoWorkspace()
         runner = self._c.overrides.git_runner
         return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, commit_style=self._c.commit_style(s.repo_path()),
+                            carried=lambda: dict(self._c.config().agents.worktree_files or {}),
                             **({"runner": runner} if runner else {}))
 
     _workspace = workspace
@@ -757,6 +766,37 @@ def _limits(c) -> Limits:
     return Limits(total=total, per_role=per_role, tests_safe=marked or nothing_shared)
 
 
+class _NotesOnDisk:
+    """The scout's notes over the fix memory's database, one short connection for each call: the scout runs on threads."""
+
+    def __init__(self, db_path: Path):
+        self._path = Path(db_path)
+
+    def _do(self, call):
+        from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes
+        conn = sqlite3.connect(str(self._path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            return call(SqliteAppNotes(conn))
+        finally:
+            conn.close()
+
+    def get(self, repo: str, app: str):
+        return self._do(lambda n: n.get(repo, app))
+
+    def put(self, repo: str, app: str, note: dict) -> None:
+        self._do(lambda n: n.put(repo, app, note))
+
+    def all(self, repo: str) -> list[dict]:
+        return self._do(lambda n: n.all(repo))
+
+    def delete(self, repo: str, app: str) -> bool:
+        return self._do(lambda n: n.delete(repo, app))
+
+    def clear(self) -> int:
+        return self._do(lambda n: n.clear())
+
+
 class _PullRequests:
     def __init__(self, status: Callable[[str], dict], status_now: Callable[[str], dict] | None = None):
         self.status = status  # may be up to a few seconds old: a page load does not call the forge every time
@@ -796,6 +836,8 @@ class Container:
         self.db_path = Path(db_path)
         self.prereq_probe = env_prereqs.Probe  # (repo, root) -> what answers the prerequisite checks; replaced in tests
         self._checks_seen: dict[tuple, tuple[float, list]] = {}
+        self._scout_desk: ScoutDesk | None = None
+        self._scout_run: Scout | None = None
         self.app_attempts: dict[str, list[dict]] = {}  # a ticket's app commands that did not start: {command, message}
         self._app_proven: set[tuple[str, str]] = set()  # app commands that answered when tried, and may now be saved
         self.config_path = Path(config_path)
@@ -1043,6 +1085,249 @@ class Container:
                                       href="/settings/apps#review", link_text="Review")
         return True
 
+    # --- the environment scout (issue 107) --------------------------------------------------------
+
+    def scout_desk(self) -> ScoutDesk:
+        """The scout and what drives it, one for the process: a run for a repo at a time, with its progress and last results."""
+        if self._scout_desk is None:
+            self._scout_desk = ScoutDesk(
+                scout=self._scout(), apps=self.scout_apps, spawn=lambda work: self._spawn_scout(work), raise_notice=self._notice_log.raise_notice,
+                has_raised=self._notice_log.has_raised, set_file=self._set_worktree_file,
+                enabled=lambda: bool(self.config().repos))
+        return self._scout_desk
+
+    def _spawn_scout(self, work) -> None:
+        threading.Thread(target=work, name="scout", daemon=True).start()
+
+    def _set_worktree_file(self, path: str, decision: str) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, worktree_files={**dict(c.agents.worktree_files or {}), path: decision})
+        self.save_config(c)
+
+    def scout_apps(self) -> list[dict]:
+        """[{name, root}] the scout looks at: each saved app, else each app found in the repo, else the repo itself when it
+        has something to start."""
+        c = self.config()
+        if not c.repos:
+            return []
+        saved = [a for a in app_registry.parse(c.agents.apps) if not a.get("untestable")]
+        if saved:
+            return [{"name": a["name"], "root": a["root"]} for a in saved]
+        repo = os.path.expanduser(c.repos[0].path)
+        raw = app_candidates.candidates(repo_file_names(repo), _root_text(repo), _folder_names(repo))
+        found = app_registry.candidates_by_app(raw, app_registry.packages(repo_file_names(repo), _root_text(repo), _folder_names(repo)))
+        if found:
+            return [{"name": a["name"], "root": a["root"]} for a in found]
+        return [{"name": c.repos[0].name, "root": ""}] if raw else []
+
+    def _scout(self) -> Scout:
+        if self._scout_run is None:
+            self._scout_run = Scout(
+                notes=_NotesOnDisk(self.db_path), env=self._scout_env(), repo=self._scout_repo(), clock=self.clock,
+                attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
+                carried=lambda: dict(self.config().agents.worktree_files or {}),
+                profile_ok=lambda app: next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app), ""),
+                advise=self._scout_agent(), lease=self._scout_lease)
+        return self._scout_run
+
+    def _scout_repo(self) -> str:
+        c = self.config()
+        return os.path.expanduser(c.repos[0].path) if c.repos else ""
+
+    def _scout_env(self) -> MachineEnvironment:
+        c = self.config()
+        repo = self._scout_repo()
+        read, listdir = _root_text(repo), _folder_names(repo)
+
+        def candidates(root: str) -> list[dict]:
+            raw = app_candidates.candidates(repo_file_names(repo), read, listdir)
+            return [x for x in raw if app_candidates.root_of(x) == root.strip("/")] or ([] if root else raw)
+
+        return MachineEnvironment(repo=repo, parent=Path(os.path.expanduser(c.agents.runs_dir)) / "scout" / "trees",
+                                  candidates=candidates, probe=lambda r, root: self.prereq_probe(r, root), read=read,
+                                  listdir=listdir, install_cmd=_install_command(c))
+
+    def _scout_lease(self):
+        """The repo's scout slot across processes: a lock file in the runs folder. Returns what releases it, or None."""
+        import fcntl
+        folder = Path(os.path.expanduser(self.config().agents.runs_dir)) / "scout"
+        folder.mkdir(parents=True, exist_ok=True)
+        handle = open(folder / "scout.lock", "w")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return None
+
+        def release() -> None:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+            finally:
+                handle.close()
+        return release
+
+    def _scout_agent(self):
+        c = self.config()
+
+        def role_prompt(role: str) -> str:
+            with self.session() as s:
+                return s.prompt_library().role_prompt(role)
+
+        def tools() -> tuple[str, ...]:
+            with self.session() as s:
+                return tuple(s.prompt_library().tool_grants(SCOUT_ROLE) or ())
+
+        runner = self.overrides.agent_runner or self.agent_runner(GATEWAY_COMMAND, self.claude_bin())
+        env = self._scout_env()
+        return ScoutAgent(
+            runner=runner, role_prompt=role_prompt, trees=env.tree, runs_dir=Path(os.path.expanduser(c.agents.runs_dir)),
+            db_path=str(self.db_path), clock=self.clock, usage=self.usage_log(),
+            model=lambda: self.config().agents.scout_model or self.config().agents.model,
+            access=lambda: bool(self.config().model.claude_code_access),
+            attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
+            brief=lambda app: self._scout().brief(app), tools=tools,
+            carried=lambda: dict(self.config().agents.worktree_files or {}),
+            on=lambda: bool(self.config().agents.scout_agent))
+
+    def set_scout_settings(self, attempts, model: str, agent: bool) -> None:
+        c = self.config()
+        c.agents = replace(c.agents, scout_attempts=scout_rules.attempts(attempts), scout_agent=bool(agent),
+                           scout_model=model[:80] or c.agents.scout_model)
+        self.save_config(c)
+
+    def scout_settings(self) -> dict:
+        a = self.config().agents
+        return {"attempts": scout_rules.attempts(a.scout_attempts), "model": a.scout_model, "agent": bool(a.scout_agent)}
+
+    def scout_view(self) -> list[dict]:
+        """For the Apps page: each app with the scout's note and what it asks."""
+        try:
+            return self.scout_desk().view()
+        except Exception:
+            return []
+
+    def scout_notice_pass(self) -> None:
+        """On the first page load or CLI call after an upgrade: scout each saved app that has no note, and say when the
+        repo's run instructions changed since a note was written. Quiet when there is nothing to do."""
+        if not self.config().repos:
+            return
+        desk = self.scout_desk()
+        desk.after_upgrade()
+        desk.announce_stale()
+
+    def scout_for_failure(self, app: str) -> bool:
+        """An app did not start or render: run the scout for it in a process of its own, so the run outlives the agent run that
+        saw the failure. The agent's flag does not wait for it."""
+        if not self.config().repos or not self.config().agents.scout_attempts:
+            return False
+        try:
+            subprocess.Popen([sys.executable, "-c", "import sys; from pokepod.entrypoints.cli import main; sys.exit(main())",
+                              "--config", str(self.config_path), "scout", "run", app, "--trigger", "failed"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "POKEPOD_DB": str(self.db_path)})
+            return True
+        except OSError:
+            return False
+
+    # the scout agent's three tools (the gateway calls these; each is guarded by role there)
+
+    def scout_facts(self, app: dict) -> dict:
+        """The candidates, what the repo's own documents say about each, the untracked env files (variable NAMES only) and what
+        the person decided about carrying them. Nothing here holds a value."""
+        env, decisions = self._scout_env(), dict(self.config().agents.worktree_files or {})
+        cands = env.candidates(app.get("root", ""))
+        held = {p: env.names_in(p) for p in env.untracked()}
+        out = []
+        for i, c in enumerate(cands):
+            rows = env.checks(c, "")
+            out.append({"index": i, "command": c["command"], "source": c["source"],
+                        "docs": (c.get("docs") or {}).get("sentence", ""), "docs_source": (c.get("docs") or {}).get("source", ""),
+                        "does_not_work_alone": (c.get("docs_broken") or {}).get("sentence", ""),
+                        "prerequisites": [{k: r[k] for k in ("label", "state", "fix") if k in r} for r in rows]})
+        return {"app": app["name"], "candidates": out,
+                "untracked_env_files": [{"path": p, "variables": names, "decision": decisions.get(p, "ask")}
+                                        for p, names in held.items()],
+                "note": self._scout().brief(app["name"], app.get("root", "")) or "(none yet)"}
+
+    def scout_try(self, app: dict, index: int) -> dict:
+        """Start one candidate in a scratch checkout holding only the approved files, and say what it printed that matters.
+        A candidate with an unmet prerequisite is not started: the person fixes that."""
+        env = self._scout_env()
+        cands = env.candidates(app.get("root", ""))
+        if not isinstance(index, int) or not 0 <= index < len(cands):
+            raise ValueError(f"index must be 0 to {len(cands) - 1}: it names one of the candidates scout_facts lists")
+        cand = cands[index]
+        rows = env.checks(cand, next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app["name"]), ""))
+        blocked = [r for r in rows if r["state"] != app_prereqs.MET and r["kind"] in ("aws", "docker", "container") and not r.get("unknown")]
+        if blocked:
+            return {"started": False, "command": cand["command"], "person_fixes": app_prereqs.ask(blocked)}
+        untracked = env.untracked()
+        secrets = env.secrets(untracked)
+        decisions = scout_rules.carry_decisions([], dict(self.config().agents.worktree_files or {}))
+        with env.tree(decisions) as tree:
+            res = env.start(cand["command"], tree)
+        found = start_error.find((res.get("tail") or "") + "\n" + (res.get("message") or ""), secrets)
+        said = {"started": True, "ok": bool(res.get("ok")), "command": cand["command"],
+                "finding": found.as_dict() if found else None, "fix": start_error.fix_for(found) if found else ""}
+        outcome = "runs" if res.get("ok") else (found.kind if found else "other")
+        note = self._scout().note(app["name"])
+        entry = {"command": cand["command"], "outcome": outcome, "line": found.line if found else ""}
+        self._notes_put(app, scout_rules.merge(note, {"app": app["name"], "root": app.get("root", ""), "tried": [entry],
+                                                      "written_at": int(self.clock())}, secrets))
+        return said
+
+    def scout_record(self, app: dict, fields: dict) -> dict:
+        """Record what the agent learned. Only these fields, only names and paths: values are cleaned out, a variable must be a
+        name, a file must be one the scout found untracked, a command is one of the candidates. A decision about carrying a file
+        is the person's and cannot be set here."""
+        env = self._scout_env()
+        untracked = env.untracked()
+        secrets = env.secrets(untracked)
+        cands = env.candidates(app.get("root", ""))
+        run: dict = {"app": app["name"], "root": app.get("root", ""), "written_at": int(self.clock()),
+                     "commit": env.commit(), "signature": env.signature(app.get("root", ""))}
+        pick = fields.get("candidate")
+        if isinstance(pick, int) and 0 <= pick < len(cands):
+            run["command"] = cands[pick]["command"]
+            run["source"] = (cands[pick].get("docs") or {}).get("source") or cands[pick]["source"]
+        if fields.get("outcome") in scout_rules.OUTCOMES:
+            run["outcome"] = fields["outcome"]
+        for key in ("where_feature", "sign_in"):
+            if isinstance(fields.get(key), str):
+                run[key] = fields[key][:300]
+        run["prerequisites"] = [{"kind": str(p.get("kind", ""))[:20], "label": str(p.get("label", ""))[:200],
+                                 "how": str(p.get("how", ""))[:200], "state": str(p.get("state", "unknown"))[:20]}
+                                for p in (fields.get("prerequisites") or []) if isinstance(p, dict)][:12]
+        run["variables"] = [{"name": v["name"], "file": v.get("file", "") if v.get("file", "") in untracked else ""}
+                            for v in (fields.get("variables") or []) if isinstance(v, dict)
+                            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(v.get("name", "")))][:40]
+        run["known_errors"] = [{"kind": str(e.get("kind", "other"))[:30], "name": str(e.get("name", ""))[:80],
+                                "line": str(e.get("line", ""))[:220], "fix": str(e.get("fix", ""))[:220], "at": int(self.clock())}
+                               for e in (fields.get("known_errors") or []) if isinstance(e, dict)][:10]
+        run["carry_files"] = [{"path": p, "holds": env.names_in(p)[:60], "decision": "ask"}
+                              for p in (fields.get("needs_files") or []) if p in untracked][:10]
+        run["asks"] = [str(a)[:300] for a in (fields.get("asks") or [])][:8]
+        note = scout_rules.merge(self._scout().note(app["name"]), run, secrets)
+        self._notes_put(app, note)
+        return {"recorded": True, "summary": scout_rules.summary(note)}
+
+    def _notes_put(self, app: dict, note: dict) -> None:
+        _NotesOnDisk(self.db_path).put(self._scout_repo(), app["name"], note)
+
+    def app_fixes(self, app: str) -> list[str]:
+        """What the scout recorded for the person to do about this app (a login, a file, a variable), for a flag's ask."""
+        try:
+            return [a for a in (self._scout().note(app) or {}).get("asks", []) if a]
+        except Exception:
+            return []
+
+    def app_note(self, app: str) -> str:
+        """The scout's note for an app as text for an agent (names and paths only), marked stale when it is. "" with none."""
+        try:
+            return self._scout().brief(app, next((a["root"] for a in self.scout_apps() if a["name"] == app), ""))
+        except Exception:
+            return ""
+
     def try_other_ways(self, root: str, route: str = "", url: str = "") -> dict:
         """Start each candidate for the app in `root` in turn, best first, until one renders; say which worked and what the
         others lacked. "cannot be tested locally" is offered only when every one was looked at."""
@@ -1110,6 +1395,10 @@ class Container:
         current = [a for a in _apps(c) if a["name"] not in (checked["name"], replacing)]
         c.agents = replace(c.agents, apps=[*current, checked], apps_skipped=False)
         self.save_config(c)
+        try:  # an app was attached: the scout looks at it, in the background
+            self.scout_desk().start(checked["name"], "attach")
+        except Exception:
+            pass
 
     def remove_app(self, name: str) -> None:
         c = self.config()

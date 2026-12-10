@@ -25,7 +25,13 @@ class LinksPanelViewModel(ViewModel):
 
     @classmethod
     def add_repo(cls, container, name: str, path: str) -> "LinksPanelViewModel":
-        return cls._change(container, lambda c: c.add_repo(name, path))
+        panel = cls._change(container, lambda c: c.add_repo(name, path))
+        if not panel.error:  # a repo was attached: the environment scout looks at its apps, in the background
+            try:
+                container.scout_desk().on_attach()
+            except Exception:
+                pass
+        return panel
 
     @classmethod
     def set_commit_style(cls, container, name: str, style: str) -> "LinksPanelViewModel":

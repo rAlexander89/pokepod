@@ -79,6 +79,10 @@
       {% for a in data.found_apps %}<div style="margin:6px 0"><b>{{ a.name }}</b> <span class="muted">{{ a.root or 'repo root' }}</span> <code>{{ a.command }}</code>{{ run_facts(a.run, a.broken, a.checks) }}</div>{% endfor %}
       {% if data.review %}<p class="error">The repo's own instructions name a different command than a saved one for {{ data.review|map(attribute='app')|join(', ') }}. <a href="/settings/apps#review">Review</a></p>{% endif %}
       {% if data.needs_setup %}<p class="error">This repo holds several apps and none is set up, so QA could open the wrong one.</p>{% endif %}
+      {% if data.scout %}<div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><b>The environment scout</b> <span class="muted" style="font-size:12px">tries each app in a scratch checkout and writes down how it is run</span>
+        {% for s in data.scout %}<div style="margin:6px 0">{% if s.running %}{{ chip('looking', state='warn') }} {{ s.progress }}{% elif s.note %}{{ chip({'runs': 'runs', 'needs_person': 'needs you', 'unresolved': 'not running'}[s.note.outcome], state={'runs': 'good', 'needs_person': 'warn', 'unresolved': 'bad'}[s.note.outcome]) }} {{ s.summary }}{% if s.stale %} {{ chip('stale', state='warn') }}{% endif %}{% else %}{{ chip('not looked at yet', state='neutral') }} <b>{{ s.name }}</b>{% endif %}
+          {% for ask in s.asks %}<div class="muted" style="font-size:12px;margin-left:12px">{{ ask }}</div>{% endfor %}</div>{% endfor %}
+        <form method="post" action="/settings/apps/scout" style="margin:6px 0 0"><button>Run the scout</button> <a href="/settings/apps#scout">Open the notes and decide about files</a></form></div>{% endif %}
       <p class="row" style="gap:8px;flex-wrap:wrap"><a class="btn primary" href="/settings/apps">Open Apps: discover, try and save</a>
         <a class="btn" href="/settings/app">Pick a start command</a></p>
       <p class="muted">Apps asks, for each app, how you sign in locally (variable names, never the account itself), where the feature lives, and what it needs.</p>

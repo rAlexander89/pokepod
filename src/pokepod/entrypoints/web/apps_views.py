@@ -14,8 +14,8 @@ from pokepod.entrypoints.web.viewmodels.apps import AppsViewModel, entry
 
 def mount_apps(app: FastAPI, container: Container) -> None:
     @app.get("/settings/apps", response_class=HTMLResponse)
-    def apps_page(request: Request, candidate: str = ""):
-        return render(request, AppsViewModel.load(container, candidate=candidate))
+    def apps_page(request: Request, candidate: str = "", msg: str = ""):
+        return render(request, AppsViewModel.load(container, candidate=candidate, info=msg[:300]))
 
     @app.post("/settings/apps/try", response_class=HTMLResponse)
     async def try_app(request: Request):
@@ -38,6 +38,36 @@ def mount_apps(app: FastAPI, container: Container) -> None:
         return render(request, AppsViewModel.load(container, {**given, "command": tried["worked"] or given["command"],
                                                              "replacing": form.get("replacing", ""),
                                                              "result": {**last, "all": tried}}))
+
+    @app.post("/settings/apps/scout")
+    async def run_scout(request: Request):
+        """Run the environment scout for one app, or each app. It tries in the background; the page shows its progress."""
+        form = await request.form()
+        name = str(form.get("name", "")).strip() or None
+        started = container.scout_desk().start(name, "manual")
+        said = "The scout is looking. This page shows what it tries." if started else (
+            "The scout is already running, or there is nothing to look at.")
+        return RedirectResponse(f"/settings/apps?msg={quote(said)}#scout", status_code=303)
+
+    @app.post("/settings/apps/scout/file")
+    async def decide_scout_file(request: Request):
+        """The person's yes or no on carrying one untracked file into ticket checkouts. Never carried without a yes."""
+        form = await request.form()
+        done = container.scout_desk().decide(str(form.get("app", "")), str(form.get("path", "")), str(form.get("decision", "")))
+        said = "Saved. New and existing ticket checkouts get it on their next run." if done else "That file was not found in the scout's note."
+        return RedirectResponse(f"/settings/apps?msg={quote(said)}#scout", status_code=303)
+
+    @app.post("/settings/apps/scout/note")
+    async def edit_scout_note(request: Request):
+        form = await request.form()
+        container.scout_desk().edit_note(str(form.get("app", "")), str(form.get("text", "")))
+        return RedirectResponse("/settings/apps?msg=Saved.#scout", status_code=303)
+
+    @app.post("/settings/apps/scout/settings")
+    async def scout_settings(request: Request):
+        form = await request.form()
+        container.set_scout_settings(form.get("attempts", ""), str(form.get("model", "")).strip(), form.get("agent") == "yes")
+        return RedirectResponse("/settings/apps?msg=Saved.#scout", status_code=303)
 
     @app.post("/settings/apps/switch")
     async def switch_app(request: Request):
