@@ -130,7 +130,7 @@ from pokepod.domain.shared.concurrency import Limits
 from pokepod.application.settings import RepoSettings, Settings
 from pokepod.domain.board.errors import BoardError
 from pokepod.domain.board.events import TicketMoved
-from pokepod.domain.execution import command_policy
+from pokepod.domain.execution import command_policy, run_env
 from pokepod.domain.execution import find_tests
 from pokepod.domain.execution.model import CLAUDE_CODE_NOT_ENABLED, ProviderNotAllowed
 from pokepod.application.tracker.handlers import on_ticket_moved
@@ -1262,6 +1262,24 @@ class Container:
         a = self.config().agents
         return {"attempts": scout_rules.attempts(a.scout_attempts), "model": a.scout_model, "agent": bool(a.scout_agent)}
 
+    def runtime_view(self) -> dict:
+        """For the Apps page: apps an earlier run left running, who holds the fixed ports and who waits, and the rule for
+        what agents get of your environment."""
+        from pokepod.adapters.env import leftovers
+        from pokepod.adapters.runner import app_lock
+        left = [{"pid": r.pid, "command": r.command, "key": r.key, "port": r.port} for r in leftovers.orphans()]
+        return {"leftovers": left, "lock": app_lock.status(), "rule": run_env.RULE}
+
+    def stop_leftovers(self) -> int:
+        """Stop the apps an earlier, killed run left behind: only ones Pokepod started, checked again just before."""
+        from pokepod.adapters.env import leftovers
+        return len(leftovers.stop(leftovers.orphans()))
+
+    def env_diagnostic(self) -> list[dict]:
+        """Start the gateway as an agent run does and say which names of your environment reach it. Names only."""
+        from pokepod.adapters.env import env_check
+        return env_check.check(GATEWAY_COMMAND)
+
     def scout_view(self) -> list[dict]:
         """For the Apps page: each app with the scout's note and what it asks."""
         try:
@@ -2038,7 +2056,8 @@ class Container:
             runner = factory(gateway_command=gateway_command, claude_bin=claude_bin)
         except _plugin_api.ContractError as e:  # e.g. the claude CLI is not on PATH
             return NoAgentRunner(e.message)
-        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED)
+        return PluginAgentRunner(runner, not_enabled=CLAUDE_CODE_NOT_ENABLED,
+                                 host_env=lambda: run_env.pick(dict(os.environ)))  # PATH, HOME, the cloud profile, toolchain, proxy: never secrets
 
     def send_telemetry_in_background(self, s: Settings) -> None:
         """Send on a thread of its own, one at a time, so a slow or dead server never holds up the loop. Failures are

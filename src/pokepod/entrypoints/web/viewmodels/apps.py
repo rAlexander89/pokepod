@@ -26,11 +26,15 @@ class AppsViewModel(ViewModel):
     needs: tuple = app_registry.NEEDS
     review: list = field(default_factory=list)  # saved apps whose command is not the one the repo's docs name
     scout_settings: dict = field(default_factory=dict)  # {attempts, model, agent}
+    runtime: dict = field(default_factory=dict)  # leftover apps, who holds the fixed ports, the rule for the environment agents get
+    env_rows: list = field(default_factory=list)  # the last "check what agents get": [{name, state}]
+    env_dropped: list = field(default_factory=list)
     files: dict = field(default_factory=dict)  # untracked files ticket checkouts lack: {files, refused}; names only
     scout: list = field(default_factory=list)  # for each app: the scout's note, its progress, what it asks, the files to decide
 
     @classmethod
-    def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "", info: str = "") -> "AppsViewModel":
+    def load(cls, container, tried: dict | None = None, message: str = "", candidate: str = "", info: str = "",
+             env_rows: list | None = None) -> "AppsViewModel":
         view = container.apps_view()
         shown = dict(tried or {})
         if shown.get("result"):
@@ -38,7 +42,8 @@ class AppsViewModel(ViewModel):
         return cls(repo=view["repo"], apps=view["apps"], found=view["found"], registered=view["registered"],
                    needs_setup=view["needs_setup"], unset=view["unset"], candidate=candidate[:40], tried=shown,
                    message=message, info=info, review=view.get("review", []), scout=container.scout_view() if view["repo"] else [],
-                   scout_settings=container.scout_settings(),
+                   scout_settings=container.scout_settings(), runtime=container.runtime_view(),
+                   env_rows=env_rows or [], env_dropped=[r["name"] for r in env_rows or [] if r["state"] == "dropped"],
                    files=container.worktree_files_view() if view["repo"] else {})
 
 

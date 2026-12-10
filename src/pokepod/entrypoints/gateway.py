@@ -349,7 +349,7 @@ class Gateway:
                                                     commit_style=self._container.commit_style(scope.worktree))
         def session(app_cmd: str, app_url: str, **more):
             return self._container.app_session(
-                role=scope.role, worktree=scope.worktree, app_cmd=app_cmd, app_url=app_url, app_port=scope.app_port,
+                role=scope.role, key=scope.key, worktree=scope.worktree, app_cmd=app_cmd, app_url=app_url, app_port=scope.app_port,
                 install_cmd=install_cmd, bot_email=scope.bot_email, bot_credentials=scope.bot_credentials,
                 bot_app=scope.bot_app, runner_secret=scope.runner_secret, runner_secret_host=scope.runner_secret_host,
                 login_files=self._container.registry_files_to_decide, **more)
@@ -635,6 +635,15 @@ class Gateway:
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
 
+def env_names(environ: dict | None = None) -> dict[str, str]:
+    """For `pokepod doctor` and the Apps page: the names on the allowlist this process has, each with a short fingerprint of
+    its value (so a changed value shows, and no value is printed)."""
+    import hashlib
+    from pokepod.domain.execution import run_env
+    got = run_env.pick(dict(os.environ if environ is None else environ))
+    return {k: hashlib.sha256(v.encode()).hexdigest()[:8] for k, v in sorted(got.items())}
+
+
 def _stop(signum, _frame) -> None:
     raise SystemExit(128 + signum)  # unwind, so apps and the base worktree of a running check are cleaned up
 
@@ -655,5 +664,8 @@ def serve(stdin=sys.stdin, stdout=sys.stdout, scope: Scope | None = None) -> Non
 
 
 if __name__ == "__main__":
+    if "--env-names" in sys.argv:
+        print(json.dumps(env_names()))
+        raise SystemExit(0)
     signal.signal(signal.SIGTERM, _stop)
     serve()

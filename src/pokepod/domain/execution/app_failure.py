@@ -85,3 +85,25 @@ class AppsNotSetUp(RuntimeError):
     def __init__(self, view: dict):
         super().__init__(view["reason"])
         self.view = view
+
+
+class AppBusy(RuntimeError):
+    """An app with a fixed address is in use by another run, and the wait for it ran out. Says who holds it and for how
+    long, and where this run stood in the line, so it is not reported as a failed start."""
+
+    def __init__(self, holder: dict | None, waited: float, position: int, waiting: int):
+        self.holder, self.waited, self.position, self.waiting = holder, waited, position, waiting
+        super().__init__(busy_words(holder, waited, position))
+
+
+def _span(seconds: float) -> str:
+    seconds = int(max(0, seconds))
+    return f"{seconds // 60} min" if seconds >= 120 else f"{seconds} s"
+
+
+def busy_words(holder: dict | None, waited: float, position: int, now: float = 0.0) -> str:
+    who = f"{holder['who']}" if holder and holder.get("who") else "another run"
+    held = f" for {_span(holder['for'])}" if holder and holder.get("for") is not None else ""
+    line = f" This run is number {position} in the line." if position else ""
+    return (f"The app starts on fixed ports that {who} is using{held}. This run waited {_span(waited)} and did not get them."
+            f"{line} Nothing is wrong with the app; try again when that run finishes.")

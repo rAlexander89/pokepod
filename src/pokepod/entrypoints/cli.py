@@ -799,6 +799,15 @@ def cmd_app(args) -> int:
         container.skip_browser_checks()
         print("browser checks are off for this repo")
         return 0
+    if args.app_cmd == "leftovers":
+        left = container.runtime_view()["leftovers"]
+        if not left:
+            print("no app that Pokepod started is left running")
+            return 0
+        for r in left:
+            print(f"left running: pid {r['pid']} {r['command']}" + (f" (for {r['key']})" if r["key"] else ""))
+        print(f"stopped {container.stop_leftovers()} of {len(left)}")
+        return 0
     if args.app_cmd == "signin":
         return _sign_in_app(container, args)
     result = container.check_saved_app()
@@ -1242,6 +1251,18 @@ def cmd_doctor(args) -> int:
         if not app["ok"]:
             print("       Run `pokepod app find` to pick a command that works, or `pokepod app skip` to turn browser checks off.")
     lacking = 0
+    left = container.runtime_view()["leftovers"]
+    if left:  # an app a killed run left holds its port; it is stopped before the next start, or now with `pokepod app leftovers`
+        lacking += 1
+        print(f"FAILED apps left running: {len(left)} app(s) Pokepod started are still running with no run behind them "
+              f"(pid {', '.join(str(r['pid']) for r in left)}).")
+        print("       Run `pokepod app leftovers` to stop them. They are stopped before the next start anyway.")
+    dropped = [r["name"] for r in container.env_diagnostic() if r["state"] == "dropped"]
+    if dropped:  # a tool an agent runs would not find these, and fails without saying why
+        lacking += 1
+        print(f"FAILED agent environment: {', '.join(dropped)} do not reach the gateway the way an agent run starts it.")
+    else:
+        print("ok     agent environment: PATH, HOME and the rest of the list reach the gateway (names only checked)")
     for entry in container.app_prereq_report():  # what each saved app takes, and whether it is there
         for r in entry["rows"]:
             if r["state"] == "met":
@@ -1307,9 +1328,10 @@ def build_parser(plugin_commands: dict | None = None) -> argparse.ArgumentParser
     us.set_defaults(func=cmd_usage)
 
     ap = sub.add_parser("app", help="find and prove the command that starts your app, so QA can open it in a browser")
-    ap.add_argument("app_cmd", choices=["find", "check", "skip", "signin"],
+    ap.add_argument("app_cmd", choices=["find", "check", "skip", "signin", "leftovers"],
                     help="find: pick a command and try it. check: start the saved one again. skip: no browser checks. "
-                         "signin: sign in once in a browser, for apps QA cannot sign in to (single sign-on, a second factor)")
+                         "signin: sign in once in a browser, for apps QA cannot sign in to (single sign-on, a second factor). "
+                         "leftovers: stop apps an earlier run started and left running")
     ap.add_argument("name", nargs="?", default=None, help="signin: the app")
     ap.add_argument("--url", default="", help="signin: the address of the running app (default: start it)")
     ap.add_argument("--forget", action="store_true", help="signin: remove the saved session")

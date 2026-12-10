@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from pokepod.adapters.env import app_start
+from pokepod.adapters.env import app_start, leftovers
 from pokepod.domain.workspace import app_boot
 
 
@@ -77,13 +77,14 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float |
     current = status(state_dir, name)
     if current and current["running"]:
         return current
+    leftovers.reap()  # an app a killed run left behind holds its port for no one
     port = _free_port()
     command = app_cmd.replace("{port}", str(port))
     if timeout is None:  # a slow boot (`sst bind`, `docker compose`) is given the time it takes, a dev server a minute
         timeout = app_boot.budget(command)
     log_fd, log_path = tempfile.mkstemp(prefix="pokepod-app-", suffix=".log")
     try:
-        proc = app_start.spawn(command, cwd=repo, env=app_start.environment(port=port), log_fd=log_fd)
+        proc = app_start.spawn(command, cwd=repo, env=app_start.environment(port=port), log_fd=log_fd, track="detached")
     finally:
         os.close(log_fd)
     url = f"http://127.0.0.1:{port}"
@@ -102,6 +103,7 @@ def up(name: str, *, repo: Path, app_cmd: str, state_dir: Path, timeout: float |
 def _end(proc: subprocess.Popen) -> None:
     """Stop the app and everything it started. It runs in its own session, so killing only its first process (`pnpm`) would
     leave the server it launched running, holding the port."""
+    leftovers.forget(proc.pid)
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
@@ -134,6 +136,8 @@ def down(name: str, *, state_dir: Path, timeout: float = 10.0) -> bool:
                 os.killpg(st["pid"], signal.SIGKILL)
             except OSError:
                 pass
+    if st.get("pid"):
+        leftovers.forget(st["pid"])
     _state_file(state_dir, name).unlink(missing_ok=True)
     return True
 
