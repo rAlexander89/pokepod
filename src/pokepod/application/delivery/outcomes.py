@@ -1,6 +1,7 @@
 """Following Dev's merged changes: which lines are still there later, which were rewritten, and which later commits were fixes.
 
-A change is followed once its pull request has merged and Dev's record names the commits. At 7, 30 and 90 days after the merge
+A change is followed once its pull request has merged and Dev's record names the commits (for an older record that does not,
+git is asked for the commits whose message names the ticket). At 7, 30 and 90 days after the merge
 the reader looks at the repo as it was then. Everything stays on this machine; the Evals page shows the numbers by Dev's own
 outcome and by the model it ran on. The reading of git is behind `reader` (see adapters.workspace.blame).
 """
@@ -30,12 +31,21 @@ class OutcomeTracker:
             commits: list[str] = []
             for found in (worklog.latest([e]) for e in events):  # every round's record counts: a rework adds commits
                 commits += [c for c in found.get(worklog.WORK, {}).get("commits", []) if c not in commits]
+            if merged and not commits:  # written before Dev's record listed its commits: look in git for what names the ticket
+                commits = self._found_in_git(key, merged[-1])
             if not merged or not commits:
                 continue
             self._store.track(key, commits, merged[-1], worklog.latest(events).get(worklog.WORK, {}).get("overall", ""),
                               self._model_for(key))
             followed += 1
         return followed
+
+    def _found_in_git(self, key: str, merged_at: int) -> list[str]:
+        finder = getattr(self._reader, "commits_for", None)
+        try:
+            return list(finder(key, merged_at)) if finder else []
+        except Exception:
+            return []  # git could not be read: the ticket is simply not followed yet
 
     def check(self) -> int:
         """Run each check whose day has come. Returns how many were made."""

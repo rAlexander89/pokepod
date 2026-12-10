@@ -13,6 +13,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
+from pokepod.application.maintenance import Maintenance
+
 LONGEST_WAIT = 1800.0  # seconds: however often it has failed, it is tried at least this often
 RATE_LIMITED = ("rate limit", "secondary rate", "abuse detection", "http 429")
 
@@ -51,6 +53,7 @@ class Scheduler:
     states: dict[str, State] = field(default_factory=dict)
     holds: dict[str, float] = field(default_factory=dict)  # group -> not before
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    maintenance: Maintenance = field(default_factory=Maintenance)  # a hold on it (a reinstall) stops new runs and waits for those running
 
     def add(self, poller: Poller) -> None:
         if poller.name in self.pollers:
@@ -61,6 +64,8 @@ class Scheduler:
     def tick(self) -> list[str]:
         """Start every poller that is due, the most urgent first. Returns the names started."""
         now, started = self.clock(), []
+        if self.maintenance.held:
+            return started
         for p in sorted(self.pollers.values(), key=lambda p: (p.priority, p.name)):
             s = self.states[p.name]
             if now < max(s.next_run, self.holds.get(p.group, 0.0) if p.group else 0.0):
@@ -88,7 +93,11 @@ class Scheduler:
     def _run(self, p: Poller) -> None:
         s = self.states[p.name]
         try:
-            found = p.run()
+            with self.maintenance.working() as allowed:
+                if not allowed:  # a hold began after it was due: it is not run, and is due again at the next tick
+                    s.running = False
+                    return
+                found = p.run()
         except Exception as e:  # a poller that fails is reported and tried again; nothing else stops
             s.failures += 1
             s.error = str(e)[:300] or type(e).__name__

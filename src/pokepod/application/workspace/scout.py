@@ -49,11 +49,13 @@ class Scout:
     def __init__(self, *, notes: NoteStore, env: Environment, repo: str, clock: Callable[[], float],
                  attempts: Callable[[], int] = lambda: rules.DEFAULT_ATTEMPTS, carried: Callable[[], dict] = dict,
                  profile_ok: Callable[[str], str] = lambda app: "", advise: Callable[[dict], None] | None = None,
-                 lease: Callable[[], Callable[[], None] | None] | None = None):
+                 lease: Callable[[], Callable[[], None] | None] | None = None,
+                 slot: Callable[[], tuple[Callable[[], None] | None, str]] | None = None):
         self._notes, self._env, self._repo, self._clock = notes, env, repo, clock
         self._attempts, self._carried, self._profile_ok, self._advise = attempts, carried, profile_ok, advise
         self._lock = threading.Lock()
         self._lease = lease  # takes the repo's scout slot across processes: returns what releases it, or None while it is taken
+        self._slot = slot  # one of the agent runs in flight: (what releases it, "") or (None, why there is no room)
         self._busy = False
         self._denied: set[str] = set()
         self.progress: dict[str, str] = {}  # app -> what the scout is doing now, for the page
@@ -95,10 +97,18 @@ class Scout:
         busy = {"app": app["name"], "busy": True, "summary": "The scout is already looking at this repo."}
         if not self._lock.acquire(blocking=False):
             return busy
+        release_slot = (lambda: None)
+        if self._slot is not None:  # a scout run counts as one agent run: it waits for room like the others do
+            got, why = self._slot()
+            if got is None:
+                self._lock.release()
+                return {**busy, "waiting": True, "summary": f"The scout is waiting for room: {why}. Run it again when a run has finished."}
+            release_slot = got
         release = (lambda: None)
         if self._lease is not None:
             release = self._lease()
             if release is None:
+                release_slot()
                 self._lock.release()
                 return busy
         try:
@@ -108,6 +118,7 @@ class Scout:
             self._busy = False
             self.progress.pop(app["name"], None)
             release()
+            release_slot()
             self._lock.release()
 
     @property

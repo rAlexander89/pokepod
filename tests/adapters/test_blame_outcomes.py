@@ -110,3 +110,19 @@ def test_a_squash_merge_leaves_the_commits_on_a_side_branch_and_says_nothing(tmp
     git(r, "merge", "--squash", "feature")
     git(r, "commit", "-qm", "feat: add y and z (squashed)", when=T0 + 2 * DAY)
     assert BlameReader(r).has(side) and BlameReader(r).check([side], T0 + 2 * DAY, 7) is None
+
+
+def test_commits_naming_a_ticket_are_found_in_git_for_a_record_that_did_not_list_them(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main")
+    commit(r, {"a.py": "a\n"}, "start", 0)
+    one = commit(r, {"a.py": "a\nb\n"}, "ABC-7: add b", 1)
+    two = commit(r, {"a.py": "a\nb\nc\n"}, "ABC-7: add c", 2)
+    commit(r, {"a.py": "a\nb\nc\nd\n"}, "ABC-70: a different ticket", 2)  # a longer key is not this one
+    commit(r, {"a.py": "a\nb\nc\nd\ne\n"}, "ABC-7: a late follow-up, well after the merge", 30)
+    git(r, "checkout", "-q", "-b", "side")
+    git(r, "merge", "--no-ff", "-q", "-m", "Merge ABC-7", "main", when=T0 + 2 * DAY)  # a merge commit is not Dev's own
+    reader = BlameReader(r)
+    assert reader.commits_for("ABC-7", T0 + 3 * DAY) == [one, two]  # oldest first, nothing after the merge, no merge commits
+    assert reader.commits_for("ABC-8", T0 + 3 * DAY) == [] and reader.commits_for("", T0) == []

@@ -91,3 +91,36 @@ def test_a_run_in_progress_blocks_it_on_the_page_and_in_the_post(world):
 def test_the_server_marks_that_it_is_running_so_a_reinstall_from_a_terminal_refuses(world):
     marker = world.home / ".pokepod-serving.json"
     assert marker.exists() and str(os.getpid()) in marker.read_text()
+
+
+def test_a_reinstall_waits_out_background_work_and_gives_up_without_removing_anything(world, monkeypatch):
+    from pokepod.bootstrap import Container
+    from pokepod.entrypoints.web.viewmodels import reinstall as vm
+
+    container = Container(world.db, world.home / "workflow.json")
+    monkeypatch.setattr(vm, "HOLD_WAIT", 0.05)
+    with container.maintenance.working():  # a poller or the loop is mid-write
+        done, msg = vm.ReinstallCommands.run(container, [], False, False, False, "reinstall")
+    assert done is False and "still running" in msg
+    assert (world.home / "workflow.json").exists() and world.db.exists()
+    assert container.maintenance.held is False  # nothing is left held
+
+
+def test_background_work_is_held_off_for_the_whole_rebuild(world, monkeypatch):
+    from pokepod.bootstrap import Container
+    from pokepod.entrypoints.web.viewmodels import reinstall as vm
+
+    container = Container(world.db, world.home / "workflow.json")
+    seen = []
+    real = vm.disk.execute
+
+    def watching(*a, **kw):
+        with container.maintenance.working() as ok:  # what a poller would ask in the middle of the rebuild
+            seen.append(ok)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(vm.disk, "execute", watching)
+    done, _ = vm.ReinstallCommands.run(container, [], False, False, False, "reinstall")
+    assert done is True and seen == [False]
+    with container.maintenance.working() as ok:
+        assert ok is True  # and it carries on afterwards

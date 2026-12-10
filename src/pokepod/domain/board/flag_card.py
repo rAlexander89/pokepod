@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 
+from pokepod.domain.shared.redaction import redact
+
 NOTE = "flag_card"
 LABELS = {"question": "Decision needed", "stuck": "Stuck", "unsafe": "Needs approval", "external": "Changed outside Pokepod"}
 FIXERS = {"agent": "The agent can fix this when it runs again.",
@@ -20,8 +22,10 @@ SUMMARY_MAX = 200
 def make(kind: str, summary: str, ask: str = "", options=(), detail: str = "", who_fixes: str = "", action: str = "",
          app: str = "", package: str = "") -> dict:
     """The checked fields. What is refused says what to send instead."""
-    kind, summary, ask = str(kind).strip(), " ".join(str(summary).split()), " ".join(str(ask).split())
-    options = [" ".join(str(o).split()) for o in options or () if str(o).strip()]
+    # whoever raised it, an agent or Pokepod: a credential in the words is taken out before the flag is kept or shown
+    kind, summary, ask = str(kind).strip(), " ".join(redact(summary).split()), " ".join(redact(ask).split())
+    options = [" ".join(redact(o).split()) for o in options or () if str(o).strip()]
+    detail = redact(detail)
     if kind not in LABELS:
         raise ValueError(f"flag not set: kind must be one of {', '.join(LABELS)}")
     if not summary:

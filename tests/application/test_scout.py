@@ -251,3 +251,48 @@ def test_the_agent_is_asked_only_when_the_rules_did_not_get_it_running(tmp_path)
     s2, _ = scout(tmp_path, env2, advise=lambda state: asked.append(state))
     s2.run(APP, "failed")
     assert asked and asked[0]["trigger"] == "failed"
+
+
+def test_a_scout_run_counts_as_an_agent_run_and_waits_when_there_is_no_room(tmp_path):
+    from pokepod.application.harness.inflight import InFlight
+    from pokepod.domain.shared.concurrency import Limits
+
+    flight, limits = InFlight(), Limits(total=1)
+    taken = []
+
+    def slot():
+        run, why = flight.begin("scout", "scout:/r", limits, 1.0)
+        return ((lambda: flight.end(run)), "") if run else (None, why)
+
+    env = Env(tmp_path, [cand()], start=lambda c, t: (taken.append(flight.pairs()), "ok")[1])
+    s, _ = scout(tmp_path, env)
+    s._slot = slot
+    flight.begin("dev", "ABC-1", limits, 1.0)  # a dev run holds the one place
+    waiting = s.run(APP)
+    assert waiting["busy"] is True and waiting.get("waiting") is True and "1 of 1 runs in flight" in waiting["summary"]
+    assert env.starts == []  # nothing was started
+    flight.end(flight.running()[0])
+    done = s.run(APP)
+    assert not done.get("busy") and taken and ("scout", "scout:/r") in taken[0]  # while it ran, it was one of the runs in flight
+    assert flight.pairs() == []  # and it left when it was done
+
+
+def test_a_scout_run_holds_the_place_so_a_dev_run_waits(tmp_path):
+    from pokepod.application.harness.inflight import InFlight
+    from pokepod.domain.shared.concurrency import Limits
+
+    flight, limits, seen = InFlight(), Limits(total=1), {}
+
+    def slot():
+        run, why = flight.begin("scout", "scout:/r", limits, 1.0)
+        return ((lambda: flight.end(run)), "") if run else (None, why)
+
+    def start(command, tree):
+        seen["dev"] = flight.begin("dev", "ABC-2", limits, 1.0)  # a dev run asks while the scout is going
+        return "ok"
+    env = Env(tmp_path, [cand()], start=start)
+    s, _ = scout(tmp_path, env)
+    s._slot = slot
+    s.run(APP)
+    run, why = seen["dev"]
+    assert run is None and "1 of 1 runs in flight" in why

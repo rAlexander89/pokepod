@@ -181,3 +181,23 @@ def test_launching_through_app_start_writes_the_app_down_and_stopping_it_forgets
         os.killpg(app.pid, signal.SIGKILL)
         app.wait()
         os.close(fd)
+
+
+def test_two_installs_on_one_machine_keep_separate_records(tmp_path, monkeypatch):
+    for var in ("POKEPOD_HOME", "POKEPOD_STARTED_DIR"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("POKEPOD_DB", str(tmp_path / "one" / "pokepod.sqlite"))
+    one = leftovers.folder()
+    monkeypatch.setenv("POKEPOD_DB", str(tmp_path / "two" / "pokepod.sqlite"))
+    two = leftovers.folder()
+    assert one != two and one.parent == two.parent  # both in the temp folder, each named for its own database
+    monkeypatch.setenv("POKEPOD_DB", str(tmp_path / "one" / "pokepod.sqlite"))
+    assert leftovers.folder() == one  # and the same install finds its own again
+
+
+def test_the_home_and_the_explicit_folder_still_win(tmp_path, monkeypatch):
+    monkeypatch.delenv("POKEPOD_STARTED_DIR", raising=False)
+    monkeypatch.setenv("POKEPOD_HOME", str(tmp_path / "h"))
+    assert leftovers.folder() == tmp_path / "h" / "started"
+    monkeypatch.setenv("POKEPOD_STARTED_DIR", str(tmp_path / "x"))
+    assert leftovers.folder() == tmp_path / "x"

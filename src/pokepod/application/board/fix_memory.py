@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Callable
 
-from pokepod.application.ports.memory import Embedder, FixStore
+from pokepod.application.ports.memory import Embedder, FixStore, NoteStore
 from pokepod.domain.board import fix_memory as rules
 
 
@@ -17,7 +17,8 @@ class FixMemory:
     def __init__(self, *, store: FixStore, embedder: Embedder, clock: Callable[[], float], config,
                  history: Callable[[str], list], runs: Callable[[str], list[int]], repo: str = "",
                  setting_changes: Callable[[int], list[dict]] = lambda since: [],
-                 last_changed: Callable[[], dict] = dict):
+                 last_changed: Callable[[], dict] = dict, notes: NoteStore | None = None, note_repo: str = ""):
+        self._notes, self._note_repo = notes, note_repo  # the scout's app notes: a person's answer about an app lands there too
         self._store, self._embedder, self._clock, self._cfg = store, embedder, clock, config
         self._history, self._runs, self._repo = history, runs, repo
         self._setting_changes, self._last_changed = setting_changes, last_changed
@@ -66,8 +67,27 @@ class FixMemory:
             record["flag"] = f["flag"]
             vector, name = self._vector(rules.search_text(record["summary"], record["ask"], record["evidence"]))
             made.append(self._store.add(record, vector, name))
+            self._note_the_fix(card, record)
         self._store.delete_many(rules.trim(self._store.rows(), self._cfg.max_records))
         return made
+
+    def _note_the_fix(self, card: dict | None, record: dict) -> None:
+        """A person's answer to a flag about an app (it would not start, a login, Docker, a variable) is also written in that
+        app's note, so the next run and the next agent start from it. What was said is already redacted in the record."""
+        app = (card or {}).get("app", "")
+        said = (record.get("text") or "").strip()
+        if not (self._notes and app and said and record.get("how") in ("answered", "chose", "reran", "setting")):
+            return
+        try:
+            note = self._notes.get(self._note_repo, app)
+            if note is None:
+                return  # the scout has not written a note for this app: there is nothing to add to
+            seen = {"kind": "person_fix", "name": record["summary"][:80], "line": record["summary"][:300], "fix": said[:300],
+                    "at": self._now()}
+            kept = [e for e in note.get("known_errors", []) if (e.get("kind"), e.get("name")) != (seen["kind"], seen["name"])]
+            self._notes.put(self._note_repo, app, {**note, "known_errors": [*kept, seen][-20:]})
+        except Exception:
+            return  # an extra: it never fails what the person was doing
 
     # --- scoring -----------------------------------------------------------------------------------------------
 

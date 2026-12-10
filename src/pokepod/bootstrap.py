@@ -59,7 +59,7 @@ from pokepod.adapters.persistence.sqlite.lifecycle import SqliteLifecycleLog
 from pokepod.adapters.persistence.sqlite.pause import SqlitePauseState
 from pokepod.adapters.persistence.sqlite.runs import SqliteRunRegistry
 from pokepod.adapters.persistence.sqlite.evals import SqliteEvals
-from pokepod.adapters.persistence.sqlite.fix_memory import SqliteFixMemory
+from pokepod.adapters.persistence.sqlite.fix_memory import SqliteAppNotes, SqliteFixMemory
 from pokepod.adapters.persistence.sqlite.outcomes import SqliteOutcomes
 from pokepod.adapters.workspace.blame import BlameReader
 from pokepod.application.delivery.outcomes import OutcomeTracker
@@ -108,6 +108,7 @@ from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner, main_c
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.execution.prediction import Predictions
+from pokepod.application.maintenance import Maintenance
 from pokepod.application.polling import Poller, Scheduler
 from pokepod.domain.board.stages import STAGES
 from pokepod.application.execution.telemetry import send_pending
@@ -439,7 +440,8 @@ class Session:
             clock=c.clock, config=cfg.memory, history=self.tickets.history,
             runs=lambda key: [r.started_at for r in self.agent_runs.runs_for(key)], repo=cfg.repos[0].name if cfg.repos else "",
             setting_changes=lambda since: config_changes.since(c.config_path, since),
-            last_changed=lambda: config_changes.last_changed(c.config_path))
+            last_changed=lambda: config_changes.last_changed(c.config_path),
+            notes=SqliteAppNotes(self.conn), note_repo=os.path.expanduser(cfg.repos[0].path) if cfg.repos else "")
 
     @property
     def eval_store(self) -> SqliteEvals:
@@ -881,6 +883,7 @@ class Container:
         self._notice_log = NotificationLog(self.db_path, clock=self.clock)
         self.merge_check: dict = {}  # when pull requests were last read, and why not if it failed
         self._scheduler: Scheduler | None = None
+        self.maintenance = Maintenance()  # held while the database is rebuilt: the loop and the pollers wait
         self.plugins.registry.notifier = self._notice_log.raise_notice  # the port, wired to its adapter here
         self.plugins.registry.command_reader = self.command_grants
         self.plugins.registry.repo_reader = lambda: [_repo_for_plugins(r) for r in self.config().repos]
@@ -1193,7 +1196,7 @@ class Container:
                 attempts=lambda: scout_rules.attempts(self.config().agents.scout_attempts),
                 carried=lambda: dict(self.config().agents.worktree_files or {}),
                 profile_ok=lambda app: next((a.get("profile_ok", "") for a in _apps(self.config()) if a["name"] == app), ""),
-                advise=self._scout_agent(), lease=self._scout_lease)
+                advise=self._scout_agent(), lease=self._scout_lease, slot=self._scout_slot)
         return self._scout_run
 
     def _scout_repo(self) -> str:
@@ -1212,6 +1215,12 @@ class Container:
         return MachineEnvironment(repo=repo, parent=Path(os.path.expanduser(c.agents.runs_dir)) / "scout" / "trees",
                                   candidates=candidates, probe=lambda r, root: self.prereq_probe(r, root), read=read,
                                   listdir=listdir, install_cmd=_install_command(c))
+
+    def _scout_slot(self):
+        """The scout is one of the agent runs in flight: it takes a place under the same limits, or says why there is none."""
+        from pokepod.application.harness.inflight import RUNS
+        run, why = RUNS.begin("scout", f"scout:{self._scout_repo()}", _limits(self.config()), self.clock())
+        return ((lambda: RUNS.end(run)), "") if run is not None else (None, why)
 
     def _scout_lease(self):
         """The repo's scout slot across processes: a lock file in the runs folder. Returns what releases it, or None."""
@@ -1911,7 +1920,7 @@ class Container:
     def scheduler(self) -> Scheduler:
         """Everything checked in the background, built once: the core's checks and what plugins registered."""
         if self._scheduler is None:
-            built = Scheduler(clock=self.clock)
+            built = Scheduler(clock=self.clock, maintenance=self.maintenance)
             for poller in self._core_pollers():
                 built.add(poller)
             for p in self.plugins.registry.pollers:
@@ -1963,6 +1972,12 @@ class Container:
                     s.jira(self.settings()).send_queued()
             return f"sent {waiting} move(s)" if waiting else "nothing waiting"
 
+        def outcomes_check() -> str:
+            """Look at git for the windows (7, 30, 90 days) that are due on Dev's merged changes: read-only and local."""
+            with self.session() as s:
+                made = s.outcomes(self.settings()).check()
+            return f"{made} check(s) made" if made else "nothing due"
+
         return [
             poller("pr-dispatched", "Dispatched pull requests", merges("dispatched"),
                    lambda: self.config().agents.github_check_minutes, 0, group="github", unavailable=no_repo),
@@ -1970,6 +1985,8 @@ class Container:
             # writing to the team's Jira on a timer is the person's call: off until they turn it on
             poller("jira-outbox", "Send queued moves to Jira", jira_send, 5, 2, on=False, unavailable=no_token),
             poller("jira-sync", "Refresh from Jira", jira_sync, 30, 3, unavailable=no_token),
+            # reads only this machine's git, and only the windows that have come due: once a day is plenty, and it can be turned off
+            poller("outcomes", "Follow Dev's merged lines in git", outcomes_check, 1440, 6, unavailable=no_repo),
         ]
 
     def set_stale_after(self, hours: int) -> None:

@@ -80,3 +80,35 @@ def test_what_could_not_be_traced_is_kept_and_not_counted_in_a_rate():
 def test_nothing_followed_yet_says_nothing():
     t, _ = tracker({"A-1": [record(["a1"])]}, Reader({}), MERGED)
     assert t.summary() is None
+
+
+def test_an_older_record_without_commits_is_followed_by_what_git_says_names_the_ticket():
+    class Finder(Reader):
+        def commits_for(self, key, merged_at):
+            self.looked = (key, merged_at)
+            return ["abc1"] if key == "A-3" else []
+
+    histories = {"A-3": [ev("pr_ended", "merged", MERGED)],  # merged, but no Dev record lists commits
+                 "A-5": [ev("pr_ended", "merged", MERGED)]}  # and git finds nothing for this one
+    reader = Finder({("abc1",): GOOD})
+    t, store = tracker(histories, reader, MERGED + 8 * DAY)
+    assert t.check() == 1 and [c["key"] for c in store.changes()] == ["A-3"]
+    assert store.changes()[0]["commits"] == ["abc1"] and reader.asked == [(("abc1",), 7)]
+
+
+def test_a_record_that_lists_commits_is_not_second_guessed_by_git():
+    class Finder(Reader):
+        def commits_for(self, key, merged_at):
+            raise AssertionError("git must not be asked when the record has its commits")
+
+    t, store = tracker({"A-1": [record(["a1"]), ev("pr_ended", "merged", MERGED)]}, Finder({("a1",): GOOD}), MERGED + 8 * DAY)
+    assert t.check() == 1
+
+
+def test_git_that_cannot_be_read_leaves_the_ticket_unfollowed_without_failing_the_check():
+    class Broken(Reader):
+        def commits_for(self, key, merged_at):
+            raise OSError("no git")
+
+    t, store = tracker({"A-3": [ev("pr_ended", "merged", MERGED)]}, Broken({}), MERGED + 8 * DAY)
+    assert t.check() == 0 and store.changes() == []
