@@ -24,7 +24,7 @@ MAX_REWORK_COMMENT = 3000
 
 class ReviewDesk:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, forge_for_url: Callable[[str], Forge],
-                 auto_reply: Callable[[], bool] = lambda: False, base_branch: Callable[[], str] = lambda: "main"):
+                 auto_reply: Callable[[], bool] = lambda: False, base_branch: Callable[[str], str] = lambda key: "main"):
         self._base_branch = base_branch  # the repo's default branch
         self._auto_reply = auto_reply  # True: the PR agent's replies are posted as it writes them; False: they wait for the person
         self._commands = commands
@@ -52,7 +52,7 @@ class ReviewDesk:
             if not feedback.get("ok"):
                 self.problems.append(f"{key}: {feedback.get('error') or 'could not be read'}")
                 continue
-            if feedback.get("base") and feedback["base"] != self._base_branch():
+            if feedback.get("base") and feedback["base"] != self._base_branch(key):
                 continue  # only pull requests that point straight at main are followed
             self._commands.record_note(key, HARNESS, review.STATE, review.encode({
                 k: feedback.get(k) for k in ("state", "decision", "approvals", "changes_requested", "ready", "blockers",

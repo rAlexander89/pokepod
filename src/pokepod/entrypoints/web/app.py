@@ -86,6 +86,15 @@ def create_app(
     def add_repo(request: Request, name: str = Form(...), repo_path: str = Form(...)):
         return render(request, LinksPanelViewModel.add_repo(container, name, repo_path))
 
+    @app.post("/links/repo/labels", response_class=HTMLResponse)
+    def repo_labels(request: Request, labels: str = Form("")):
+        return render(request, LinksPanelViewModel.set_labels(container, labels))
+
+    @app.post("/links/repo/run-commands", response_class=HTMLResponse)
+    def repo_run_commands(request: Request, name: str = Form(...), test_cmd: str = Form(""), install_cmd: str = Form(""),
+                          build_cmd: str = Form("")):
+        return render(request, LinksPanelViewModel.set_commands(container, name, test_cmd, install_cmd, build_cmd))
+
     @app.post("/links/repo/commits", response_class=HTMLResponse)
     def repo_commits(request: Request, name: str = Form(...), style: str = Form(...)):
         return render(request, LinksPanelViewModel.set_commit_style(container, name, style))

@@ -96,7 +96,7 @@ def test_pokepod_s_own_flags_have_a_kind_a_summary_and_an_ask():
     assert long["summary"] == "PokeRun failed: 2 tests failed" and long["ask"] and "output" in long["detail"]
     source = "".join((ROOT / "src/pokepod/application" / f).read_text() for f in (
         "delivery/publish.py", "delivery/integration.py", "execution/agent.py", "harness/passes.py", "tracker/outbox.py"))
-    assert source.count("flag_card.of(") == 6
+    assert source.count("flag_card.of(") == 7
 
 
 def test_an_old_free_text_flag_still_shows_with_a_note(tmp_path):

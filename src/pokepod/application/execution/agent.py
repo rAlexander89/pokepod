@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from pokepod.application.delivery import repos
+from pokepod.domain.workspace import ticket_repo
 from pokepod.domain.board import flag_card
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.ports.board import BoardQueries
@@ -46,6 +48,11 @@ class AgentRunService:
         self._clock = clock
         self._usage = usage
 
+    def _pin_repo(self, key: str) -> None:
+        """With several repos linked, write down which one the ticket's branch is in, so it stays there."""
+        if isinstance(self._workspace, repos.RoutedWorkspace) and len(self._workspace.repos.names) > 1:
+            self._commands.record_note(key, "harness", ticket_repo.PINNED, self._workspace.repos.name(key), once=True)
+
     def system_prompt(self, role: str, bot_email: str = "", credentials_path: str = "") -> str:
         return agent_run.compose_system_prompt(self._prompts.role_prompt(role), bot_email, credentials_path)
 
@@ -61,14 +68,22 @@ class AgentRunService:
         if detail is None:
             raise BoardError(f"no ticket {key}")
         stage = detail["ticket"]["stage"]
+        if isinstance(self._workspace, repos.RoutedWorkspace) and self._workspace.repos.choice(key).missing:
+            choice = self._workspace.repos.choice(key)
+            said = f"The run did not start: {choice.reason}."
+            self._commands.set_flag(key, "needs-human", "harness", said, card=flag_card.of(
+                "stuck", said, f"Link {choice.missing} again, or choose another repo on the ticket, then clear this flag.",
+                who_fixes="repo"))
+            return AgentResult(key, stage, role, None)
         parent = None
         if self._workspace.branch_head(key) is None:  # a new branch: stack it on its one unfinished prerequisite
             parent = stack_parent(self._commands.blockers(key), self._queries.stage_by_key())
-            if parent and self._workspace.branch_head(parent) is None:
+            if parent and repos.of(self._workspace, key).branch_head(parent) is None:  # in the same repo only
                 parent = None
         try:
             with _WORKTREES:  # git takes its own locks on the repo: two runs creating worktrees at once can collide
                 worktree = self._workspace.ensure_worktree(key, parent)
+            self._pin_repo(key)
             if parent:
                 self._commands.record_note(key, "harness", "stack", parent)
         except RuntimeError as e:  # a new branch needs the latest main; without it the ticket waits
@@ -77,6 +92,8 @@ class AgentRunService:
                 who_fixes="repo"))
             return AgentResult(key, stage, role, None)
         task = agent_run.brief(detail, role)
+        if isinstance(self._workspace, repos.RoutedWorkspace):
+            task += ticket_repo.brief(self._workspace.repos.choice(key), self._workspace.repos.names)
         task += intake.brief(str(role), intake.route(self._commands.history(key)))
         task += worklog.brief(str(role), self._commands.history(key),
                               [(str(r.role), r.failed) for r in self._runs.runs_for(key)])

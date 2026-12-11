@@ -82,6 +82,7 @@ class CardViewModel(ViewModel):
     key: str = ""
     stage: str = ""
     summary: str = ""
+    repo: str = ""  # the repo it is worked in, shown when several are linked
     priority: str | None = None
     points: float | None = None
     flag_list: list = field(default_factory=list)
@@ -224,9 +225,9 @@ class PipelineBoardViewModel(ViewModel):
     def load(cls, container) -> "PipelineBoardViewModel":
         settings = container.settings()
         state = activity.snapshot(settings.limits.total)
-        link = settings.link()
-        hosted = link is not None and link.forge not in ("", "local")
+        hosted_repos = {r.name for r in settings.repos if r.forge not in ("", "local")}
         with container.session() as s:
+            found = s.ticket_repos(settings)
             pipeline = s.pipeline(settings)
             publisher = s.publish(settings)
             paused_at = s.pause.paused_since()
@@ -237,10 +238,12 @@ class PipelineBoardViewModel(ViewModel):
                 flags = r["flags"]
                 reason = s.tickets.last_note(r["key"], "flag")
                 working = live.get(r["key"])
+                repo = found.name(r["key"]) if settings.repos else ""
+                hosted = repo in hosted_repos
                 by_stage.setdefault(r["stage"], []).append(CardViewModel(
                     running=stage_view.role_name(working) if working else "",
                     running_initials=_AGENT[working][1] if working in _AGENT else "",
-                    key=r["key"], stage=r["stage"], summary=r["summary"], flag_list=flags, priority=r.get("priority"), points=r.get("points"),
+                    key=r["key"], stage=r["stage"], summary=r["summary"], repo=repo if len(settings.repos) > 1 else "", flag_list=flags, priority=r.get("priority"), points=r.get("points"),
                     idle=None if working else pipeline.idle_reason(r["key"]), flag_reason=(reason or "") if flags else "",
                     in_sprint=r["sprint_state"] == "active", role=None if flags else STAGE_ROLE.get(r["stage"]),
                     can_publish=r["stage"] == "ready_to_dispatch" and hosted and not flags

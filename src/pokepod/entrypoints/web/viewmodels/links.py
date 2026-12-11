@@ -15,11 +15,13 @@ class LinksPanelViewModel(ViewModel):
     repos: list = field(default_factory=list)
     boards: list = field(default_factory=list)
     error: str | None = None
+    routing: dict | None = None  # label mapping and each other repo's commands, when several repos are linked
 
     @classmethod
     def load(cls, container, error: str | None = None) -> "LinksPanelViewModel":
         c = container.config()
-        return cls(repos=c.repos, boards=c.boards, error=error)
+        return cls(repos=c.repos, boards=c.boards, error=error,
+                   routing=container.repo_settings_view() if len(c.repos) > 1 else None)
 
     # --- what a person can do ----------------------------------------------------------------
 
@@ -32,6 +34,22 @@ class LinksPanelViewModel(ViewModel):
             except Exception:
                 pass
         return panel
+
+    @classmethod
+    def set_labels(cls, container, text: str) -> "LinksPanelViewModel":
+        try:
+            container.set_repo_labels(text)
+        except ConfigError as e:
+            return cls.load(container, str(e))
+        return cls.load(container)
+
+    @classmethod
+    def set_commands(cls, container, name: str, test_cmd: str, install_cmd: str, build_cmd: str) -> "LinksPanelViewModel":
+        try:
+            container.set_repo_commands(name, test_cmd, install_cmd, build_cmd)
+        except ConfigError as e:
+            return cls.load(container, str(e))
+        return cls.load(container)
 
     @classmethod
     def set_commit_style(cls, container, name: str, style: str) -> "LinksPanelViewModel":
@@ -61,7 +79,8 @@ class LinksPanelViewModel(ViewModel):
             container.save_config(c)
         except ConfigError as e:
             error = str(e)
-        return cls(repos=c.repos, boards=c.boards, error=error)
+        return cls(repos=c.repos, boards=c.boards, error=error,
+                   routing=container.repo_settings_view() if len(c.repos) > 1 else None)
 
 
 @dataclass

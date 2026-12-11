@@ -8,6 +8,7 @@
   {% if t.flag_reason %}<div class="reason">{{ t.flag_reason|role_words|headline }}</div>{% endif %}
   {% if t.stack %}<div class="muted">{{ t.stack }}</div>{% endif %}
   <div class="row chips">
+    {% if t.repo %}{{ chip(t.repo, title='The repo this ticket is worked in') }}{% endif %}
     {% if not t.in_sprint and not t.done %}{{ chip('not in sprint', state='warn') }}{% endif %}
     {% for f in t.flag_list %}{{ chip(f, state='warn') }}{% endfor %}
     {% if t.last and t.last.exit_code != 0 %}{{ chip('last run failed', state='bad') }}{% endif %}
