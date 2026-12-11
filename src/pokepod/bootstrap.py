@@ -2043,6 +2043,16 @@ class Container:
         c = self.config()
         return repo_folders.search(query, linked=[r.path for r in c.repos], excluded=[c.agents.runs_dir])  # never its own worktrees
 
+    def nearby_repos(self) -> list[dict]:
+        """Other repos to offer on the repo step, with the source control their remote points at ("" when it does not say)."""
+        c = self.config()
+        options = self.source_control_options()
+        out = []
+        for r in repo_folders.nearby([r.path for r in c.repos], excluded=[c.agents.runs_dir]):
+            forge = "github" if r["host"] == "github.com" else "gitlab" if "gitlab" in r["host"] else ""
+            out.append({**r, "forge": forge if forge in options else ""})
+        return out
+
     def check_folder(self, path: str) -> dict:
         return repo_folders.check(path)
 

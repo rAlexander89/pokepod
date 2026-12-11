@@ -94,7 +94,7 @@ def _data(container, step_id: str, sts) -> dict:
         return {"boards": [{"ref": b.ref, "label": b.label} for b in c.boards]}
     if step_id == "repos":
         return {"repos": [{"name": r.name, "path": r.path, "forge": r.forge, "host": r.host, "remote": r.remote}
-                          for r in c.repos], "options": container.source_control_options()}
+                          for r in c.repos], "options": container.source_control_options(), "nearby": container.nearby_repos()}
     if step_id == "commands":
         return container.project_commands()
     if step_id == "apps":
@@ -209,6 +209,27 @@ def _plan(container, step_id: str, form: dict):
     raise ValueError("This step has nothing to save here. Use its buttons.")
 
 
+def _ticked(container, form, options, taken: set[str]) -> list[dict]:
+    """The suggested repos the person ticked (`near_N` is the folder, `near_forge_N` its source control), each checked."""
+    out = []
+    for field_name in sorted(k for k in form if k.startswith("near_") and not k.startswith("near_forge_")):
+        path = str(form[field_name])
+        found = container.check_folder(path)
+        if not found["ok"]:
+            raise ValueError(found["message"])
+        repo = found["repo"]
+        name, n = repo["name"], 2
+        while name in taken:
+            name, n = f"{repo['name']}-{n}", n + 1
+        taken.add(name)
+        forge = str(form.get("near_forge_" + field_name.removeprefix("near_"), "")).strip()
+        if forge not in options:
+            raise ValueError(f"Choose the source control for {name}. A repo is never saved with none.")
+        gitlab_host = repo["host"] if forge == "gitlab" and repo["host"] != "gitlab.com" else ""
+        out.append({"name": name, "path": repo["path"], "remote": repo["remote"], "forge": forge, "host": gitlab_host})
+    return out
+
+
 def _plan_repos(container, c, form):
     options = container.source_control_options()
     existing = {r.name: r for r in c.repos}
@@ -229,6 +250,7 @@ def _plan_repos(container, c, form):
             raise ValueError("To add a repo, give its name and its folder.")
         if new_forge not in options:
             raise ValueError(f"Choose the source control for {new_name}. A repo is never saved with none.")
+    nearby = _ticked(container, form, options, set(existing) | ({new_name} if new_name else set()))
     if not existing and not new_name:
         raise ValueError("Link a repo: give its name and folder, and say where its code is hosted.")
     old = {f"{n} source control": existing[n].forge for n, e in edits.items() if existing[n].forge and e[0] != existing[n].forge}
@@ -241,6 +263,8 @@ def _plan_repos(container, c, form):
         if new_name:
             cfg.add_repo(new_name, new_path, str(form.get("new_remote", "")).strip(), forge=new_forge,
                          host=str(form.get("new_host", "")).strip())
+        for repo in nearby:
+            cfg.add_repo(repo["name"], repo["path"], repo["remote"], forge=repo["forge"], host=repo["host"])
         container.save_config(cfg)
         return "Saved."
     return old, new, save

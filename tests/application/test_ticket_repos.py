@@ -194,3 +194,40 @@ def test_the_pages_show_the_repo_and_change_it(world):
     assert "Which repo a ticket uses" in client.get("/links").text
     assert "write each line as label = repo" in client.post("/links/repo/labels", data={"labels": "oops"}).text
     assert "pytest -q" in client.post("/links/repo/run-commands", data={"name": "infra", "test_cmd": "pytest -q"}).text
+
+
+def test_repos_beside_a_linked_one_are_offered_and_ticked_ones_are_linked(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from pokepod.entrypoints.web.app import create_app
+    monkeypatch.setenv("HOME", str(tmp_path))
+    code = tmp_path / "code"
+
+    def repo(name, remote=""):
+        path = make_repo(code / name)
+        if remote:
+            git(["remote", "add", "origin", remote], path)
+        return path
+
+    app = repo("shop", "git@github.com:acme/shop.git")
+    repo("shop-tf", "git@github.com:acme/shop-tf.git")
+    repo("shop-copy", "git@github.com:acme/shop.git")
+    repo("notes")
+    git(["worktree", "add", "-q", str(code / "shop-tree"), "-b", "x"], app)
+    container = make_container(tmp_path, repo=app)
+    offered = container.nearby_repos()
+    assert [(r["name"], r["forge"]) for r in offered] == [("shop-tf", "github"), ("notes", "")]
+    assert offered[0]["why"] == "same organization, acme"
+
+    client = TestClient(create_app(container.config_path, container.db_path, plugins=container.plugins),
+                        base_url="http://127.0.0.1", follow_redirects=False)
+    page = client.get("/setup/repos").text
+    assert 'id="repo-nearby"' in page and offered[0]["path"] in page
+    form = {"forge_app": "github", "near_0": offered[0]["path"], "near_forge_0": "github", "near_1": offered[1]["path"]}
+    assert "Choose the source control for notes" in client.post("/setup/repos/save", data=form).text
+    assert [r.name for r in container.config().repos] == ["app"]
+    r = client.post("/setup/repos/save", data={**form, "near_forge_1": "local",
+                                              "new_name": "extra", "new_path": str(repo("extra")), "new_forge": "local"})
+    assert r.status_code == 303 and r.headers["location"].startswith("/setup/repos")
+    linked = {r.name: (r.forge, r.remote) for r in container.config().repos}
+    assert linked == {"app": ("github", "acme/app"), "shop-tf": ("github", "acme/shop-tf"), "notes": ("local", ""),
+                      "extra": ("local", "")}
