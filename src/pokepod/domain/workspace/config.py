@@ -12,6 +12,7 @@ from typing import Any
 
 from pokepod.domain.shared import automation, concurrency
 from pokepod.domain.shared.roles import SHELL_ROLES
+from pokepod.domain.workspace.repo_path import absolute, expanded, remote_parts
 from pokepod.domain.workspace.setup_record import SetupRecord
 
 REPO_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
@@ -35,6 +36,17 @@ class RepoLink:
     forge: str = ""  # the source control this repo uses, chosen by the user; "" means not chosen yet
     host: str = ""  # the GitLab host, e.g. "git.example.com"; unused for GitHub
     commits: str = ""  # "" or "conventional": the repo's rules, key in a trailer; "key": `KEY: message`
+
+    def __post_init__(self) -> None:
+        # A link saved as `~/code/api`, or with a pasted address as its remote, reads right and is rewritten on the next save.
+        object.__setattr__(self, "path", expanded(self.path))
+        object.__setattr__(self, "remote", remote_parts(self.remote)[1])
+
+
+def _gitlab_host(forge: str, remote: str) -> str:
+    """The host of a pasted GitLab address, for the Host box left empty."""
+    host = remote_parts(remote)[0]
+    return host if forge == "gitlab" and host != "gitlab.com" else ""
 
 
 BOARD_URL_RE = re.compile(r"/boards/(\d+)(?:[/?#]|$)")
@@ -209,14 +221,14 @@ class Config:
         if forge and not FORGE_NAME_RE.match(forge):
             raise ConfigError(f"the source control name must be lowercase letters, digits, - or _, got {forge!r}")
         name = name.strip()
-        path = path.strip()
+        path = absolute(path)
         if not REPO_NAME_RE.match(name):
             raise ConfigError(f"repo name must be lowercase letters, digits, '.', '_' or '-', got {name!r}")
         if not path:
             raise ConfigError("repo path must not be empty")
         if any(r.name == name for r in self.repos):
             return False
-        self.repos.append(RepoLink(name, path, remote.strip(), forge, host.strip()))
+        self.repos.append(RepoLink(name, path, remote, forge, host.strip() or _gitlab_host(forge, remote)))
         return True
 
     def set_commit_style(self, name: str, style: str) -> None:
@@ -369,7 +381,8 @@ class Config:
             raise ConfigError("choose a source control for this repo")
         if not any(r.name == name for r in self.repos):
             raise ConfigError(f"no linked repo is called {name!r}")
-        self.repos = [replace(r, forge=forge, host=host.strip(), remote=remote.strip() or r.remote) if r.name == name else r
+        self.repos = [replace(r, forge=forge, host=host.strip() or _gitlab_host(forge, remote), remote=remote.strip() or r.remote)
+                      if r.name == name else r
                       for r in self.repos]
 
     # --- boards ------------------------------------------------------------

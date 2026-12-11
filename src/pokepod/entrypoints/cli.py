@@ -54,7 +54,7 @@ def cmd_link_repo(args) -> int:
     c = container.config()
     if c.add_repo(args.name, args.repo_path):
         container.save_config(c)
-        print(f"linked repo {args.name} at {args.repo_path}")
+        print(f"linked repo {args.name} at {c.repos[-1].path}")
         _offer_apps(container, sys.stdin.isatty())
         _scout_on_attach(container, sys.stdin.isatty())  # the same step the Links page and `pokepod init` take
     else:
