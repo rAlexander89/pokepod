@@ -24,6 +24,28 @@
   <li class="muted">No repos linked yet.</li>
   {% endfor %}
 </ul>
+{% if routing %}
+<h2>Which repo a ticket uses</h2>
+<p class="muted">In order: the repo its work started in; the repo you choose on the ticket; a label mapped here; a repo the
+  ticket mentions by name; otherwise <code>{{ routing.names[0] }}</code>, the first one linked.</p>
+<form hx-post="/links/repo/labels" hx-target="#links" hx-swap="innerHTML">
+  <label>Jira labels, one <code>label = repo</code> a line
+    <textarea name="labels" rows="3" placeholder="infra = {{ routing.names[1] }}">{{ routing.labels }}</textarea></label>
+  <button>Save the labels</button>
+</form>
+<p class="muted"><code>{{ routing.names[0] }}</code> runs the project's commands. Each other repo runs its own: left empty,
+  they are found in that repo. Apps and browser checks work in <code>{{ routing.names[0] }}</code> only.</p>
+{% for o in routing.others %}
+<form hx-post="/links/repo/run-commands" hx-target="#links" hx-swap="innerHTML">
+  <input type="hidden" name="name" value="{{ o.name }}">
+  <b>{{ o.name }}</b>
+  <label>Test <input name="test_cmd" value="{{ o.typed.test_cmd or '' }}" placeholder="{{ o.runs.test_cmd or 'none found' }}"></label>
+  <label>Install <input name="install_cmd" value="{{ o.typed.install_cmd or '' }}" placeholder="{{ o.runs.install_cmd or 'none found' }}"></label>
+  <label>Build <input name="build_cmd" value="{{ (o.typed.build_cmd or [])|join(' && ') }}" placeholder="none"></label>
+  <button>Save {{ o.name }}</button>
+</form>
+{% endfor %}
+{% endif %}
 <h2>Boards</h2>
 <p class="muted">Sync reads only the sprints on the boards linked here. With none linked, it reads every open sprint you are
   in, whatever its board. Paste a board's id or its address. When Jira is connected the board is checked and named.</p>

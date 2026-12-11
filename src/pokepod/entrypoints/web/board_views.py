@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 
+from pokepod.domain.workspace.config import ConfigError
 from pokepod.bootstrap import Container
 from pokepod.entrypoints.web.rendering import redirect, render, templates
 from pokepod.entrypoints.web.viewmodels.board import (
@@ -89,6 +90,15 @@ def mount_board(app: FastAPI, container: Container) -> None:
             return PlainTextResponse("No such check.", status_code=404)
         return Response(data, media_type="application/zip", headers={
             **safe, "Content-Disposition": f'attachment; filename="browser-check-{key}-{run_id}.zip"'})
+
+    @app.post("/sprints/ticket/{key}/repo")
+    def ticket_repo(key: str, repo: str = Form("")):
+        try:
+            now = container.choose_ticket_repo(key, repo.strip())
+            said = f"{key} is worked in {now}."
+        except ConfigError as e:
+            said = str(e)
+        return redirect(f"/sprints/ticket/{key}?notice={quote(said)}")
 
     @app.post("/sprints/ticket/{key}/send-back")
     def send_back(key: str, to: str = Form(""), reason: str = Form("")):

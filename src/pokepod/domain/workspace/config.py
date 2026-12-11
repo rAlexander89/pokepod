@@ -205,6 +205,8 @@ class Config:
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     setup: SetupRecord = field(default_factory=SetupRecord)
+    repo_labels: dict = field(default_factory=dict)  # a ticket label -> the repo its tickets are worked in
+    repo_commands: dict = field(default_factory=dict)  # a repo other than the first -> its own test, install and build
 
     def enabled_plugins(self) -> list[str]:
         return [name for name, b in self.plugins.items() if b.enabled]
@@ -242,6 +244,17 @@ class Config:
         before = len(self.repos)
         self.repos = [r for r in self.repos if r.name != name.strip()]
         return len(self.repos) != before
+
+    def set_repo_labels(self, labels: dict) -> None:
+        self.repo_labels = dict(labels)
+
+    def set_repo_commands(self, name: str, test_cmd: str = "", install_cmd: str = "", build_cmd: str | list = "") -> None:
+        """What one repo other than the first runs. All empty: found in that repo again."""
+        if not any(r.name == name for r in self.repos[1:]):
+            raise ConfigError(f"{name!r} is not a linked repo with commands of its own")
+        own = {"test_cmd": test_cmd.strip(), "install_cmd": install_cmd.strip(), "build_cmd": build_commands(build_cmd)}
+        self.repo_commands = {**self.repo_commands, name: own} if any(own.values()) else {
+            k: v for k, v in self.repo_commands.items() if k != name}
 
     def set_claude_code_access(self, enabled: bool) -> None:
         """A person turns Claude Code access on or off: the CLI, the Settings page and the Enable button come through here.
@@ -418,6 +431,8 @@ class Config:
             "telemetry": asdict(self.telemetry),
             "memory": asdict(self.memory),
             **({"setup": asdict(self.setup)} if not self.setup.is_empty() else {}),  # an untouched config stays as it was
+            **({"repo_labels": dict(self.repo_labels)} if self.repo_labels else {}),
+            **({"repo_commands": dict(self.repo_commands)} if self.repo_commands else {}),
         }
 
     @classmethod
@@ -434,6 +449,8 @@ class Config:
                          host=r.get("host", ""))
             if r.get("commits") == "key":
                 cfg.set_commit_style(r["name"], "key")
+        cfg.repo_labels = dict(data.get("repo_labels") or {})
+        cfg.repo_commands = dict(data.get("repo_commands") or {})
         for b in data.get("boards", []):
             cfg.add_board(b["provider"], b["ref"], b.get("label", ""))
         if "model" in data:

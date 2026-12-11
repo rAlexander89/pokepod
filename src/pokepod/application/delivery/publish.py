@@ -17,7 +17,7 @@ from pokepod.application.ports.board import BoardQueries
 from pokepod.application.ports.delivery import PullRequests, Workspace
 from pokepod.application.ports.forge import Forge
 from pokepod.domain.board.errors import BoardError
-from pokepod.application.delivery import integration
+from pokepod.application.delivery import integration, repos
 from pokepod.domain.delivery import hand_opened, review
 from pokepod.domain.delivery.roles import REQUIRED_APPROVALS
 from pokepod.domain.delivery.branches import branch_for
@@ -44,13 +44,23 @@ class PublishTarget:
 class PublishService:
     def __init__(self, *, commands: TicketCommands, queries: BoardQueries, workspace: Workspace,
                  target: PublishTarget, pull_requests: PullRequests,
-                 stop_runs: Callable[[str], list[int]] = lambda key: []):
+                 stop_runs: Callable[[str], list[int]] = lambda key: [],
+                 targets: dict[str, PublishTarget] | None = None):
+        self._targets = targets or {}  # by repo name, when several are linked
         self._stop_runs = stop_runs  # ends the agent runs on a ticket; their process ids
         self._commands = commands
         self._queries = queries
         self._workspace = workspace
         self._target = target
         self._prs = pull_requests
+
+    def _target_of(self, key: str) -> PublishTarget:
+        if not self._targets:
+            return self._target
+        return self._targets.get(self._workspace.repos.name(key), self._target)
+
+    def _ws(self, key: str):
+        return repos.of(self._workspace, key)
 
     def open_pull_request(self, key: str, *, confirm: bool) -> str:
         ticket = self._commands.get(key)
@@ -60,16 +70,16 @@ class PublishService:
             raise PublishBlocked(f"{key} is in {ticket.stage}; it must pass QA and its PokeRun first")
         if not confirm:
             raise PublishBlocked("publishing to GitHub needs an explicit confirm")
-        if not self._target.hosted:  # before the push: a local repo's code never leaves the machine
+        if not self._target_of(key).hosted:  # before the push: a local repo's code never leaves the machine
             raise PublishBlocked("this repo is local only: nothing is pushed")
-        if not self._workspace.remote_url():
+        if not self._ws(key).remote_url():
             raise PublishBlocked("the repo has no origin remote; nothing is created automatically")
         branch = branch_for(key)
         existing = self._commands.last_note(key, "pr")
         if existing:  # the pull request is already open: this is a follow-up for the reviewers, not a second one
             return self._push_update(key, existing)
         parent = self.stacked_on(key)
-        base, stack_line = self._workspace.base_branch(), ""
+        base, stack_line = self._ws(key).base_branch(), ""
         if parent:  # stacked: the pull request goes underneath the parent's, so that one has to exist first
             parent_pr = self._commands.last_note(parent, "pr")
             if not parent_pr:
@@ -93,7 +103,7 @@ class PublishService:
             raise PublishBlocked(f"could not push {branch}: {error}")
         title, body = self._text(key, ticket.summary, head, stack_line)[:2]
         try:
-            url = self._target.forge.open_pr(self._target.project, branch, title, body, base)
+            url = self._target_of(key).forge.open_pr(self._target_of(key).project, branch, title, body, base)
         except RuntimeError as e:
             raise PublishBlocked(f"could not open the PR: {e}")
         self._commands.record_note(key, HARNESS, "pr", url)
@@ -116,7 +126,7 @@ class PublishService:
             return None
         url = self._commands.last_note(key, "pr") or ""
         parent = None if url else self.stacked_on(key)
-        base, stack_line = self._workspace.base_branch(), ""
+        base, stack_line = self._ws(key).base_branch(), ""
         if parent:
             parent_pr = self._commands.last_note(parent, "pr")
             base = branch_for(parent)
@@ -128,7 +138,7 @@ class PublishService:
         stale = {e.actor for e in history if e.kind == "approve" and e.detail != head} - approved
         passed_note = self._commands.last_note(key, integration.NOTE)
         return {"stale": sorted(stale), "pokerun_stale": bool(passed_note) and passed_note != integration.passed_note(head),
-                "remote": bool(self._workspace.remote_url()), "key": key, "head": head, "repo": self._target.project, "hosted": self._target.hosted,
+                "remote": bool(self._ws(key).remote_url()), "key": key, "head": head, "repo": self._target_of(key).project, "hosted": self._target_of(key).hosted,
                 "branch": branch_for(key), "base": base, "url": url, "title": title, "body": body, "words": words,
                 "approved": sorted(approved), "required": sorted(REQUIRED_APPROVALS),
                 "pokerun": self._commands.last_note(key, integration.NOTE) == integration.passed_note(head),
@@ -169,9 +179,9 @@ class PublishService:
         if not pushed:
             raise PublishBlocked(f"could not push {branch_for(key)}: {error}")
         say = f"Pushed changes for the review feedback (the branch is now at {head[:8]}).\n\n{ATTRIBUTION}"
-        if not self._target.forge.comment_pr(url, say):
+        if not self._target_of(key).forge.comment_pr(url, say):
             self._commands.add_comment(key, HARNESS, f"pushed to {url}, but the comment on it could not be posted")
-        if not self._target.forge.rerequest_review(url):
+        if not self._target_of(key).forge.rerequest_review(url):
             self._commands.add_comment(key, HARNESS, f"pushed to {url}. Nobody could be asked to look again "
                                                      "(no one has reviewed it yet, or the forge refused): ask the reviewers yourself.")
         self._commands.record_note(key, HARNESS, "pushed", head)
@@ -211,7 +221,7 @@ class PublishService:
         pushed, error = self._workspace.push_branch(key)
         if not pushed:
             raise PublishBlocked(f"could not push {branch_for(key)}: {error}")
-        self._target.forge.comment_pr(url, f"Merged the latest main into this branch.\n\n{ATTRIBUTION}")
+        self._target_of(key).forge.comment_pr(url, f"Merged the latest main into this branch.\n\n{ATTRIBUTION}")
         self._commands.record_note(key, HARNESS, "refreshed", self._workspace.branch_head(key) or "")
         self._commands.add_comment(key, HARNESS, f"merged the latest main into {branch_for(key)} and pushed it to {url}")
         return url
@@ -251,8 +261,8 @@ class PublishService:
         if not self.needs_retarget(key):
             raise PublishBlocked(f"{key} has nothing to retarget")
         url = self._commands.last_note(key, "pr")
-        base = self._workspace.base_branch()
-        if not self._target.forge.retarget_pr(url, base):
+        base = self._ws(key).base_branch()
+        if not self._target_of(key).forge.retarget_pr(url, base):
             raise PublishBlocked(f"could not retarget {url} to {base}")
         self._commands.record_note(key, HARNESS, "retargeted", url)
         self._commands.add_comment(key, HARNESS, f"pull request retargeted to {base}: {url}")
@@ -260,9 +270,12 @@ class PublishService:
     # --- the pull request ended ------------------------------------------------------------------------
 
     def listing(self) -> list[dict]:
-        """The repo's recent pull requests in one request, or [] when this source control cannot list them."""
-        read = getattr(self._target.forge, "recent_prs", None)
-        return read(self._target.project) if read and self._target.hosted and self._target.project else []
+        """The recent pull requests of each linked repo, one request each, or [] where its source control cannot list them."""
+        out: list[dict] = []
+        for target in (list(self._targets.values()) or [self._target]):
+            read = getattr(target.forge, "recent_prs", None)
+            out += read(target.project) if read and target.hosted and target.project else []
+        return out
 
     def settle(self, stages: tuple[str, ...] | None = None, listing: list[dict] | None = None) -> list[tuple[str, str]]:
         """Look at every ticket that has a pull request and deal with one that ended, whatever stage the ticket is in:
@@ -284,7 +297,7 @@ class PublishService:
                 continue
             if url in listed:
                 status = {"ok": True, **listed[url]}
-                if status["merged"] and status["base"] != self._workspace.base_branch():
+                if status["merged"] and status["base"] != self._ws(key).base_branch():
                     self._merged_elsewhere(key, url, status["base"])
                     continue
             else:  # not a cached answer: a merge stops work now
@@ -311,7 +324,7 @@ class PublishService:
         if self._commands.last_note(key, "merged_into") != base:
             self._commands.record_note(key, HARNESS, "merged_into", base)
             self._commands.add_comment(key, HARNESS, f"The pull request {url} was merged into {base}, not into "
-                                                     f"{self._workspace.base_branch()}. It is not done until that ships.")
+                                                     f"{self._ws(key).base_branch()}. It is not done until that ships.")
 
     def settle_released(self) -> list[tuple[str, str]]:
         """A ticket in review whose Jira status already says Released or Done is done, whether or not its merge has been
@@ -342,9 +355,9 @@ class PublishService:
         if not waiting:
             return []
         prs = self.listing() if listing is None else listing
-        main, out = self._workspace.base_branch(), []
+        out = []
         for key, stage in sorted(waiting.items()):
-            outcome, url = hand_opened.verdict(key, prs, main)
+            outcome, url = hand_opened.verdict(key, prs, self._ws(key).base_branch())
             if not outcome or self._commands.last_note(key, review.ENDED) in ("merged", "closed"):
                 continue
             if outcome == "merged" and stage not in hand_opened.SETTLES:

@@ -130,6 +130,14 @@ history.replaceState(null, '', location.pathname);
 
 <div id="ticket-flow">{% include "_ticket_flow.html" %}</div>
 <div class="row" id="routing" style="margin-top:10px;gap:14px;align-items:center;flex-wrap:wrap">
+  {% if repo %}
+  <span id="ticket-repo"><b>Repo:</b> <code>{{ repo.name }}</code> <span class="muted">{{ repo.reason }}</span></span>
+  {% if not repo.locked %}<form method="post" action="/sprints/ticket/{{ ticket.key }}/repo" class="row" style="margin:0;gap:6px">
+    <select name="repo" aria-label="Repo for this ticket">
+      <option value="">Work it out</option>
+      {% for n in repo.names %}<option value="{{ n }}"{% if repo.chosen and n == repo.name %} selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select><button>Change repo</button></form>{% endif %}
+  {% endif %}
   {% if planners %}
   <span><b>Intake{{ ' (overruled by you)' if planners.by == 'user' else '' }}:</b>
     {{ 'Product and Staff plan this' if planners.product and planners.staff else 'Staff only, no Product' if planners.staff else 'Product only, no Staff' if planners.product else 'no planning needed' }}.

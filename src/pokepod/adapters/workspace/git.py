@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
@@ -175,6 +176,8 @@ class GitWorkspace:
         if self._worktrees is None:
             raise RuntimeError("this workspace has no runs directory, so it has no worktrees")
         path = self._worktrees.resolve() / PP_DEV
+        if path.exists():
+            self._give_up_other_repos(path)
         if not path.exists():
             self._worktrees.mkdir(parents=True, exist_ok=True)
             self._git("worktree", "add", "--no-track", "-B", PP_DEV, str(path), base)
@@ -203,6 +206,15 @@ class GitWorkspace:
         theirs = [o for o in included
                   if set(files) & set(self._git("diff", "--name-only", f"{base}...{ref(o)}").split("\n"))]
         return Integration(included=tuple(included), files=tuple(files), collides_with=tuple(theirs))
+
+    def _give_up_other_repos(self, path: Path) -> None:
+        """With several repos linked, the PokeRun checkout may be left from another one: remove it, so it is made again from
+        this repo. Only a checkout on the PokeRun's own branch is ever removed."""
+        owner = main_checkout(path)
+        if owner is None or owner == main_checkout(self._repo):
+            return
+        if run_git(["git", "rev-parse", "--abbrev-ref", "HEAD"], path).stdout.strip() == PP_DEV:
+            self._git("worktree", "remove", "--force", str(path), cwd=owner)
 
     def _main_ref(self) -> str:
         """The org's main as last fetched, when there is one: the local main can lag it by many commits."""
@@ -328,6 +340,12 @@ def repo_rules(checkout: Path) -> commit_format.Rules:
         except OSError:
             continue
     return commit_format.read(files)
+
+
+def local_branches(repo) -> set[str]:
+    """The names of the repo's local branches."""
+    return set(run_git(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                       Path(os.path.expanduser(str(repo)))).stdout.split())
 
 
 def main_checkout(checkout) -> Path | None:

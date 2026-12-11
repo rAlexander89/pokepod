@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from pokepod.domain.board.errors import BoardError
@@ -23,6 +23,8 @@ class RepoSettings:
 @dataclass(frozen=True)
 class Settings:
     repos: tuple[RepoSettings, ...] = ()
+    repo_commands: object = None  # reads the commands of a repo other than the first, by name, when called
+    repo_labels: tuple = ()  # (label, repo) pairs the person set
     runs_dir: Path = Path("pokepod-runs")
     test_cmd: str = ""
     build_cmd: tuple[str, ...] = ()  # run in order by the build tool and the PokeRun
@@ -77,14 +79,22 @@ class Settings:
             return ()
         return tuple(Rule(str(e["pattern"]), e.get("network") is True) for e in self.commands.get(str(role), ()) if e.get("pattern"))
 
+    def for_repo(self, name: str) -> "Settings":
+        """These settings for work in the linked repo `name`. The default repo keeps them as they are. Another repo gets
+        its own test, install and build commands, and none of the default repo's apps."""
+        own = self.repo_commands(name) if self.repo_commands and self.repos and name != self.repos[0].name else None
+        if own is None:
+            return self
+        return replace(self, test_cmd=own["test_cmd"], install_cmd=own["install_cmd"], build_cmd=tuple(own["build_cmd"]),
+                       app_cmd="", app_url="", apps=(), apps_unset=(), app_candidates=(), app_answers=(), app_notes=(),
+                       app_accounts=None, app_run=None)
+
     def repo_path(self, name: str | None = None) -> Path:
         repos = {r.name: r for r in self.repos}
         if not repos:
             raise BoardError("no internal repo is linked; add one on the Links page")
         if name is None:
-            if len(repos) > 1:
-                raise BoardError("several repos are linked; this page supports one")
-            name = next(iter(repos))
+            name = next(iter(repos))  # the default: the first linked
         return Path(repos[name].path)
 
     def link(self) -> RepoSettings | None:

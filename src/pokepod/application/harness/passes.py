@@ -24,7 +24,9 @@ class PassService:
     def __init__(self, *, predictions=None, pipeline: PipelineService, commands: TicketCommands, agents: AgentRunService,
                  settings: Settings, log: ActivityLog, runner_secret: str = "", notices=None,
                  run_lock: RunLock | None = None, clock: Callable[[], float] = lambda: 0.0, inflight: InFlight = RUNS,
-                 fresh: Callable[[], AbstractContextManager["PassService"]] | None = None):
+                 fresh: Callable[[], AbstractContextManager["PassService"]] | None = None,
+                 repo_of: Callable[[str], str] | None = None):
+        self._repo_of = repo_of  # the repo a ticket is worked in, when several are linked
         self._pipeline = pipeline
         self._commands = commands
         self._agents = agents
@@ -110,7 +112,7 @@ class PassService:
         return self._pipeline.may_try(key, automation)
 
     def _run_agent(self, role: str, key: str, slot: int = 0, auto: bool = False):
-        s = self._settings
+        s = self._settings if self._repo_of is None else self._settings.for_repo(self._repo_of(key))
         try:
             res = self._agents.run(
                 role, key, auto=auto, access=s.claude_code_access, model=s.model, test_cmd=s.test_cmd, app_cmd=s.app_cmd,

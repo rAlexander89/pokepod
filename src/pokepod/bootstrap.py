@@ -120,7 +120,10 @@ from pokepod.adapters.system.resolve_runner import FixRunner, ReadOnlyProbe
 from pokepod.adapters.workflow.engine import LangGraphEngine
 from pokepod.adapters.workspace.onboarding import GitRepoFinder
 from pokepod.adapters.system.telemetry import deactivate, fetch_token, post_json, register
-from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner, main_checkout
+from pokepod.adapters.workspace.git import GitWorkspace, ShellTestRunner, local_branches, main_checkout
+from pokepod.application.delivery.repos import RoutedWorkspace, TicketRepos, of as repo_of_ticket
+from pokepod.domain.delivery.branches import branch_for
+from pokepod.domain.workspace import ticket_repo
 from pokepod.application.board.tickets import TicketCommands
 from pokepod.application.events import EventBus
 from pokepod.application.execution.prediction import Predictions
@@ -397,19 +400,41 @@ class Session:
     def workspace(self, s: Settings) -> GitWorkspace:
         if not s.repos:
             return _NoRepoWorkspace()
+        if len(s.repos) == 1:
+            return self._repo_workspace(s, s.repos[0].name)
+        return RoutedWorkspace(self.ticket_repos(s), lambda name: self._repo_workspace(s, name))
+
+    def _repo_workspace(self, s: Settings, name: str) -> GitWorkspace:
         runner = self._c.overrides.git_runner
-        return GitWorkspace(s.repo_path(), runs_dir=s.runs_dir, commit_style=self._c.commit_style(s.repo_path()),
-                            carried=lambda: dict(self._c.config().agents.worktree_files or {}),
+        path = s.repo_path(name)
+        # the untracked files a person approved are the first repo's: they are never carried into another one
+        carried = (lambda: dict(self._c.config().agents.worktree_files or {})) if name == s.repos[0].name else None
+        return GitWorkspace(path, runs_dir=s.runs_dir, commit_style=self._c.commit_style(path), carried=carried,
                             **({"runner": runner} if runner else {}))
+
+    def ticket_repos(self, s: Settings) -> TicketRepos:
+        """Which linked repo each ticket is worked in, and why."""
+        branches: dict[str, set[str]] = {}
+
+        def has_branch(name: str, key: str) -> bool:
+            if name not in branches:
+                try:
+                    branches[name] = local_branches(s.repo_path(name))
+                except OSError:
+                    branches[name] = set()
+            return branch_for(key) in branches[name]
+
+        return TicketRepos([(r.name, Path(os.path.expanduser(r.path)).name) for r in s.repos], dict(s.repo_labels),
+                           detail=self.queries.ticket_detail, has_branch=has_branch)
 
     _workspace = workspace
 
-    def forge(self, s: Settings) -> Forge:
-        """The source control the linked repo uses, as the user chose it. There is no default: a repo with no choice,
+    def forge(self, s: Settings, name: str | None = None) -> Forge:
+        """The source control a linked repo uses, as the user chose it. There is no default: a repo with no choice,
         or a local repo, gets a forge whose calls say why they cannot be made."""
         if self._c.overrides.forge is not None:
             return self._c.overrides.forge
-        link = s.link()
+        link = s.link() if name is None else next(r for r in s.repos if r.name == name)
         if link is None or not link.forge:
             return NoSourceControl("this repo has no source control chosen yet; choose one when you link it")
         if link.forge == "local":
@@ -554,9 +579,17 @@ class Session:
             if str(r.role) == "dev" and r.tokens is not None and r.tokens.model:
                 by_key[r.key] = r.tokens.model
         return OutcomeTracker(
-            store=SqliteOutcomes(self.conn), keys=lambda: [r["key"] for r in self.queries.pipeline_rows()],
+            store=SqliteOutcomes(self.conn), keys=lambda: self._default_repo_keys(s),
             history=self.tickets.history, reader=BlameReader(s.repo_path()), model_for=lambda key: by_key.get(key, ""),
             clock=self._c.clock)
+
+    def _default_repo_keys(self, s: Settings) -> list[str]:
+        """The tickets worked in the first repo: the one whose git history is followed."""
+        keys = [r["key"] for r in self.queries.pipeline_rows()]
+        if len(s.repos) < 2:
+            return keys
+        found = self.ticket_repos(s)
+        return [k for k in keys if found.name(k) == found.default]
 
     def eval_preview(self) -> list[dict]:
         """What sharing the eval results and the paired runs made so far would send, exactly."""
@@ -624,6 +657,7 @@ class Session:
                 yield other.passes(s, parallel=False)
 
         return PassService(pipeline=self.pipeline(s), commands=self.tickets, agents=self.agents(s), settings=s,
+                           repo_of=self.ticket_repos(s).name if len(s.repos) > 1 else None,
                            predictions=self.predictions(s),
                            log=self._c.log, runner_secret=self._c.runner_secret,
                            notices=getattr(self._c, "_notice_log", None), run_lock=FileRunLock(), clock=self._c.clock,
@@ -635,7 +669,10 @@ class Session:
 
     def integration(self, s: Settings) -> IntegrationService:
         protected = (str(self._c.db_path), str(self._c.config_path))
-        return IntegrationService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
+        workspace = self._workspace(s)
+        own = (lambda key: s.repo_commands(workspace.repos.name(key))) if isinstance(workspace, RoutedWorkspace) \
+            and s.repo_commands else (lambda key: None)
+        return IntegrationService(commands=self.tickets, queries=self.queries, workspace=workspace, repo_commands=own,
                                   tests=ShellTestRunner(s.runs_dir, protected), notices=self._c._notice_log, install_cmd=s.install_cmd,
                                   build_cmd=s.build_cmd,
                                   approval=s.pokerun_approval, clock=self._c.clock, browser=self._pokerun_browser(s))
@@ -650,12 +687,13 @@ class Session:
                               install_cmd=self._c.config().agents.install_cmd)
 
     def publish(self, s: Settings) -> PublishService:
-        link = s.link()
-        target = PublishTarget(self.forge(s), link.remote if link else "",
-                               hosted=link is None or link.forge not in ("", "local"))
+        def target_of(link) -> PublishTarget:
+            return PublishTarget(self.forge(s, link.name if link else None), link.remote if link else "",
+                                 hosted=link is None or link.forge not in ("", "local"))
 
         return PublishService(commands=self.tickets, queries=self.queries, workspace=self._workspace(s),
-                              target=target, pull_requests=self.pull_requests,
+                              target=target_of(s.link()), pull_requests=self.pull_requests,
+                              targets={r.name: target_of(r) for r in s.repos} if len(s.repos) > 1 else None,
                               stop_runs=lambda key: stop_runs(s.runs_dir, key))
 
     def plan_review(self) -> PlanReview:
@@ -666,7 +704,7 @@ class Session:
         """Reads open pull requests and answers their reviewers. Each pull request names its own forge."""
         return ReviewDesk(commands=self.tickets, queries=self.queries, forge_for_url=self.forge_for_url,
                           auto_reply=lambda: self._c.settings().pr_replies == "auto",
-                          base_branch=lambda: self.workspace(self._c.settings()).base_branch())
+                          base_branch=lambda key: repo_of_ticket(self.workspace(self._c.settings()), key).base_branch())
 
     @property
     def pull_requests(self) -> PullRequests:
@@ -779,6 +817,25 @@ def _found_test_command(c) -> str:
     found = find_tests.find(repo_file_names(repo), _root_text(repo))
     # a typed install step ("none" too) means no .venv is made here, so the found command cannot count on one
     return "python3 -m pytest" if found == find_tests.VENV_TEST and c.agents.install_cmd.strip() else found
+
+
+def _commands_of(c, name: str) -> dict | None:
+    """The test, install and build commands of a linked repo other than the first: the person's, or found in that repo.
+    None for the first repo, which uses the project commands."""
+    link = next((r for r in c.repos[1:] if r.name == name), None)
+    if link is None:
+        return None
+    own = c.repo_commands.get(name) or {}
+    repo = os.path.expanduser(link.path)
+    names, read = repo_file_names(repo), _root_text(repo)
+    typed_install = str(own.get("install_cmd") or "").strip()
+    install = "" if typed_install == find_tests.OFF else typed_install or find_tests.install(names, read)
+    test = str(own.get("test_cmd") or "").strip()
+    if not test:
+        test = find_tests.find(names, read)
+        test = "python3 -m pytest" if test == find_tests.VENV_TEST and typed_install else test
+    return {"test_cmd": "" if test == find_tests.OFF else test, "install_cmd": install,
+            "build_cmd": build_commands(own.get("build_cmd") or [])}
 
 
 def _folder_names(repo: str) -> Callable[[str], list[str]]:
@@ -2346,6 +2403,9 @@ class Container:
                 if task is None:
                     raise paired.PairedError(f"no ticket {key[:40]}")
                 title, brief, source = task["title"], task["brief"], source or "ticket"
+                if len(s.repos) > 1 and session.ticket_repos(s).name(key) != s.repos[0].name:
+                    raise paired.PairedError(f"paired runs work in {s.repos[0].name}, the first linked repo, only; "
+                                             f"{key} is worked in {session.ticket_repos(s).name(key)}")
                 start = start or session.workspace(s).base_branch()
             pair_id = session.paired_lab(s).create(
                 source=source or "typed", ref=key or "", title=title, brief=brief, start=start, nature=nature, app=app,
@@ -2675,6 +2735,66 @@ class Container:
         ]
 
     @_one_at_a_time(_CONFIG_LOCK)
+    def set_repo_labels(self, text: str) -> None:
+        """`label = repo` lines. Raises ConfigError, saving nothing, when a line cannot be used."""
+        c = self.config()
+        try:
+            c.set_repo_labels(ticket_repo.parse_label_map(text, [r.name for r in c.repos]))
+        except ValueError as e:
+            raise ConfigError(str(e)) from None
+        self.save_config(c)
+
+    @_one_at_a_time(_CONFIG_LOCK)
+    def set_repo_commands(self, name: str, test_cmd: str = "", install_cmd: str = "", build_cmd: str = "") -> None:
+        c = self.config()
+        c.set_repo_commands(name, test_cmd, install_cmd, build_cmd)
+        self.save_config(c)
+
+    def repo_settings_view(self) -> dict:
+        """For the page: the label mapping as typed, and each repo after the first with what it runs."""
+        c = self.config()
+        rows = []
+        for r in c.repos[1:]:
+            rows.append({"name": r.name, "typed": c.repo_commands.get(r.name) or {}, "runs": _commands_of(c, r.name)})
+        return {"names": [r.name for r in c.repos], "labels": "\n".join(f"{k} = {v}" for k, v in c.repo_labels.items()),
+                "others": rows}
+
+    def choose_ticket_repo(self, key: str, name: str) -> str:
+        """The person's pick of a repo for one ticket ("" takes it back). Refused once work has started, saying why."""
+        s = self.settings()
+        with self.session() as session:
+            found = session.ticket_repos(s).choice(key)
+            if session.queries.ticket_detail(key) is None:
+                raise ConfigError(f"no ticket {key}")
+            if name and name not in [r.name for r in s.repos]:
+                raise ConfigError(f"no linked repo is called {name!r}")
+            if found.how == "started":
+                raise ConfigError(f"work on {key} has started in {found.name}, so it stays there")
+            session.tickets.record_note(key, "user", ticket_repo.CHOSEN, name)
+            return session.ticket_repos(s).choice(key).name
+
+    def ticket_repo_view(self, key: str) -> dict | None:
+        """{name, reason, locked, missing, names} for a ticket, or None with fewer than two repos linked."""
+        s = self.settings()
+        if len(s.repos) < 2:
+            return None
+        with self.session() as session:
+            found = session.ticket_repos(s).choice(key)
+        return {"name": found.name, "reason": found.reason, "locked": found.locked, "missing": found.missing,
+                "chosen": found.how == "chosen", "names": [r.name for r in s.repos]}
+
+    def checkout_commands(self, worktree) -> tuple[str, tuple[str, ...]]:
+        """(install, build) for a ticket checkout: the project's, or its own repo's when it is not the first one."""
+        c = self.config()
+        if len(c.repos) > 1 and worktree is not None:
+            owner = main_checkout(worktree)
+            for r in c.repos[1:]:
+                if owner == Path(os.path.expanduser(r.path)).resolve():
+                    own = _commands_of(c, r.name)
+                    return own["install_cmd"], tuple(own["build_cmd"])
+        return c.agents.install_cmd, tuple(build_commands(c.agents.build_cmd))
+
+    @_one_at_a_time(_CONFIG_LOCK)
     def set_stale_after(self, hours: int) -> None:
         c = self.config()
         c.set_stale_after(hours)
@@ -2698,6 +2818,7 @@ class Container:
         c = self.config()
         return Settings(
             repos=tuple(RepoSettings(r.name, r.path, r.remote, r.forge, r.host) for r in c.repos),
+            repo_labels=tuple(sorted(c.repo_labels.items())), repo_commands=lambda name: _commands_of(self.config(), name),
             runs_dir=Path(os.path.expanduser(c.agents.runs_dir)).resolve(), test_cmd=_test_command(c), install_cmd=_install_command(c), build_cmd=tuple(build_commands(c.agents.build_cmd)),
             app_cmd=_app_command(c), app_url=c.agents.app_url, regression_url=c.agents.regression_url,
             apps=tuple(_apps(c)), apps_unset=tuple(_unset_apps(c)), app_candidates=tuple(_candidate_apps(c)),

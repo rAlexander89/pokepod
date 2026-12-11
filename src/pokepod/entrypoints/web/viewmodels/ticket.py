@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
+from pokepod.domain.workspace import ticket_repo
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.application.delivery import integration
 from pokepod.application.delivery.plan import limitations
@@ -315,6 +316,7 @@ class TicketViewModel(ViewModel):
     model: str = ""  # "Dev · claude-...": shown beside the chips
     tokens: dict | None = None  # the Tokens section at the bottom of the page
     sprint: dict | None = None  # {id, name} of the sprint the ticket is in, for the trail back; None in the backlog
+    repo: dict | None = None  # which repo the ticket is worked in and why, when several are linked
 
     @classmethod
     def load(cls, container, key: str, notice: str = "", history: str = "", run: str = "",
@@ -344,7 +346,10 @@ class TicketViewModel(ViewModel):
                 elif e["kind"] == browser_rules.NOTE:
                     checked = browser_report.read_note(e["detail"])
                     e["detail"] = checked["summary"] if checked else "Checked"
-            noise = [e for e in events if e["actor"] == "sync" or (e["actor"] == "outbox" and e["kind"] == "stage")
+            for e in events:
+                if e["kind"] == ticket_repo.CHOSEN:
+                    e["detail"] = f"chose the repo {e['detail']}" if e["detail"] else "left the repo to be worked out"
+            noise = [e for e in events if e["actor"] == "sync" or e["kind"] == ticket_repo.PINNED or (e["actor"] == "outbox" and e["kind"] == "stage")
                      or e["kind"] in BOOKKEEPING]
             events = [e for e in events if e not in noise]
             for e in events:
@@ -390,6 +395,7 @@ class TicketViewModel(ViewModel):
             card = _with_causes(container, _card(noise + events, runs)) if t["flag_list"] else None
             return cls(
                 output=RunOutputViewModel.load(container, key, run) if with_output else None,
+                repo=container.ticket_repo_view(key),
                 ticket=t, comments=detail["comments"], events=shown, noise_count=len(noise), paired_on=container.config().agents.paired_runs is True,
                 flag_reason=next((e["detail"] for e in events if e["kind"] == "flag"), "") if t["flag_list"] else "",
                 card=_with_resolution(container, key, _with_seen_before(container, _with_app_choices(container, key, card))) if t["flag_list"] else None,

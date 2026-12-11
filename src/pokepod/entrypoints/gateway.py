@@ -33,7 +33,6 @@ from pokepod.application.execution.gateway import BROWSER_ROLES, AppFacts, Brows
 from pokepod.bootstrap import Container
 from pokepod.domain.delivery import worklog
 from pokepod.domain.workspace import app_registry
-from pokepod.domain.workspace.config import build_commands
 from pokepod.domain.delivery import review
 from pokepod.domain.execution import command_policy
 from pokepod.domain.execution import prediction as prediction_rules
@@ -359,11 +358,10 @@ class Gateway:
         self._container = Container(scope.db, Path(os.environ.get("POKEPOD_CONFIG", "workflow.json")))
         protected = (str(scope.db), str(Path(scope.config).resolve()))  # no command may read the board or the config
         self._grant = command_policy.Grant(scope.commands, scope.command_timeout, protected)
-        agents = self._container.config().agents
-        install_cmd = agents.install_cmd
+        install_cmd, build_cmd = self._container.checkout_commands(scope.worktree)
         self._toolbox = self._container.run_toolbox(worktree=scope.worktree, key=scope.key, test_cmd=scope.test_cmd,
                                                     home=scope.command_home, protected=protected, install_cmd=install_cmd,
-                                                    build_cmd=tuple(build_commands(agents.build_cmd)),
+                                                    build_cmd=build_cmd,
                                                     commit_style=self._container.commit_style(scope.worktree))
         def session(app_cmd: str, app_url: str, app_root: str = "", **more):
             return self._container.app_session(
