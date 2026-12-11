@@ -76,12 +76,13 @@
     {% elif step.id == 'repos' %}
       <form method="post" action="/setup/repos/save">
       {% for r in data.repos %}
-        <fieldset style="border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ r.name }}</b> <span class="muted">{{ r.path }}</span></legend>
+        <fieldset style="border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend style="max-width:100%;overflow-wrap:anywhere;white-space:normal"><b>{{ r.name }}</b> <span class="muted">{{ r.path }}</span></legend>
           <label>Source control <select name="forge_{{ r.name }}"><option value="" {% if not r.forge %}selected{% endif %}>Choose one</option>{% for o in data.options %}<option value="{{ o }}" {% if r.forge == o %}selected{% endif %}>{{ o }}</option>{% endfor %}</select></label>
           {{ field('Where it pushes', 'remote_' ~ r.name, r.remote, '(org/repo, optional)') }}{{ field('Host', 'host_' ~ r.name, r.host, '(GitLab only)') }}
         </fieldset>{% endfor %}
         <fieldset style="border:1px dashed var(--line);border-radius:8px;margin:0 0 10px;padding:10px;width:100%;box-sizing:border-box;min-width:0"><legend><b>{{ 'Add another repo' if data.repos else 'Link a repo' }}</b></legend>
-          {{ field('Name', 'new_name', '', '(lowercase)', 'api') }}{{ field('Folder on this machine', 'new_path', '', '', '~/code/api') }}
+          {% include "_repo_picker.html" %}
+          {{ field('Name', 'new_name', '', '(lowercase)', 'api') }}
           <label>Source control <select name="new_forge"><option value="">Choose one</option>{% for o in data.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select></label>
           {{ field('Where it pushes', 'new_remote', '', '(org/repo, optional)') }}{{ field('Host', 'new_host', '', '(GitLab only)') }}
         </fieldset>

@@ -155,3 +155,45 @@ def test_the_agents_browser_tools_work_from_the_process_an_agent_run_starts(tmp_
     finally:
         gateway.stdin.close()
         gateway.wait(60)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_repo_step_finds_browses_and_checks_a_folder(served, page, tmp_path, monkeypatch, width):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # the server runs in this process, so it looks here
+    repo = make_repo(tmp_path / "home" / "code" / "storefront-web")
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@github.com:acme/storefront-web.git"], check=True)
+    (repo / "src").mkdir()
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{served}/setup/repos")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    name = page.locator("[name='new_name']")
+
+    page.fill("#repo-find", "store")
+    page.click("#repo-found button:has-text('Choose')")
+    assert name.input_value() == "storefront-web" and page.locator("[name='new_remote']").input_value() == "acme/storefront-web"
+    assert page.locator("[name='new_path']").input_value() == str(repo.resolve())
+    page.wait_for_selector("#repo-checked:has-text('Git repo: yes')")
+
+    name.fill("")
+    page.fill("#repo-path", "")
+    page.click("#repo-browse")
+    page.click("#repo-browser button:text-is('code')")
+    page.click("#repo-browser li:has-text('storefront-web') button:text-is('Use')")
+    page.wait_for_selector("#repo-checked:has-text('Git repo: yes')")
+    page.wait_for_function("document.querySelector('[name=new_name]').value === 'storefront-web'")
+
+    page.fill("#repo-path", "~/code/storefront-web/src")
+    page.click("#repo-checked button")  # the repo above the folder typed
+    page.wait_for_selector("#repo-checked:has-text('Git repo: yes')")
+    page.click("#repo-browse")
+    page.wait_for_selector("#repo-browser li:has-text('storefront-web')")  # beside the chosen repo, not inside it
+    sideways = page.evaluate("""() => [...document.querySelectorAll('#repo-picker, #repo-picker *, form legend, form legend *')]
+        .filter(n => n.offsetParent && n.tagName !== 'INPUT' && n.getBoundingClientRect().right > window.innerWidth + 1)
+        .map(n => n.tagName + ' ' + n.textContent.slice(0, 40))""")
+    assert not sideways, f"runs off the side: {sideways}"
+    if os.environ.get("POKEPOD_SHOTS"):
+        page.fill("#repo-find", "store")
+        page.wait_for_selector("#repo-found li")
+        page.screenshot(path=f"{os.environ['POKEPOD_SHOTS']}/repo-picker-{width}.png", full_page=True)
+    assert not errors

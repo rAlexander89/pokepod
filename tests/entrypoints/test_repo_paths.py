@@ -74,3 +74,14 @@ def test_a_pasted_gitlab_address_fills_the_host(tmp_path):
     cfg = cfgmod.Config()
     cfg.add_repo("shop", str(tmp_path), "https://git.example.com/group/shop", forge="gitlab")
     assert (cfg.repos[0].host, cfg.repos[0].remote) == ("git.example.com", "group/shop")
+
+
+def test_the_picker_routes_answer_this_app_and_refuse_everyone_else(home):
+    client = TestClient(create_app(config_path=home / "workflow.json", db_path=migrated(home)), base_url="http://127.0.0.1")
+    assert client.get("/setup/repos/folders").json()["folders"]
+    assert client.get("/setup/repos/check", params={"path": "~/shop"}).json()["ok"]
+    assert client.get("/setup/repos/find", params={"q": "shop"}).json()["groups"]
+    assert client.get("/setup/repos/folders", params={"path": "/etc"}).status_code == 403
+    for route in ("folders", "find", "check"):
+        for headers in ({"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}, {"Host": "rebound.evil.example"}):
+            assert client.get(f"/setup/repos/{route}", headers=headers).status_code == 403
