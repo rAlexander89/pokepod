@@ -87,6 +87,8 @@
           <label>Source control <select name="new_forge"><option value="">Choose one</option>{% for o in data.options %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select></label>
           {{ field('Where it pushes', 'new_remote', '', '(org/repo, optional)') }}{{ field('Host', 'new_host', '', '(GitLab only)') }}
         </fieldset>
+        {% include "_repo_nearby.html" %}
+        {% if data.repos|length > 1 %}<p class="muted" style="font-size:13px;margin:0 0 10px">Each ticket is worked in one repo, <code>{{ data.repos[0].name }}</code> unless something says otherwise. <a href="/links">Map labels to repos, and set each repo's commands</a>.</p>{% endif %}
         <button class="primary">Save</button> <span class="muted" style="font-size:12px">A repo is never saved with no source control, and never silently "local".</span>
         <p class="muted" style="font-size:12px;margin:8px 0 0">After linking, the environment scout starts each app in a scratch checkout to learn how it runs. It asks a small model only when that cannot tell what is wrong, with a spending cap. Turn this off in <a href="/settings/apps#scout">Apps, scout settings</a>.</p>
       </form>

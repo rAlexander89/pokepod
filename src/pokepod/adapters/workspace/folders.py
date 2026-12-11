@@ -103,10 +103,10 @@ def describe(path: Path) -> dict:
             "clean": status == "", "worktree": (path / ".git").is_file()}
 
 
-def _walk(roots: list[tuple[Path, int]], excluded: list[Path]) -> list[Path]:
+def _walk(roots: list[tuple[Path, int]], excluded: list[Path], seconds: float = SEARCH_SECONDS) -> list[Path]:
     """Git repos under each root, to its depth. Symlinked folders are not followed."""
     home, found, seen = _home(), [], set()
-    until = time.monotonic() + SEARCH_SECONDS
+    until = time.monotonic() + seconds
 
     def walk(folder: Path, left: int) -> None:
         if time.monotonic() > until or len(found) >= MOST_REPOS or any(_inside(folder, x) for x in excluded):
@@ -175,6 +175,37 @@ def _ranked(rows: list[dict]) -> list[dict]:
         r["suggested"] = i == 0
         r["why"] = "" if i == 0 else ", ".join(why) or "another copy of the same repo"
     return rows
+
+
+def nearby(linked: list[str], excluded: list[str] = (), most: int = 12) -> list[dict]:
+    """Repos a person with these linked may want too: the clones beside them, and others whose remote is in the same
+    organization. One folder for each remote, never one already linked, never a git worktree. Each is describe() plus `why`."""
+    if not linked:
+        return []
+    home = _home()
+    mine = [Path(expanded(p)).resolve() for p in linked]
+    parents = {p.parent for p in mine if p.parent != home}
+    roots = [(p, 1) for p in sorted(parents)] + [(home / name, 2) for name in LIKELY]
+    repos = [p for p in _walk(roots, [Path(expanded(x)).resolve() for x in excluded if x], seconds=2.0)
+             if p not in mine and (p / ".git").is_dir()]
+    with ThreadPoolExecutor(8) as pool:
+        origins = dict(zip(mine + repos, pool.map(_origin, mine + repos)))
+    org = lambda origin: (origin[0], origin[1].split("/")[0]) if origin[0] and "/" in origin[1] else None  # noqa: E731
+    orgs = {org(origins[p]) for p in mine} - {None}
+    taken = {origins[p] for p in mine if origins[p][0]}
+    found: dict = {}
+    for p in repos:
+        origin = origins[p]
+        why = (f"same organization, {origin[1].split('/')[0]}" if org(origin) in orgs
+               else "beside a linked repo" if p.parent in parents else "")
+        if why and origin not in taken:
+            found.setdefault(origin if origin[0] else p, []).append((p, why))
+    out = []
+    for rows in found.values():
+        best = _ranked([{**describe(p), "why": why} for p, why in rows[:5]])[0]
+        best["why"] = dict((str(p), w) for p, w in rows)[best["path"]]
+        out.append(best)
+    return sorted(out, key=lambda r: (not r["why"].startswith("same"), r["name"]))[:most]
 
 
 def check(path: str) -> dict:
