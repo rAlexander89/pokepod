@@ -40,9 +40,22 @@ def check_repo(link: RepoLink, runner: Runner = subprocess.run) -> Check:
     proc = runner(["git", "-C", link.path, "rev-parse", "--is-bare-repository"],
                   capture_output=True, text=True)
     if proc.returncode != 0:
-        return Check(False, f"not a git repository: {link.path}")
+        return Check(False, _why_not(link.path, (proc.stderr or "").strip()))
     kind = "bare" if proc.stdout.strip() == "true" else "worktree"
     return Check(True, f"{kind} repository at {link.path}")
+
+
+def _why_not(path: str, said: str) -> str:
+    """Which of the things that can be wrong with a folder this one is."""
+    if not os.path.exists(path):
+        return f"{path} does not exist on this machine"
+    if not os.path.isdir(path):
+        return f"{path} is a file, not a folder"
+    if not os.access(path, os.R_OK | os.X_OK):
+        return f"Pokepod could not read {path}: this user lacks permission"
+    if said and "not a git repository" not in said:
+        return f"git could not open {path}: {said.splitlines()[0][:200]}"
+    return f"{path} exists but is not a git repository"
 
 
 class JiraClient:

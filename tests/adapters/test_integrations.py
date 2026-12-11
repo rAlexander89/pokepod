@@ -23,10 +23,14 @@ def test_local_repo_check_uses_git_on_the_path():
     assert calls[0] == ["git", "-C", "/srv/pokepod/api.git", "rev-parse", "--is-bare-repository"]
 
 
-def test_local_repo_check_reports_a_missing_repo():
+def test_a_failing_repo_check_says_which_thing_is_wrong(tmp_path):
+    assert check_repo(RepoLink("api", str(tmp_path / "nowhere"))).detail.endswith("does not exist on this machine")
+    (tmp_path / "plain").mkdir()
+    assert check_repo(RepoLink("api", str(tmp_path / "plain"))).detail.endswith("exists but is not a git repository")
+    (tmp_path / "file").write_text("x")
+    assert "is a file, not a folder" in check_repo(RepoLink("api", str(tmp_path / "file"))).detail
     runner, _ = fake_git(returncode=128)
-    res = check_repo(RepoLink("api", "/nowhere"), runner=runner)
-    assert not res.ok and "not a git repository" in res.detail
+    assert not check_repo(RepoLink("api", "/nowhere"), runner=runner).ok
 
 
 class FakeResp:
