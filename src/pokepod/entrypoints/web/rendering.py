@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
 from pokepod.entrypoints.web import slow
 from pokepod.entrypoints.web.notice_links import with_link
@@ -53,7 +55,13 @@ def _shared_context(request: Request) -> dict:
             "ask_telemetry": bool(unanswered and unanswered())}
 
 
+def ticks(text) -> Markup:
+    """`word` in a message shows as code. Everything else is escaped."""
+    return Markup(re.sub(r"`([^`\n]+)`", r"<code>\1</code>", str(escape(text or ""))))
+
+
 templates = Jinja2Templates(directory=str(HERE / "templates"), context_processors=[_shared_context])
+templates.env.filters["ticks"] = ticks
 templates.env.filters["key_parts"] = key_parts
 templates.env.filters["preview"] = preview
 templates.env.filters["headline"] = headline

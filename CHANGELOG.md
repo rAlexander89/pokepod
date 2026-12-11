@@ -7,6 +7,7 @@ database and config are upgraded for you by `pokepod upgrade` (which `pokepod up
 The numbers are pull requests on [github.com/rAlexander89/pokepod](https://github.com/rAlexander89/pokepod).
 
 ## [Unreleased]
+- Setup is easier to fill in. A repo folder is enough to link it (the name, source control and remote are read from it), a folder that does not exist is refused, a refused save keeps what you typed and says why beside the form, each page has one obvious next button, and an `ANTHROPIC_API_KEY` that runs already remove no longer marks your machine with a warning.
 - The repo step offers the repos beside a linked one and in the same organization, with a checkbox each, so several are linked in one save (#157).
 - Setup's repo step finds repos by name, has a folder browser limited to your home folder, tells clones of one repo apart, and says what a folder is before you save it. Choosing one fills the folder, name, source control and remote (#156).
 - A repo folder typed with `~` or `$HOME` works and is saved as the full path; a failing repo check says whether the folder is missing, unreadable or not a git repository; a pasted GitHub or GitLab address in "Where it pushes" is saved as `org/repo` (#158).

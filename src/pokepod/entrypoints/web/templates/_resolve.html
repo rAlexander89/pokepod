@@ -3,8 +3,8 @@
    and the person's other choices. Nothing here runs until a button is pressed. `r` is a card from viewmodels/resolution.py. #}
 {% macro resolve(r) %}
 <div class="resolve" id="resolve-{{ r.id }}" data-failure="{{ r.check }}" data-resolution="{{ r.action.kind }}" style="border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0;display:grid;gap:8px;min-width:0">
-  <div><b>{{ r.summary }}</b> {{ chip(r.confidence, state=r.tone, compact=true, title=r.says) }}</div>
-  <div class="muted" style="font-size:13px">{{ r.cause }} {{ r.why }}</div>
+  <div><b>{{ r.summary|ticks }}</b> {{ chip(r.confidence, state=r.tone, compact=true, title=r.says) }}</div>
+  <div class="muted" style="font-size:13px">{{ r.cause|ticks }} {{ r.why|ticks }}</div>
   {% if r.evidence %}<details><summary class="muted" style="font-size:12px">What Pokepod looked at</summary><ul style="margin:4px 0;padding-left:18px">{% for e in r.evidence %}<li><code>{{ e }}</code></li>{% endfor %}</ul></details>{% endif %}
   {% if r.known %}<div>{{ chip(r.known, state='good', compact=true) }}</div>{% endif %}
   {% if r.tried %}<div style="font-size:13px"><b>Already tried:</b>
@@ -23,8 +23,8 @@
       <div class="muted" style="font-size:12px">{{ a.touches }}</div>
       {% if a.starts and a.steps %}<ol style="margin:4px 0;padding-left:18px;font-size:13px">{% for s in a.steps %}<li>{{ s }}</li>{% endfor %}</ol>{% endif %}
     {% else %}
-      {% if a.who %}<div class="muted" style="font-size:12px">{{ a.who }}</div>{% endif %}
-      <ol style="margin:4px 0;padding-left:18px;font-size:13px">{% for s in a.steps %}<li>{{ s }}</li>{% endfor %}</ol>
+      {% if a.who %}<div class="muted" style="font-size:12px">{{ 'You do this:' if a.who == 'you' else a.who }}</div>{% endif %}
+      <ol style="margin:4px 0;padding-left:18px;font-size:13px">{% for s in a.steps %}<li>{{ s|ticks }}</li>{% endfor %}</ol>
       {% if a.operator %}<label style="font-size:12px" class="muted">Message to send</label>
         <textarea readonly rows="3" style="width:100%;box-sizing:border-box" aria-label="Request to copy" id="req-{{ r.id }}">{{ a.request }}</textarea>
         <button type="button" data-copy="req-{{ r.id }}" onclick="var t=document.getElementById('req-{{ r.id }}');t.select();navigator.clipboard&&navigator.clipboard.writeText(t.value);this.textContent='Copied'">Copy request</button>{% endif %}

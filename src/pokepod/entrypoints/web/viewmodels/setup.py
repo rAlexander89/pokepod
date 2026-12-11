@@ -5,11 +5,14 @@ new and waits for a yes. Saves go through the same Container methods Settings us
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field, replace
 
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
 from pokepod.domain.workspace import setup_steps as steps
 from pokepod.domain.workspace.config import ConfigError, board_id
+from pokepod.domain.workspace.repo_path import absolute
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 ORDER = list(steps.IDS)
@@ -45,10 +48,12 @@ class SetupViewModel(ViewModel):
     finished: bool = False
     resolutions: list = field(default_factory=list)  # a fix to offer for each failure on this step
     coverage: str = ""
+    typed: dict = field(default_factory=dict)  # what a refused save held, so the form is not wiped
+    ready: bool = True  # there is something on this step to test
 
     @classmethod
     def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, card=None, confirm=None,
-             note: dict | None = None, checked=None) -> "SetupViewModel":
+             note: dict | None = None, checked=None, typed: dict | None = None) -> "SetupViewModel":
         snap = container.setup_service().snapshot()
         sts = snap["statuses"]
         current = step_id if step_id in steps.IDS else snap["resume"]
@@ -61,7 +66,7 @@ class SetupViewModel(ViewModel):
         return cls(step=step, steps=rows, done=snap["done"], total=snap["total"], new=snap["new"], message=message,
                    failed=failed, card=card, confirm=confirm, data=_data(container, current, sts),
                    prev=_prev(current) if current != ORDER[0] else "", next=_next(current) if current != ORDER[-1] else "",
-                   finished=snap["finished"],
+                   finished=snap["finished"], typed=typed or {}, ready=_ready(container, current),
                    resolutions=_resolutions(container, current, checked and {"ok": checked.ok, "message": checked.message,
                                                                             "lines": list(checked.lines)}, note), coverage=container.resolution_coverage() if current == "summary" else "")
 
@@ -74,6 +79,11 @@ def _resolutions(container, step_id: str, result, note) -> list:
     except Exception:
         return []
     return resolution.cards(container, found, f"/setup/{step_id}", note)
+
+
+def _ready(container, step_id: str) -> bool:
+    c = container.config()
+    return bool(c.boards) if step_id == "jira" else bool(c.repos) if step_id == "repos" else True
 
 
 def _claude(container) -> dict:
@@ -145,7 +155,13 @@ def _plan(container, step_id: str, form: dict):
     if step_id == "jira":
         ref = str(form.get("ref", "")).strip()
         if not ref:
-            raise ValueError("Give the Jira board's id or address.")
+            raise ValueError("Paste your Jira board's address, or type its number.")
+
+        try:
+            board_id(ref)
+        except ConfigError:
+            raise ValueError(f"'{ref[:80]}' is not a board address or number. Open the board in Jira and copy the address "
+                             "from your browser: it ends in /boards/ and a number.") from None
 
         def add():
             cfg, label = container.config(), str(form.get("label", "")).strip()
@@ -245,14 +261,32 @@ def _plan_repos(container, c, form):
         edits[name] = (forge, str(form.get(f"host_{name}", "")).strip(), str(form.get(f"remote_{name}", "")).strip())
     new_name, new_path = str(form.get("new_name", "")).strip(), str(form.get("new_path", "")).strip()
     new_forge = str(form.get("new_forge", "")).strip()
-    if new_name or new_path:
-        if not (new_name and new_path):
-            raise ValueError("To add a repo, give its name and its folder.")
+    new_remote = str(form.get("new_remote", "")).strip()
+    if new_name and not new_path:
+        raise ValueError("Give the repo's folder on this machine.")
+    folder = absolute(new_path)
+    missing = f"There is no folder at {folder}. Press Browse, or search for the repo by name."
+    if new_path and not new_name:  # a folder is enough: its name, remote and source control are read from it
+        if not os.path.isdir(folder):
+            raise ValueError(missing)
+        found = container.check_folder(new_path)
+        repo = found["repo"] if found["ok"] else {}
+        base = repo.get("name") or re.sub(r"[^a-z0-9._-]+", "-", os.path.basename(folder).lower()).strip("-._") or "repo"
+        new_name, n = base, 2
+        while new_name in existing:
+            new_name, n = f"{base}-{n}", n + 1
+        new_remote = new_remote or repo.get("remote", "")
+        host = repo.get("host", "")
+        guess = "github" if host == "github.com" else "gitlab" if "gitlab" in host else ""
+        new_forge = new_forge or (guess if guess in options else "")
+    if new_name:
         if new_forge not in options:
             raise ValueError(f"Choose the source control for {new_name}. A repo is never saved with none.")
+    if new_name and not os.path.isdir(folder):
+        raise ValueError(missing)
     nearby = _ticked(container, form, options, set(existing) | ({new_name} if new_name else set()))
     if not existing and not new_name:
-        raise ValueError("Link a repo: give its name and folder, and say where its code is hosted.")
+        raise ValueError("Give the folder of a repo to link.")
     old = {f"{n} source control": existing[n].forge for n, e in edits.items() if existing[n].forge and e[0] != existing[n].forge}
     new = {f"{n} source control": e[0] for n, e in edits.items() if f"{n} source control" in old}
 
@@ -261,7 +295,7 @@ def _plan_repos(container, c, form):
         for name, (forge, host, remote) in edits.items():
             cfg.set_repo_forge(name, forge, host, remote)
         if new_name:
-            cfg.add_repo(new_name, new_path, str(form.get("new_remote", "")).strip(), forge=new_forge,
+            cfg.add_repo(new_name, new_path, new_remote, forge=new_forge,
                          host=str(form.get("new_host", "")).strip())
         for repo in nearby:
             cfg.add_repo(repo["name"], repo["path"], repo["remote"], forge=repo["forge"], host=repo["host"])

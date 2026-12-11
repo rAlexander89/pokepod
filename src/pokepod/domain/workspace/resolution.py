@@ -251,7 +251,7 @@ def from_suggestion(failure: Failure, text: str, tried: list[Tried]) -> Candidat
     said = clip(redact(text), MAX_TEXT)
     return Candidate(
         Diagnosis(f"You suggested: {said}", "Pokepod could not turn this into a command it can run for you by itself.",
-                  "The investigator agent is not available, so nothing new was worked out.", GUESS, ()),
+                  "No agent looked into it (Claude Code access or the resolver agent is off, or it found nothing), so nothing new was worked out.", GUESS, ()),
         Action(PERSON, "Try your idea", steps=(f"Do this: {said}", "Then press Check again."), who="you"))
 
 

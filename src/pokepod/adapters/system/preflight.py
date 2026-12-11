@@ -105,7 +105,7 @@ def run_checks(
     if claude:
         present = [v for v in KEY_VARS if environ.get(v)]
         if present:
-            checks.append(Check("api key variables", "warn",
+            checks.append(Check("api key variables", "ok",
                                 f"{', '.join(present)} set here; pokepod runs remove them, so runs use the login"))
         else:
             checks.append(Check("api key variables", "ok", "none set"))
