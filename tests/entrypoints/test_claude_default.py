@@ -68,7 +68,7 @@ def test_a_fresh_install_with_claude_ready_has_access_on_with_no_manual_step(tmp
     assert "Claude Code access is on" in page and "turned on for you" in page and "Turn it off" in page
     assert "Enable Claude Code on this machine" not in page
     result = client.post("/setup/machine/test").text
-    assert "It works." in result and "claude code" in result and "enabled" in result
+    assert 'data-tone="bad"' not in result and 'id="step-result"' in result and "claude code" in result and "enabled" in result
 
 
 def test_after_a_reinstall_it_is_on_again_and_a_persons_off_is_not_overridden(tmp_path, claude):
@@ -95,7 +95,7 @@ def test_the_wizard_says_which_part_is_missing_and_never_calls_it_operator_provi
     assert "installed, but not signed in" in page and "<code>claude auth login</code>" in page and "`claude" not in page
     assert "Enable Claude Code on this machine" not in page
     failed = client.post("/setup/machine/test").text
-    assert "It did not work." in failed and "operator-provisioned" not in failed
+    assert "This did not work." in failed and "operator-provisioned" not in failed
 
 
 def test_where_the_operator_disallows_it_the_page_names_who_can_and_offers_a_request_and_no_button(tmp_path, claude, monkeypatch):
@@ -138,7 +138,7 @@ def test_an_install_in_use_keeps_it_off_gets_one_notice_and_the_button_turns_it_
     assert sent.status_code == 303 and sent.headers["location"].startswith("/setup/machine")
     assert model(path).claude_code_access and model(path).claude_code_chosen and not model(path).claude_code_auto
     assert "Enable Claude Code on this machine" not in client.get("/setup/machine").text
-    assert "It works." in client.post("/setup/machine/test").text
+    assert 'data-tone="bad"' not in client.post("/setup/machine/test").text
 
 
 def test_an_install_where_a_person_said_no_gets_no_notice_and_no_default(tmp_path, claude):

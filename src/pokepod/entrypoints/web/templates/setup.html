@@ -2,6 +2,7 @@
 {% from "_macros.html" import chip %}
 {% from "_app_run.html" import run_facts %}
 {% from "_resolve.html" import resolve_all %}
+{% from "_result.html" import result_card %}
 {% block title %}Set up Pokepod{% endblock %}
 {% set tone = {'done': 'good', 'needs attention': 'bad', 'skipped': 'neutral', 'not started': 'neutral'} %}
 {% set short = {'done': 'done', 'needs attention': 'check', 'skipped': 'skipped', 'not started': 'to do'} %}
@@ -15,7 +16,7 @@
   <h1>{% if new %}Welcome. Let's set up Pokepod{% else %}Set up Pokepod{% endif %}</h1>
   <p class="muted" role="status">Setup: {{ done }} of {{ total }} done. Nothing changes until you press Save, and nothing is sent anywhere. <a href="/settings#setup">Back to Settings</a></p>
 </div></div>
-{% if message %}<p class="{{ 'error' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ message }}</p>{% endif %}
+{% if message and not card %}<p class="{{ 'error' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ message }}</p>{% endif %}
 <div class="setup-grid" style="display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr);gap:20px;align-items:start">
   <nav aria-label="Setup steps" class="setup-steps"><ol style="list-style:none;margin:0;padding:0;display:grid;gap:4px">
     {% for s in steps %}<li><a href="/setup/{{ s.id }}" {% if s.current %}aria-current="step"{% endif %} style="display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;text-decoration:none;{% if s.current %}background:var(--panel-strong,rgba(0,0,0,.06));font-weight:600{% endif %}"><span>{{ s.n }}. {{ s.title }}</span><span style="flex:none">{{ chip(short[s.state], state=tone[s.state], compact=true, title=s.reason or s.state) }}</span></a></li>{% endfor %}
@@ -24,7 +25,10 @@
     <p class="muted" style="margin:0;font-size:12px">Step {{ step.n }} of {{ total }} {{ chip(step.state, state=tone[step.state], compact=true) }}</p>
     <h2 id="step-title" style="margin:4px 0 6px">{{ step.title }}</h2>
     <p style="margin:0 0 12px">{{ step.why }}</p>
-    {% if step.reason %}<p class="error" role="alert" style="margin:0 0 12px">Needs attention: {{ step.reason }}</p>{% endif %}
+    {% if running_here %}<div id="still-running" class="callout" role="status">This step's work is still running. The answer shows here when it ends.</div>
+    {% else %}
+    {% if card %}{{ result_card(card, step.id) }}{% endif %}
+    {% if step.reason and not (card and card.tone == 'bad') %}<p class="error" role="alert" style="margin:0 0 12px">Needs attention: {{ step.reason }}</p>{% endif %}
     {% if resolutions %}<div id="resolutions" aria-label="What to do about it">{{ resolve_all(resolutions) }}</div>{% endif %}
 
     {% if confirm %}
@@ -36,13 +40,6 @@
         <input type="hidden" name="confirm" value="yes"><button class="primary">Yes, change it</button>
         <a class="btn" href="/setup/{{ step.id }}">Keep what is saved</a>
       </form>
-    </div>
-    {% endif %}
-
-    {% if result %}
-    <div class="panel" role="status" style="margin:0 0 14px">
-      <p style="margin:0 0 6px"><b>{{ 'It works.' if result.ok else 'It did not work.' }}</b>{% if result.message and not result.ok %} {{ result.message }}{% endif %}</p>
-      {% if result.lines %}<ul style="margin:0;padding-left:18px">{% for status, name, detail in result.lines %}<li>{{ chip(status, state={'ok': 'good', 'warn': 'warn', 'fail': 'bad'}.get(status, 'neutral'), compact=true) }} <b>{{ name }}</b> <span class="muted">{{ detail }}</span></li>{% endfor %}</ul>{% endif %}
     </div>
     {% endif %}
 
@@ -70,9 +67,13 @@
         {% endif %}
       </div>
     {% elif step.id == 'jira' %}
-      <p>{% if data.boards %}Linked: {% for b in data.boards %}<b>{{ b.label or b.ref }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}No board is linked yet.{% endif %}</p>
+      {% set board = data.boards[-1] if data.boards else none %}
+      {% set finished = board and (step.state == 'done' or (card and card.tone != 'bad')) %}
+      {% if not card %}<p>{% if data.boards %}Linked: {% for b in data.boards %}<b>{{ b.label or b.ref }}</b>{% if not loop.last %}, {% endif %}{% endfor %}.{% else %}No board is linked yet.{% endif %}</p>{% endif %}
+      {% if finished %}<details id="change-board"><summary style="cursor:pointer">Change the board</summary><div style="margin-top:10px">{% endif %}
       <p class="muted">Pokepod reads Jira through the Atlassian MCP in your Claude session. In Claude Code, connect the Atlassian (Jira) MCP and sign in, then link the board here.</p>
-      <form method="post" action="/setup/jira/save">{{ field('Jira board id or address', 'ref', '', '', '12') }}{{ field('Label', 'label', '', '(optional)') }}<button class="primary">Save and test the board</button> <span class="muted" style="font-size:12px">Reading it takes about half a minute.</span></form>
+      <form method="post" action="/setup/jira/save">{{ field('Jira board id or address', 'ref', board.ref if board else '', '', '12') }}{{ field('Label', 'label', board.label if board else '', '(optional)') }}<button class="primary">Save and test the board</button> <span class="muted" style="font-size:12px">It reads your tickets, which takes up to a minute. Through the Claude connector that uses some of your tokens.</span></form>
+      {% if finished %}</div></details>{% endif %}
     {% elif step.id == 'repos' %}
       <form method="post" action="/setup/repos/save">
       {% for r in data.repos %}
@@ -147,9 +148,10 @@
       <table style="width:100%;border-collapse:collapse"><tbody>{% for r in data.rows %}
         <tr><td style="padding:4px 8px 4px 0"><a href="/setup/{{ r.id }}">{{ r.title }}</a></td><td>{{ chip(r.state, state=tone[r.state], compact=true) }}</td><td class="muted">{{ r.reason or r.costs }}</td></tr>{% endfor %}</tbody></table>
       {% if coverage %}<p class="muted" id="resolve-coverage" style="margin:10px 0 0">{{ coverage }}</p>{% endif %}
-      <form method="post" action="/setup/finish" style="margin-top:14px"><button class="primary">Finish</button> <span class="muted" style="font-size:12px">You can run setup again from Settings at any time.</span></form>
+      <form id="finish" method="post" action="/setup/finish" style="margin-top:14px"><button class="primary">Finish</button> <span class="muted" style="font-size:12px">You can run setup again from Settings at any time.</span></form>
     {% endif %}
 
+    {% endif %}
     <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
       {% if prev %}<a class="btn" href="/setup/{{ prev }}">Back</a>{% endif %}
       {% if step.testable %}<form method="post" action="/setup/{{ step.id }}/test" style="margin:0"><button>Test it</button></form>{% endif %}

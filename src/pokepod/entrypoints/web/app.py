@@ -20,6 +20,7 @@ from pokepod.bootstrap import Container, install_home as home, reinstall_disk
 from pokepod.domain.tracker.changelog import issue_key_from_webhook
 from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web.forms import posted_body
+from pokepod.entrypoints.web import slow
 from pokepod.entrypoints.web import activity
 from pokepod.entrypoints.web.rendering import go, redirect, render, set_spelling, spelled
 from pokepod.entrypoints.web.viewmodels.links import CheckViewModel, LinksPanelViewModel, LinksViewModel
@@ -273,6 +274,7 @@ def create_app(
 
     mount_api(app, container, api_token if api_token is not None else os.environ.get("POKEPOD_API_TOKEN") or None)
     wear_the_shell(app)
+    watch_slow_actions(app)
     mount_plugin_routes(app, container.plugins.registry.routes)  # last: the core's paths are taken first
     mount_plugin_screens(app, container.plugins.registry.screens)
     return app
@@ -301,6 +303,26 @@ def wear_the_shell(app: FastAPI) -> None:
         title = re.search(r"<title>(.*?)</title>", body, re.S)
         return await run_in_threadpool(lambda: spelled(templates.TemplateResponse(request, "plugin_page.html", {
             "page_title": title.group(1) if title else "", "page_body": main.group(1)}, status_code=response.status_code)))
+
+
+def watch_slow_actions(app: FastAPI) -> None:
+    """Note each slow action while it runs (slow.py), for a page that is opened again or has stopped waiting for it."""
+    app.state.running = running = slow.Running()
+
+    @app.middleware("http")
+    async def note(request: Request, call_next):
+        action = slow.match(request.url.path) if request.method == "POST" else None
+        if action is None:
+            return await call_next(request)
+        token = running.start(slow.home_of(request.headers.get("referer") or request.url.path), action)
+        try:
+            return await call_next(request)
+        finally:
+            running.end(token)
+
+    @app.get("/busy")
+    def busy(page: str = ""):
+        return {"running": running.on(slow.home_of(page))}
 
 
 def mount_plugin_screens(app: FastAPI, screens) -> None:

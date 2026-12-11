@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import random
 import threading
 import time
@@ -44,6 +45,7 @@ from pokepod.application.workspace.scout_desk import ScoutDesk
 from pokepod.domain.workspace import scout as scout_rules
 from pokepod.domain.shared import start_error
 from pokepod.adapters.env.app_probe import prove as prove_app_command, prove_candidates as prove_app_candidates
+from pokepod.adapters.env.app_probe import screenshot as screenshot_app
 from pokepod.domain.workspace.config import CONFIG_FORMAT_VERSION, ConfigError, board_id
 from pokepod import plugin_api as _plugin_api
 from pokepod.plugin_api import API_VERSION as PLUGIN_API_VERSION
@@ -2045,32 +2047,65 @@ class Container:
         return repo_folders.check(path)
 
     def _check_repos(self) -> CheckResult:
-        bad = []
+        bad, lines = [], []
         for r in self.config().repos:
             result = self.check_repo(r)
             if not result.ok:
                 bad.append(f"{r.name}: {result.detail}")
-        return CheckResult(not bad, "; ".join(bad))
+            branch = integrations.branch_of(r.path) if result.ok else ""
+            said = [result.detail, f"on branch {branch}" if branch else "", r.forge or "no source control chosen",
+                    f"pushes to {r.remote}" if r.remote else ""]
+            state = "ok" if result.ok else "fail"
+            if result.ok and r.forge and r.forge != "local" and not r.remote and not integrations.origin_of(r.path):
+                state, said = "warn", [*said, "no remote to push to, so a pull request would have nowhere to go"]
+            lines.append((state, r.name, "; ".join(x for x in said if x)))
+        return CheckResult(not bad, "; ".join(bad), tuple(lines))
 
     def _check_apps(self) -> CheckResult:
-        app = self.check_saved_app()
-        return CheckResult(True, "no app command is saved") if app is None else CheckResult(bool(app["ok"]), app["message"])
+        shot = Path(tempfile.gettempdir()) / f"pokepod-setup-{os.getpid()}.png"  # one file, written over each time
+        app = self.check_saved_app(shoot=lambda url, *_: screenshot_app(url, shot))
+        if app is None:
+            return CheckResult(True, "no app command is saved")
+        line = ("ok" if app["ok"] else "fail", app.get("command") or "app", app["message"])
+        return CheckResult(bool(app["ok"]), app["message"], (line,), app.get("screenshot", ""))
 
-    def check_saved_app(self) -> dict | None:
+    def read_jira_now(self) -> dict:
+        """Read the person's tickets once and say what came back, for the setup step that links the board (#155). Reading
+        through the Claude connector is a model session. Returns {name, site, sprint, active, backlog, seconds} or {error}."""
+        board = self.config().boards[-1] if self.config().boards else None
+        out = {"name": "", "site": urlparse(os.environ.get("JIRA_BASE_URL", "")).netloc}
+        if board is None:
+            return {**out, "error": "no board is linked"}
+        started = self.clock()
+        try:
+            reader = self.issue_reader()
+            if reader.configured():
+                named = reader.check_board(board)
+                out["name"] = named.detail if named.ok else ""
+            with self.session() as s:
+                s.jira(self.settings()).sync()
+            with self.session() as s:
+                sprint, counts = s.queries.active_sprint(), s.queries.counts()
+        except Exception as e:
+            return {**out, "error": str(e)}
+        return {**out, "sprint": sprint["name"] if sprint else "", "active": counts["active_tickets"],
+                "backlog": counts["backlog_tickets"], "seconds": int(self.clock() - started)}
+
+    def check_saved_app(self, shoot=lambda *_: "") -> dict | None:
         """Start the saved app command again, or None when none is saved (or checks are off). For `pokepod doctor`."""
         c = self.config()
         registered = [a for a in app_registry.parse(c.agents.apps) if a["command"] and not a["untestable"]]
         if registered and c.repos:  # each saved app has to start and render, and the first that does not is reported
             last = None
             for a in registered:
-                last = prove_app_command(a["command"], repo=c.repos[0].path, url=a["url"], shoot=lambda *_: "", route=a["route"])
+                last = prove_app_command(a["command"], repo=c.repos[0].path, url=a["url"], shoot=shoot, route=a["route"])
                 if not last["ok"]:
                     return {**last, "message": f"{a['name']}: {last['message']}"}
             return last
         typed = c.agents.app_cmd.strip()
         if not typed or typed == find_tests.OFF or not c.repos:
             return None
-        return prove_app_command(typed, repo=c.repos[0].path, url=c.agents.app_url, shoot=lambda *_: "")
+        return prove_app_command(typed, repo=c.repos[0].path, url=c.agents.app_url, shoot=shoot)
 
     # --- failed steps and checks: investigate, diagnose, propose, run on a press (issue 129) ---------------------
 

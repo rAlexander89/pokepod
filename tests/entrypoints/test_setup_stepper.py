@@ -85,7 +85,7 @@ def test_saving_a_step_changes_only_that_steps_keys(world):
     world.write(cfg)
     before = saved(world)
     r = world.post("/setup/commands/save", data={"install_cmd": "pnpm install --frozen-lockfile"})
-    assert r.status_code == 303 and r.headers["location"].startswith("/setup/apps")
+    assert r.status_code == 303 and r.headers["location"] == "/setup/commands?result=1"  # the answer stays; Next is the person's
     after = saved(world)
     changed = {k for k in after if after[k] != before.get(k)}
     assert changed == {"agents", "setup"}

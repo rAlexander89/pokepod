@@ -1,0 +1,135 @@
+{# The loading state of every slow action (#154). The list comes from slow.py; this only draws it. #}
+<style>
+  .busy { margin:10px 0 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; font-size:13px; flex-basis:100%; }
+  .busy .spin { flex:none; width:13px; height:13px; border:2px solid var(--line); border-top-color:var(--fg); border-radius:50%; animation:spin .8s linear infinite; }
+  .busy .busy-text { min-width:0; flex:1 1 220px; }
+  .busy .busy-time { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .busy [hidden] { display:none; }
+  a.is-off { opacity:.5; pointer-events:none; cursor:not-allowed; }
+  @media (prefers-reduced-motion: reduce) { .busy .spin { display:none; } }
+</style>
+<script type="application/json" id="busy-list">{{ {'actions': slow_actions|default([]), 'running': running_here|default([]), 'home': page_home|default('')} | tojson }}</script>
+<script>
+(function () {
+  var data = JSON.parse(document.getElementById('busy-list').textContent);
+  var current = null;  // the one wait on this page
+  function find(url) {
+    var path; try { path = new URL(url, location.href).pathname; } catch (e) { return null; }
+    for (var i = 0; i < data.actions.length; i++) {
+      var a = data.actions[i];
+      if (new RegExp(a[0]).test(path)) return {verb: a[1], doing: a[2], seconds: a[3]};
+    }
+    return null;
+  }
+  function scopeOf(el) { return el.closest('[data-busy-scope], .resolve, section.panel, .panel, section') || el; }
+  function off(scope, state) {
+    scope.querySelectorAll('button, input[type=submit]').forEach(function (b) {
+      if (b.hasAttribute('data-busy-own')) return;
+      if (!b.disabled) { b.disabled = true; state.disabled.push(b); }
+    });
+    scope.querySelectorAll('a.btn').forEach(function (a) { a.classList.add('is-off'); a.setAttribute('aria-disabled', 'true'); state.links.push(a); });
+  }
+  function box(after, action) {
+    var el = document.createElement('div'); el.className = 'busy';
+    el.innerHTML = '<span class="spin" aria-hidden="true"></span><span class="busy-text" role="status" aria-live="polite"></span>' +
+      '<span class="busy-time" aria-hidden="true"></span><button type="button" data-busy-own hidden>Cancel</button>';
+    after.insertAdjacentElement('afterend', el);
+    return el;
+  }
+  function tick(state) {
+    var s = Math.floor((Date.now() - state.since) / 1000);
+    state.box.querySelector('.busy-time').textContent = s + 's of about ' + state.action.seconds + 's';
+    if (s >= state.action.seconds && !state.late) {
+      state.late = true;
+      state.box.querySelector('.busy-text').textContent = 'Still working. This is taking longer than usual.';
+      state.box.querySelector('button').hidden = false;
+    }
+  }
+  function show(after, scope, action, elapsed) {
+    var state = {action: action, since: Date.now() - elapsed * 1000, disabled: [], links: [], late: false, scope: scope};
+    state.box = box(after, action);
+    off(scope, state);
+    state.box.querySelector('.busy-text').textContent = action.doing;
+    tick(state);
+    state.timer = setInterval(function () { tick(state); }, 500);
+    state.box.querySelector('button').addEventListener('click', function () { cancel(state); });
+    return state;
+  }
+  function stopTimer(state) { clearInterval(state.timer); clearTimeout(state.poll); }
+  function reset() {
+    if (!current) return;
+    stopTimer(current);
+    current.disabled.forEach(function (b) { b.disabled = false; });
+    current.links.forEach(function (a) { a.classList.remove('is-off'); a.removeAttribute('aria-disabled'); });
+    if (current.button && current.label !== undefined) current.button.textContent = current.label;
+    if (current.form) delete current.form.dataset.busy;
+    current.box.remove();
+    current = null;
+  }
+  function start(form, submitter) {
+    if (current) return false;
+    var url = (submitter && submitter.getAttribute('formaction')) || form.getAttribute('action') || form.getAttribute('hx-post');
+    var action = url && find(url); if (!action) return false;
+    var button = submitter || form.querySelector('button:not([type=button]), input[type=submit]');
+    var row = form.closest('.row') || form;
+    form.dataset.busy = '1';
+    current = show(row, scopeOf(form), action, 0);
+    current.form = form; current.htmx = form.hasAttribute('hx-post');
+    if (button && button.tagName === 'BUTTON') { current.button = button; current.label = button.textContent; button.textContent = action.verb; }
+    return true;
+  }
+  // Asks the server whether work for this page is still going, and keeps asking until it is not.
+  function watch(state, said) {
+    fetch('/busy?page=' + encodeURIComponent(data.home), {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (now) {
+      var text = state.box.querySelector('.busy-text');
+      if (now.running.length) { if (said) text.textContent = said; state.poll = setTimeout(function () { watch(state, said); }, 1500); return; }
+      stopTimer(state);
+      if (!said) { location.replace(data.home + '?result=1'); return; }
+      text.textContent = 'The work has finished on the server.';
+      state.box.querySelector('.spin').remove();
+      state.box.querySelector('.busy-time').textContent = '';
+      var link = document.createElement('a'); link.className = 'btn'; link.href = data.home + '?result=1'; link.textContent = 'Show the result';
+      state.box.appendChild(link);
+    }).catch(function () {
+      state.box.querySelector('.busy-text').textContent = 'Stopped waiting. Pokepod did not answer, so it is not known whether the work is still running.';
+    });
+  }
+  function cancel(state) {
+    state.box.querySelector('button').hidden = true;
+    if (state.htmx && window.htmx) htmx.trigger(state.form, 'htmx:abort'); else window.stop();
+    // The server has no way to kill a check halfway, so say what is true: it goes on, and its buttons stay off until it ends.
+    var said = 'Stopped waiting. The work was not stopped: it is still running on the server, so these buttons stay off until it ends.';
+    state.cancelled = true;
+    state.box.querySelector('.busy-text').textContent = 'Stopped waiting. Asking whether the work is still running…';
+    watch(state, said);
+  }
+  document.addEventListener('submit', function (e) {  // capture: a second press never leaves the page
+    if (e.target.dataset && e.target.dataset.busy) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (e.defaultPrevented || !f.getAttribute || f.hasAttribute('hx-post')) return;
+    if (current) { e.preventDefault(); return; }
+    var submitter = e.submitter;
+    // after the browser has read the form: a button disabled before that would not send its own name and value
+    setTimeout(function () { start(f, submitter); }, 0);
+  });
+  document.addEventListener('htmx:beforeRequest', function (e) { var f = e.target; if (f.tagName === 'FORM') setTimeout(function () { if (f.classList.contains('htmx-request')) start(f); }, 0); });
+  document.addEventListener('htmx:afterRequest', function (e) { if (current && current.htmx && !current.cancelled && e.target === current.form) reset(); });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) reset(); });  // Back brings the old page: make it usable
+  window.Busy = {start: start};
+  // Opened while work for this page runs (a second tab, or after leaving): say so, and show the answer when it comes.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (data.running.length) {
+      var at = document.getElementById('still-running') || document.querySelector('main section.panel, main .panel') || document.querySelector('main');
+      var a = data.running[0];
+      var here = at.id === 'still-running' ? at : (at.firstElementChild || at);
+      current = show(here, at.id === 'still-running' ? at.closest('section') : at, a, a.elapsed);
+      current.box.querySelector('.busy-text').textContent = 'Still running. ' + a.doing;
+      if (at.id === 'still-running') at.style.display = 'none';  // the line with the timer says it now
+      watch(current);
+    }
+    var result = document.querySelector('[data-focus-result]') || (location.hash.indexOf('#resolve-') === 0 && document.getElementById(location.hash.slice(1)));
+    if (result) { result.setAttribute('tabindex', '-1'); result.focus({preventScroll: false}); }
+  });
+})();
+</script>

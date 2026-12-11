@@ -18,6 +18,7 @@ class CheckResult:
     ok: bool
     message: str = ""
     lines: tuple = ()  # what each part found, for a check with several parts
+    picture: str = ""  # a screenshot file, where the check took one
 
 
 class SetupService:
