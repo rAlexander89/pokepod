@@ -13,7 +13,7 @@
     <p data-part="changed" class="muted" style="margin:0">{{ r.changed }}</p>
     {% if r.not_checked %}<p class="muted" style="margin:0">{{ r.not_checked }}</p>{% endif %}
     <div class="row" style="gap:8px;flex-wrap:wrap">
-      {% if r.tone == 'warn' and r.next %}<form method="post" action="/setup/{{ step_id }}/confirm?then=next" style="margin:0"><button class="primary" data-part="next">That is right. {{ r.next.label }}</button></form>
+      {% if r.tone == 'warn' and r.next and not r.summary %}<form method="post" action="/setup/{{ step_id }}/confirm?then=next" style="margin:0"><button class="primary" data-part="next">Continue anyway. {{ r.next.label }}</button></form>
       {% elif r.next %}<a class="btn{{ ' primary' if r.tone == 'good' }}" data-part="next" href="{{ r.next.href }}"{% if r.tone == 'good' %} style="background:var(--ink-btn);color:#fff;border-color:var(--ink-btn);font-weight:600"{% endif %}>{{ r.next.label }}</a>{% endif %}
       {% if r.again %}<form method="post" action="/setup/{{ step_id }}/test" style="margin:0"><button>Test again</button></form>{% endif %}
     </div>

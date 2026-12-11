@@ -126,7 +126,7 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         service().begin()  # before anything is saved, so a new install's defaults are not mistaken for choices
         message, failed, confirm = SetupSave.run(container, known(step), form, form.get("confirm") == "yes")
         if failed or confirm:
-            return render(request, SetupViewModel.load(container, step, message, failed, confirm=confirm))
+            return render(request, SetupViewModel.load(container, step, message, failed, confirm=confirm, typed=form))
         if step == "jira":  # the board is read before the page moves on: Next is the person's, once they have seen the result
             checked = service().check("jira")
             return render(request, SetupViewModel.load(container, step, card=answer(step, "save", checked, message), checked=checked))

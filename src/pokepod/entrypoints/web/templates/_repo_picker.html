@@ -7,7 +7,7 @@
   <div id="repo-found" aria-live="polite"></div>
   <label for="repo-path" style="display:block"><b>Folder on this machine</b></label>
   <div class="row" style="gap:8px;margin:0">
-    <input id="repo-path" name="new_path" placeholder="~/code/api" autocomplete="off" style="flex:1;min-width:0;box-sizing:border-box">
+    <input id="repo-path" name="new_path" value="{{ (typed or {}).get('new_path', '') }}" placeholder="~/code/api" autocomplete="off" style="flex:1;min-width:0;box-sizing:border-box">
     <button type="button" id="repo-browse" aria-expanded="false" aria-controls="repo-browser">Browse</button>
   </div>
   <p id="repo-checked" class="muted" role="status" style="font-size:13px;margin:6px 0 10px;overflow-wrap:anywhere"></p>
@@ -38,14 +38,19 @@
     return r.json();
   };
 
-  function fill(repo) {
-    path.value = repo.path;
-    const set = (name, value) => { const f = form.elements[name]; if (f) f.value = value; };
+  const mine = new Map();  // what this script filled, so a later folder replaces it and never what the person typed
+  function fill(repo, gently) {
+    if (!gently) path.value = repo.path;
+    const set = (name, value) => {
+      const f = form.elements[name];
+      if (!f || (gently && f.value && f.value !== mine.get(name))) return;
+      f.value = value; mine.set(name, value);
+    };
     set('new_name', repo.name);
     set('new_remote', repo.remote);
     const forge = repo.host === 'github.com' ? 'github' : repo.host.includes('gitlab') ? 'gitlab' : '';
     const select = form.elements['new_forge'];
-    select.value = [...select.options].some(o => o.value === forge) ? forge : '';
+    set('new_forge', [...select.options].some(o => o.value === forge) ? forge : '');
     set('new_host', forge === 'gitlab' && repo.host !== 'gitlab.com' ? repo.host : '');
   }
 
@@ -60,6 +65,7 @@
     checked.textContent = got.message;
     if (got.parent) checked.append(' ', button('Use ' + got.parent, () => { path.value = got.parent; check(true); }));
     if (got.ok && fillAfter) { fill(got.repo); }
+    else if (got.ok) { fill(got.repo, true); }
   }
   let wait;
   path.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(() => check(false), 400); });

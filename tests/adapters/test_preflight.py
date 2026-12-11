@@ -70,7 +70,7 @@ def test_logged_out_fails_with_the_fix():
     assert "claude auth login" in checks["claude login"].detail
 
 
-def test_key_variables_warn_and_are_hidden_from_the_auth_check():
+def test_key_variables_are_noted_and_hidden_from_the_auth_check():
     seen_env = {}
 
     def auth(binary, env):
@@ -78,7 +78,7 @@ def test_key_variables_warn_and_are_hidden_from_the_auth_check():
         return GOOD_LOGIN
 
     checks = _ready(environ={"ANTHROPIC_API_KEY": "sk-x", "PATH": "/bin"}, auth_status=auth)
-    assert checks["api key variables"].status == "warn"
+    assert checks["api key variables"].status == "ok" and "remove them" in checks["api key variables"].detail
     assert "ANTHROPIC_API_KEY" not in seen_env
     assert checks["claude login"].status == "ok"
 

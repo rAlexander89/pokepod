@@ -427,7 +427,7 @@ def _deps(f, facts):
         return _one(_d("The app's packages are not installed.", "node_modules is missing, so the app cannot import them.", f.text, res.SURE),
                     run("Install the packages", *argv, touches="downloads packages into this repo's node_modules"))
     return _one(_d("The app's packages are not installed.", "A dependency folder is missing.", f.text, res.LIKELY),
-                person("Install them", "Run the repo's install command (`pnpm install`, `npm install`, `bundle install`).", "Press Check again."))
+                person("Install them", "Run the repo's own install command, in the repo (setup step 4 shows it).", "Press Check again."))
 
 
 def _build(f, facts):

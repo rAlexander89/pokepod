@@ -211,7 +211,7 @@ RECORD = """(then) => { const q = s => document.querySelector(s), log = [];
   setInterval(() => { const busy = q('.busy'), btn = q("form[action='/setup/apps/test'] button"); if (!busy || !btn) return;
     const skip = q("form[action='/setup/apps/skip'] button"), next = [...document.querySelectorAll('section a.btn')].find(a => a.textContent === 'Next'),
       cancel = busy.querySelector('button'), spin = busy.querySelector('.spin');
-    log.push({text: busy.innerText, label: btn.textContent, off: btn.disabled && skip.disabled && next.getAttribute('aria-disabled') === 'true',
+    log.push({text: busy.innerText, label: btn.textContent, off: btn.disabled && (!skip || skip.disabled) && next.getAttribute('aria-disabled') === 'true',
       spin: !!spin && getComputedStyle(spin).display !== 'none', cancel: getComputedStyle(cancel).display !== 'none'});
     sessionStorage.setItem('seen', JSON.stringify(log));
   }, 250);

@@ -26,7 +26,6 @@ def card(container, step_id: str, outcome: str, result=None, said: str = "", jir
     if step_id == "machine":
         bad = sum(1 for r in rows if r[0] == "fail")
         found = [f"{_plural(len(rows), 'check')} run, " + (f"{bad} failed." if bad else "none failed.")] if rows else []
-        warnings = [f"{r[1]}: {r[2]}" for r in rows if r[0] == "warn"]
     elif step_id == "jira":
         found, warnings, changed, not_checked = _jira(c, outcome, jira)
     elif step_id == "repos":
@@ -87,9 +86,12 @@ def _jira(c, outcome: str, jira: dict | None):
     board = c.boards[-1] if c.boards else None
     if board is None:
         return ["No board is linked, so nothing was read."], [], KEPT, ""
-    name = (jira or {}).get("name") or board.label or f"board {board.ref}"
+    name = (jira or {}).get("name") or board.label
     where = (jira or {}).get("site", "")
-    about = f"{name} (board {board.ref}{', ' + where if where else ''})"
+    if name and name != f"board {board.ref}":
+        about = f"{name} (board {board.ref}{', ' + where if where else ''})"
+    else:
+        about = f"board {board.ref}{' on ' + where if where else ''}"
     link = "Saved the board link to workflow.json. " if outcome == "save" else ""
     unread = f"{link}Nothing was written to Jira." if link else CHECKED_ONLY
     if outcome == "keep" or jira is None:
