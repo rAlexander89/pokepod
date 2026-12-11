@@ -101,6 +101,7 @@ QUICK = frozenset({
     "/sprints/ticket/{key}/perf-review", "/sprints/ticket/{key}/plan/changes", "/sprints/ticket/{key}/pokerun/edit",
     "/sprints/ticket/{key}/pokerun/send-back", "/sprints/ticket/{key}/proposed-pr/edit", "/telemetry",
     "/agents-admin/create", "/agents-admin/{agent_id}", "/pr-reviews/check", "/pr-reviews/cost-seen",
+    "/links/repo/labels", "/links/repo/run-commands", "/sprints/ticket/{key}/repo",
     "/settings/work-checks", "/board/ticket/{rest:path}", "/api/v1/items/{key}/transition",
     "/api/v1/notifications/{notice_id}/acknowledge",
     "/webhooks/jira", "/webhooks/jira/{token}", "/webhooks/github",
