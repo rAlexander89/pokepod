@@ -7,6 +7,7 @@ database and config are upgraded for you by `pokepod upgrade` (which `pokepod up
 The numbers are pull requests on [github.com/rAlexander89/pokepod](https://github.com/rAlexander89/pokepod).
 
 ## [Unreleased]
+- Setup's repo step finds repos by name, has a folder browser limited to your home folder, tells clones of one repo apart, and says what a folder is before you save it. Choosing one fills the folder, name, source control and remote (#156).
 - A repo folder typed with `~` or `$HOME` works and is saved as the full path; a failing repo check says whether the folder is missing, unreadable or not a git repository; a pasted GitHub or GitLab address in "Where it pushes" is saved as `org/repo` (#158).
 - "Check again", "Run this fix" and "Look again" work instead of failing with a Playwright error, and "Try it" on an app takes its screenshot again. Buttons no longer freeze the rest of the app while they work (#152).
 

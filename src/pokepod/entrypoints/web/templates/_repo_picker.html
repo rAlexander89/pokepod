@@ -1,0 +1,120 @@
+{% from "_macros.html" import chip %}
+{# Find a repo by name or by browsing, and check the folder before it is saved. It fills the fields of the form around it.
+   Typing a path works without any of this. Names from disk are only ever set as text. #}
+<div id="repo-picker" class="repo-picker">
+  <label style="display:block;margin:0 0 6px"><b>Find the repo by name</b> <span class="muted">(or type its folder below)</span><br>
+    <input type="search" id="repo-find" autocomplete="off" placeholder="Part of its name, for example api" style="width:100%;box-sizing:border-box"></label>
+  <div id="repo-found" aria-live="polite"></div>
+  <label for="repo-path" style="display:block"><b>Folder on this machine</b></label>
+  <div class="row" style="gap:8px;margin:0">
+    <input id="repo-path" name="new_path" placeholder="~/code/api" autocomplete="off" style="flex:1;min-width:0;box-sizing:border-box">
+    <button type="button" id="repo-browse" aria-expanded="false" aria-controls="repo-browser">Browse</button>
+  </div>
+  <p id="repo-checked" class="muted" role="status" style="font-size:13px;margin:6px 0 10px;overflow-wrap:anywhere"></p>
+  <div id="repo-browser" hidden></div>
+  <template id="repo-git-tag">{{ chip('git repo', state='good', compact=true) }}</template>
+  <template id="repo-suggested-tag">{{ chip('suggested', state='good', compact=true) }}</template>
+</div>
+<style>
+  .repo-picker ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .repo-picker li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-top: 1px solid var(--line); }
+  .repo-picker li:first-child { border-top: 0; }
+  .repo-picker li > .what { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+  .repo-picker .crumbs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin: 0 0 6px; }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('repo-picker');
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = '1';
+  const form = root.closest('form'), el = id => document.getElementById(id);
+  const path = el('repo-path'), checked = el('repo-checked'), browser = el('repo-browser'), browse = el('repo-browse');
+  const make = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
+  const button = (text, press) => { const b = make('button', text); b.type = 'button'; b.addEventListener('click', press); return b; };
+  const tag = id => el(id).content.cloneNode(true);
+  const ask = async (route, params) => {
+    const r = await fetch('/setup/repos/' + route + '?' + new URLSearchParams(params));
+    if (!r.ok && r.status !== 403) throw new Error('HTTP ' + r.status);
+    return r.json();
+  };
+
+  function fill(repo) {
+    path.value = repo.path;
+    const set = (name, value) => { const f = form.elements[name]; if (f) f.value = value; };
+    set('new_name', repo.name);
+    set('new_remote', repo.remote);
+    const forge = repo.host === 'github.com' ? 'github' : repo.host.includes('gitlab') ? 'gitlab' : '';
+    const select = form.elements['new_forge'];
+    select.value = [...select.options].some(o => o.value === forge) ? forge : '';
+    set('new_host', forge === 'gitlab' && repo.host !== 'gitlab.com' ? repo.host : '');
+  }
+
+  let asked = 0;
+  async function check(fillAfter) {
+    const mine = ++asked, value = path.value.trim();
+    checked.textContent = value ? 'Looking…' : '';
+    if (!value) return;
+    let got;
+    try { got = await ask('check', {path: value}); } catch (e) { got = {message: 'Could not check the folder: ' + e.message}; }
+    if (mine !== asked) return;
+    checked.textContent = got.message;
+    if (got.parent) checked.append(' ', button('Use ' + got.parent, () => { path.value = got.parent; check(true); }));
+    if (got.ok && fillAfter) { fill(got.repo); }
+  }
+  let wait;
+  path.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(() => check(false), 400); });
+  const pick = p => { path.value = p; browser.hidden = true; browse.setAttribute('aria-expanded', 'false'); check(true); path.focus(); };
+
+  async function open(folder, beside) {
+    let got;
+    try { got = await ask('folders', {path: folder}); } catch (e) { got = {message: 'Could not list folders: ' + e.message}; }
+    if (beside && got.git && got.crumbs.length > 1) return open(got.crumbs[got.crumbs.length - 2].path);  // among its neighbours
+    const crumbs = make('div', '', 'crumbs');
+    (got.crumbs || []).forEach((c, i) => { if (i) crumbs.append('/'); crumbs.append(button(c.name, () => open(c.path))); });
+    const list = make('ul');
+    (got.folders || []).forEach(f => {
+      const li = make('li'), into = button(f.name, () => open(f.path));
+      into.title = 'Open ' + f.path;
+      const what = make('span', '', 'what');
+      what.append(into);
+      li.append(what);
+      if (f.git) li.append(tag('repo-git-tag'), button('Use', () => pick(f.path)));
+      list.append(li);
+    });
+    browser.replaceChildren(crumbs, ...(got.folders && got.folders.length ? [list] : []));
+    if (got.message) browser.append(make('p', got.message, 'muted'));
+  }
+  browse.addEventListener('click', () => {
+    browser.hidden = !browser.hidden;
+    browse.setAttribute('aria-expanded', String(!browser.hidden));
+    if (!browser.hidden) open(path.value.trim(), true);
+  });
+
+  const find = el('repo-find'), found = el('repo-found');
+  let searching, sought = 0;
+  async function search() {
+    const mine = ++sought, q = find.value.trim();
+    if (!q) { found.replaceChildren(); return; }
+    found.replaceChildren(make('p', 'Searching your code folders…', 'muted'));
+    let got;
+    try { got = await ask('find', {q}); } catch (e) { got = {message: 'Could not search: ' + e.message}; }
+    if (mine !== sought) return;
+    const list = make('ul');
+    (got.groups || []).forEach(g => g.repos.forEach(r => {
+      const li = make('li'), what = make('span', '', 'what');
+      what.append(make('b', r.name), ' ');
+      what.append(make('span', [r.remote || 'no remote', r.branch || 'no branch', r.clean ? 'clean' : 'uncommitted changes'].join(' · '), 'muted'));
+      what.append(make('br'), make('code', r.path));
+      if (r.why) what.append(make('br'), make('span', 'Less suitable: ' + r.why + '.', 'muted'));
+      li.append(what);
+      if (r.suggested) li.append(tag('repo-suggested-tag'));
+      li.append(button('Choose', () => { fill(r); check(false); found.replaceChildren(); find.value = ''; }));
+      list.append(li);
+    }));
+    found.replaceChildren(...(got.groups && got.groups.length ? [list] : []));
+    if (got.message) found.append(make('p', got.message, 'muted'));
+  }
+  find.addEventListener('input', () => { clearTimeout(searching); searching = setTimeout(search, 350); });
+  find.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searching); search(); } });
+})();
+</script>

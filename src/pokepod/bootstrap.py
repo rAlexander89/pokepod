@@ -27,6 +27,7 @@ from typing import Callable, Iterator
 from pokepod.adapters.config import workspace as workspace_config
 from pokepod.adapters.config.lock import core_version, write_lock
 from pokepod.adapters.config.workspace import upgrade_config
+from pokepod.adapters.workspace import folders as repo_folders
 from pokepod.domain.delivery import worklog
 from pokepod.domain.board import flag_card, flag_cause
 from pokepod.domain.workspace.config import build_commands
@@ -1973,6 +1974,18 @@ class Container:
             if not r.ok:
                 bad.append(f"board {b.ref}: {r.detail}")
         return CheckResult(not bad, "; ".join(bad))
+
+    # --- the setup page's folder picker: read only, inside the home folder ---
+
+    def list_folders(self, path: str) -> dict:
+        return repo_folders.listing(path)
+
+    def find_repo_folders(self, query: str) -> dict:
+        c = self.config()
+        return repo_folders.search(query, linked=[r.path for r in c.repos], excluded=[c.agents.runs_dir])  # never its own worktrees
+
+    def check_folder(self, path: str) -> dict:
+        return repo_folders.check(path)
 
     def _check_repos(self) -> CheckResult:
         bad = []
