@@ -1,0 +1,22 @@
+{% from "_macros.html" import chip %}
+{# The one answer to a press on a setup step (#155). `r` is a card from viewmodels/result_card.py. #}
+{% macro result_card(r, step_id) %}
+{% set edge = {'good': 'var(--ok)', 'warn': 'var(--warn)', 'bad': 'var(--bad)'}[r.tone] %}
+{% set bg = {'good': 'var(--ok-bg)', 'warn': 'var(--warn-bg)', 'bad': 'var(--bad-bg)'}[r.tone] %}
+<div id="step-result" data-tone="{{ r.tone }}" data-focus-result role="status" aria-live="polite" aria-labelledby="step-result-head" style="border:1px solid {{ edge }};border-radius:10px;margin:0 0 14px;overflow:hidden">
+  <p id="step-result-head" style="margin:0;padding:8px 12px;background:{{ bg }}"><b>{{ r.headline }}</b></p>
+  <div style="padding:10px 12px;display:grid;gap:8px;min-width:0;overflow-wrap:anywhere">
+    {% for line in r.found %}<p data-part="found" style="margin:0">{{ line }}</p>{% endfor %}
+    {% if r.rows %}<ul data-part="found" style="margin:0;padding:0;list-style:none;display:grid;gap:4px">{% for status, name, detail in r.rows %}<li>{{ chip(status, state={'ok': 'good', 'warn': 'warn', 'fail': 'bad'}.get(status, 'neutral'), compact=true) }} <b>{{ name }}</b> <span class="muted">{{ detail }}</span></li>{% endfor %}</ul>{% endif %}
+    {% if r.picture %}<img src="{{ r.picture }}" alt="The first screen of the app" style="max-width:100%;border:1px solid var(--line);border-radius:8px">{% endif %}
+    {% for w in r.warnings %}<p data-part="warning" style="margin:0"><b>{{ w }}</b></p>{% endfor %}
+    <p data-part="changed" class="muted" style="margin:0">{{ r.changed }}</p>
+    {% if r.not_checked %}<p class="muted" style="margin:0">{{ r.not_checked }}</p>{% endif %}
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      {% if r.tone == 'warn' and r.next %}<form method="post" action="/setup/{{ step_id }}/confirm?then=next" style="margin:0"><button class="primary" data-part="next">That is right. {{ r.next.label }}</button></form>
+      {% elif r.next %}<a class="btn{{ ' primary' if r.tone == 'good' }}" data-part="next" href="{{ r.next.href }}"{% if r.tone == 'good' %} style="background:var(--ink-btn);color:#fff;border-color:var(--ink-btn);font-weight:600"{% endif %}>{{ r.next.label }}</a>{% endif %}
+      {% if r.again %}<form method="post" action="/setup/{{ step_id }}/test" style="margin:0"><button>Test again</button></form>{% endif %}
+    </div>
+  </div>
+</div>
+{% endmacro %}

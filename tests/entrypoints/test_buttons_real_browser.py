@@ -17,6 +17,7 @@ import uvicorn
 
 from pokepod.adapters.config import workspace as cfgmod
 from pokepod.domain.workspace.config import RepoLink
+from pokepod.entrypoints.web import slow
 from pokepod.entrypoints.web.app import create_app
 from tests.builders import board_over, make_repo, migrated, payload, sync, ticket
 
@@ -36,6 +37,7 @@ def served(tmp_path):
     path = tmp_path / "workflow.json"
     config = cfgmod.Config()
     config.repos = [RepoLink(name="shop", path=str(repo))]
+    config.agents.apps = [{"name": "shop", "command": f"{sys.executable} serve.py {{port}}"}]
     cfgmod.save(config, path)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -197,3 +199,97 @@ def test_the_repo_step_finds_browses_and_checks_a_folder(served, page, tmp_path,
         page.wait_for_selector("#repo-found li")
         page.screenshot(path=f"{os.environ['POKEPOD_SHOTS']}/repo-picker-{width}.png", full_page=True)
     assert not errors
+
+
+# --- the loading state and the answer (#154, #155), on a step whose check really takes BOOT_SECONDS ------------
+
+
+# Chrome answers no devtools question while a form's answer is awaited, so the page records itself: what it shows goes into
+# sessionStorage a few times a second, and the test reads it once an answer (or a cancel) has ended the wait.
+RECORD = """(then) => { const q = s => document.querySelector(s), log = [];
+  sessionStorage.removeItem('seen');
+  setInterval(() => { const busy = q('.busy'), btn = q("form[action='/setup/apps/test'] button"); if (!busy || !btn) return;
+    const skip = q("form[action='/setup/apps/skip'] button"), next = [...document.querySelectorAll('section a.btn')].find(a => a.textContent === 'Next'),
+      cancel = busy.querySelector('button'), spin = busy.querySelector('.spin');
+    log.push({text: busy.innerText, label: btn.textContent, off: btn.disabled && skip.disabled && next.getAttribute('aria-disabled') === 'true',
+      spin: !!spin && getComputedStyle(spin).display !== 'none', cancel: getComputedStyle(cancel).display !== 'none'});
+    sessionStorage.setItem('seen', JSON.stringify(log));
+  }, 250);
+  q("form[action='/setup/apps/test'] button").click();
+  if (then === 'press again') setTimeout(() => q("form[action='/setup/apps/test']").requestSubmit(), 1000);
+  if (then === 'cancel') { const t = setInterval(() => { const c = q('.busy button'); if (c && !c.hidden) { clearInterval(t); c.click(); } }, 250); }
+}"""
+
+
+def go_slow(tab, served, then=""):
+    """On the Apps step, press Test it: a real app boots for a few seconds. Returns the POSTs the browser made."""
+    posts = []
+    tab.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+    tab.goto(f"{served}/setup/apps")
+    tab.evaluate(RECORD, then)
+    return posts
+
+
+def seen(tab):
+    return json.loads(tab.evaluate("sessionStorage.getItem('seen') || '[]'"))
+
+
+def shot(tab, name):
+    if os.environ.get("POKEPOD_SHOTS"):
+        tab.screenshot(path=f"{os.environ['POKEPOD_SHOTS']}/{name}.png", full_page=True)
+
+
+@pytest.mark.parametrize("width, motion", [(1280, "no-preference"), (390, "reduce")])
+def test_a_slow_press_shows_it_is_working_ignores_a_second_press_and_answers_at_the_top(served, page, width, motion):
+    page.set_viewport_size({"width": width, "height": 900})
+    page.emulate_media(reduced_motion=motion)
+    posts = go_slow(page, served, "press again")
+    card = page.locator("#step-result")
+    card.wait_for()
+    page.wait_for_load_state()
+    while_waiting = seen(page)
+    assert len(while_waiting) > 6, "the busy state was not up while the app booted"
+    now = while_waiting[-1]
+    assert "Starting each saved app" in now["text"] and "of about 60s" in now["text"]
+    assert len({s["text"] for s in while_waiting}) > 2, "the timer did not move"
+    assert now["label"] == "Starting the app…" and now["off"] and not now["cancel"]
+    assert now["spin"] == (motion == "no-preference")
+    assert len(posts) == 1, posts
+    assert not page.locator(".busy").count() and "No setting changed" in said(page)
+    assert card.locator("img").count() and card.get_attribute("data-tone") == "good"
+    assert page.evaluate("document.activeElement.id") == "step-result"
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "the page scrolls sideways"
+    shot(page, f"result-{width}")
+    page.go_back()
+    page.wait_for_load_state()
+    button = page.locator("form[action='/setup/apps/test'] button")
+    assert button.is_enabled() and button.inner_text() == "Test it" and not page.locator(".busy").count()
+    if os.environ.get("POKEPOD_SHOTS"):  # the busy state drawn on a page that is not waiting, so it can be photographed
+        page.evaluate("""() => { const f = document.querySelector("form[action='/setup/apps/test']"); window.Busy.start(f, f.querySelector('button')); }""")
+        shot(page, f"busy-{width}")
+
+
+def test_cancel_stops_waiting_and_says_the_work_goes_on(served, page, monkeypatch):
+    monkeypatch.setitem(slow.SLOW, "/setup/apps/test", slow.Slow("Starting the app…", "Starting each saved app.", 1))
+    go_slow(page, served, "cancel")
+    time.sleep(2.5)  # past the expected second, so Cancel was offered and pressed; the app is still booting
+    page.wait_for_function("() => document.querySelector('.busy-text').textContent.includes('still running')")
+    assert any("longer than usual" in s["text"] and s["cancel"] for s in seen(page))
+    now = seen(page)[-1]
+    assert "was not stopped" in now["text"] and now["off"] and page.url.endswith("/setup/apps")
+    shot(page, "cancelled")
+    page.get_by_role("link", name="Show the result").click()
+    page.locator("#step-result").wait_for()
+    assert page.locator("form[action='/setup/apps/test'] button").first.is_enabled()
+
+
+def test_leaving_and_coming_back_says_still_running_then_shows_the_answer(served, page):
+    go_slow(page, served)
+    time.sleep(1)
+    page.goto(f"{served}/setup/commands")
+    page.goto(f"{served}/setup/apps")
+    assert "Still running" in page.locator(".busy").inner_text()
+    assert page.locator("#still-running").count() and not page.locator("form[action='/setup/apps/save']").count()
+    shot(page, "came-back")
+    page.wait_for_url("**/setup/apps?result=1")
+    page.locator("#step-result").wait_for()

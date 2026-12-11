@@ -10,6 +10,8 @@ The numbers are pull requests on [github.com/rAlexander89/pokepod](https://githu
 - Setup's repo step finds repos by name, has a folder browser limited to your home folder, tells clones of one repo apart, and says what a folder is before you save it. Choosing one fills the folder, name, source control and remote (#156).
 - A repo folder typed with `~` or `$HOME` works and is saved as the full path; a failing repo check says whether the folder is missing, unreadable or not a git repository; a pasted GitHub or GitLab address in "Where it pushes" is saved as `org/repo` (#158).
 - Linking a second repo no longer stops agent runs, PokeRun and pull requests. Each ticket is worked in one repo, shown on the board and the ticket with the reason: where its work started, your choice, a label you map, a repo the ticket names, or the first one linked. Each repo runs its own test, install and build commands. Apps and browser checks still work in the first repo only, and one ticket cannot yet span two repos (#157).
+- Slow buttons say they are working: the button and its neighbours are off, a line says what is happening with a timer, a page opened again says "still running", and Cancel says that the work goes on (#154).
+- Every setup step answers with what was found, what changed and what is next. Saving a step now stays on it with a Next button. Saving or testing the Jira board reads your tickets and says what is there; through the Claude connector that uses some of your tokens (#155).
 - "Check again", "Run this fix" and "Look again" work instead of failing with a Playwright error, and "Try it" on an app takes its screenshot again. Buttons no longer freeze the rest of the app while they work (#152).
 
 ## [0.1.0a2] - 2026-12-10

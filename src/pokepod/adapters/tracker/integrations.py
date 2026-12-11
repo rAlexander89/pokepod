@@ -58,6 +58,18 @@ def _why_not(path: str, said: str) -> str:
     return f"{path} exists but is not a git repository"
 
 
+def branch_of(path: str, runner: Runner = subprocess.run) -> str:
+    """The branch checked out in a repo, or "" when git does not say."""
+    proc = runner(["git", "-C", os.path.expanduser(path), "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def origin_of(path: str, runner: Runner = subprocess.run) -> str:
+    """The address the repo pushes to by default, or "" when it has none."""
+    proc = runner(["git", "-C", os.path.expanduser(path), "remote", "get-url", "origin"], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
 class JiraClient:
     def __init__(self, env: dict[str, str] | None = None, opener=urllib.request.urlopen):
         self._env = env if env is not None else dict(os.environ)

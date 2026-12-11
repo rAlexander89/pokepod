@@ -5,11 +5,11 @@ new and waits for a yes. Saves go through the same Container methods Settings us
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pokepod.domain.execution.model import CLAUDE_CODE_ACCESS_ALLOWS
 from pokepod.domain.workspace import setup_steps as steps
-from pokepod.domain.workspace.config import ConfigError
+from pokepod.domain.workspace.config import ConfigError, board_id
 from pokepod.entrypoints.web.viewmodels.base import ViewModel
 
 ORDER = list(steps.IDS)
@@ -37,7 +37,7 @@ class SetupViewModel(ViewModel):
     new: bool = False
     message: str = ""
     failed: bool = False
-    result: dict | None = None  # what "Test it" found
+    card: dict | None = None  # what the last press found, changed and leaves to do (result_card.py)
     confirm: dict | None = None  # {changes, hidden}: a save that would overwrite waits for a yes
     data: dict = field(default_factory=dict)
     prev: str = ""
@@ -47,8 +47,8 @@ class SetupViewModel(ViewModel):
     coverage: str = ""
 
     @classmethod
-    def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, result=None, confirm=None,
-             note: dict | None = None) -> "SetupViewModel":
+    def load(cls, container, step_id: str = "", message: str = "", failed: bool = False, card=None, confirm=None,
+             note: dict | None = None, checked=None) -> "SetupViewModel":
         snap = container.setup_service().snapshot()
         sts = snap["statuses"]
         current = step_id if step_id in steps.IDS else snap["resume"]
@@ -59,10 +59,11 @@ class SetupViewModel(ViewModel):
                 "state": status.state, "reason": status.reason, "testable": bool(status.step.test),
                 "skip_costs": status.step.skip_costs}
         return cls(step=step, steps=rows, done=snap["done"], total=snap["total"], new=snap["new"], message=message,
-                   failed=failed, result=result, confirm=confirm, data=_data(container, current, sts),
+                   failed=failed, card=card, confirm=confirm, data=_data(container, current, sts),
                    prev=_prev(current) if current != ORDER[0] else "", next=_next(current) if current != ORDER[-1] else "",
                    finished=snap["finished"],
-                   resolutions=_resolutions(container, current, result, note), coverage=container.resolution_coverage() if current == "summary" else "")
+                   resolutions=_resolutions(container, current, checked and {"ok": checked.ok, "message": checked.message,
+                                                                            "lines": list(checked.lines)}, note), coverage=container.resolution_coverage() if current == "summary" else "")
 
 
 def _resolutions(container, step_id: str, result, note) -> list:
@@ -147,8 +148,10 @@ def _plan(container, step_id: str, form: dict):
             raise ValueError("Give the Jira board's id or address.")
 
         def add():
-            cfg = container.config()
-            cfg.add_board("jira", ref, str(form.get("label", "")).strip())
+            cfg, label = container.config(), str(form.get("label", "")).strip()
+            if not cfg.add_board("jira", ref, label):  # linked already: the saved value sits in the form, so this is a retest
+                cfg.boards = [replace(b, label=label or b.label) if b.ref == board_id(ref) else b for b in cfg.boards]
+                cfg.boards.sort(key=lambda b: b.ref == board_id(ref))  # the one just pressed is the one the card is about
             container.save_config(cfg)
             return "Saved. The board is linked."
         return {}, {"board": ref}, add

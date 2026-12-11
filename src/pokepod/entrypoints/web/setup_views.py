@@ -14,6 +14,7 @@ from pokepod.bootstrap import Container
 from pokepod.domain.workspace import setup_steps as steps
 from pokepod.entrypoints.web import guard
 from pokepod.entrypoints.web.rendering import render
+from pokepod.entrypoints.web.viewmodels import result_card
 from pokepod.entrypoints.web.viewmodels.setup import SetupSave, SetupViewModel, _next
 
 
@@ -61,12 +62,28 @@ def mount_setup(app: FastAPI, container: Container) -> None:
     def repo_step_check(path: str = ""):
         return container.check_folder(path[:1000])
 
+    answers: dict[str, dict] = {}  # the last result card of each step, for the page that comes after the press
+
     @app.get("/setup/{step}", response_class=HTMLResponse)
-    def setup_step(request: Request, step: str, msg: str = ""):
+    def setup_step(request: Request, step: str, msg: str = "", result: str = ""):
         from pokepod.entrypoints.web.resolve_views import notes
         if step == "machine":
             container.claude_access().apply_default()
-        return render(request, SetupViewModel.load(container, known(step), msg[:300], note=notes(request)))
+        shown = answers.get(known(step)) if result else None
+        if step == "summary":
+            shown = _summary_card(service().snapshot())
+        return render(request, SetupViewModel.load(container, step, msg[:300], note=notes(request), card=shown))
+
+    def answer(step: str, outcome: str, checked=None, said: str = "") -> dict:
+        """The card for a press. Linking or testing the board reads the tickets, so the card can say what is there."""
+        jira = None
+        if step == "jira" and outcome != "keep" and (checked is None or checked.ok) and container.config().boards:
+            jira = container.read_jira_now()
+        answers[step] = result_card.card(container, step, outcome, checked, said, jira)
+        return answers[step]
+
+    def shown_after(step: str) -> RedirectResponse:
+        return RedirectResponse(f"/setup/{step}?result=1", status_code=303)
 
     @app.post("/setup/run-again")
     def setup_again():
@@ -99,9 +116,9 @@ def mount_setup(app: FastAPI, container: Container) -> None:
 
     @app.post("/setup/{step}/test", response_class=HTMLResponse)
     def setup_test(request: Request, step: str):
-        result = service().check(known(step))
-        shown = None if result is None else {"ok": result.ok, "message": result.message, "lines": list(result.lines)}
-        return render(request, SetupViewModel.load(container, step, result=shown))
+        checked = service().check(known(step))
+        card = None if checked is None else answer(step, "test", checked)
+        return render(request, SetupViewModel.load(container, step, card=card, checked=checked))
 
     @app.post("/setup/{step}/save", response_class=HTMLResponse)
     def setup_save(request: Request, step: str, posted: FormData = Depends(posted_form)):
@@ -111,11 +128,11 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         if failed or confirm:
             return render(request, SetupViewModel.load(container, step, message, failed, confirm=confirm))
         if step == "jira":  # the board is read before the page moves on: Next is the person's, once they have seen the result
-            result = service().check("jira")
-            shown = {"ok": result.ok, "message": result.message, "lines": list(result.lines)}
-            return render(request, SetupViewModel.load(container, step, message, result=shown))
+            checked = service().check("jira")
+            return render(request, SetupViewModel.load(container, step, card=answer(step, "save", checked, message), checked=checked))
         service().confirm(step) if step in ("machine", "commands", "automation") else None
-        return _to(_next(step), message)
+        answer(step, "save", service().check(step) if step == "repos" else None, message)
+        return shown_after(step)
 
     @app.post("/setup/{step}/skip")
     def setup_skip(step: str):
@@ -123,7 +140,18 @@ def mount_setup(app: FastAPI, container: Container) -> None:
         return _to(_next(step), "Left for now. It stays on the list until it is done.")
 
     @app.post("/setup/{step}/confirm")
-    def setup_confirm(step: str):
+    def setup_confirm(step: str, then: str = ""):
         """Accept the step as it is: nothing to change, and the person has looked."""
         service().confirm(known(step))
-        return _to(_next(step))
+        if then == "next":
+            return _to(_next(step))
+        answer(step, "keep")
+        return shown_after(step)
+
+
+def _summary_card(snap: dict) -> dict:
+    left = [s.step.title for s in snap["left"]]
+    return {"tone": "good" if not left else "warn", "headline": f"{snap['done']} of {snap['total']} done.",
+            "found": [f"Not finished: {', '.join(left)}." if left else "Every step is done."], "rows": [], "picture": "",
+            "changed": "Nothing changed: this is a summary.", "not_checked": "", "warnings": [],
+            "next": {"href": "#finish", "label": "Next: finish setup"}, "again": False, "summary": True}

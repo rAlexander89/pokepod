@@ -491,7 +491,7 @@
     var f = pending; pending = null;
     if (!f || dlg.returnValue !== 'ok') return;
     var i = document.createElement('input'); i.type = 'hidden'; i.name = 'confirm'; i.value = 'yes'; f.appendChild(i);
-    f.dataset.confirmed = '1'; f.submit();
+    f.dataset.confirmed = '1'; f.submit(); if (window.Busy) window.Busy.start(f);
   });
 })();
 </script>
@@ -603,6 +603,7 @@ window.ReplyBox = (function () {
 })();
 </script>
 <style>.submit-hint { font-size:12px; color:var(--muted, #777); margin-left:8px; }</style>
+{% include "_busy.html" %}
 <div id="toast-stack" aria-live="polite" data-sig="{{ alerts_sig }}">
   <div id="job" class="toast job" role="status" hidden></div>
   {% for n in toast_notices or [] if not (n.ticket and n.kind != 'info' and path == '/sprints/ticket/' ~ n.ticket) %}

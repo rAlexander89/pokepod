@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from pokepod.entrypoints.web import slow
 from pokepod.entrypoints.web.notice_links import with_link
 from pokepod.entrypoints.web.pipeline import agent_name, role_name, role_words, stage_name
 from pokepod.entrypoints.web.text import headline, key_parts, markdown_blocks, preview, strip_ansi
@@ -42,7 +43,11 @@ def _shared_context(request: Request) -> dict:
     summary = getattr(request.app.state, "setup_summary", None)
     setup = summary() if summary else None
     unset_now = getattr(request.app.state, "apps_unset", None)
-    return {"setup_notice": setup["notice_text"] if setup and setup["notice"] else "",
+    running = getattr(request.app.state, "running", None)
+    home = slow.home_of(request.url.path)
+    return {"slow_actions": slow.for_the_page(), "page_home": home,
+            "running_here": running.on(home) if running is not None and request.method == "GET" else [],
+            "setup_notice": setup["notice_text"] if setup and setup["notice"] else "",
             "setup_progress": f"Setup: {setup['done']} of {setup['total']} done" if setup and not setup["new"] and setup["left"] else "",
             "ask_apps": bool(apps_unset and apps_unset()), "apps_unset_list": (unset_now() if unset_now else []), "alerts_sig": alerts_signature(open_now), "freshness": freshness, "open_notice_count": len(open_now), "toast_notices": [with_link(n) for n in open_now if not n.get("seen_at")], "tab_badges": badge_counts(request.app),
             "ask_telemetry": bool(unanswered and unanswered())}
